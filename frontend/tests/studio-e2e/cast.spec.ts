@@ -4,7 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, dragStudioItem, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  dragStudioItem,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+  whiteboard,
+} from './fixtures';
 import { toneWav } from './media-clip-fixtures';
 
 test('opens the exact timed, untimed and audio Cast uses from the compact workspace', async ({
@@ -439,6 +448,113 @@ async function injectStudioWriteFault(page: Page, fault: StudioWriteFault) {
     { database: 'visual-nerve-studio-dev-vault', fault },
   );
 }
+
+test('rejects an in-flight Cast image replacement after a sibling restores the same project', async ({
+  context,
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const workspaceUrl = page.url();
+  const name = 'Restore during an image replacement';
+  const graph = blankGraph(name);
+  graph.diagram.settings.studio = emptyStudioProject();
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'restore-cast-project.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const projectHeading = (tab: Page) => tab.getByRole('heading', { name, exact: true, level: 1 });
+  await expect(projectHeading(page)).toBeVisible();
+
+  const castPanel = (tab: Page) => tab.getByRole('complementary', { name: 'Cast', exact: true });
+  const cast = castPanel(page);
+  const saved = (tab: Page) => tab.getByRole('status').filter({ hasText: /^Saved$/ });
+  const member = (tab: Page, name: string) =>
+    castPanel(tab).getByRole('button', { name, exact: true });
+  const rename = async (tab: Page, from: string, to: string) => {
+    await member(tab, from).click();
+    await castPanel(tab).getByRole('button', { name: 'Rename', exact: true }).click();
+    await castPanel(tab).getByLabel('Cast member name', { exact: true }).fill(to);
+    await castPanel(tab).getByRole('button', { name: 'Save name', exact: true }).click();
+    await expect(member(tab, to)).toBeVisible();
+    await expect(saved(tab)).toBeVisible();
+  };
+  const original = await whiteboard(page, 'Backup artwork.png', '#214c6d');
+  const stale = await whiteboard(page, 'Pending replacement.png', '#95671c');
+  const fresh = await whiteboard(page, 'New replacement.png', '#418a38');
+  const bytes = (image: typeof original) => image.buffer.toString('base64');
+  await cast.getByLabel('Import image to Cast', { exact: true }).setInputFiles(original);
+  await expect(member(page, original.name)).toBeVisible();
+  await expect(saved(page)).toBeVisible();
+  const baseline = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await rename(page, original.name, 'Before restore');
+
+  const pauseReplacement = async (image: typeof original) => {
+    await page.evaluate(() => {
+      const decode = window.createImageBitmap;
+      delete document.documentElement.dataset.pendingDecode;
+      const gate = new Promise<void>((resolve) =>
+        document.addEventListener('release-cast-decode', () => resolve(), { once: true }),
+      );
+      window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
+        window.createImageBitmap = decode;
+        document.documentElement.dataset.pendingDecode = 'entered';
+        await gate;
+        return decode.apply(window, args);
+      }) as typeof createImageBitmap;
+    });
+    await cast.getByRole('button', { name: 'Replace', exact: true }).click();
+    await cast.getByLabel('Replacement Cast image', { exact: true }).setInputFiles(image);
+    await expect(page.locator('html')).toHaveAttribute('data-pending-decode', 'entered');
+  };
+  const finishDecode = () =>
+    page.evaluate(() => document.dispatchEvent(new Event('release-cast-decode')));
+  const sibling = await context.newPage();
+  try {
+    await pauseReplacement(stale);
+    await sibling.goto(workspaceUrl);
+    await unlockStudioWorkspace(sibling, password);
+    await expect(member(sibling, 'Before restore')).toBeVisible();
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(member(page, original.name)).toBeVisible();
+    const restored = await exportStudio(sibling);
+    expect(restored.graph.diagram.id).toBe(baseline.graph.diagram.id);
+    expect(authored(restored)).toEqual(authored(baseline));
+
+    await finishDecode();
+    await expect(page.getByRole('alert')).toHaveText(
+      'The workspace changed. Select the asset file again.',
+    );
+    await sibling.reload();
+    await unlockStudioWorkspace(sibling, password);
+    await expect(projectHeading(sibling)).toBeVisible();
+    expect(authored(await exportStudio(sibling))).toEqual(authored(baseline));
+
+    await member(page, original.name).click();
+    await pauseReplacement(fresh);
+    await rename(sibling, original.name, 'Edit in restored workspace');
+    await expect(member(page, 'Edit in restored workspace')).toBeVisible();
+    await finishDecode();
+    await expect(cast.locator('.studio-cast-image')).toHaveAttribute(
+      'src',
+      `data:image/png;base64,${bytes(fresh)}`,
+    );
+    await expect(saved(page)).toBeVisible();
+    await sibling.reload();
+    await unlockStudioWorkspace(sibling, password);
+    await expect(projectHeading(sibling)).toBeVisible();
+    const updated = authored(await exportStudio(sibling));
+    expect(updated.assets).toMatchObject([{ data: bytes(fresh) }]);
+    expect(updated.cast).toMatchObject([
+      { id: authored(baseline).cast[0].id, name: 'Edit in restored workspace' },
+    ]);
+  } finally {
+    await finishDecode();
+    await sibling.close();
+  }
+});
 
 test('preserves the saved project when a valid Studio file import aborts or runs out of storage', async ({
   page,

@@ -92,6 +92,10 @@ A Cast Collections dialog opened before a workspace replacement must reopen
 before saving a selection or importing one into a project, even when the
 replacement carries the same project ID.
 
+A Cast image, audio or video import or replacement belongs to the workspace
+and diagram open when the file is selected. If the workspace is replaced during
+decoding, select the file again in the restored workspace.
+
 A Process Simulator worker keeps the workspace identity under which it started.
 Run and checkpoint writes check that identity in their storage transaction. An
 old worker cannot write into a replacement or into a copy awaiting transfer

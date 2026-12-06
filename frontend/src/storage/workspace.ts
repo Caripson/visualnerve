@@ -1240,6 +1240,39 @@ export class Workspace {
       }),
     );
   }
+  async captureStudioAssetAuthoringOperation(diagramId: string) {
+    const lifecycle = this.lifecycle;
+    const original = this.incarnation;
+    const operation = await this.repo.db.captureOperation();
+    const apply = (change: () => void) =>
+      operation.storage.atomic('r', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+        await operation.check();
+        this.assertLifecycle(lifecycle);
+        if (transferPending)
+          throw new StorageError(
+            409,
+            'Wait for the encrypted transfer to be verified, then select the asset file again.',
+          );
+        if (original === undefined || original !== incarnation || original !== this.incarnation)
+          throw new StorageError(409, 'The workspace changed. Select the asset file again.');
+        if (useEditor.getState().graph?.diagram.id !== diagramId)
+          throw new StorageError(
+            409,
+            'Open the original Studio diagram and select the asset file again.',
+          );
+        // The synchronous command queues a save for this same workspace incarnation.
+        change();
+      });
+    try {
+      await apply(() => {});
+      return { operation, apply };
+    } catch (error) {
+      operation.dispose();
+      throw error;
+    }
+  }
   async updateStudioCastCollections(
     workspaceIdentity: string,
     change: (stored: StudioCastCollection[]) => StudioCastCollection[],

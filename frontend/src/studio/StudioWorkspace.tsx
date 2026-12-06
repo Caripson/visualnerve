@@ -1448,36 +1448,42 @@ function StudioWorkspaceView({
     setBusy(true);
     setError('');
     try {
-      operation = await workspace.repo.db.captureOperation();
+      const assetOperation = await workspace.captureStudioAssetAuthoringOperation(diagramId);
+      operation = assetOperation.operation;
       const signal = AbortSignal.any([operation.signal, cancel.signal]);
+      const apply = (change: () => void) =>
+        assetOperation.apply(() => {
+          signal.throwIfAborted();
+          change();
+        });
       const replaceCastId = action.replaceCastId;
       if (action.media) {
         const { importStudioMedia, prepareStudioMedia, replaceStudioCastMedia } =
           await import('./media-assets');
         const original = await prepareStudioMedia(file, signal);
-        signal.throwIfAborted();
-        await operation.check();
-        edit(replaceCastId ? 'Replace Cast media' : 'Import media to Cast', (current) =>
-          replaceCastId
-            ? replaceStudioCastMedia(current, replaceCastId, original)
-            : importStudioMedia(current, original),
+        await apply(() =>
+          edit(replaceCastId ? 'Replace Cast media' : 'Import media to Cast', (current) =>
+            replaceCastId
+              ? replaceStudioCastMedia(current, replaceCastId, original)
+              : importStudioMedia(current, original),
+          ),
         );
       } else {
         const image = await prepareStudioImage(file, signal);
-        signal.throwIfAborted();
-        await operation.check();
-        if (replaceCastId)
-          edit('Replace Cast image', (current) =>
-            replaceStudioCastImage(current, replaceCastId, image),
-          );
-        else if (action.stage) {
-          const { position, target } = action.stage;
-          editAtStagePlayhead(
-            'Import image to Stage',
-            (current) => importStudioImage(current, image, { position }),
-            target,
-          );
-        } else edit('Import image to Cast', (current) => importStudioImage(current, image));
+        await apply(() => {
+          if (replaceCastId)
+            edit('Replace Cast image', (current) =>
+              replaceStudioCastImage(current, replaceCastId, image),
+            );
+          else if (action.stage) {
+            const { position, target } = action.stage;
+            editAtStagePlayhead(
+              'Import image to Stage',
+              (current) => importStudioImage(current, image, { position }),
+              target,
+            );
+          } else edit('Import image to Cast', (current) => importStudioImage(current, image));
+        });
       }
       await workspace.settled();
       await operation.check();
