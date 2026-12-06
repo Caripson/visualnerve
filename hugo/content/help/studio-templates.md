@@ -8,6 +8,8 @@ In the Studio development preview, choose **New diagram**, set **Template collec
 
 Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. The shape appears in Cast, its sprite is selected on Stage, and its span appears at the playhead in Score.
 
+To give existing untimed artwork a span, select its sprite on Stage and choose **Inspector → Add to Score**. Studio opens Score and selects the new span at the stopped playhead, or at the first frame if you have yet to move the playhead.
+
 ## Open Studio
 
 After a Studio-enabled staging build is published, open the [staging preview](https://visualnerve.caripson.com/app/?studio=1). It uses a separate encrypted workspace in your browser. Open the regular staging editor to return to your ordinary staging workspace.

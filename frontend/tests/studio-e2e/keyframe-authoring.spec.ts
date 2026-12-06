@@ -12,7 +12,7 @@ const firstFrame = 5;
 const endFrame = 32;
 const frameCount = 48;
 
-function fixture() {
+function fixture(spriteColor?: string) {
   const graph = blankGraph(title);
   const project = emptyStudioProject();
   const sceneId = randomUUID();
@@ -35,6 +35,7 @@ function fixture() {
       id: spriteId,
       castId,
       name,
+      color: spriteColor,
       transform: { xPx: 72, yPx: 64, widthPx: 104, heightPx: 76, rotationRad: 0 },
       opacity: 1,
     },
@@ -61,8 +62,8 @@ function fixture() {
   return { envelope, middleKey, spriteId, spanId };
 }
 
-async function openKeyframeProject(page: Page) {
-  const data = fixture();
+async function openKeyframeProject(page: Page, spriteColor?: string) {
+  const data = fixture(spriteColor);
   const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'direct-keyframe-authoring.json',
@@ -227,6 +228,48 @@ test('authors and retimes Score diamonds while the captured run stays paused', a
   await selectSpan(page, spanId);
   await expect(positionKey(page, 13)).toHaveAttribute('data-keyframe-id', middleKey);
   expect(authored(await exportStudio(page))).toEqual(dragged);
+});
+
+test('starts Score color keys from the sprite fill and interpolates later keys', async ({
+  page,
+}) => {
+  const { spriteId, spanId } = await openKeyframeProject(page, '#af2544');
+  const score = scorePanel(page);
+  const rectangle = page.locator(
+    `.studio-dock-stage [data-sprite-id="${spriteId}"] .studio-stage-rectangle`,
+  );
+  const editor = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  const color = editor.getByLabel('Color', { exact: true });
+  const addKey = editor.getByRole('button', { name: 'Add keyframe', exact: true });
+
+  await seek(page, 10);
+  await selectSpan(page, spanId);
+  await score.getByRole('combobox', { name: 'Score keyframe property' }).selectOption('color');
+  await expect(rectangle).toHaveCSS('background-color', 'rgb(175, 37, 68)');
+  await score.getByRole('button', { name: 'Add keyframe at frame 10', exact: true }).click();
+  await expect(color).toHaveValue('#af2544');
+  await addKey.click();
+  await expect(rectangle).toHaveCSS('background-color', 'rgb(175, 37, 68)');
+
+  await seek(page, 20);
+  await score.getByRole('button', { name: 'Add keyframe at frame 20', exact: true }).click();
+  await color.fill('#4f4564');
+  await addKey.click();
+  await expect(rectangle).toHaveCSS('background-color', 'rgb(79, 69, 100)');
+
+  await seek(page, 15);
+  await expect(rectangle).toHaveCSS('background-color', 'rgb(127, 53, 84)');
+  await score.getByRole('button', { name: 'Add keyframe at frame 15', exact: true }).click();
+  await expect(color).toHaveValue('#7f3554');
+  await addKey.click();
+  const saved = authored(await exportStudio(page));
+  expect(saved.sprites.find(({ id }) => id === spriteId)?.color).toBe('#af2544');
+  const keys = saved.tracks?.find(({ property }) => property === 'color')?.keyframes;
+  expect(keys?.slice().sort((left, right) => left.frame - right.frame)).toMatchObject([
+    { frame: 5, value: '#af2544' },
+    { frame: 10, value: '#7f3554' },
+    { frame: 15, value: '#4f4564' },
+  ]);
 });
 
 test('adds a Stage key and records a position without moving the authored sprite', async ({

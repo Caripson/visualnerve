@@ -122,7 +122,7 @@ If the worker does not confirm an Explore change or a Chart or sprite activation
 
 **Pause** and **Reset** take effect while Player is waiting for an earlier interaction to be confirmed. They discard interactions that were still waiting to be sent. A late acknowledgment no longer resumes a paused presentation. Work the worker already accepted may still be reflected in the paused run. **Reset** waits for the rebuilt state and clears the previous run's inputs.
 
-An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
+An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting. With a markerless first step and experiment controls, this restores the package's opening Score position and scenario, including after a later step used another marker or scenario. If the markerless first step has no experiment controls, Reset returns to its static view.
 
 When **Previous step** or **Next step** reaches the first or last step by keyboard, focus moves to the **Explain step** selector.
 

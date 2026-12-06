@@ -14,7 +14,9 @@ import {
   getStudioProject,
   type CastContent,
   type StudioEnvelope,
+  type StudioExplainStep,
 } from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
 import {
@@ -84,7 +86,13 @@ async function downloadPackage(
     controls = [],
     explainSteps = [],
     scenarioId,
-  }: { controls?: string[]; explainSteps?: string[]; scenarioId?: string } = {},
+    startMarkerId,
+  }: {
+    controls?: string[];
+    explainSteps?: string[];
+    scenarioId?: string;
+    startMarkerId?: string;
+  } = {},
 ) {
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
@@ -99,6 +107,10 @@ async function downloadPackage(
     await dialog
       .getByRole('combobox', { name: 'Start scenario', exact: true })
       .selectOption(scenarioId);
+  if (startMarkerId)
+    await dialog
+      .getByRole('combobox', { name: 'Score start', exact: true })
+      .selectOption(`marker:${startMarkerId}`);
   await dialog.getByRole('button', { name: 'Review package', exact: true }).click();
   const review = dialog.getByRole('region', { name: 'Package content', exact: true });
   await expect(review).toBeVisible();
@@ -3218,6 +3230,138 @@ test('keeps Explain reset physics scenarios separate from the audience preferenc
     await expect(scenario).toHaveValue(publishedPreference.id);
     await expect(lightBall).toBeVisible();
     await expect(heavyBall).toHaveCount(0);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('restarts markerless Explain from the package opening after a later reset in offline Player', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const graph = createStudioExploreExample('redundancy');
+  graph.diagram.name = 'Published Explain opening';
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const openingScene = { id: crypto.randomUUID(), name: 'Opening timeline', frameCount: 48 };
+  const laterScene = { id: crypto.randomUUID(), name: 'Later timeline', frameCount: 48 };
+  const openingMarker = {
+    id: crypto.randomUUID(),
+    name: 'Package opening mark',
+    sceneId: openingScene.id,
+    frame: 4,
+  };
+  const laterMarker = {
+    id: crypto.randomUUID(),
+    name: 'Late example mark',
+    sceneId: laterScene.id,
+    frame: 30,
+  };
+  const introductory = {
+    id: 'authored-intro',
+    name: 'Package introductory scenario',
+    overrides: {},
+  };
+  const advanced = { id: 'authored-later', name: 'Later example scenario', overrides: {} };
+  graph.simulation!.scenarios = [introductory, advanced];
+  const first: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Try the opening',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    exploreControlIds: [load.id],
+  };
+  const second: StudioExplainStep = {
+    ...first,
+    id: crypto.randomUUID(),
+    title: 'Reset into the later example',
+    score: { markerId: laterMarker.id, mode: 'reset', scenarioId: advanced.id },
+  };
+  project.scenes.push(openingScene, laterScene);
+  project.markers = [openingMarker, laterMarker];
+  project.explainSteps = [first, second];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-opening.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const archive = await downloadPackage(page, {
+    controls: [load.label],
+    explainSteps: [first.title, second.title],
+    scenarioId: introductory.id,
+    startMarkerId: openingMarker.id,
+  });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const scenario = player.getByLabel('Active scenario', { exact: true });
+    const scene = player.getByLabel('Live scene', { exact: true });
+    const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const offeredLoad = player.getByRole('article', { name: load.label, exact: true });
+    const loadValue = offeredLoad.getByRole('spinbutton', {
+      name: 'Offered load value',
+      exact: true,
+    });
+
+    await playerButton(player, 'Explain').press('Enter');
+    await expect(step.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(introductory.name);
+    await expect(scene).toHaveText(openingScene.name);
+    await expect(player.getByText('Live frame 4', { exact: true })).toBeVisible();
+
+    await playerButton(player, 'Next step').press('Enter');
+    await expect(step.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(advanced.name);
+    await expect(scene).toHaveText(laterScene.name);
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await offeredLoad
+      .getByRole('slider', { name: 'Offered load slider', exact: true })
+      .press('End');
+    await playerButton(offeredLoad, 'Apply Offered load').click();
+    await expect(offeredLoad.getByText('7200 items/hour', { exact: true })).toBeVisible();
+
+    await playerButton(player, 'Previous step').press('Enter');
+    await expect(step.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(advanced.name);
+    await expect(scene).toHaveText(laterScene.name);
+    await expect(loadValue).toHaveValue('7200');
+
+    await playerButton(player, 'Reset').press('Enter');
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(introductory.name);
+    await expect(scene).toHaveText(openingScene.name);
+    await expect(player.getByText('Live frame 4', { exact: true })).toBeVisible();
+    await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+    await expect(loadValue).toHaveValue('3600');
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

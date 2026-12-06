@@ -126,7 +126,7 @@ import {
   type StageSpriteArrangementTarget,
 } from './stage-sprite-arrangement';
 import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
-import { StudioBehaviorEditor } from './StudioBehaviorEditor';
+import { StudioBehaviorEditor, type StudioBehaviorDraft } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioBehaviorFaultNotice } from './StudioBehaviorFaultNotice';
@@ -639,6 +639,8 @@ function StudioWorkspaceView({
   const [reserveNode, setReserveNode] = useState('');
   const [codeFrame, setCodeFrame] = useState('0');
   const [codeSceneId, setCodeSceneId] = useState<string>();
+  const documentSession = useEditor((state) => state.documentSession);
+  const frameDrafts = useMemo(() => new Map<string, StudioBehaviorDraft>(), [documentSession]);
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const currentLayout = useRef(layout);
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
@@ -1000,6 +1002,7 @@ function StudioWorkspaceView({
     Number(codeFrame) < codeScene.frameCount
       ? { sceneId: codeScene.id, frame: Number(codeFrame) }
       : undefined;
+  const frameTargetKey = frameTarget ? `${frameTarget.sceneId}:${frameTarget.frame}` : undefined;
   const openingSceneId = stageAudience ? capture?.scenes[0]?.id : undefined;
   const renderedStagePosition = useMemo(
     () => livePosition ?? (openingSceneId ? { sceneId: openingSceneId, frame: 0 } : undefined),
@@ -1585,6 +1588,15 @@ function StudioWorkspaceView({
     if (saved) revealPanel('score');
   }
 
+  function scheduleUntimedSprite(spriteId: string) {
+    const saved = editAtStagePlayhead('Add sprite to Score', (current) => {
+      if (getStudioProject(current)?.spans.some((span) => span.spriteId === spriteId))
+        throw new Error('This sprite already has a placement in Score.');
+      return { graph: current, spriteId };
+    });
+    if (saved) revealPanel('score');
+  }
+
   function placeScoreMember(current: Graph, castId: string) {
     const frame = getStudioProject(current)?.stageFrame;
     const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
@@ -1891,15 +1903,8 @@ function StudioWorkspaceView({
     const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(corner.y - origin.y));
     const position = { xPx: Math.round(origin.x), yPx: Math.round(origin.y), widthPx, heightPx };
     if (shape === 'text' || shape === 'button') {
-      const marker = project?.markers?.[0];
       const content: StudioEditableCastContent =
-        shape === 'text'
-          ? { kind: 'text', text: '' }
-          : {
-              kind: 'button',
-              text: 'Continue',
-              ...(marker ? { action: { kind: 'goto', markerId: marker.id } } : {}),
-            };
+        shape === 'text' ? { kind: 'text', text: '' } : { kind: 'button', text: 'Continue' };
       chooseStageTool();
       setStageMemberDraft({
         member: {
@@ -3410,19 +3415,21 @@ function StudioWorkspaceView({
               : undefined
           }
           onAddToScore={
-            scoreVisible && firstChannel
-              ? () =>
-                  editAndReport('Add sprite to Score', (current) => ({
-                    ...addStudioSpan(
-                      current,
-                      selected.id,
-                      firstChannel.id,
-                      undefined,
-                      stillDurationFrames,
-                    ),
-                    spriteId: selected.id,
-                  }))
-              : undefined
+            canAuthorStage && selectedSpans.length === 0
+              ? () => scheduleUntimedSprite(selected.id)
+              : scoreVisible && firstChannel
+                ? () =>
+                    editAndReport('Add sprite to Score', (current) => ({
+                      ...addStudioSpan(
+                        current,
+                        selected.id,
+                        firstChannel.id,
+                        undefined,
+                        stillDurationFrames,
+                      ),
+                      spriteId: selected.id,
+                    }))
+                : undefined
           }
         />
         {renderPhysicsInspector({
@@ -4368,12 +4375,13 @@ function StudioWorkspaceView({
             </button>
           )}
         </div>
-        {frameTarget && (
+        {frameTarget && frameTargetKey && (
           <StudioBehaviorEditor
-            key={`${frameTarget.sceneId}:${frameTarget.frame}`}
+            key={`${documentSession}:${frameTargetKey}`}
             graph={graph}
             scope="frame"
             targetLabel={`${codeScene.name} · Frame ${frameTarget.frame}`}
+            retainedDraft={{ drafts: frameDrafts, key: frameTargetKey }}
             selectionRequest={
               behaviorRequest?.kind === 'frame' &&
               behaviorRequest.sceneId === frameTarget.sceneId &&

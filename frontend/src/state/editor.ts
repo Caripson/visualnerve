@@ -75,6 +75,7 @@ interface Editor {
   history: Delta[];
   future: Delta[];
   editRevision: number;
+  documentSession: number;
   status: SaveStatus;
   message: string;
   commandError: string;
@@ -156,6 +157,7 @@ export const useEditor = create<Editor>((set, get) => ({
   history: [],
   future: [],
   editRevision: 0,
+  documentSession: 0,
   status: 'saved',
   message: '',
   commandError: '',
@@ -190,6 +192,7 @@ export const useEditor = create<Editor>((set, get) => ({
     resetBehaviorTrust(graph?.diagram.id);
     set({
       graph,
+      documentSession: get().documentSession + 1,
       selectedNodes: [],
       selectedEdges: [],
       history: [],

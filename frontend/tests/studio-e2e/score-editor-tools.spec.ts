@@ -94,6 +94,48 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('places an existing untimed Stage sprite at the playhead with Score closed', async ({
+  page,
+}) => {
+  const { envelope, channelId, freeId } = scoreFixture();
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('PageUp');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '10');
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await stageArtwork(page, freeId)
+    .getByRole('button', { name: 'Select sprite Untimed legend' })
+    .click();
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.click();
+  await page.getByRole('button', { name: 'Close Score', exact: true }).click();
+  await expect(score).toBeHidden();
+
+  await inspector.getByRole('button', { name: 'Add to Score', exact: true }).click();
+  await expect(score).toBeVisible();
+  await expect(playhead).toHaveAttribute('aria-valuenow', '10');
+  const initial = authored(envelope);
+  const timed = authored(await exportStudio(page));
+  expect(timed.cast).toEqual(initial.cast);
+  expect(timed.sprites).toEqual(initial.sprites);
+  expect(timed.spans.slice(0, -1)).toEqual(initial.spans);
+  const placement = timed.spans.at(-1)!;
+  expect(placement).toMatchObject({
+    spriteId: freeId,
+    channelId,
+    firstFrame: 10,
+    endFrame: nextOccupiedFrame,
+  });
+  await expect(
+    score.locator(`[data-span-id="${placement.id}"]`).getByRole('button'),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await expect(stageArtwork(page, freeId)).toBeVisible();
+});
+
 test('saves a workspace default for new still sprite spans and restores automatic lengths', async ({
   page,
 }) => {

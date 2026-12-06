@@ -46,6 +46,7 @@ export interface StudioBehaviorEditorProps {
   selectionRequest?: { definitionId?: string; bindingId?: string; editSource?: boolean };
   focusRequest?: object;
   sourceOnly?: { definition?: BehaviorDefinition; close: () => void };
+  retainedDraft?: { drafts: Map<string, StudioBehaviorDraft>; key: string };
   onSaveDefinition: (
     definition: BehaviorDefinition,
     scope: BehaviorStudioScope,
@@ -191,7 +192,7 @@ function ActivationOpacityForm({
   );
 }
 
-type Draft = {
+export type StudioBehaviorDraft = {
   id: string;
   name: string;
   source: string;
@@ -202,7 +203,10 @@ function studioBehaviorStarterSource(scope: BehaviorStudioScope) {
   return `on ${scope === 'sprite' ? 'spriteEntered' : 'frameEntered'}\nend`;
 }
 
-function sourceDraft(scope: BehaviorStudioScope, definition?: BehaviorDefinition): Draft {
+function sourceDraft(
+  scope: BehaviorStudioScope,
+  definition?: BehaviorDefinition,
+): StudioBehaviorDraft {
   return definition
     ? { ...definition, source: definition.draftSource ?? definition.source, original: definition }
     : { id: crypto.randomUUID(), name: '', source: studioBehaviorStarterSource(scope) };
@@ -268,6 +272,7 @@ export function StudioBehaviorEditor({
   selectionRequest,
   focusRequest,
   sourceOnly,
+  retainedDraft,
   onSaveDefinition,
   onSaveAndAttach,
   onSetBinding,
@@ -323,8 +328,11 @@ export function StudioBehaviorEditor({
       bindings.some(({ definitionId }) => definitionId === definition.id),
   );
   const [selectedId, setSelectedId] = useState('');
-  const [draft, setDraft] = useState<Draft | undefined>(() =>
-    sourceOnly ? sourceDraft(scope, sourceOnly.definition) : undefined,
+  const { drafts, key: draftKey } = retainedDraft ?? {};
+  const [draft, setDraft] = useState<StudioBehaviorDraft | undefined>(() =>
+    sourceOnly
+      ? sourceDraft(scope, sourceOnly.definition)
+      : retainedDraft?.drafts.get(retainedDraft.key),
   );
   const [review, setReview] = useState<BehaviorDefinition>();
   const [pending, setPending] = useState(false);
@@ -368,16 +376,35 @@ export function StudioBehaviorEditor({
   const openDraft = useCallback(
     (definition?: BehaviorDefinition, keepMatching = false) => {
       setSelectedId(definition?.id ?? '');
-      setDraft((current) =>
-        keepMatching && current && current.original?.id === definition?.id
-          ? current
-          : sourceDraft(scope, definition),
-      );
+      const saved = draftKey === undefined ? undefined : drafts?.get(draftKey);
+      setDraft((current) => {
+        if (keepMatching && current && current.original?.id === definition?.id) return current;
+        if (saved && saved.original?.id === definition?.id) return saved;
+        return sourceDraft(scope, definition);
+      });
       setReview(undefined);
       setError('');
     },
-    [scope],
+    [draftKey, drafts, scope],
   );
+
+  function changeDraft(next: StudioBehaviorDraft) {
+    setDraft(next);
+    if (!drafts || draftKey === undefined) return;
+    const original = next.original;
+    const originalSource = original?.draftSource ?? original?.source;
+    if (
+      next.name !== (original?.name ?? '') ||
+      next.source !== (originalSource ?? studioBehaviorStarterSource(scope))
+    )
+      drafts.set(draftKey, next);
+    else drafts.delete(draftKey);
+  }
+
+  function discardDraft() {
+    setDraft(undefined);
+    if (drafts && draftKey !== undefined && drafts.get(draftKey) === draft) drafts.delete(draftKey);
+  }
 
   useLayoutEffect(() => {
     if (!selectionRequest || pending || selectionRequest === handledSelection.current) return;
@@ -472,7 +499,7 @@ export function StudioBehaviorEditor({
       else await onSaveDefinition(definition, scope);
       sourceOnly?.close();
       setSelectedId(definition.id);
-      setDraft(undefined);
+      discardDraft();
       setReview(undefined);
     });
   }
@@ -531,7 +558,7 @@ export function StudioBehaviorEditor({
           required
           maxLength={behaviorDocumentLimits.name}
           disabled={busy}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+          onChange={(event) => changeDraft({ ...draft, name: event.target.value })}
         />
       </label>
       <label>
@@ -544,7 +571,7 @@ export function StudioBehaviorEditor({
           spellCheck={false}
           autoCapitalize="off"
           disabled={busy}
-          onChange={(event) => setDraft({ ...draft, source: event.target.value })}
+          onChange={(event) => changeDraft({ ...draft, source: event.target.value })}
         />
       </label>
       {draftCheck && !draftCheck.ok && (
@@ -563,11 +590,7 @@ export function StudioBehaviorEditor({
         <button type="submit" disabled={busy || !draft.name.trim() || !draftCheck?.ok}>
           Save source
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={sourceOnly?.close ?? (() => setDraft(undefined))}
-        >
+        <button type="button" disabled={busy} onClick={sourceOnly?.close ?? discardDraft}>
           Cancel editing
         </button>
       </div>

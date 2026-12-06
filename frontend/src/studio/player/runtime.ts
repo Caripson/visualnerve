@@ -65,6 +65,12 @@ const ended = (state?: StudioRunState) =>
   state?.status === 'completed' || state?.status === 'failed';
 const aborted = () => new DOMException('The presentation changed.', 'AbortError');
 
+function sameScoreStart(left: StudioRunCapture['start'], right: StudioRunCapture['start']) {
+  if (!left || !right) return left === right;
+  if ('markerId' in left) return 'markerId' in right && left.markerId === right.markerId;
+  return !('markerId' in right) && left.sceneId === right.sceneId && left.frame === right.frame;
+}
+
 /** A detached run, with approval, controls and worker ownership scoped to one opened package. */
 export class StudioPlayerRuntime {
   readonly sources;
@@ -501,6 +507,15 @@ export class StudioPlayerRuntime {
     if (this.view.live?.status !== 'running') await this.setPaused(run, false, signal);
   }
 
+  private usesOpeningCapture({ capture }: Run) {
+    const { options } = this.content;
+    return (
+      capture.options.scenarioId === options.scenarioId &&
+      capture.physicsScenarioId === this.preferredPhysicsScenarioId &&
+      sameScoreStart(capture.start, options.start)
+    );
+  }
+
   readonly explainHost: StudioExplainHost = {
     enterStep: (step, signal, reason) => {
       if (!signal.aborted) this.interruptInteractions();
@@ -510,11 +525,17 @@ export class StudioPlayerRuntime {
         const action = step.score;
         if (!action) {
           const hasControls = this.controlsForStep(step.id).length > 0;
-          if (!current && !hasControls) return;
-          const run = current ?? this.start(undefined, undefined, signal);
+          const restarting = reason === 'restart';
+          if (restarting && !hasControls) {
+            if (current) this.stopRun(true);
+            return;
+          }
+          const reusable = current && (!restarting || this.usesOpeningCapture(current));
+          if (!reusable && !hasControls) return;
+          const run = reusable ? current : this.start(undefined, undefined, signal);
           try {
-            if (!current) await this.waitForInitialState(run, signal);
-            else if (reason === 'restart') await this.resetRun(run, signal);
+            if (!reusable) await this.waitForInitialState(run, signal);
+            else if (restarting) await this.resetRun(run, signal);
             signal.throwIfAborted();
             const status = this.view.live?.status;
             if (step.pauseForExperiment && status === 'running')
@@ -522,7 +543,7 @@ export class StudioPlayerRuntime {
             else if (!step.pauseForExperiment && hasControls && status === 'paused')
               await this.setPaused(run, false, signal);
           } catch (issue) {
-            if (!current && signal.aborted && this.run === run) this.stopRun();
+            if (!reusable && signal.aborted && this.run === run) this.stopRun();
             throw issue;
           }
           return;

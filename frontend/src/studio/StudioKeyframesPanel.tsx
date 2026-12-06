@@ -1,7 +1,9 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import {
+  isHexColor,
   isStudioKeyframeEasing,
+  isStudioSpriteColorEditable,
   studioKeyframeEasings,
   studioTrackProperties,
   type CastContent,
@@ -58,9 +60,8 @@ export function studioStaticKeyframeValue(
     case 'rotation':
       return sprite.transform.rotationRad;
     case 'color':
-      return content?.kind === 'shape' &&
-        content.style?.fill &&
-        /^#[\da-f]{6}$/i.test(content.style.fill)
+      if (content && isStudioSpriteColorEditable(content) && sprite.color) return sprite.color;
+      return content?.kind === 'shape' && isHexColor(content.style?.fill)
         ? content.style.fill
         : '#ffffff';
   }

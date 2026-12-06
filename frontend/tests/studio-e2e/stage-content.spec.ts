@@ -138,10 +138,22 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   ).toEqual(copies.map(({ transform }) => transform));
 });
 
-test('draws a timed Stage button before it has a marker or a Behavior', async ({ page }) => {
+test('draws a timed Stage button without automatically linking an existing marker', async ({
+  page,
+}) => {
   const projectName = 'Button before script';
   const label = 'Open details later';
   await openBlankStudio(page, projectName);
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score.getByText('Markers and cues', { exact: true }).click();
+  const marker = score.getByRole('form', { name: 'Add Score marker' });
+  await marker.getByLabel('Marker name').fill('Details');
+  await marker.getByLabel('Marker frame').fill('30');
+  await marker.getByRole('button', { name: 'Add marker' }).click();
+  await expect(
+    score.getByRole('button', { name: 'Remove marker Details', exact: true }),
+  ).toBeVisible();
 
   const stage = page.locator('.studio-dock-stage');
   const addButton = stage.getByRole('button', { name: 'Add button', exact: true });
@@ -160,7 +172,6 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
   await expect(dialog).toBeHidden();
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   await expect(cast.getByRole('button', { name: label, exact: true })).toBeVisible();
-  const score = page.getByRole('region', { name: 'Score panel', exact: true });
   await expect(
     score.getByRole('button', { name: `${label}, Channel 1, frames 0 through 119`, exact: true }),
   ).toBeVisible();
@@ -174,7 +185,7 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
     text: label,
     intrinsicSize: { widthPx, heightPx },
   });
-  expect(original.markers ?? []).toEqual([]);
+  expect(original.markers).toMatchObject([{ frame: 30, name: 'Details' }]);
   expect(original.spans).toMatchObject([{ spriteId: sprite.id, firstFrame: 0, endFrame: 120 }]);
 
   const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
@@ -187,11 +198,6 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
   await expect(score.getByText('Ready', { exact: true })).toBeVisible();
   await stagePreview.click();
 
-  await score.getByText('Markers and cues', { exact: true }).click();
-  const marker = score.getByRole('form', { name: 'Add Score marker' });
-  await marker.getByLabel('Marker name').fill('Details');
-  await marker.getByLabel('Marker frame').fill('30');
-  await marker.getByRole('button', { name: 'Add marker' }).click();
   await cast.getByRole('button', { name: label, exact: true }).click();
   await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });

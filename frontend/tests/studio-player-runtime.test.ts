@@ -452,6 +452,49 @@ it('plays and resets markerless Explain experiments on the same captured worker'
   runtime.clear();
 });
 
+it('restarts a static Explain opening without retaining the later Score run', async () => {
+  const { graph } = JSON.parse(queueFile) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const opening: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Read the opening',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: false,
+    exploreControlIds: [],
+  };
+  const later: StudioExplainStep = {
+    ...opening,
+    id: crypto.randomUUID(),
+    title: 'Show the running model',
+    pauseForExperiment: true,
+    score: { markerId: project.markers![1].id, mode: 'reset' },
+  };
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, explainSteps: [opening, later] }),
+    { sceneIds: [], explainStepIds: [opening.id, later.id], controlIds: [] },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, dispose } = workers();
+  const runtime = new StudioPlayerRuntime(content, open);
+  const { enterStep } = runtime.explainHost;
+  const signal = new AbortController().signal;
+
+  await enterStep(opening, signal, 'initial');
+  expect(open).not.toHaveBeenCalled();
+  await enterStep(later, signal, 'next');
+  expect(runtime.getState().live?.score.started).toBe(true);
+  await enterStep(opening, signal, 'back');
+  expect(runtime.getState().live?.score.started).toBe(true);
+  expect(dispose).not.toHaveBeenCalled();
+
+  await enterStep(opening, signal, 'restart');
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(runtime.getState().live).toBeUndefined();
+  expect(open).toHaveBeenCalledOnce();
+});
+
 it('enforces Explain step scopes within the package and aborts a stale edit before dispatch', async () => {
   const graph = createStudioExploreExample('redundancy');
   const project = getStudioProject(graph)!;
