@@ -540,6 +540,8 @@ On Studio run start and Player preparation, known physics and Explore arguments 
 
 Send `start: {sceneId, frame}` to start a fresh paused Studio run at the saved Score frame. Use `scenarioId` and `physicsScenarioId` for its independent starting conditions. When `capabilities.replacePreview` is available, pass `replacePreview: {runId, snapshotId}` from the current published preview to replace it in place. The original run remains available while the new worker is prepared. The same operation ID works for an identical retry through REST or MCP while its receipt is retained. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
 
+An ordinary start returns 409 before the worker starts when a save changes the capture, including a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. [Studio capture and retries](STUDIO_DEV_MCP.md#start-a-studio-run)
+
 Send `play` to the run's `/controls` endpoint for confirmed playback. If a Score preview is active, Play returns 409 and preserves the preview. Send `leave-preview` to return to the same live run, then Play. A retry with the same retained `operationId` returns the original response. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 
 Send `pause` to receive the published paused or terminal run and its exact `snapshotId`. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Inspect the active run after a 504 or recover the original operation receipt before issuing a fresh command. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)

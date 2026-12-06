@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openWorkspace } from './fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+const queueFixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 
 async function openStudio(page: Page) {
   const password = await openWorkspace(page);
@@ -392,6 +393,72 @@ test('keeps keyboard focus on the chosen surface when the narrow switcher disapp
   }
 });
 
+test('keeps paused Score and keyboard focus through chart views and compact surface switches', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queueFixture);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Normalday and Rush', level: 1 }),
+  ).toBeVisible();
+  const dock = page.locator('.studio-dock');
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const status = score.locator('.studio-score-position').getByRole('status');
+  const clock = score.getByText(/^Simulation /);
+  const position = score.getByText(/^Live frame /);
+  const reset = score.getByRole('button', { name: 'Reset', exact: true });
+  const sprite = dock.locator('.studio-dock-stage [data-sprite-id]').first();
+  const spriteId = (await sprite.getAttribute('data-sprite-id'))!;
+  const selection = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  await sprite.locator('.studio-stage-sprite-control').press('Enter');
+  await expect(selection).toHaveValue(spriteId);
+
+  await score.getByRole('button', { name: 'Play', exact: true }).press('Enter');
+  await expect(clock).not.toHaveText('Simulation 0.000 s');
+  await score.getByRole('button', { name: 'Pause', exact: true }).press('Enter');
+  await expect(status).toHaveText('Paused');
+  const pausedTime = (await clock.textContent())!;
+  const pausedPosition = (await position.textContent())!;
+  const expectPaused = async () => {
+    await expect(status).toHaveText('Paused');
+    await expect(clock).toHaveText(pausedTime);
+    await expect(position).toHaveText(pausedPosition);
+  };
+
+  const spatialView = page.getByRole('button', { name: '3D view', exact: true });
+  const overview = page.getByRole('button', { name: '2D view', exact: true });
+  await spatialView.press('Enter');
+  await expect(spatialView).toHaveAttribute('aria-pressed', 'true');
+  await expect(score).toBeHidden();
+  await overview.press('Enter');
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  await expectPaused();
+  await expect(selection).toHaveValue(spriteId);
+
+  const switcher = dock.getByRole('navigation', { name: 'Studio panels', exact: true });
+  for (const surface of ['Stage', 'Charts']) {
+    await reset.focus();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dock).toHaveAttribute('data-studio-compact', 'true');
+    await expect(reset).toBeFocused();
+    await expectPaused();
+    const choose = switcher.getByRole('button', { name: surface, exact: true });
+    await choose.press('Enter');
+    await expect(choose).toHaveAttribute('aria-pressed', 'true');
+    await expect(choose).toBeFocused({ timeout: 2500 });
+    await expect(score).toBeHidden();
+    await expect(dock.locator(`.studio-dock-${surface.toLowerCase()}`)).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(choose).toBeHidden();
+    await expect(
+      dock.getByRole('button', { name: `Maximize ${surface} panel`, exact: true }),
+    ).toBeFocused();
+    await expectPaused();
+    await expect(selection).toHaveValue(spriteId);
+  }
+});
+
 test('opens Code and Stage independently while Score remains available', async ({ page }) => {
   await openStudio(page);
   const score = panel(page, 'Score');
@@ -534,8 +601,7 @@ test.describe('Score transport with touch', () => {
     page,
   }) => {
     await openWorkspace(page);
-    const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
-    await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(queueFixture);
     await expect(
       page.getByRole('heading', { name: 'Studio · Normalday and Rush', level: 1 }),
     ).toBeVisible();

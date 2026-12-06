@@ -211,8 +211,14 @@ test('draws Stage shapes on visible Score channels and releases an occupied solo
   await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
 
   await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+  const hideThirdChannel = score.getByRole('button', {
+    name: 'Hide channel Channel 3',
+    exact: true,
+  });
   const solo = score.getByRole('button', { name: 'Solo channel Channel 3', exact: true });
-  await solo.click();
+  await hideThirdChannel.click({ modifiers: ['Alt'] });
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
+  await expect(hideThirdChannel).toHaveAttribute('aria-pressed', 'false');
   await expect(artwork(rectangle.id)).toBeHidden();
   await draw('circle');
   const second = authored(await exportStudio(page));
@@ -232,6 +238,12 @@ test('draws Stage shapes on visible Score channels and releases an occupied solo
   await expect(solo).toHaveAttribute('aria-pressed', 'true');
   await expect(artwork(circle.id)).toBeVisible();
   await expect(artwork(circle.id)).toHaveAttribute('data-selected', 'true');
+  await hideThirdChannel.click({ modifiers: ['Alt'] });
+  await expect(solo).toHaveAttribute('aria-pressed', 'false');
+  await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
+  await expect(artwork(rectangle.id)).toBeVisible();
+  await hideThirdChannel.click({ modifiers: ['Alt'] });
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
 
   await draw('rectangle');
   const third = authored(await exportStudio(page));

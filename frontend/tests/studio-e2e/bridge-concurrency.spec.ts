@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { blankGraph, type Graph } from '../../src/model/types';
+import { blankGraph, newNode, type Graph } from '../../src/model/types';
 import type {
   StudioReplayVerification,
   StudioRunState,
+  StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../../src/simulation/protocol';
 import { createEmptySimulationModel } from '../../src/simulation/starter';
@@ -54,9 +55,16 @@ function client(request: APIRequestContext, transport: 'rest' | 'mcp') {
 }
 
 async function connectBridge(page: Page, request: APIRequestContext, bridge: URL) {
+  const secure = bridge.protocol === 'https:';
+  if (secure && page.context().browser()?.browserType().name() === 'chromium')
+    await page.context().grantPermissions(['local-network-access'], {
+      origin: new URL(page.url()).origin,
+    });
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   await page.getByText('Local connection details', { exact: true }).click();
-  await page.getByLabel('Local bridge address', { exact: true }).fill(`ws://${bridge.host}/bridge`);
+  await page
+    .getByLabel('Local bridge address', { exact: true })
+    .fill(`${secure ? 'wss:' : 'ws:'}//${bridge.host}/bridge`);
   await page.getByRole('button', { name: 'Save connection', exact: true }).click();
   await expect(
     page.getByText(/Connection saved with MCP Off|Local connection updated/),
@@ -465,10 +473,11 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -476,6 +485,9 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
     const mcp = client(request, 'mcp');
     await connectBridge(page, request, bridge);
     const blank = blankGraph('Concurrent Studio starts');
+    const linked = newNode(blank.diagram.id, { title: 'Captured Chart label', nodeType: 'note' });
+    const unlinked = newNode(blank.diagram.id, { title: 'Chart-only note', nodeType: 'note' });
+    blank.nodes = [linked, unlinked];
     const simulation = createEmptySimulationModel();
     const imported = await rest<Graph>('/import', 'POST', {
       format: 'json',
@@ -488,17 +500,39 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
     const commands = `${studio}/commands`;
     const runs = `${studio}/runs`;
     const scene = { id: randomUUID(), name: 'Captured scene', frameCount: 90 };
+    const castId = randomUUID();
+    const spriteId = randomUUID();
     const created = await rest<{ baseVersion: number }>(commands, 'POST', {
       baseVersion: version,
-      actions: [{ type: 'scene.upsert', scene }],
+      actions: [
+        { type: 'scene.upsert', scene },
+        {
+          type: 'cast.upsert',
+          member: { id: castId, name: 'Linked label', content: { kind: 'chartNode' } },
+        },
+        {
+          type: 'sprite.place',
+          spriteId,
+          castId,
+          nodeId: linked.id,
+          position: { xPx: 20, yPx: 20, widthPx: 160, heightPx: 50 },
+        },
+      ],
     });
-    expect(created.status).toBe(200);
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
     const { baseVersion } = created.body;
     const readStudio = () => mcp<{ baseVersion: number; activeRunId?: string }>(studio);
-    let workersStarted = 0;
-    page.on('worker', (worker) => {
-      if (new URL(worker.url()).pathname === '/src/simulation/worker.ts') workersStarted++;
+    const workerStarts = await page.evaluateHandle(() => {
+      const postMessage = Worker.prototype.postMessage;
+      let dispatched = 0;
+      Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+        Reflect.apply(postMessage, this, args);
+        const command = args[0] as Partial<StudioWorkerCommand> | undefined;
+        if (command?.kind === 'studio-start') dispatched++;
+      };
+      return () => dispatched;
     });
+    const workersStarted = () => workerStarts.evaluate((count) => count());
 
     await test.step('admit REST and contend from MCP during ownership acquisition', async () => {
       const [restOperation, mcpOperation] = await Promise.all([reserve(rest), reserve(mcp)]);
@@ -515,7 +549,7 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         const held = await readStudio();
         expect(held).toMatchObject({ status: 200, body: { baseVersion } });
         expect(held.body.activeRunId).toBeUndefined();
-        expect(workersStarted).toBe(0);
+        expect(await workersStarted()).toBe(0);
       } finally {
         await gate.release();
       }
@@ -532,20 +566,23 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
           status: 200,
           body: { state: { tick: 0 } },
         });
-      expect(workersStarted).toBe(1);
+      expect(await workersStarted()).toBe(1);
       expect(await gate.held()).toBe(1);
       expect((await mcp(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
       await expect.poll(gate.held).toBe(0);
       expect((await readStudio()).body.activeRunId).toBeUndefined();
     });
 
-    await test.step('a saved viewport change keeps the captured runtime valid', async () => {
+    await test.step('saved changes outside Stage and the model keep the runtime capture valid', async () => {
       const current = await rest<Graph>(diagram);
       expect(current.status).toBe(200);
       const version = current.body.diagram.version;
       const viewport = { x: 40, y: 70, zoom: 0.75 };
       const graph = {
         ...current.body,
+        nodes: current.body.nodes.map((node) =>
+          node.id === unlinked.id ? { ...node, title: 'Updated Chart-only note' } : node,
+        ),
         diagram: {
           ...current.body.diagram,
           settings: { ...current.body.diagram.settings, viewport },
@@ -573,7 +610,7 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         status: 201,
         body: { baseVersion: version, seed: 77, status: 'paused' },
       });
-      await expect.poll(() => workersStarted).toBe(2);
+      await expect.poll(workersStarted).toBe(2);
       expect(await readStudio()).toMatchObject({
         status: 200,
         body: { baseVersion: version + 1, activeRunId: started.body.id },
@@ -587,7 +624,7 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         body: { error: 'The saved Studio revision changed. Read the current project again.' },
       });
       expect((await readStudio()).body.activeRunId).toBeUndefined();
-      expect(workersStarted).toBe(2);
+      expect(await workersStarted()).toBe(2);
     });
 
     await test.step('commit a new native model revision while MCP is starting', async () => {
@@ -616,7 +653,7 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         status: 409,
         body: { error: 'The saved Studio project changed. Resume from its current revision.' },
       });
-      expect(workersStarted).toBe(2);
+      expect(await workersStarted()).toBe(2);
       await expect.poll(gate.held).toBe(0);
       const after = await readStudio();
       expect(after).toMatchObject({ status: 200, body: { baseVersion: nextVersion } });
@@ -637,11 +674,53 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
           status: 200,
           body: { state: { tick: 0 } },
         });
-      expect(workersStarted).toBe(3);
+      expect(await workersStarted()).toBe(3);
       expect((await readStudio()).body.activeRunId).toBe(recovered.body.id);
       expect((await rest(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
       await expect.poll(gate.held).toBe(0);
       expect((await readStudio()).body.activeRunId).toBeUndefined();
+    });
+
+    await test.step('a linked Chart label edit prevents the old capture from publishing', async () => {
+      const current = (await rest<Graph>(diagram)).body;
+      const before = current.diagram.version;
+      const startedWorkers = await workersStarted();
+      const operation = await reserve(rest);
+      const input = { baseVersion: before, seed: 70 };
+      const gate = await holdStudioStart(page, id);
+      const pending = rest(runs, 'POST', input, operation);
+      const label = 'Saved Stage label during startup';
+      try {
+        await gate.wait();
+        const node = current.nodes.find(({ id }) => id === linked.id)!;
+        const edit = await mcp(`/nodes/${linked.id}`, 'PATCH', {
+          version: node.version,
+          title: label,
+        });
+        expect(edit).toMatchObject({ status: 200, body: { id: linked.id, title: label } });
+        expect((await readStudio()).body.activeRunId).toBeUndefined();
+      } finally {
+        await gate.release();
+      }
+      const conflict = await pending;
+      expect(conflict).toMatchObject({
+        status: 409,
+        body: { error: 'The saved Studio project changed. Resume from its current revision.' },
+      });
+      expect(await mcp(runs, 'POST', input, operation)).toEqual(conflict);
+      expect((await readStudio()).body.activeRunId).toBeUndefined();
+      expect(await workersStarted()).toBe(startedWorkers);
+      await expect.poll(gate.held).toBe(0);
+
+      const after = await mcp<Graph>(diagram);
+      expect(after.body.diagram.version).toBe(before + 1);
+      expect(after.body.nodes.find(({ id }) => id === linked.id)?.title).toBe(label);
+      const recovered = await mcp<ActiveRun>(runs, 'POST', { ...input, baseVersion: before + 1 });
+      expect(recovered).toMatchObject({ status: 201, body: { baseVersion: before + 1, seed: 70 } });
+      const run = `${runs}/${recovered.body.id}`;
+      await expect.poll(() => rest<ActiveRun>(run)).toMatchObject({ body: { state: { tick: 0 } } });
+      expect(await workersStarted()).toBe(startedWorkers + 1);
+      expect((await rest(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
     });
   } finally {
     await request.dispose();

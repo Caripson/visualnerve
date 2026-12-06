@@ -685,7 +685,7 @@ export class SimulationService {
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
           JSON.stringify(capture.model) ||
-        (request && !sameStageChart(stageChart, captureStudioStageChart(current, capture.project)))
+        !sameStageChart(stageChart, captureStudioStageChart(current, capture.project))
       )
         throw new StorageError(
           409,

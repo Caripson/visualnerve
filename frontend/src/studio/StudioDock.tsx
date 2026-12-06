@@ -1195,7 +1195,10 @@ export function StudioDock({
       if (surface) setCompactSurface(surface);
       setCompactPanel(undefined);
     } else setMaximized(undefined);
-    if (previous) focusWindow(previous);
+    // The narrow surface switcher stays visible after closing the overlay.
+    const keepSwitcherFocus =
+      narrow && surface && surfaceSwitchers.current[surface] === document.activeElement;
+    if (previous && !keepSwitcherFocus) focusWindow(previous);
   };
 
   const focusWindow = (id: StudioPanelId) => {

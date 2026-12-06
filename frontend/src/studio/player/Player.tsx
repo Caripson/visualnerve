@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { BehaviorSourceCode } from '../../behaviors/BehaviorSource';
 import type { BehaviorSource } from '../../behaviors/source-tools';
 import { PresentationPlayer } from '../../presentation/runtime';
@@ -92,6 +92,7 @@ function PlayerSession({
   const [panel, setPanel] = useState<'free' | 'explain'>(canPlayFree ? 'free' : 'explain');
   const sourceListSummary = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
+  const explainStepPicker = useRef<HTMLSelectElement>(null);
   const focusPlayAfterStop = useRef(false);
   const presentation = useMemo(
     () =>
@@ -256,6 +257,21 @@ function PlayerSession({
     if (!explain) return runtime.play(selection);
     if (!player.open) return presentation.open('explain');
     return presentation.play();
+  }
+
+  function skipExplainStep(
+    { currentTarget, detail }: MouseEvent<HTMLButtonElement>,
+    offset: -1 | 1,
+  ) {
+    const destination = player.index + offset;
+    // Keep keyboard focus in the step controls when the invoking button will become disabled.
+    if (
+      detail === 0 &&
+      currentTarget === currentTarget.ownerDocument.activeElement &&
+      (destination === 0 || destination === player.total - 1)
+    )
+      explainStepPicker.current?.focus();
+    void act(() => presentation.skip(offset));
   }
 
   async function reset() {
@@ -440,13 +456,14 @@ function PlayerSession({
               <button
                 type="button"
                 disabled={!!behaviorFault || replaying || player.index <= 0}
-                onClick={() => void act(() => presentation.skip(-1))}
+                onClick={(event) => skipExplainStep(event, -1)}
               >
                 Previous step
               </button>
               <label>
                 Explain step
                 <select
+                  ref={explainStepPicker}
                   value={player.explainStepId ?? ''}
                   disabled={trustNeeded || !player.open || !!behaviorFault || replaying}
                   onChange={(event) =>
@@ -463,7 +480,7 @@ function PlayerSession({
               <button
                 type="button"
                 disabled={!!behaviorFault || replaying || player.index + 1 >= player.total}
-                onClick={() => void act(() => presentation.skip(1))}
+                onClick={(event) => skipExplainStep(event, 1)}
               >
                 Next step
               </button>

@@ -680,9 +680,16 @@ function ScoreChannelHeader({
           type="button"
           className="studio-score-channel-toggle"
           aria-label={`Hide channel ${name}`}
-          title={hidden ? 'Clear channel hide' : 'Hide channel in the Stage editor'}
+          title={
+            onToggleSolo
+              ? 'Toggle channel visibility in the Stage editor (Alt/Option-click to solo)'
+              : 'Toggle channel visibility in the Stage editor'
+          }
           aria-pressed={hidden}
-          onClick={() => onToggleHidden(id)}
+          onClick={(event) => {
+            if (event.altKey && onToggleSolo) onToggleSolo(id);
+            else onToggleHidden(id);
+          }}
         >
           {hidden ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
         </button>

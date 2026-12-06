@@ -34,6 +34,8 @@ When Studio uses fullscreen inside the page, **Escape** closes the open dialog o
 
 With no active run, choose **Scene to edit** in Score to start at frame 0 of a different scene. Click an empty spot in a Score channel to choose the channel and first frame together, or move the playhead with the ruler. Draw a rectangle or circle on Stage to save a reusable Cast member, a sprite on Stage and a span in Score in one edit. Stage outlines the new sprite at the editing playhead. Adding text or a button and dragging an image file or a visual Cast member onto Stage also place a timed sprite. Studio prefers a free solo channel or the selected visible channel, then uses a free visible channel or creates one. If the solo channel is occupied, Studio ends solo to show the placement. Still artwork continues to the next span on that channel or the end of the scene. Video also ends when its clip ends.
 
+In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
+
 Use **Add button** on Stage to draw and label a button. Leave **No Score action** selected if you want to wire it later. Reopen **Edit content** to choose a Score marker, or use the sprite's **Behaviors** to handle activation.
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
@@ -52,7 +54,7 @@ In Cast, use **Place at Score frame** for keyboard or touch placement. **Automat
 
 Use **Score → Edit → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
 
-When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
+When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use **Charts** or **Stage** to switch canvases while a compact panel is open. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work.
 
