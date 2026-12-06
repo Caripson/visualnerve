@@ -82,6 +82,7 @@ const compiledAlphaCases = new RegExp(
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
     'verifies a paused Studio replay through UI, REST and MCP',
     'preserves physics and Behavior activation over 100 Play, Pause and Reset cycles',
+    'keeps queue, Score and physics deterministic with sparse or suspended display callbacks',
     'makes a shareable explanation from the Whiteboard template',
     'discloses published property bindings and their static fallback before sharing',
     'keeps visible keyboard focus at both Explain boundaries in a reviewed offline Player',

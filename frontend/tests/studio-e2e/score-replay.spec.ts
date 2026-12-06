@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type {
@@ -5,6 +6,8 @@ import type {
   StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../../src/simulation/protocol';
+import type { StudioEnvelope } from '../../src/studio/document';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import {
   actor,
@@ -12,9 +15,106 @@ import {
   highlightedStageFixture,
   openScriptedStage,
   scriptedStageFixture,
+  title,
 } from './scripted-stage';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+
+test('keeps queue, Score and physics deterministic with sparse or suspended display callbacks', async ({
+  page,
+}) => {
+  const project: StudioEnvelope = JSON.parse(readFileSync(fixture, 'utf8'));
+  const bounce = createStudioPhysicsExample('bounce');
+  project.graph.diagram.name = title;
+  project.graph.diagram.settings.studio = bounce.diagram.settings.studio;
+  project.graph.diagram.settings.behaviors = bounce.diagram.settings.behaviors;
+  project.graph.simulation!.defaults = { seed: 42, durationSeconds: 3 };
+  const liveProject = authored(project);
+  const definition = bounce.diagram.settings.behaviors!.definitions[0];
+  const { spriteId } = liveProject.behaviorInstances![0];
+
+  await openScriptedStage(page, { envelope: project });
+  await approveScriptedStageSource(page, { definition, spriteId }, 'Ball');
+  const probe = await page.evaluateHandle(() => {
+    let state: Extract<StudioWorkerUpdate, { kind: 'studio-state' }>['state'] | undefined;
+    let rate: number | undefined;
+    let requested = 0;
+    let delivered = 0;
+    const requestFrame = window.requestAnimationFrame.bind(window);
+    const cancelFrame = window.cancelAnimationFrame.bind(window);
+    // Restrict only the document's display scheduler. The Worker stays on its real clock.
+    window.requestAnimationFrame = (callback) => {
+      requested++;
+      const report = (now: number) => {
+        delivered++;
+        callback(now);
+      };
+      if (rate === undefined) return requestFrame(report);
+      const interval = rate === 0 ? 60_000 : Math.ceil(1000 / rate);
+      return -window.setTimeout(() => report(performance.now()), interval);
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (id < 0) window.clearTimeout(-id);
+      else cancelFrame(id);
+    };
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') state = data.state;
+        });
+      }
+    };
+    return {
+      setRate: (next?: number) => {
+        rate = next;
+        requested = 0;
+        delivered = 0;
+      },
+      snapshot: () => ({ state, requested, delivered }),
+    };
+  });
+
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const button = (name: string) => score.getByRole('button', { name, exact: true });
+  const clock = score.getByText(/^Simulation \d+\.\d{3} s$/);
+  const before = await exportStudio(page);
+  const results = [];
+  for (const rate of [undefined, 15, 30, 60, 120, 0]) {
+    await probe.evaluate((value, next) => value.setRate(next), rate);
+    await button('Play').press('Enter');
+    await expect(clock).toHaveText(/^Simulation [12]\.\d{3} s$/);
+    await expect(score.getByText(/^Completed(?: · Score held)?$/)).toBeVisible();
+    const sample = await probe.evaluate((value) => value.snapshot());
+    expect(sample.requested).toBeGreaterThan(0);
+    if (rate === 0) expect(sample.delivered).toBe(0);
+    else expect(sample.delivered).toBeGreaterThan(0);
+    expect(sample.state).toMatchObject({ status: 'completed', tick: 9000, inputs: [] });
+    results.push(sample.state);
+    await probe.evaluate((value) => value.setRate());
+    await button('Verify replay').press('Enter');
+    await expect(score.getByText(/^Replay verified at 3\.000 s/)).toBeVisible();
+    await button('Reset').press('Enter');
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  }
+
+  const [reference, ...otherResults] = results;
+  expect(reference!.model.events.length).toBeGreaterThan(0);
+  expect(reference!.physics?.contacts).toEqual(
+    expect.arrayContaining([expect.objectContaining({ kind: 'begin' })]),
+  );
+  expect(reference!.score.position.frame).toBeGreaterThanOrEqual(24);
+  expect(reference!.behaviors?.trace).toEqual(
+    expect.arrayContaining([expect.objectContaining({ outcome: 'handled' })]),
+  );
+  for (const result of otherResults) expect(result).toEqual(reference);
+  await button('Stop run').press('Enter');
+  const after = await exportStudio(page);
+  expect(authored(after)).toEqual(authored(before));
+  expect(after.graph.simulation).toEqual(before.graph.simulation);
+  await probe.dispose();
+});
 
 test('cancels a delayed Score replay and ignores another stale result after Reset', async ({
   page,
