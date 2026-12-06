@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -122,11 +123,30 @@ function ordered<T>(
   });
 }
 
+function revealCastMember(member: HTMLButtonElement) {
+  // Follow the Cast item's scroll containers without scrolling the surrounding workspace.
+  for (const selector of [
+    '.studio-cast-list',
+    '.studio-cast-panel',
+    '.studio-dock-panel-content',
+    '.workspace-studio-cast',
+  ]) {
+    const port = member.closest<HTMLElement>(selector);
+    if (!port || !port.clientHeight || port.scrollHeight <= port.clientHeight) continue;
+    const top = port.getBoundingClientRect().top + port.clientTop;
+    const bottom = top + port.clientHeight;
+    const { top: start, bottom: end } = member.getBoundingClientRect();
+    if (start < top) port.scrollTop += start - top;
+    else if (end > bottom) port.scrollTop += end - bottom;
+  }
+}
+
 interface StudioCastPanelProps {
   project: StudioProjectV1 | undefined;
   graph?: Graph;
   documentSession?: number;
   selectedCastId?: string;
+  stagePlacementToReveal?: { castId?: string; spanId: string };
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
   onReplace: (id: string, file: File, media?: boolean) => void;
@@ -193,6 +213,7 @@ export function StudioCastPanel({
   graph,
   documentSession = 0,
   selectedCastId,
+  stagePlacementToReveal,
   onSelect,
   onImport,
   onReplace,
@@ -224,6 +245,9 @@ export function StudioCastPanel({
   const replaceTarget = useRef<string>(undefined);
   const renameButton = useRef<HTMLButtonElement>(null);
   const revealSelection = useRef<string>(undefined);
+  const selectedMember = useRef<HTMLButtonElement>(null);
+  const revealedStagePlacement = useRef<string>(undefined);
+  const visible = useContext(StudioDockPanelVisibility);
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [dropError, setDropError] = useState('');
@@ -335,6 +359,25 @@ export function StudioCastPanel({
   );
   const searchShowsBehaviors = !!search && showBehaviors && visibleBehaviors.length > 0;
   const selectionHidden = selected && !visibleMembers.some(({ id }) => id === selected.id);
+  useLayoutEffect(() => {
+    const request = stagePlacementToReveal;
+    if (
+      !visible ||
+      !request?.castId ||
+      request.castId !== selectedCastId ||
+      selectionHidden ||
+      revealedStagePlacement.current === request.spanId
+    )
+      return;
+    // The dock can move the Cast portal between its own panel and the sidebar in this commit.
+    const frame = requestAnimationFrame(() => {
+      const member = selectedMember.current;
+      if (!member?.getClientRects().length) return;
+      revealCastMember(member);
+      revealedStagePlacement.current = request.spanId;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedCastId, selectionHidden, stagePlacementToReveal, visible]);
 
   const closeRename = () => {
     setRename(undefined);
@@ -536,6 +579,7 @@ export function StudioCastPanel({
                   ref={
                     member.id === selectedCastId
                       ? (button) => {
+                          selectedMember.current = button;
                           if (button && revealSelection.current === member.id) {
                             revealSelection.current = undefined;
                             button.focus();

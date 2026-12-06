@@ -284,6 +284,27 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const castMemberIsVisible = (member: Locator) =>
+    member.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const list = element.closest('.studio-cast-list')!.getBoundingClientRect();
+      const panel = element.closest('.studio-cast-panel')!.getBoundingClientRect();
+      const dock = element
+        .closest('.workspace-studio-cast, .studio-dock-panel-content')!
+        .getBoundingClientRect();
+      return (
+        bounds.top >= Math.max(list.top, panel.top, dock.top) - 1 &&
+        bounds.bottom <= Math.min(list.bottom, panel.bottom, dock.bottom) + 1 &&
+        element.contains(
+          document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2),
+        )
+      );
+    });
+  const outsideCastScroll = () =>
+    page.evaluate(() => [
+      window.scrollY,
+      document.querySelector('.sidebar .diagram-list')?.scrollTop,
+    ]);
   const placementIsVisible = (placement: Locator) =>
     placement.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
@@ -306,6 +327,7 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
     });
 
   await expect(score).toBeVisible();
+  const originalScroll = await outsideCastScroll();
   await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
   const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
   const area = (await drawing.boundingBox())!;
@@ -319,27 +341,49 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
   await expect.poll(() => placementIsVisible(rectangle)).toBe(true);
   await expect(drawing).toBeFocused();
   await expect(stage.locator('.studio-stage-sprite[data-selected="true"]')).toBeVisible();
-  await expect(cast.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  const castRectangle = cast.getByRole('button', { name: 'Rectangle', exact: true });
+  await expect(castRectangle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => castMemberIsVisible(castRectangle)).toBe(true);
+  await expect(drawing).toBeFocused();
+  expect(await outsideCastScroll()).toEqual(originalScroll);
 
-  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const windowMenu = page.getByRole('button', { name: 'Window', exact: true });
+  const search = cast.getByRole('searchbox', { name: 'Search Cast by name', exact: true });
+  await search.fill('Rectangle');
   await ruler.press('End');
   const frame = Number(await ruler.getAttribute('aria-valuenow'));
-  await window.press('Enter');
+  await windowMenu.press('Enter');
   await page.getByRole('button', { name: 'Close Score', exact: true }).press('Enter');
   await expect(score).toBeHidden();
+  await windowMenu.press('Enter');
+  await page.getByRole('button', { name: 'Close Cast', exact: true }).press('Enter');
+  await expect(cast).toBeHidden();
   await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
   await stage.getByRole('group', { name: 'Draw circle on Stage', exact: true }).press('Enter');
   await expect(score).toBeHidden();
-  await window.press('Enter');
+  await expect(cast).toBeHidden();
+  await windowMenu.press('Enter');
   await page.getByRole('button', { name: 'Open Score', exact: true }).press('Enter');
   const circle = score.getByRole('button', {
     name: new RegExp(`^Circle, Circle, frames ${frame} through `),
   });
   await expect(circle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => placementIsVisible(circle)).toBe(true);
+
+  await windowMenu.press('Enter');
+  await page.getByRole('button', { name: 'Open Cast', exact: true }).press('Enter');
+  const castDock = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await castDock
+    .getByRole('combobox', { name: 'Dock Cast panel', exact: true })
+    .selectOption('floating');
+  await expect(castDock).toHaveAttribute('data-dock', 'floating');
+  await expect(search).toHaveValue('Rectangle');
+  const castCircle = cast.getByRole('button', { name: 'Circle', exact: true });
+  await expect(castCircle).toHaveCount(0);
+  await search.fill('');
+  await expect(castCircle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => castMemberIsVisible(castCircle)).toBe(true);
+  await expect(search).toBeFocused();
 
   const saved = authored(await exportStudio(page));
   expect(saved.cast).toMatchObject([

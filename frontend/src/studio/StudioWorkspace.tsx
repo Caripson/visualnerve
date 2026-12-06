@@ -691,6 +691,7 @@ function StudioWorkspaceView({
     castScriptDraft?.documentSession === documentSession ? castScriptDraft : undefined;
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [newStagePlacement, setNewStagePlacement] = useState<{
+    castId?: string;
     spanId: string;
     documentSession: number;
   }>();
@@ -1632,6 +1633,7 @@ function StudioWorkspaceView({
     const visibility = sceneId ? currentChannelViews.current.get(sceneId) : undefined;
     let placedChannelId: string | undefined;
     let placedSpanId: string | undefined;
+    let placedCastId: string | undefined;
     const saved = editAndReport(label, (current) => {
       const placed = placeSprite(current);
       if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
@@ -1641,9 +1643,11 @@ function StudioWorkspaceView({
       });
       placedChannelId = placement.channelId;
       placedSpanId = placement.spanId;
+      placedCastId = placed.castId;
       return { ...placed, ...placement, behaviorScope: 'sprite' };
     });
-    if (saved && placedSpanId) setNewStagePlacement({ spanId: placedSpanId, documentSession });
+    if (saved && placedSpanId)
+      setNewStagePlacement({ castId: placedCastId, spanId: placedSpanId, documentSession });
     if (saved && sceneId) {
       const soloChannelId = visibility?.soloChannelId;
       if (soloChannelId && placedChannelId !== soloChannelId) {
@@ -3378,6 +3382,9 @@ function StudioWorkspaceView({
       documentSession={documentSession}
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
+      stagePlacementToReveal={
+        newStagePlacement?.documentSession === documentSession ? newStagePlacement : undefined
+      }
       onSelect={setCastId}
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}

@@ -6,7 +6,7 @@ weight: 2
 
 In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
 
-Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. The shape appears in Cast and its sprite is selected on Stage. Score brings the selected span into view at the playhead while you continue drawing.
+Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. Stage selects the sprite, Cast scrolls to its original and Score brings the selected span into view at the playhead. Keep drawing on Stage or find the original under **Show selection** if a Cast filter hides it.
 
 To give existing untimed artwork a span, select its sprite on Stage and choose **Inspector → Add to Score**. Studio opens Score and selects the new span at the stopped playhead, or at the first frame if you have yet to move the playhead. To reuse a timed sprite in another scene, keep the sprite selected, choose a free visible channel and frame in that scene, then choose **Add to Score**. Both placements use the same sprite.
 
