@@ -239,6 +239,7 @@
   border-top: 1px solid var(--border);
 }
 
+.studio-cast-chart-placement,
 .studio-cast-score-placement {
   display: grid;
   flex: 1 0 100%;
@@ -251,13 +252,14 @@
   overflow-wrap: anywhere;
 }
 
+.studio-cast-chart-placement,
 .studio-cast-score-placement label {
   display: grid;
   gap: 0.25rem;
   width: 100%;
 }
 
-.studio-cast-score-placement select {
+:is(.studio-cast-chart-placement, .studio-cast-score-placement) select {
   width: 100%;
   min-width: 0;
   font-size: inherit;

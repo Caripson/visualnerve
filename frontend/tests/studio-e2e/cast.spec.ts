@@ -7,6 +7,7 @@ import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/docume
 import {
   authored,
   downloadEncryptedWorkspaceBackup,
+  dragCastMemberToStage,
   dragStudioItem,
   exportStudio,
   openWorkspace,
@@ -443,6 +444,93 @@ test('centers a reused Cast rectangle when placing it directly in Score', async 
   )!;
   expect(keyboardSprite.transform).toEqual(centered);
   expect(automatic.spans).toContainEqual(expect.objectContaining({ spriteId: keyboardSprite.id }));
+});
+
+test('places a Chart Cast member after its last sprite was removed', async ({ page }) => {
+  await openWorkspace(page);
+  const projectFile = new URL('../fixtures/studio/project.json', import.meta.url);
+  const source = JSON.parse(await readFile(projectFile, 'utf8')) as StudioEnvelope;
+  const project = authored(source);
+  project.sprites = [];
+  project.spans = [];
+  project.behaviorInstances = [];
+  project.channels.push({
+    id: randomUUID(),
+    sceneId: project.scenes[0].id,
+    name: 'Details',
+  });
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-cast-without-placements.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(source)),
+  });
+  await expect(
+    page.getByRole('heading', { name: source.graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const saved = await exportStudio(page);
+  const [intake, review] = saved.graph.nodes;
+  const [, detailsChannel] = authored(saved).channels;
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: 'Intake card', exact: true });
+  await member.press('Enter');
+  const chartNode = cast.getByRole('combobox', { name: 'Chart node', exact: true });
+  const untimed = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  const timed = cast.getByRole('button', { name: 'Place at Score frame', exact: true });
+  await expect(chartNode).toBeVisible();
+  await expect(chartNode).toHaveValue('');
+  await expect(untimed).toBeDisabled();
+  await expect(timed).toBeDisabled();
+  await expect(member).toHaveAttribute('draggable', 'false');
+
+  await chartNode.selectOption(review.id);
+  await untimed.press('Enter');
+  const unplaced = authored(await exportStudio(page));
+  expect(unplaced.sprites).toMatchObject([{ nodeId: review.id }]);
+  expect(unplaced.spans).toHaveLength(0);
+
+  await chartNode.selectOption(intake.id);
+  await dragCastMemberToStage(page, member);
+  const stagePlaced = authored(await exportStudio(page));
+  expect(stagePlaced.sprites.at(-1)).toMatchObject({ nodeId: intake.id });
+  expect(stagePlaced.spans).toMatchObject([
+    { spriteId: stagePlaced.sprites.at(-1)?.id, firstFrame: 0 },
+  ]);
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const lane = score.locator(`[data-channel-id="${detailsChannel.id}"]`);
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  await member.dispatchEvent('dragstart', { dataTransfer: transfer });
+  const clientX = await lane.evaluate((element) => element.getBoundingClientRect().left + 36);
+  await lane.dispatchEvent('drop', { dataTransfer: transfer, clientX });
+  await transfer.dispose();
+  await expect(lane.getByRole('button', { name: /^Intake card, Details/ })).toBeVisible();
+  const scorePlaced = authored(await exportStudio(page));
+  expect(scorePlaced.spans.at(-1)).toMatchObject({
+    channelId: detailsChannel.id,
+    spriteId: scorePlaced.sprites.at(-1)?.id,
+  });
+  expect(scorePlaced.sprites.at(-1)).toMatchObject({ nodeId: intake.id });
+
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('Home');
+  for (let step = 0; step < 3; step++) await playhead.press('PageUp');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '30');
+  await chartNode.selectOption(review.id);
+  await timed.press('Enter');
+  const result = await exportStudio(page);
+  const finalProject = authored(result);
+  expect(finalProject.cast).toEqual(authored(saved).cast);
+  expect(result.graph.nodes).toEqual(saved.graph.nodes);
+  expect(finalProject.sprites.map(({ nodeId }) => nodeId)).toEqual([
+    review.id,
+    intake.id,
+    intake.id,
+    review.id,
+  ]);
+  expect(finalProject.spans.at(-1)).toMatchObject({
+    spriteId: finalProject.sprites.at(-1)?.id,
+    firstFrame: 30,
+  });
 });
 
 test('imports, places, replaces, locks and reopens a shared Cast original', async ({ page }) => {

@@ -40,7 +40,7 @@ In Score, **Alt-click** a channel's visibility control (**Option-click** on macO
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
-In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing in the same draft. When you create the sprite, it keeps the Score placement you chose before drawing.
+In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing in the same draft. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. When you create the sprite, it keeps the position and Score placement you chose before drawing.
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
@@ -63,6 +63,8 @@ On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. Wi
 With several sprites selected, Inspector shows their shared opacity and geometry lock. **Mixed** means the saved values differ. Enter one opacity or change **Lock geometry** to apply that value to the group in one Undo step. If a selected sprite has opacity keyframes or an opacity binding, Inspector identifies it and keeps the group's current opacity values. You can still change the geometry lock.
 
 In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
+
+For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
 Use **Score → Edit → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
 

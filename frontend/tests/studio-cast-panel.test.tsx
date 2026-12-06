@@ -39,9 +39,30 @@ function panelProps() {
     onImport: vi.fn(),
     onReplace: vi.fn(),
     onPlace: vi.fn(),
+    onChartNodeChange: vi.fn(),
     busy: false,
   };
 }
+
+it('distinguishes overlapping Chart nodes with the same title before placing a Cast member', () => {
+  const props = panelProps();
+  const graph = blankGraph('Overlapping nodes');
+  const [first, second] = [1, 2].map(() =>
+    newNode(graph.diagram.id, { title: 'Untitled node', x: 16, y: 32 }),
+  );
+  graph.nodes = [first, second];
+  props.project.cast = [{ id: shapeId, name: 'Chart card', content: { kind: 'chartNode' } }];
+  props.project.sprites = [];
+  render(<StudioCastPanel {...props} graph={graph} selectedCastId={shapeId} />);
+
+  const chooser = screen.getByRole('combobox', { name: 'Chart node' });
+  const options = within(chooser).getAllByRole('option', { name: /^Untitled node/ });
+  expect(options).toHaveLength(2);
+  expect(options[0].textContent).not.toBe(options[1].textContent);
+  expect(screen.getByRole('button', { name: 'Place untimed on Stage' })).toBeDisabled();
+  fireEvent.change(chooser, { target: { value: second.id } });
+  expect(props.onChartNodeChange).toHaveBeenCalledWith(shapeId, second.id);
+});
 
 it('shows Cast member identity, media, use counts and independent keyboard-accessible actions', () => {
   const props = panelProps();

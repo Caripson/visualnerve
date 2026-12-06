@@ -29,11 +29,13 @@ export type StudioStageCoordinates = (point: { x: number; y: number }) => {
 };
 
 type StageSize = { width: number; height: number };
+type StageDraftBounds = Omit<SpriteInstance['transform'], 'rotationRad'>;
 type StageCamera = {
   automatic: boolean;
   size?: StageSize;
   frame?: StageSize;
   preview?: Viewport;
+  beforeDraftFit?: Viewport;
 };
 
 const emptySprites: readonly SpriteInstance[] = [];
@@ -105,6 +107,37 @@ function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
   };
 }
 
+function containStageDraft(
+  current: Viewport,
+  { width, height }: StageSize,
+  { xPx, yPx, widthPx, heightPx }: StageDraftBounds,
+): Viewport {
+  const left = current.x + xPx * current.zoom;
+  const top = current.y + yPx * current.zoom;
+  if (
+    left >= 0 &&
+    top >= 0 &&
+    left + widthPx * current.zoom <= width &&
+    top + heightPx * current.zoom <= height
+  )
+    return current;
+
+  const zoom = Math.min(current.zoom, width / widthPx, height / heightPx);
+  const paddingX = Math.max(0, Math.min(8, (width - widthPx * zoom) / 2));
+  const paddingY = Math.max(0, Math.min(8, (height - heightPx * zoom) / 2));
+  return {
+    x: Math.min(
+      Math.max(current.x, paddingX - xPx * zoom),
+      width - paddingX - (xPx + widthPx) * zoom,
+    ),
+    y: Math.min(
+      Math.max(current.y, paddingY - yPx * zoom),
+      height - paddingY - (yPx + heightPx) * zoom,
+    ),
+    zoom,
+  };
+}
+
 function StageFrameSurface({ background }: Pick<StudioStageFrame, 'background'>) {
   const zoom = useStore((state) => state.transform[2]);
   return (
@@ -124,6 +157,7 @@ export function StudioStageViewport({
   sprites = emptySprites,
   stageOnly,
   drawing,
+  draftBounds,
   frame,
   collider,
   presentation = false,
@@ -134,6 +168,7 @@ export function StudioStageViewport({
   sprites?: readonly SpriteInstance[];
   stageOnly: boolean;
   drawing: boolean;
+  draftBounds?: StageDraftBounds;
   frame?: StudioStageFrame;
   collider?: StudioStageCollider;
   presentation?: boolean;
@@ -149,6 +184,7 @@ export function StudioStageViewport({
   const frameHeight = frame?.heightPx;
   const audience = !!frame && (presentation || stageOnly);
   const fixedCamera = audience || stageOnly;
+  const authoring = drawing || !!draftBounds;
 
   useImperativeHandle(
     coordinates,
@@ -177,8 +213,20 @@ export function StudioStageViewport({
       return;
     }
 
-    const restored = state.preview;
+    const preview = state.preview;
     state.preview = undefined;
+    if (draftBounds) {
+      const current = flow.getViewport();
+      const preferred = state.beforeDraftFit ?? preview ?? current;
+      const viewport = containStageDraft(preferred, nextSize, draftBounds);
+      state.beforeDraftFit = viewport === preferred ? undefined : preferred;
+      if (viewport.x !== current.x || viewport.y !== current.y || viewport.zoom !== current.zoom)
+        void flow.setViewport(viewport);
+      return;
+    }
+
+    const restored = state.beforeDraftFit ?? preview;
+    state.beforeDraftFit = undefined;
     if (drawing) {
       if (restored) void flow.setViewport(restored);
       return;
@@ -198,7 +246,7 @@ export function StudioStageViewport({
 
     state.size = nextSize;
     void flow.setViewport(viewport);
-  }, [audience, drawing, fixedCamera, flow, frameHeight, frameWidth, height, width]);
+  }, [audience, draftBounds, drawing, fixedCamera, flow, frameHeight, frameWidth, height, width]);
 
   const fit = () => {
     if (!width || !height || !flow.viewportInitialized) return;
@@ -247,10 +295,10 @@ export function StudioStageViewport({
     >
       {frame && <StageFrameSurface background={frame.background} />}
       {children}
-      {motionPath && !presentation && !drawing && !stageOnly && (
+      {motionPath && !presentation && !authoring && !stageOnly && (
         <StudioStageMotionPath key={motionPath.track.id} {...motionPath} />
       )}
-      {!fixedCamera && !drawing && (
+      {!fixedCamera && !authoring && (
         <Controls
           className="studio-stage-zoom"
           aria-label="Stage zoom"

@@ -54,7 +54,12 @@ import {
   type StudioProjectV1,
   type StudioStageFrame,
 } from './document';
-import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
+import {
+  importStudioImage,
+  prepareStudioImage,
+  replaceStudioCastImage,
+  type StudioImagePosition,
+} from './images';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -657,6 +662,12 @@ function StudioWorkspaceView({
   const layoutSets = [...builtInStudioLayoutSets, ...customLayoutSets];
   const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
+  const [castChartTargets, setCastChartTargets] = useState<{
+    session: number;
+    nodes: Record<string, string>;
+  }>();
+  const chartPlacementNodes =
+    castChartTargets?.session === documentSession ? castChartTargets.nodes : undefined;
   const [castCollectionsOpen, setCastCollectionsOpen] = useState(false);
   const [castScript, setCastScript] = useState<{
     definition?: BehaviorDefinition;
@@ -1537,9 +1548,20 @@ function StudioWorkspaceView({
     }
   }
 
+  function placeCastMember(current: Graph, castId: string, position: StudioImagePosition) {
+    const nodeId = chartPlacementNodes?.[castId];
+    const member = nodeId && getStudioProject(current)?.cast.find(({ id }) => id === castId);
+    const chosenNode =
+      nodeId &&
+      member &&
+      member.content.kind === 'chartNode' &&
+      current.nodes.some(({ id }) => id === nodeId);
+    return placeStudioMember(current, castId, position, chosenNode ? { nodeId } : undefined);
+  }
+
   function place(id: string, position = stagePosition()) {
     editAndReport('Place Cast member', (current) => ({
-      ...placeStudioMember(current, id, position),
+      ...placeCastMember(current, id, position),
       openStage: true,
     }));
   }
@@ -1619,7 +1641,7 @@ function StudioWorkspaceView({
   function placeScoreMember(current: Graph, castId: string) {
     const frame = getStudioProject(current)?.stageFrame;
     const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
-    return placeStudioMember(current, castId, { ...center, anchor: 'center' });
+    return placeCastMember(current, castId, { ...center, anchor: 'center' });
   }
 
   function placeInScore(
@@ -2975,7 +2997,7 @@ function StudioWorkspaceView({
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
       editAtStagePlayhead('Place Cast member at Stage playhead', (current) =>
-        placeStudioMember(current, id, position),
+        placeCastMember(current, id, position),
       );
     } else if (dataTransfer.files.length === 1)
       void importAsset(dataTransfer.files[0], { stage: { position, target: stageScoreTarget() } });
@@ -3073,7 +3095,8 @@ function StudioWorkspaceView({
             frame={stageFrame}
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
-            drawing={!!drawingTool || !!activeStageMemberDraft}
+            drawing={!!drawingTool}
+            draftBounds={activeStageMemberDraft?.position}
             motionPath={
               motionPath && {
                 ...motionPath,
@@ -3259,6 +3282,13 @@ function StudioWorkspaceView({
       onImport={(file, media) => void importAsset(file, { media })}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
       onPlace={place}
+      chartPlacementNodes={chartPlacementNodes}
+      onChartNodeChange={(id, nodeId) =>
+        setCastChartTargets({
+          session: documentSession,
+          nodes: { ...chartPlacementNodes, [id]: nodeId },
+        })
+      }
       onPlaceAudio={editable ? placeAudio : undefined}
       canDragAudio={canDropScoreAudio}
       scorePlacement={

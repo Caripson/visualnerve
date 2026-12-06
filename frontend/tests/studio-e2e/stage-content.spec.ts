@@ -479,6 +479,99 @@ test('resumes Stage drafts after Window and layout changes at the original Score
   expect(authored(await exportStudio(page))).toEqual(timed);
 });
 
+test('keeps new Stage text and button fields visible when restoring a smaller floating Stage', async ({
+  page,
+}) => {
+  await openBlankStudio(page, 'Caption in a floating window');
+  const stage = page.locator('.studio-dock-stage');
+  const charts = page.locator('.studio-dock-charts');
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  const maximize = stage.getByRole('button', { name: 'Maximize Stage panel', exact: true });
+  const restore = stage.getByRole('button', { name: 'Restore Stage panel', exact: true });
+  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+F');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+
+  const placements = [];
+  for (const kind of ['text', 'button'] as const) {
+    await ruler.press('PageUp');
+    const frame = Number(await ruler.getAttribute('aria-valuenow'));
+    await maximize.press('Enter');
+    await expect(charts).toBeHidden();
+    await stage.getByRole('button', { name: `Add ${kind}`, exact: true }).click();
+    const drawing = stage.getByRole('group', { name: `Place ${kind} on Stage`, exact: true });
+    const area = (await drawing.boundingBox())!;
+    // Text starts at the right edge. The button also spans too much of Stage to fit at this zoom.
+    const left = kind === 'text' ? 0.79 : 0.1;
+    await page.mouse.move(area.x + area.width * left, area.y + area.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width * 0.95, area.y + area.height * 0.54, { steps: 8 });
+    await page.mouse.up();
+
+    const form = stage.getByRole('form', { name: `Add ${kind} to Stage`, exact: true });
+    const entry = form.getByRole('textbox');
+    await expect(entry).toBeFocused();
+    const text = kind === 'text' ? 'Read after restore' : 'Wide button after restore';
+    await entry.fill(text);
+    const readPlacement = () =>
+      entry.evaluate((element) => {
+        const field = element.getBoundingClientRect();
+        const stage = element.closest('.studio-stage-surface')!;
+        const bounds = stage.getBoundingClientRect();
+        const viewport = stage.querySelector('.react-flow__viewport')!;
+        const camera = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
+        return {
+          clipping: Math.max(
+            bounds.left - field.left,
+            field.right - bounds.right,
+            bounds.top - field.top,
+            field.bottom - bounds.bottom,
+            0,
+          ),
+          zoom: camera.a,
+          transform: {
+            xPx: Math.round((field.left - bounds.left - camera.e) / camera.a),
+            yPx: Math.round((field.top - bounds.top - camera.f) / camera.a),
+            widthPx: Math.round(field.width / camera.a),
+            heightPx: Math.round(field.height / camera.a),
+          },
+        };
+      });
+    const expanded = await readPlacement();
+    if (kind === 'text') await restore.press('Enter');
+    else await restore.tap();
+    await expect(stage).toHaveAttribute('data-expanded', 'false');
+    await expect(charts).toBeVisible();
+    await expect(maximize).toBeFocused();
+    await expect.poll(async () => (await readPlacement()).clipping).toBeLessThan(1);
+    const restored = await readPlacement();
+    expect(restored.transform).toEqual(expanded.transform);
+    if (kind === 'text') expect(restored.zoom).toBe(expanded.zoom);
+    else expect(restored.zoom).toBeLessThan(expanded.zoom);
+    await expect(entry).toHaveValue(text);
+
+    if (kind === 'text') {
+      await maximize.press('Enter');
+      await expect(charts).toBeHidden();
+      await expect.poll(readPlacement).toEqual(expanded);
+      await restore.press('Enter');
+      await expect.poll(async () => (await readPlacement()).clipping).toBeLessThan(1);
+      await entry.press('Control+Enter');
+    } else await stage.getByRole('button', { name: 'Create content', exact: true }).tap();
+    await expect(form).toBeHidden();
+    placements.push({ text, frame, transform: expanded.transform });
+  }
+
+  const saved = authored(await exportStudio(page));
+  for (const { text, frame, transform } of placements) {
+    const member = saved.cast.find(({ name }) => name === text)!;
+    const sprite = saved.sprites.find(({ castId }) => castId === member.id)!;
+    expect(sprite.transform).toMatchObject(transform);
+    expect(saved.spans.find(({ spriteId }) => spriteId === sprite.id)).toMatchObject({
+      firstFrame: frame,
+    });
+  }
+});
+
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
   page,
 }) => {

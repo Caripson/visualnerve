@@ -130,6 +130,8 @@ interface StudioCastPanelProps {
   onImport: (file: File, media?: boolean) => void;
   onReplace: (id: string, file: File, media?: boolean) => void;
   onPlace: (id: string) => void;
+  chartPlacementNodes?: Readonly<Record<string, string>>;
+  onChartNodeChange: (castId: string, nodeId: string) => void;
   onPlaceAudio?: (id: string) => void;
   canDragAudio?: boolean;
   scorePlacement?: CastScorePlacement;
@@ -193,6 +195,8 @@ export function StudioCastPanel({
   onImport,
   onReplace,
   onPlace,
+  chartPlacementNodes,
+  onChartNodeChange,
   onPlaceAudio,
   canDragAudio,
   scorePlacement,
@@ -253,6 +257,23 @@ export function StudioCastPanel({
     else uses.set(sprite.castId, [sprite]);
   }
   const selectedUses = selected ? uses.get(selected.id) : undefined;
+  const chartNodes = graph?.nodes;
+  const { chartNodeIds, chartTitles } = useMemo(() => {
+    const chartNodeIds = new Set<string>();
+    const chartTitles = new Map<string, number>();
+    for (const { id, title } of chartNodes ?? []) {
+      chartNodeIds.add(id);
+      chartTitles.set(title, (chartTitles.get(title) ?? 0) + 1);
+    }
+    return { chartNodeIds, chartTitles };
+  }, [chartNodes]);
+  const chartPlacementNode = (castId: string) => {
+    const chosen = chartPlacementNodes?.[castId];
+    return chosen && chartNodeIds.has(chosen) ? chosen : uses.get(castId)?.[0]?.nodeId;
+  };
+  const needsChartNode = selected?.content.kind === 'chartNode';
+  const selectedChartNode = needsChartNode ? chartPlacementNode(selected.id) : undefined;
+  const placementDisabled = busy || (needsChartNode && !selectedChartNode);
   const selectedClips = project?.audioClips?.filter(({ castId }) => castId === selected?.id);
   const hasSelectedUses = !!(selectedUses?.length || selectedClips?.length);
   const projectScenes = project?.scenes;
@@ -487,7 +508,8 @@ export function StudioCastPanel({
             const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
             const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
             const audio = original?.kind === 'audio';
-            const draggable = !busy && (!audio || !!canDragAudio);
+            const needsNode = content.kind === 'chartNode' && !chartPlacementNode(member.id);
+            const draggable = !busy && !needsNode && (!audio || !!canDragAudio);
             const { icon: ThumbnailIcon, type } = audio
               ? { icon: Music2, type: 'Audio' }
               : original?.kind === 'video'
@@ -564,6 +586,7 @@ export function StudioCastPanel({
                     <strong title={member.name}>{member.name}</strong>
                     <small id={descriptionId}>
                       {asset?.mime ?? type} · {count} {count === 1 ? 'use' : 'uses'}
+                      {needsNode && ' · Choose a Chart node to place'}
                     </small>
                   </span>
                 </button>
@@ -824,13 +847,34 @@ export function StudioCastPanel({
               Place audio at Score frame
             </button>
           )}
+          {needsChartNode && (
+            <label className="studio-cast-chart-placement">
+              Chart node
+              <select
+                disabled={busy || !chartNodes?.length}
+                value={selectedChartNode ?? ''}
+                onChange={(event) => onChartNodeChange(selected.id, event.currentTarget.value)}
+              >
+                <option value="" disabled>
+                  {chartNodes?.length ? 'Choose a Chart node' : 'Add a node in Charts first'}
+                </option>
+                {chartNodes?.map(({ id, title, x, y }, index) => (
+                  <option key={id} value={id}>
+                    {title}
+                    {(chartTitles.get(title) ?? 0) > 1 &&
+                      ` · X ${Math.round(x)}, Y ${Math.round(y)} (${index + 1})`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {selected && scorePlacement && !isAudio && (
             <CastScorePlacementControl
               sceneId={scorePlacement.sceneId}
               sceneName={scorePlacement.sceneName}
               frame={scorePlacement.frame}
               channels={scorePlacement.channels}
-              busy={busy}
+              busy={placementDisabled}
               onPlace={(channelId) => {
                 setDropError('');
                 scorePlacement.onPlace(selected.id, channelId);
@@ -841,7 +885,7 @@ export function StudioCastPanel({
             <button
               type="button"
               className={scorePlacement && selected ? undefined : 'primary'}
-              disabled={busy || !selected}
+              disabled={placementDisabled || !selected}
               onClick={() => {
                 if (!selected) return;
                 setDropError('');
