@@ -115,7 +115,7 @@ To restore, compare a snapshot with **Current diagram**, review the result, chec
 
 Before replacement, Visual Nerve atomically creates a safety checkpoint of current work. If that checkpoint fails, or another tab changed the diagram after your review, replacement does not proceed. Review again after a concurrent edit. Saved IDs and exact 2D/3D positions are preserved. Owner assignments restore, while shared owner profiles keep their current details so another project's owner registry is not rewound.
 
-If the workspace is replaced while a snapshot is being saved or restored, the pending action stops. Wait for any encrypted transfer to finish verifying, then reopen **Version history**.
+If the workspace is replaced while a snapshot is being saved or restored, the pending action stops. After replacement, **Version history** reloads the restored snapshots and clears the previous selection and review. Select and review the snapshot again. Wait for an encrypted transfer to finish verifying before saving or restoring a snapshot.
 
 Ordinary autosaves do not create snapshots. Source refresh creates a pre-change checkpoint, and a restore creates a safety checkpoint. History remains separate from the temporary Undo/Redo stack.
 

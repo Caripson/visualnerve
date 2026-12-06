@@ -7,24 +7,33 @@ import { IconPicker, iconKey, withIcon } from './icons';
 export function DocumentTitle() {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph)!;
-  const [editing, setEditing] = useState(false);
+  const documentSession = useEditor((state) => state.documentSession);
+  const [editingSession, setEditingSession] = useState<number>();
   const [draft, setDraft] = useState(graph.diagram.name);
-  const active = useRef(false);
+  const active = useRef<number | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
+  const editing = editingSession === documentSession;
   const begin = () => {
-    active.current = true;
+    if (useEditor.getState().documentSession !== documentSession) return;
+    active.current = documentSession;
     setDraft(graph.diagram.name);
-    setEditing(true);
+    setEditingSession(documentSession);
   };
   const finish = (save: boolean) => {
-    if (!active.current) return;
-    active.current = false;
-    if (save && draft.trim() && draft.trim() !== graph.diagram.name)
-      useEditor.getState().command('Rename project', (g) => ({
+    if (active.current !== documentSession) return;
+    active.current = undefined;
+    const editor = useEditor.getState();
+    if (
+      save &&
+      editor.documentSession === documentSession &&
+      draft.trim() &&
+      draft.trim() !== graph.diagram.name
+    )
+      editor.command('Rename project', (g) => ({
         ...g,
         diagram: { ...g.diagram, name: draft.trim() },
       }));
-    setEditing(false);
+    setEditingSession(undefined);
   };
   useEffect(() => {
     if (editing) {
@@ -32,10 +41,6 @@ export function DocumentTitle() {
       input.current?.select();
     }
   }, [editing]);
-  useEffect(() => {
-    active.current = false;
-    setEditing(false);
-  }, [graph.diagram.id]);
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       const state = useEditor.getState();
@@ -53,7 +58,7 @@ export function DocumentTitle() {
     };
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
-  }, [graph.diagram.id, graph.diagram.name]);
+  }, [graph.diagram.id, graph.diagram.name, documentSession]);
   return (
     <div className="document-title">
       <div className="project-icon-picker">

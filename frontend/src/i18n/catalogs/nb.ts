@@ -621,6 +621,7 @@ const catalog = {
   'dialogs.cancel': 'Avbryt',
   'dialogs.connectAction': 'Koble til',
   'dialogs.connectCanvasHint': 'Du kan også dra mellom håndtak på lerretet.',
+  'dialogs.connectChooseTarget': 'Velg mål',
   'dialogs.connectFromAria': 'Forbindelse fra',
   'dialogs.connectFromField': 'Fra',
   'dialogs.connectToAria': 'Forbindelse til',
@@ -858,6 +859,8 @@ const catalog = {
     'Gjenoppretting bevarer diagram- og objekt-ID-er og oppretter først et sjekkpunkt av ditt nåværende arbeid. Delte ansvarligprofiler beholder sine nåværende detaljer. Hvis en annen fane endrer diagrammet, kreves en ny gjennomgang.',
   'editor.history.restoreReviewedSnapshot': 'Gjenopprett gjennomgått øyeblikksbilde',
   'editor.history.reviewChanges': 'Se gjennom endringer',
+  'editor.history.reviewCurrentProject':
+    'Prosjektet ble endret. Se gjennom gjeldende versjonshistorikk først.',
   'editor.history.saveSnapshot': 'Lagre øyeblikksbilde',
   'editor.history.snapshot': 'Øyeblikksbilde',
   'editor.history.snapshotComparison': 'Sammenligning av øyeblikksbilder',

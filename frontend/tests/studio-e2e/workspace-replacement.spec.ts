@@ -11,6 +11,139 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 
+test('requires a new history review after restoring a different project at the same version', async ({
+  page,
+  context,
+}) => {
+  const graph = blankGraph('Archived project name');
+  graph.diagram.settings.studio = emptyStudioProject();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'reviewed-history.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(graph.diagram.name);
+  const history = page.getByRole('dialog', { name: 'Diagram history', exact: true });
+  const openHistory = async () => {
+    await page.getByRole('button', { name: 'Understand', exact: true }).click();
+    await page.getByRole('button', { name: 'Version history', exact: true }).click();
+    await expect(history).toBeVisible();
+  };
+  const closeHistory = () =>
+    history.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const rename = async (name: string) => {
+    await title.getByRole('button').click();
+    const field = page.getByRole('textbox', { name: 'Project name', exact: true });
+    await field.fill(name);
+    await field.press('Enter');
+    await expect(title).toHaveText(name);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  };
+
+  await openHistory();
+  await history.getByLabel('Snapshot name', { exact: true }).fill('Archived name');
+  await history.getByRole('button', { name: 'Save snapshot', exact: true }).click();
+  await expect(history.getByRole('status')).toHaveText('Named snapshot saved locally.');
+  await closeHistory();
+  const commonBackup = await downloadEncryptedWorkspaceBackup(page);
+
+  await rename('Name in the incoming backup');
+  const incomingGraph = (await exportStudio(page)).graph;
+  const incomingBackup = await downloadEncryptedWorkspaceBackup(page);
+  await replaceEncryptedWorkspaceBackup(page, commonBackup, password);
+  await expect(title).toHaveText(graph.diagram.name);
+  await rename('Name in the reviewed branch');
+  const reviewedGraph = (await exportStudio(page)).graph;
+  expect(reviewedGraph.diagram.id).toBe(incomingGraph.diagram.id);
+  expect(reviewedGraph.diagram.version).toBe(incomingGraph.diagram.version);
+
+  await openHistory();
+  const selection = history.getByRole('combobox', { name: 'Snapshot', exact: true });
+  const review = history.getByRole('button', { name: 'Review changes', exact: true });
+  const confirm = history.getByLabel('I reviewed the changes and want to restore this snapshot.', {
+    exact: true,
+  });
+  const restore = history.getByRole('button', { name: 'Restore reviewed snapshot', exact: true });
+  const archived = selection.getByRole('option', { name: /^Archived name ·/ });
+  await expect(archived).toBeAttached();
+  const reviewedSnapshot = (await archived.getAttribute('value'))!;
+  await selection.selectOption(reviewedSnapshot);
+  await review.click();
+  await confirm.check();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, incomingBackup, password);
+    await expect(title).toHaveText(incomingGraph.diagram.name);
+
+    await expect(restore).toBeHidden();
+    await expect(selection).toHaveValue('');
+    await expect(archived).toBeAttached();
+    const restoredSnapshot = (await archived.getAttribute('value'))!;
+    expect(restoredSnapshot).not.toBe(reviewedSnapshot);
+    await selection.selectOption(restoredSnapshot);
+    await review.click();
+    await expect(confirm).not.toBeChecked();
+    await confirm.check();
+    await restore.click();
+    await expect(title).toHaveText(graph.diagram.name);
+    await expect(history.getByRole('status')).toContainText('Before restoring Archived name');
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('discards a project rename draft when a sibling restores the same project UUID', async ({
+  page,
+  context,
+}) => {
+  const graph = blankGraph('Saved project name');
+  graph.diagram.settings.studio = emptyStudioProject();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'restored-project-name.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const title = page.locator('.document-title h1');
+  const field = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await expect(title).toHaveText(graph.diagram.name);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await title.getByRole('button').click();
+  await field.fill('Working project name');
+  await field.press('Enter');
+  await expect(title).toHaveText('Working project name');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await title.getByRole('button').click();
+  await field.fill('Unsubmitted project name');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(page.getByRole('button', { name: graph.diagram.name, exact: true })).toBeVisible();
+
+    if (await field.isVisible()) await field.press('Enter');
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(restored.graph.diagram.name).toBe(graph.diagram.name);
+    await expect(field).toBeHidden();
+
+    await title.getByRole('button').click();
+    await field.fill('Name chosen after restore');
+    await field.press('Enter');
+    const renamed = await exportStudio(page);
+    expect(renamed.graph.diagram.name).toBe('Name chosen after restore');
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('clears copied Score sprites when a sibling restores the same project UUID', async ({
   page,
   context,

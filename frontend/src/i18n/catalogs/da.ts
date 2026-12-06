@@ -619,6 +619,7 @@ const catalog = {
   'dialogs.cancel': 'Annuller',
   'dialogs.connectAction': 'Forbind',
   'dialogs.connectCanvasHint': 'Du kan også trække mellem greb på lærredet.',
+  'dialogs.connectChooseTarget': 'Vælg mål',
   'dialogs.connectFromAria': 'Forbindelse fra',
   'dialogs.connectFromField': 'Fra',
   'dialogs.connectToAria': 'Forbindelse til',
@@ -854,6 +855,8 @@ const catalog = {
     "Gendannelse bevarer diagrammets og objekternes ID'er og opretter først et kontrolpunkt af dit aktuelle arbejde. Delte ansvarligprofiler beholder deres aktuelle oplysninger. Hvis en anden fane ændrer diagrammet, skal du gennemgå det igen.",
   'editor.history.restoreReviewedSnapshot': 'Gendan gennemgået øjebliksbillede',
   'editor.history.reviewChanges': 'Gennemgå ændringer',
+  'editor.history.reviewCurrentProject':
+    'Projektet blev ændret. Gennemgå først den aktuelle historik.',
   'editor.history.saveSnapshot': 'Gem øjebliksbillede',
   'editor.history.snapshot': 'Øjebliksbillede',
   'editor.history.snapshotComparison': 'Sammenligning af øjebliksbilleder',

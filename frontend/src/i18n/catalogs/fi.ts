@@ -619,6 +619,7 @@ const catalog = {
   'dialogs.cancel': 'Peruuta',
   'dialogs.connectAction': 'Yhdistä',
   'dialogs.connectCanvasHint': 'Voit myös vetää piirtoalueen kahvojen välillä.',
+  'dialogs.connectChooseTarget': 'Valitse kohde',
   'dialogs.connectFromAria': 'Yhteyden lähde',
   'dialogs.connectFromField': 'Lähde',
   'dialogs.connectToAria': 'Yhteyden kohde',
@@ -853,6 +854,8 @@ const catalog = {
     'Palautus säilyttää kaavion ja objektien tunnisteet ja luo ensin tarkistuspisteen nykyisestä työstäsi. Jaetut vastuuhenkilöprofiilit säilyttävät nykyiset tietonsa. Jos toinen välilehti muuttaa kaaviota, se on tarkistettava uudelleen.',
   'editor.history.restoreReviewedSnapshot': 'Palauta tarkistettu tilannekuva',
   'editor.history.reviewChanges': 'Tarkista muutokset',
+  'editor.history.reviewCurrentProject':
+    'Projekti muuttui. Tarkista ensin sen nykyinen versiohistoria.',
   'editor.history.saveSnapshot': 'Tallenna tilannekuva',
   'editor.history.snapshot': 'Tilannekuva',
   'editor.history.snapshotComparison': 'Tilannekuvien vertailu',

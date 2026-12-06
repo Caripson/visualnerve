@@ -619,6 +619,7 @@ const catalog = {
   'dialogs.cancel': 'Avbryt',
   'dialogs.connectAction': 'Koppla ihop',
   'dialogs.connectCanvasHint': 'Du kan också dra mellan handtag på arbetsytan.',
+  'dialogs.connectChooseTarget': 'Välj mål',
   'dialogs.connectFromAria': 'Koppling från',
   'dialogs.connectFromField': 'Från',
   'dialogs.connectToAria': 'Koppling till',
@@ -854,6 +855,8 @@ const catalog = {
     'Återställning bevarar diagrammets och objektens ID:n och skapar först en kontrollpunkt av ditt aktuella arbete. Delade ansvarigprofiler behåller sina aktuella uppgifter. Om en annan flik ändrar diagrammet behövs en ny granskning.',
   'editor.history.restoreReviewedSnapshot': 'Återställ granskad ögonblicksbild',
   'editor.history.reviewChanges': 'Granska ändringar',
+  'editor.history.reviewCurrentProject':
+    'Projektet ändrades. Granska den aktuella historiken först.',
   'editor.history.saveSnapshot': 'Spara ögonblicksbild',
   'editor.history.snapshot': 'Ögonblicksbild',
   'editor.history.snapshotComparison': 'Jämförelse av ögonblicksbilder',

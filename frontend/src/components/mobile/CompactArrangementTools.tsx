@@ -50,7 +50,7 @@ export function CompactArrangementTools({
           {t('toolbar.addSibling')}
         </button>
       )}
-      <button className="full" disabled={graph.nodes.length < 2} onClick={() => open('connect')}>
+      <button className="full" disabled={!graph.nodes.length} onClick={() => open('connect')}>
         <ArrowRight size={17} />
         {t('toolbar.connectNodes')}
       </button>

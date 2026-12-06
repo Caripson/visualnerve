@@ -628,6 +628,7 @@ const catalog = {
   'dialogs.cancel': 'Annuler',
   'dialogs.connectAction': 'Relier',
   'dialogs.connectCanvasHint': 'Vous pouvez aussi faire glisser entre les poignées du canevas.',
+  'dialogs.connectChooseTarget': 'Choisir la cible',
   'dialogs.connectFromAria': 'Connexion depuis',
   'dialogs.connectFromField': 'Depuis',
   'dialogs.connectToAria': 'Connexion vers',
@@ -865,6 +866,8 @@ const catalog = {
     "La restauration conserve les identifiants du diagramme et des objets et crée d'abord un point de contrôle du travail actuel. Les profils partagés des responsables conservent leurs informations actuelles. Une modification du diagramme par un autre onglet exige une nouvelle vérification.",
   'editor.history.restoreReviewedSnapshot': "Restaurer l'instantané vérifié",
   'editor.history.reviewChanges': 'Examiner les modifications',
+  'editor.history.reviewCurrentProject':
+    'Le projet a changé. Consultez d’abord son historique actuel.',
   'editor.history.saveSnapshot': "Enregistrer l'instantané",
   'editor.history.snapshot': 'Instantané',
   'editor.history.snapshotComparison': "Comparaison d'instantanés",

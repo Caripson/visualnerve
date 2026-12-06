@@ -714,7 +714,9 @@ export function ConnectDialog({ close }: { close: () => void }) {
   const g = useEditor((s) => s.graph);
   const selected = useEditor((s) => s.selectedNodes);
   const [source, setSource] = useState(selected[0] ?? g?.nodes[0]?.id ?? '');
-  const [target, setTarget] = useState(selected[1] ?? g?.nodes[1]?.id ?? '');
+  const [target, setTarget] = useState(
+    () => selected[1] ?? g?.nodes.find((node) => node.id !== source)?.id ?? '',
+  );
   return (
     <Modal title={t('toolbar.connectNodes')} close={close}>
       <p className="muted">{t('dialogs.connectCanvasHint')}</p>
@@ -737,6 +739,11 @@ export function ConnectDialog({ close }: { close: () => void }) {
           value={target}
           onChange={(e) => setTarget(e.target.value)}
         >
+          {!target && (
+            <option value="" disabled>
+              {t('dialogs.connectChooseTarget')}
+            </option>
+          )}
           {g?.nodes.map((n) => (
             <option key={n.id} value={n.id}>
               {n.title}

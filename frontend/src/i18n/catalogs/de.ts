@@ -625,6 +625,7 @@ const catalog = {
   'dialogs.cancel': 'Abbrechen',
   'dialogs.connectAction': 'Verbinden',
   'dialogs.connectCanvasHint': 'Auch auf der Zeichenfläche zwischen den Griffen ziehen.',
+  'dialogs.connectChooseTarget': 'Ziel auswählen',
   'dialogs.connectFromAria': 'Verbindung von',
   'dialogs.connectFromField': 'Von',
   'dialogs.connectToAria': 'Verbindung zu',
@@ -864,6 +865,8 @@ const catalog = {
     'Die Wiederherstellung erhält Diagramm- und Objekt-IDs und erstellt zuerst einen Prüfpunkt Ihrer aktuellen Arbeit. Geteilte Verantwortlichenprofile behalten ihre aktuellen Details. Ändert ein anderer Tab dieses Diagramm, ist eine neue Prüfung erforderlich.',
   'editor.history.restoreReviewedSnapshot': 'Geprüften Snapshot wiederherstellen',
   'editor.history.reviewChanges': 'Änderungen prüfen',
+  'editor.history.reviewCurrentProject':
+    'Das Projekt wurde geändert. Prüfen Sie zuerst den aktuellen Versionsverlauf.',
   'editor.history.saveSnapshot': 'Snapshot speichern',
   'editor.history.snapshot': 'Snapshot',
   'editor.history.snapshotComparison': 'Snapshot-Vergleich',

@@ -100,7 +100,7 @@ For your own annotation, enter an object such as `{"risk":"high","ticket":"OPS-1
 
 ## Connect two objects
 
-1. Select the objects and use **Connect nodes**. With exactly two selected objects, Properties also offers **Connect selected nodes**.
+1. Select a source and use **Connect nodes**. Check **To** or choose a destination. With two selected objects, the dialog fills both fields and Properties also offers **Connect selected nodes**.
 2. Alternatively drag a connection point from one card to another. Ordinary 2D cards and manual links between mind-map topics support all four sides. Select a topic to reveal its connection points. Mind-map hierarchy branches continue to follow the side of the tree.
 3. Select the line. Enter its **Label**, for example “depends on”, “Yes” or “sends invoice to”.
 4. Set **Relationship**, **Direction** and **Style**. Direction can be forward, backward, both or none; style can be solid, dashed or dotted.
@@ -110,6 +110,8 @@ For your own annotation, enter an object such as `{"risk":"high","ticket":"OPS-1
 Direction and label carry meaning independently. A two-way relationship can be useful for collaboration; a SQL foreign-key arrow describes a reference; a simulator particle route describes a path work can actually take. Label those differences so readers do not mistake every arrow for execution order.
 
 Deleting an object also affects its attached connections. Undo is useful for a recent mistake; [version history](/help/understanding/) is useful before a larger restructuring.
+
+To connect an object to itself, choose it in both **From** and **To**. When the diagram has only one object, choose **To** before confirming.
 
 ## Group and collapse objects
 
@@ -140,6 +142,8 @@ Open **Filters** and choose owner, status, type, tag or date criteria. **Dim** k
 With no object selected, diagram properties provide **Name**, **Description**, **Folder**, **Tags** and a favourite control. Folder paths organize the Projects list. Use **Diagrams**, **Recently edited**, **Favorites**, tag filters, project search and **Sort diagrams** to find work. Project-list search narrows the list; global search can find an object inside another project.
 
 Click the document title to rename it. With no selected object, F2 also opens title editing. Enter or moving focus saves; Escape cancels the draft. Choose the project icon beside the title or in diagram properties to identify it in the list. The project icon is separate from an object's Area icon.
+
+A workspace restore discards an unfinished project rename in another open tab.
 
 ## Draw over the diagram
 

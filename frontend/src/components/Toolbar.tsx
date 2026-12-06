@@ -383,7 +383,7 @@ export function Toolbar({
             className="desktop-tools"
             title={t('toolbar.connectNodes')}
             aria-label={t('toolbar.connectNodes')}
-            disabled={graph.nodes.length < 2}
+            disabled={!graph.nodes.length}
             onClick={() => open('connect')}
           >
             <ArrowRight size={16} />
@@ -556,11 +556,7 @@ export function Toolbar({
             <GitBranch size={17} />
             {t('toolbar.autoLayout')}
           </button>
-          <button
-            className="full"
-            disabled={graph.nodes.length < 2}
-            onClick={() => open('connect')}
-          >
+          <button className="full" disabled={!graph.nodes.length} onClick={() => open('connect')}>
             <ArrowRight size={17} />
             {t('toolbar.connectNodes')}
           </button>

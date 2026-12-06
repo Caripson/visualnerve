@@ -5,7 +5,7 @@ import {
   historyWarningLabel,
 } from '../ui/editor-labels';
 import { useI18n } from '../i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import type { HistoryStore } from './store';
@@ -15,6 +15,7 @@ import './history.css';
 export interface HistoryDialogProps {
   store: HistoryStore;
   diagramId: string;
+  documentSession?: number;
   onClose: () => void;
   onRestored: (graph: Graph) => void | Promise<void>;
   beforeAction?: () => void | Promise<void>;
@@ -22,6 +23,7 @@ export interface HistoryDialogProps {
 export function HistoryDialog({
   store,
   diagramId,
+  documentSession = 0,
   onClose,
   onRestored,
   beforeAction,
@@ -31,7 +33,11 @@ export function HistoryDialog({
   const [selected, setSelected] = useState('');
   const [target, setTarget] = useState('current');
   const [name, setName] = useState('');
-  const [comparison, setComparison] = useState<HistoryComparison | null>(null);
+  const [review, setReview] = useState<{
+    documentSession: number;
+    comparison: HistoryComparison;
+  }>();
+  const comparison = review?.documentSession === documentSession ? review.comparison : null;
   const [acknowledged, setAcknowledged] = useState(false);
   const [deleteReady, setDeleteReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,6 +46,16 @@ export function HistoryDialog({
     kind: 'created' | 'restored' | 'removed';
     snapshotName?: string;
   }>();
+  useLayoutEffect(() => {
+    setSnapshots([]);
+    setSelected('');
+    setTarget('current');
+    setName('');
+    setReview(undefined);
+    setAcknowledged(false);
+    setDeleteReady(false);
+    setMessage('');
+  }, [diagramId, documentSession]);
   useEffect(() => {
     let active = true;
     store
@@ -53,9 +69,9 @@ export function HistoryDialog({
     return () => {
       active = false;
     };
-  }, [store, diagramId]);
+  }, [store, diagramId, documentSession]);
   useEffect(() => {
-    setComparison(null);
+    setReview(undefined);
     setAcknowledged(false);
     setDeleteReady(false);
   }, [selected, target]);
@@ -86,9 +102,9 @@ export function HistoryDialog({
       setName('');
       setNotice({ kind: 'created' });
     });
-  const review = () =>
+  const reviewSnapshot = () =>
     act(async () => {
-      setComparison(await store.compare(diagramId, selected, target));
+      setReview({ documentSession, comparison: await store.compare(diagramId, selected, target) });
       setAcknowledged(false);
     });
   const restore = () =>
@@ -99,7 +115,7 @@ export function HistoryDialog({
       });
       await onRestored(result.graph);
       await reload();
-      setComparison(null);
+      setReview(undefined);
       setAcknowledged(false);
       setNotice({ kind: 'restored', snapshotName: result.safetySnapshot.name });
     });
@@ -194,7 +210,7 @@ export function HistoryDialog({
                   </select>
                 </label>
                 <div className="history-actions">
-                  <button onClick={() => void review()} disabled={busy}>
+                  <button onClick={() => void reviewSnapshot()} disabled={busy}>
                     {t('editor.history.reviewChanges')}
                   </button>
                   <button onClick={() => void remove()} disabled={busy}>

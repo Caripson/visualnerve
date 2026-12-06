@@ -23,6 +23,7 @@ export function UnderstandingDialogs({
 }) {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph);
+  const documentSession = useEditor((state) => state.documentSession);
   if (!graph || !['overview', 'questions', 'history'].includes(name ?? '')) return null;
   return (
     <Suspense fallback={<p role="status">{t('shared.openingDiagramTools')}</p>}>
@@ -33,11 +34,14 @@ export function UnderstandingDialogs({
           key={graph.diagram.id}
           store={repository.history}
           diagramId={graph.diagram.id}
+          documentSession={documentSession}
           onClose={close}
           beforeAction={async () => {
             flushSpatialCamera();
             useEditor.getState().finishEditing();
             await workspace.settled();
+            if (useEditor.getState().documentSession !== documentSession)
+              throw new Error(t('editor.history.reviewCurrentProject'));
           }}
           onRestored={async (restored) => {
             await workspace.open(restored.diagram.id);
