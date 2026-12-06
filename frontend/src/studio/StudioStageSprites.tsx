@@ -141,10 +141,11 @@ function StageActivationButton({
   onActivate: (input: StageActivationInput) => void;
 }) {
   const pointer = useRef<StageActivationInput>(undefined);
+  const disabled = hidden || !available;
   const control = useCallback(
     (button: HTMLButtonElement | null) => {
-      if (!button || hidden) return;
-      // Detach before React makes a retained button inert or removes it from Stage.
+      if (!button || disabled) return;
+      // Capture focus before React disables the button or removes it from Stage.
       return () => {
         const ownerDocument = button.ownerDocument;
         if (ownerDocument.activeElement !== button) return;
@@ -175,7 +176,7 @@ function StageActivationButton({
         });
       };
     },
-    [hidden],
+    [disabled],
   );
   return (
     <button
@@ -187,7 +188,7 @@ function StageActivationButton({
           : 'studio-stage-actor-action nodrag nopan'
       }
       style={style}
-      disabled={hidden || !available}
+      disabled={disabled}
       inert={hidden || undefined}
       aria-hidden={hidden || undefined}
       aria-label={label}

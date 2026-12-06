@@ -2528,6 +2528,7 @@ test('identifies the frame Behavior stopped by the Score budget and resets offli
     const status = player.getByLabel('Playback status', { exact: true });
     const repeatButton = playerButton(stage, 'Go to Repeated cue');
     const finishButton = playerButton(stage, 'Go to Finish');
+    const artwork = stage.getByRole('group', { name: 'Stage artwork', exact: true });
     await expect(play).toBeDisabled();
     await expect(repeatButton).toBeDisabled();
     const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
@@ -2552,17 +2553,35 @@ test('identifies the frame Behavior stopped by the Score budget and resets offli
     await expect(fault.getByText('frameEntered', { exact: true })).toBeVisible();
     await expect(fault.getByText(attachment.id, { exact: true })).toBeVisible();
     await expect(play).toBeDisabled();
+    await expect(repeatButton).toBeVisible();
+    await expect(repeatButton).toBeDisabled();
     await expect(finishButton).toBeDisabled();
     await expect(reset).toBeEnabled();
+    await expect(artwork).toBeFocused();
+    await expect(stage).toHaveCSS('outline-style', 'solid');
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    await standalone.keyboard.press(`Shift+${tab}`);
+    await expect(playerButton(player, 'Stop run')).toBeFocused();
+    await standalone.keyboard.press(`Shift+${tab}`);
+    await expect(playerButton(player, 'Verify replay')).toBeFocused();
+    await standalone.keyboard.press(`Shift+${tab}`);
+    await expect(reset).toBeFocused();
+
     const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
     const pausedAt = (await clock.textContent())!;
-    await fault.getByText('Inspect fault source', { exact: true }).press('Enter');
+    await standalone.keyboard.press(`Shift+${tab}`);
+    await expect(fault.getByText('Inspect fault source', { exact: true })).toBeFocused();
+    await standalone.keyboard.press('Enter');
     const code = fault.getByLabel(`${definition.name} source`, { exact: true });
     await expect(code.locator('[aria-current="location"]')).toBeFocused();
     await expect(code.locator('[aria-current="location"]')).toHaveText('signal score name');
     await expect(clock).toHaveText(pausedAt);
 
-    await reset.press('Enter');
+    await standalone.keyboard.press(tab);
+    await expect(code).toBeFocused();
+    await standalone.keyboard.press(tab);
+    await expect(reset).toBeFocused();
+    await standalone.keyboard.press('Enter');
     await expect(fault).toHaveCount(0);
     await expect(status).toHaveText('Ready');
     await expect(clock).toHaveText('Simulation 0.000 s');
@@ -2572,6 +2591,20 @@ test('identifies the frame Behavior stopped by the Score budget and resets offli
     await expect(player.getByText(`Live frame ${finish.frame}`, { exact: true })).toBeVisible();
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
     await expect(fault).toHaveCount(0);
+
+    await repeatButton.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        () => document.querySelector<HTMLElement>('input[type=file]')?.focus(),
+        { once: true },
+      );
+    });
+    await repeatButton.press('Enter');
+    await expect(status).toHaveText('Paused on Behavior fault');
+    await standalone.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    await expect(open).toBeFocused();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

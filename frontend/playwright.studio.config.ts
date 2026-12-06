@@ -87,6 +87,7 @@ const compiledAlphaCases = new RegExp(
     'discloses published property bindings and their static fallback before sharing',
     'preserves a published Stage frame without artwork in preview and offline Player',
     'keeps visible keyboard focus at both Explain boundaries in a reviewed offline Player',
+    'identifies the frame Behavior stopped by the Score budget and resets offline',
     'compares both saved Checkout queue workloads',
     'scrubs the Countdown example',
     'reviews, runs and resets a contact Behavior in the Bouncing ball example',
