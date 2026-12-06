@@ -224,7 +224,6 @@ import {
 } from './property-binding-authoring';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import {
-  sameStudioScoreStart,
   studioScoreTicksPerSecond,
   type StudioMarker,
   type StudioScoreCue,
@@ -301,6 +300,7 @@ type StageMemberDraft = {
   fieldSelection: RefObject<StudioStageDraftSelection | null>;
   settingsOpen?: boolean;
 };
+type StudioKeyframeSessionRequest = StudioKeyframeRequest & { documentSession: number };
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
   | { kind: 'stage-sprite'; spriteId: string; input: StageActivationInput };
@@ -634,8 +634,8 @@ function StudioWorkspaceView({
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [stillDurationFrames, setStillDurationFrames] = useState<number>();
   const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
-  const [keyframeEditor, setKeyframeEditor] = useState<StudioKeyframeRequest>();
-  const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeRequest>();
+  const [keyframeEditorRequest, setKeyframeEditor] = useState<StudioKeyframeSessionRequest>();
+  const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeSessionRequest>();
   const stageKeyframesButton = useRef<HTMLButtonElement>(null);
   const [chartPreview, setChartPreview] = useState(false);
   const [stagePreview, setStagePreview] = useState(false);
@@ -679,6 +679,11 @@ function StudioWorkspaceView({
   const [codeFrame, setCodeFrame] = useState('0');
   const [codeSceneId, setCodeSceneId] = useState<string>();
   const documentSession = useEditor((state) => state.documentSession);
+  const keyframeEditor =
+    keyframeEditorRequest?.documentSession === documentSession ? keyframeEditorRequest : undefined;
+  useEffect(() => {
+    if (keyframeEditorRequest && !keyframeEditor) setKeyframeEditor(undefined);
+  }, [keyframeEditorRequest, keyframeEditor]);
   const frameDrafts = useMemo(() => new Map<string, StudioBehaviorDraft>(), [documentSession]);
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const currentLayout = useRef(layout);
@@ -1118,7 +1123,7 @@ function StudioWorkspaceView({
     selectedSpans.find(({ id }) => id === visibleSpan) ??
     selectedSpans.find(({ channelId }) => sceneChannels.some(({ id }) => id === channelId));
   const stageKeyframeFrame = livePosition?.frame ?? selectedSpan?.firstFrame;
-  const stageKeyframeRequest: StudioKeyframeRequest | undefined =
+  const stageKeyframeRequest: StudioKeyframeSessionRequest | undefined =
     editable &&
     !stageAudience &&
     !shapeTool &&
@@ -1139,6 +1144,7 @@ function StudioWorkspaceView({
           spanId: selectedSpan.id,
           sceneId: scene.id,
           sceneFrame: stageKeyframeFrame,
+          documentSession,
         }
       : undefined;
   const canRecordPosition =
@@ -1150,6 +1156,7 @@ function StudioWorkspaceView({
   const recording =
     canRecordPosition &&
     recordingPosition &&
+    recordingPosition.documentSession === documentSession &&
     stageKeyframeRequest &&
     recordingPosition.spanId === stageKeyframeRequest.spanId &&
     recordingPosition.sceneId === stageKeyframeRequest.sceneId &&
@@ -2680,7 +2687,7 @@ function StudioWorkspaceView({
     const report = sprite ? setError : setPhysicsError;
     return (
       <StudioPhysicsInspector
-        key={`${sprite?.id ?? bodyId ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
+        key={`${documentSession}:${sprite?.id ?? bodyId ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
         sprite={sprite}
         shape={shape}
         body={body}
@@ -3006,10 +3013,7 @@ function StudioWorkspaceView({
             409,
             'The Ready Score run changed. Choose its starting point again.',
           );
-        const replace =
-          active && markerId !== undefined && !sameStudioScoreStart(active.opening.start, start)
-            ? active
-            : undefined;
+        const replace = active && markerId !== undefined ? active : undefined;
         if (!active || replace) {
           if (existing && !replace) simulationService.stopStudio(diagramId, existing.id);
           await workspace.settled();
@@ -3531,7 +3535,7 @@ function StudioWorkspaceView({
   const spriteInspector =
     inspectedSprites.length > 1 ? (
       <StudioSpriteGroupInspector
-        key={inspectedSprites.map(({ id }) => id).join('/')}
+        key={`${documentSession}:${inspectedSprites.map(({ id }) => id).join('/')}`}
         sprites={inspectedSprites}
         editable={editable}
         captured={!!run}
@@ -3563,6 +3567,7 @@ function StudioWorkspaceView({
           </div>
         )}
         <StudioSpriteInspector
+          key={`${documentSession}:${selected.id}`}
           sprite={selected}
           member={selectedMember}
           alternateCastMembers={alternateCastMembers}
@@ -3734,6 +3739,7 @@ function StudioWorkspaceView({
         })}
         {project && selectedSpan && (
           <StudioKeyframesPanel
+            key={documentSession}
             project={project}
             spanId={selectedSpan.id}
             position={livePosition}
@@ -4461,6 +4467,7 @@ function StudioWorkspaceView({
                     keyframeId,
                     sceneId: scene.id,
                     sceneFrame: sceneFrame ?? span.firstFrame,
+                    documentSession,
                   });
                 }
               : undefined

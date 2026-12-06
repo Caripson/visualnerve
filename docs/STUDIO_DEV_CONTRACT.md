@@ -62,7 +62,7 @@ Drop a visual Cast member onto a Score channel to place it at the indicated fram
 
 When a tab adopts a replaced workspace, it stops an old Stage run and closes pending Studio removal confirmations even if the restored project and objects have the same IDs. The next Play starts with the restored project.
 
-After a workspace replacement, Score closes pending timeline edit dialogs and reloads unsaved span fields from the restored project. The timeline keeps its current zoom and accepts new edits immediately.
+After a workspace replacement, Score closes pending timeline and keyframe dialogs and reloads unsaved span fields from the restored project. Stage ends position recording. The timeline keeps its current zoom and accepts new edits immediately.
 
 A selected sprite with position keys in its active span shows its saved motion path on stopped Stage. The small dots sample the existing Score easing at frame intervals. Choose a key point to select its absolute frame and corresponding key in Score. Drag a point to change its saved position. Hold **Shift** during the drag to lock the motion to one axis. A focused point moves one world pixel with the arrow keys or ten pixels with **Shift**. Each committed edit keeps the key's frame and easing and saves one Undo step. Escape cancels an active drag. A geometry-locked sprite's path is available for inspection. Studio uses a body's position or a saved position binding when it controls the sprite. See the Director tutorial on printed pages 54 and 56.
 
@@ -392,7 +392,7 @@ The sprite message queue holds up to 256 pending messages and accepts up to 128 
 
 **Start from preview** accepts a preview position in the saved Score and admits a new capture through the same saved-data and source-review checks as Play. The old run stays in place while the browser waits for the candidate's initial state. The browser checks the saved revision and preview again before exchanging the workers under the existing ownership lock. Cancel or a failed start leaves the previous preview available.
 
-In **Ready**, choose a different **Score marker** or **Scene start** before Play to start a new capture. Studio retains the Ready run's seed, duration, simulation scenario and physics scenario. The old capture remains available until the new worker confirms its start. A control the old worker has yet to confirm, a changed Ready boundary or a queued input prevents replacement. A newer control can interrupt preparation. With the same opening selection, Play uses the existing capture. During a paused, already started run, Play resumes from the live boundary.
+In **Ready**, choose a different **Score marker** or **Scene start** before Play to start a new capture. Studio retains the Ready run's seed, duration, simulation scenario and physics scenario. The old capture remains available until the new worker confirms its start. A control the old worker has yet to confirm, a changed Ready boundary or a queued input prevents replacement. A newer control can interrupt preparation. If the opening marker moved or the first saved scene changed, **Captured start** keeps the existing opening and selecting the saved position prepares a new capture. During a paused, already started run, Play resumes from the live boundary.
 
 If the last authored scene is removed during a run, the Score panel still controls the captured scenes. Reset, Play, preview and live navigation continue to use that capture. The panel offers **Create Score** for the saved project and **Stop run** to end the capture.
 

@@ -135,13 +135,14 @@ async function reopenPlayer(content: StudioPlayerContent) {
   });
   const { archive } = await buildStudioPlayerPackage(content, base);
   const runtime = await validateStudioPlayerRuntime(descriptor);
-  return openStudioPlayerPackage(
+  const { content: reopened } = await openStudioPlayerPackage(
     new File(
       [Buffer.from(await archive.arrayBuffer())],
       'player.zip',
     ) as unknown as globalThis.File,
     runtime,
   );
+  return reopened;
 }
 
 async function comparableRuns(graph: Graph, options: StudioPlayerRunOptions, sceneId: string) {

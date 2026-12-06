@@ -56,6 +56,8 @@ If the active span has position keyframes, the selected sprite shows its motion 
 
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
 
+When another tab restores the project from a backup, Inspector shows the restored values. Enter any changes you still want to make in the restored project.
+
 Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member. New video placements take their size from the video in Cast, scaled proportionally to fit within 480 × 480 pixels.
 
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
@@ -86,7 +88,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
-After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline edit dialogs and shows the restored span ranges at your current zoom. Reopen **Markers and cues** or **Scene settings** to edit the restored values.
+After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline and keyframe dialogs and shows the restored span ranges at your current zoom. Stage ends position recording. Reopen **Markers and cues**, **Scene settings** or a keyframe to edit the restored values.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Edit Score → Show Effects Lanes**.

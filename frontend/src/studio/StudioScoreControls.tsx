@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
 import {
+  resolveStudioScoreStartPosition,
+  sameStudioScoreStart,
   studioScoreTicksPerSecond,
   type StudioMarker,
   type StudioScoreCue,
@@ -282,11 +284,16 @@ export function StudioScoreControls({
   const boundary = capture ? `${capture.id}:${capture.resetRevision}` : '';
   const captureStart = capture?.start;
   const capturedMarker = captureStart && 'markerId' in captureStart ? captureStart.markerId : '';
-  const openingSelection = !captureStart
-    ? ''
-    : markers.some(({ id }) => id === capturedMarker)
-      ? capturedMarker
-      : capturedStartValue;
+  const capturedOpening = capture && resolveStudioScoreStartPosition(capture.project, captureStart);
+  const matchesSavedOpening =
+    !capture ||
+    (!!capturedOpening &&
+      sameStudioScoreStart(
+        capturedOpening,
+        resolveStudioScoreStartPosition(project, captureStart),
+      ));
+  const openingSelection =
+    matchesSavedOpening && (!captureStart || capturedMarker) ? capturedMarker : capturedStartValue;
   const startMarker =
     startChoice?.boundary === boundary &&
     (!startChoice.value ||

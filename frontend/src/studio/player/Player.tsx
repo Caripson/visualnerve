@@ -11,7 +11,8 @@ import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
-import { studioPlayerStartPosition, type StudioPlayerContent } from './document';
+import { studioPlayerStartPosition } from './document';
+import type { OpenedStudioPlayerPackage } from './package';
 import { PlayerCharts, PlayerStage } from './PlayerStage';
 import { StudioPlayerRuntime, type PlayerRunSelection } from './runtime';
 import './player.css';
@@ -78,9 +79,9 @@ function PlayerBehaviorFault({
 
 function PlayerSession({
   content,
+  identity,
   runtime,
-}: {
-  content: StudioPlayerContent;
+}: OpenedStudioPlayerPackage & {
   runtime: StudioPlayerRuntime;
 }) {
   const { graph, options } = content;
@@ -346,7 +347,10 @@ function PlayerSession({
       <StudioScoreAudio clips={media.audio} />
       <StudioMediaStatus focusFallback={playbackControls} />
       <header className="standalone-player-title">
-        <h1>{graph.diagram.name}</h1>
+        <div>
+          <h1>{graph.diagram.name}</h1>
+          <p>Saved revision {identity.revision}</p>
+        </div>
         {canPlayFree && steps.length > 0 && (
           <div className="standalone-player-tools" role="group" aria-label="Player mode">
             <button
@@ -595,6 +599,15 @@ function PlayerSession({
           </span>
         )}
       </div>
+      <details className="standalone-player-package-details">
+        <summary>Package details</summary>
+        <dl>
+          <dt>Content SHA-256</dt>
+          <dd>
+            <code>{identity.contentSha256}</code>
+          </dd>
+        </dl>
+      </details>
       {currentStep && (
         <section className="standalone-explain-step" aria-label="Current Explain step">
           <h2>{currentStep.title}</h2>
@@ -687,14 +700,14 @@ function PlayerSession({
   );
 }
 
-export function StudioStandalonePlayer({ content }: { content: StudioPlayerContent }) {
+export function StudioStandalonePlayer({ content, identity }: OpenedStudioPlayerPackage) {
   const session = useMemo(
     () => ({ id: crypto.randomUUID(), runtime: new StudioPlayerRuntime(content) }),
     [content],
   );
   return (
     <StudioMediaScope key={session.id}>
-      <PlayerSession content={content} runtime={session.runtime} />
+      <PlayerSession content={content} identity={identity} runtime={session.runtime} />
     </StudioMediaScope>
   );
 }

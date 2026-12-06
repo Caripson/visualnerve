@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject } from '../../src/studio/document';
@@ -141,6 +142,113 @@ test('requires a new sprite removal confirmation after restoring the same projec
     expect(removed.cast).toEqual(project.cast);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     expect(authored(await exportStudio(page))).toEqual(project);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('discards pending Sprite Inspector widths after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
+  const projectName = 'Studio · Shared Cast and two sprites';
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(projectName);
+  const original = await exportStudio(page);
+  const sprite = authored(original).sprites.find(({ name }) => name === 'Intake front')!;
+  const savedWidth = sprite.transform.widthPx;
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const width = page.getByRole('spinbutton', { name: 'Width (px)', exact: true });
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    for (const action of ['Enter', 'blur']) {
+      await title.getByRole('button').click();
+      const projectTitle = page.getByRole('textbox', { name: 'Project name', exact: true });
+      await projectTitle.fill(`Working project before ${action}`);
+      await projectTitle.press('Enter');
+      await expect(title).toHaveText(`Working project before ${action}`);
+      await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+      await page
+        .locator('.studio-stage')
+        .getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true })
+        .click();
+      await width.fill(String(savedWidth + 100));
+      await expect(width).toBeFocused();
+
+      await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+      await expect(title).toHaveText(projectName);
+      if (action === 'Enter') await page.keyboard.press('Enter');
+      else await page.getByRole('textbox', { name: 'Sprite name', exact: true }).focus();
+      await expect(width).toHaveValue(String(savedWidth));
+      await expect(width).not.toBeFocused();
+      const restored = await exportStudio(page);
+      expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+      expect(authored(restored)).toEqual(authored(original));
+    }
+
+    await width.fill(String(savedWidth + 25));
+    await width.press('Enter');
+    await expect(width).toBeFocused();
+    await expect(width).toHaveValue(String(savedWidth + 25));
+    const updated = authored(await exportStudio(page)).sprites.find(({ id }) => id === sprite.id);
+    expect(updated?.transform.widthPx).toBe(savedWidth + 25);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('discards pending Physics Inspector fields after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const projectName = 'Saved physics sprite';
+  const graph = blankGraph(projectName);
+  graph.diagram.settings.studio = emptyStudioProject();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(projectName);
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw circle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  await page.getByRole('button', { name: 'Enable physics', exact: true }).click();
+  const mass = page.getByRole('spinbutton', { name: 'Mass (kg)', exact: true });
+  await expect(mass).toHaveValue('1');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const original = authored(await exportStudio(page));
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await title.getByRole('button').click();
+  const rename = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await rename.fill('Working physics sprite');
+  await rename.press('Enter');
+  await expect(title).toHaveText('Working physics sprite');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await mass.fill('2.5');
+    await expect(mass).toBeFocused();
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(title).toHaveText(projectName);
+    await page.keyboard.press('Enter');
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(authored(restored).bodies).toEqual(original.bodies);
+    await expect(mass).toHaveValue('1');
   } finally {
     await sibling.close();
   }

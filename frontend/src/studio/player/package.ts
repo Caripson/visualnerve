@@ -54,6 +54,16 @@ interface StudioPlayerManifest {
   };
 }
 
+export interface StudioPlayerPackageIdentity {
+  revision: number;
+  contentSha256: string;
+}
+
+export interface OpenedStudioPlayerPackage {
+  content: StudioPlayerContent;
+  identity: StudioPlayerPackageIdentity;
+}
+
 function object(
   value: unknown,
   required: readonly string[],
@@ -269,7 +279,7 @@ async function readContent(
   manifest: StudioPlayerManifest,
   bytes: Uint8Array,
   signal?: AbortSignal,
-) {
+): Promise<OpenedStudioPlayerPackage> {
   await verifyFile(manifest.content, bytes, signal);
   const content = validateStudioPlayerContent(decode(bytes, 'Player content'));
   const { revision, languageVersions, media, physics } = describeContent(content);
@@ -282,7 +292,10 @@ async function readContent(
   )
     throw new Error('The Player manifest does not describe this content.');
   await verifyMedia(content, signal);
-  return content;
+  return {
+    content,
+    identity: { revision: manifest.revision.version, contentSha256: manifest.content.sha256 },
+  };
 }
 
 function matchRuntime(manifest: StudioPlayerManifest, installed: StudioPlayerRuntime) {

@@ -68,7 +68,7 @@ import {
   validateStudioPhysicsCommand,
 } from '../studio/physics-definition';
 import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
-import type { StudioScorePosition } from '../studio/score-runtime';
+import { resolveStudioScoreStartPosition, type StudioScorePosition } from '../studio/score-runtime';
 import { captureStudioStageChart, type StudioStageChart } from '../studio/stage-projection';
 import { createEmptySimulationModel } from './starter';
 
@@ -608,13 +608,7 @@ export class SimulationService {
     checkRequest(previous);
     let startupPosition = preview?.position;
     if (ready) {
-      const { start } = input;
-      const scene = project.scenes[0];
-      startupPosition = start
-        ? 'markerId' in start
-          ? project.markers?.find(({ id }) => id === start.markerId)
-          : start
-        : scene && { sceneId: scene.id, frame: 0 };
+      startupPosition = resolveStudioScoreStartPosition(project, input.start);
       if (!startupPosition)
         throw new StorageError(422, 'Choose a saved Score marker or the scene start.');
     }

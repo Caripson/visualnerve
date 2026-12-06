@@ -182,6 +182,8 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Open **Included Chart content**, **Included model descriptions** and **Included image originals** when present to inspect what the ZIP carries. **Included Stage artwork** shows which shapes, images, video sprites and Chart objects are included, including placements outside the saved Stage frame or on later Score frames. **Model assumptions** shows the published model description. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
 3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
 
+Player shows the **Saved revision** of the presentation currently open in that tab. Open **Package details** to compare its content hash with the reviewed manifest.
+
 In **Score start**, choose a saved marker or choose a scene and enter its **Start frame**, starting at zero. The initial scene and frame appear in the review and the audience preview.
 
 Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.

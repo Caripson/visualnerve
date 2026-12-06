@@ -286,10 +286,14 @@ async function matrixPackage(baseURL?: string) {
     const runtimeFile = await readFile(join(runtimeDirectory, 'runtime.json'));
     const runtime = await validateStudioPlayerRuntime(JSON.parse(runtimeFile.toString('utf8')));
     const bytes = await readFile(reviewedMatrixArchive);
-    const content = await openStudioPlayerPackage(new Blob([Uint8Array.from(bytes)]), runtime);
+    const { content, identity } = await openStudioPlayerPackage(
+      new Blob([Uint8Array.from(bytes)]),
+      runtime,
+    );
     const files = unzipSync(bytes);
     expect(Buffer.from(files['runtime.json'])).toEqual(runtimeFile);
     const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+    expect(identity.contentSha256).toBe(digest(files['content.json']));
     for (const { path, sha256 } of runtime.files)
       expect(digest(await readFile(join(runtimeDirectory, path))), path).toBe(sha256);
     test.info().annotations.push({

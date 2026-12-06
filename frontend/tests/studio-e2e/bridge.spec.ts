@@ -8805,6 +8805,150 @@ test('rejects live Score commands while Reset is awaiting publication', async ({
   }
 });
 
+for (const edit of ['moving a marker', 'reordering scenes'] as const) {
+  test(`distinguishes captured and saved Ready starts after ${edit}`, async ({
+    page,
+    playwright,
+  }) => {
+    await openWorkspace(page);
+    const graph = blankGraph(`Ready Score after ${edit}`);
+    const first = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+    const second = { id: randomUUID(), name: 'Second scene', frameCount: 60 };
+    const moveMarker = edit === 'moving a marker';
+    const capturedPosition = { sceneId: first.id, frame: moveMarker ? 20 : 0 };
+    const savedPosition = {
+      sceneId: moveMarker ? first.id : second.id,
+      frame: moveMarker ? 30 : 0,
+    };
+    const marker = { id: randomUUID(), name: 'Opening branch', ...capturedPosition };
+    const savedChoice = moveMarker ? marker.id : '';
+    const envelope: StudioEnvelope = {
+      format: 'visual-nerve-studio',
+      formatVersion: 1,
+      graph: withStudioProject(graph, {
+        ...emptyStudioProject(),
+        scenes: moveMarker ? [first] : [first, second],
+        markers: moveMarker ? [marker] : [],
+        cues: [
+          { id: randomUUID(), ...capturedPosition, action: { kind: 'wait', signal: 'captured' } },
+          { id: randomUUID(), ...savedPosition, action: { kind: 'wait', signal: 'saved' } },
+        ],
+      }),
+    };
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'ready-score-opening.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await expect(
+      page.getByRole('heading', { name: graph.diagram.name, exact: true }),
+    ).toBeVisible();
+    const bridge = new URL(bridgeOrigin!);
+    const request = await playwright.request.newContext({
+      baseURL: bridge.origin,
+      ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    });
+    try {
+      const rest = client(request, 'rest');
+      const mcp = client(request, 'mcp');
+      await bridgeAccess(page, request, 'write', bridge);
+      const studio = `/diagrams/${graph.diagram.id}/studio`;
+      const panel = page.getByRole('region', { name: 'Score panel', exact: true });
+      const score = panel.getByRole('region', { name: 'Score controls', exact: true });
+      const button = (name: string) => score.getByRole('button', { name, exact: true });
+      const choice = score.getByRole('combobox', { name: 'Score marker', exact: true });
+      const selectedChoice = choice.locator('option:checked');
+      const wait = score.getByText('Waiting for captured', { exact: true });
+      await choice.selectOption(savedChoice);
+      await button('Play').click();
+      await expect(wait).toBeVisible();
+      const { activeRunId } = await rest<StudioDocument>(studio);
+      const run = `${studio}/runs/${activeRunId}`;
+      const initial = await rest<Run>(run);
+      const reset = async () => {
+        await button('Reset').click();
+        await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+      };
+      await reset();
+      await expect(choice).toHaveValue(savedChoice);
+      await button('Play').click();
+      await expect(wait).toBeVisible();
+      expect((await rest<StudioDocument>(studio)).activeRunId).toBe(initial.id);
+      await button('Pause').click();
+      await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+
+      if (moveMarker) {
+        const markers = panel.getByRole('group', { name: 'Score markers', exact: true });
+        await markers
+          .getByRole('button', { name: 'Marker Opening branch at frame 20', exact: true })
+          .click();
+        const form = panel.getByRole('form', { name: 'Edit Score marker', exact: true });
+        await form.getByLabel('Marker frame', { exact: true }).fill('30');
+        await form.getByRole('button', { name: 'Save marker', exact: true }).click();
+        await expect(
+          markers.getByRole('button', { name: 'Marker Opening branch at frame 30', exact: true }),
+        ).toBeVisible();
+        await button('Return to live Score').click();
+      } else {
+        await panel
+          .getByRole('combobox', { name: 'Scene to edit', exact: true })
+          .selectOption(second.id);
+        await panel.getByText('Scene settings', { exact: true }).click();
+        await panel.getByRole('button', { name: 'Move scene earlier', exact: true }).click();
+      }
+      await expect
+        .poll(async () => {
+          const { project } = await rest<StudioDocument>(studio);
+          return moveMarker ? project?.markers?.[0]?.frame : project?.scenes[0]?.id;
+        })
+        .toBe(moveMarker ? 30 : second.id);
+      const saved = await rest<StudioDocument>(studio);
+      expect(saved.baseVersion).toBeGreaterThan(initial.baseVersion);
+
+      await reset();
+      await expect(selectedChoice).toHaveText('Captured start');
+      await choice.selectOption(savedChoice);
+      await reset();
+      await expect(selectedChoice).toHaveText('Captured start');
+      await button('Play').click();
+      await expect(wait).toBeVisible();
+      expect((await rest<StudioDocument>(studio)).activeRunId).toBe(initial.id);
+      expect((await mcp<Run>(run)).state?.score.position).toEqual(capturedPosition);
+
+      await reset();
+      await choice.selectOption(savedChoice);
+      await expect(selectedChoice).toHaveText(
+        moveMarker ? 'Opening branch · frame 30' : 'Scene start',
+      );
+      await button('Play').click();
+      await expect(score.getByText('Waiting for saved', { exact: true })).toBeVisible();
+      await button('Pause').click();
+      await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+      const { activeRunId: replacementId } = await rest<StudioDocument>(studio);
+      expect(replacementId).not.toBe(initial.id);
+      const replacementPath = `${studio}/runs/${replacementId}`;
+      const replacement = await rest<Run>(replacementPath);
+      expect(await mcp<Run>(replacementPath)).toEqual(replacement);
+      expect(replacement).toMatchObject({
+        baseVersion: saved.baseVersion,
+        seed: initial.seed,
+        durationSeconds: initial.durationSeconds,
+        state: { score: { position: savedPosition } },
+      });
+      expect(replacement.state?.trace[0]).toMatchObject({
+        kind: 'arrival',
+        via: 'start',
+        position: savedPosition,
+        ...(moveMarker ? { markerId: marker.id } : {}),
+      });
+      await rest(run, 'GET', undefined, 404);
+    } finally {
+      await request.dispose();
+    }
+  });
+}
+
 test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
   page,
   playwright,

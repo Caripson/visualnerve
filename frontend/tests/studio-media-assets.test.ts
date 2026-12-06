@@ -331,7 +331,7 @@ it('opens verified Player media and rejects substituted bytes even with a rewrit
   expect(manifest.media).toEqual([
     { id: assetId, mime: 'audio/wav', bytes: prepared.byteLength, sha256: prepared.sha256 },
   ]);
-  await expect(openStudioPlayerPackage(archive, runtime)).resolves.toEqual(content);
+  expect((await openStudioPlayerPackage(archive, runtime)).content).toEqual(content);
 
   const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   getStudioProject(content.graph)!.mediaAssets![0].data = Buffer.from(wave(42)).toString('base64');

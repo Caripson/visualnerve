@@ -152,6 +152,24 @@ async function expectAudienceStart(player: Locator, scene: string, frame: number
   await expect(player.getByText(assumptions, { exact: true })).toBeVisible();
 }
 
+async function expectLoadedIdentity(player: Locator, manifest: Manifest) {
+  await expect(
+    player.getByText(`Saved revision ${manifest.revision.version}`, { exact: true }),
+  ).toBeVisible();
+  const details = player.getByText('Package details', { exact: true });
+  await details.press('Enter');
+  await expect(
+    details.locator('..').getByText(manifest.content.sha256, { exact: true }),
+  ).toBeVisible();
+  expect(
+    await player.evaluate(({ ownerDocument }) => {
+      const { documentElement, defaultView } = ownerDocument;
+      return documentElement.scrollWidth <= defaultView!.innerWidth;
+    }),
+  ).toBe(true);
+  await details.press('Enter');
+}
+
 async function reviewAndDownload(page: Page, scene: string, marker?: StudioMarker) {
   const dialog = await openExport(page);
   if (marker) {
@@ -176,6 +194,7 @@ async function reviewAndDownload(page: Page, scene: string, marker?: StudioMarke
 
   const { tab, player } = await preview(page.context(), dialog, title);
   await expectAudienceStart(player, scene, frame);
+  await expectLoadedIdentity(player, inspection.manifest);
   const transferred = await reviewedDigest(page);
   await tab.close();
 
@@ -212,11 +231,9 @@ async function expectHostedRevision(
   expect((await page.goto(url.href))?.status()).toBe(200);
   expect(await page.evaluate(() => [location.origin, isSecureContext])).toEqual([url.origin, true]);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await expectAudienceStart(
-    page.getByRole('region', { name: 'Studio Player', exact: true }),
-    scene,
-    frame,
-  );
+  const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+  await expectAudienceStart(player, scene, frame);
+  await expectLoadedIdentity(player, manifest);
   expect(await (await page.request.get(new URL('manifest.json', url).href)).json()).toEqual(
     manifest,
   );
@@ -394,6 +411,7 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
       serviceWorkers: 'block',
+      viewport: { width: 360, height: 800 },
     });
     viewers.push(context);
     await restrictTraffic(context, origin, blocked);
@@ -401,13 +419,19 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
     return { context, page };
   };
   const initialScene = 'Checkout';
-  const replacementScene = 'Checkout workshop, revised';
+  const firstFrameCount = getStudioProject(envelope.graph)!.scenes[0].frameCount;
+  const replacementFrameCount = firstFrameCount + 5;
   try {
     host = await openPublicationHost(root);
     const manifestUrl = new URL('manifest.json', host.url).href;
     testInfo.annotations.push({ type: 'Publication test URL', description: host.url.href });
     expect(host.url.origin).not.toBe(new URL(page.url()).origin);
     const firstArchive = await reviewAndDownload(page, initialScene, marker);
+    const sameRevisionVariant = await reviewAndDownload(page, initialScene);
+    expect(sameRevisionVariant.manifest.revision).toEqual(firstArchive.manifest.revision);
+    expect(sameRevisionVariant.manifest.content.sha256).not.toBe(
+      firstArchive.manifest.content.sha256,
+    );
     const first = await freshViewer(host.url.origin);
     expect((await first.page.request.get(host.url.href)).status()).toBe(404);
     await host.publish(firstArchive.bytes);
@@ -419,29 +443,40 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
       initialScene,
       marker.frame,
     );
-    const firstScene = first.page.getByLabel('Live scene', { exact: true });
+    const firstPlayer = first.page.getByRole('region', { name: 'Studio Player', exact: true });
 
     const score = page.getByRole('region', { name: 'Score panel', exact: true });
     await score.getByText('Scene settings', { exact: true }).click();
-    await score.getByLabel('Scene name', { exact: true }).fill(replacementScene);
+    await score
+      .getByLabel('Scene length in frames', { exact: true })
+      .fill(String(replacementFrameCount));
     await button(score, 'Save scene').click();
-    await expect(
-      score.getByRole('region', { name: 'Score', exact: true }).getByText(replacementScene, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    const replacement = await reviewAndDownload(page, replacementScene);
+    const replacement = await reviewAndDownload(page, initialScene, marker);
     expect(replacement.manifest.revision.diagramId).toBe(firstArchive.manifest.revision.diagramId);
     expect(replacement.manifest.revision.version).toBeGreaterThan(
       firstArchive.manifest.revision.version,
     );
     expect(replacement.manifest.content.sha256).not.toBe(firstArchive.manifest.content.sha256);
+    const replacementFiles = unzipSync(replacement.bytes);
+    const replacementContent = JSON.parse(
+      new TextDecoder().decode(replacementFiles['content.json']),
+    ) as StudioPlayerContent;
+    expect(getStudioProject(replacementContent.graph)?.scenes[0].frameCount).toBe(
+      replacementFrameCount,
+    );
     expect(await (await first.page.request.get(manifestUrl)).json()).toEqual(firstArchive.manifest);
     await host.publish(replacement.bytes);
 
     const updated = await freshViewer(host.url.origin);
-    await expectHostedRevision(updated.page, host.url, replacement.manifest, replacementScene, 0);
-    await expect(firstScene).toHaveText(initialScene);
+    await expectHostedRevision(
+      updated.page,
+      host.url,
+      replacement.manifest,
+      initialScene,
+      marker.frame,
+    );
+    expect(await (await first.page.request.get(manifestUrl)).json()).toEqual(replacement.manifest);
+    await expectLoadedIdentity(firstPlayer, firstArchive.manifest);
 
     await host.remove();
     const removed = await freshViewer(host.url.origin);
@@ -470,9 +505,21 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
       mimeType: 'application/zip',
       buffer: firstArchive.bytes,
     });
-    await expect(firstScene).toHaveText(initialScene);
+    await expect(firstPlayer.getByLabel('Playback status')).toHaveText('Ready');
+    await expect(
+      firstPlayer.getByText(`Live frame ${marker.frame}`, { exact: true }),
+    ).toBeVisible();
+    await expectLoadedIdentity(firstPlayer, firstArchive.manifest);
     await first.page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(first.page.getByLabel('Playback status')).toHaveText('Playing');
+    await first.page.getByLabel('Open Player package', { exact: true }).setInputFiles({
+      name: 'queue-alternate-start-player.zip',
+      mimeType: 'application/zip',
+      buffer: sameRevisionVariant.bytes,
+    });
+    await expect(firstPlayer.getByLabel('Playback status')).toHaveText('Ready');
+    await expect(firstPlayer.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expectLoadedIdentity(firstPlayer, sameRevisionVariant.manifest);
     expect(offlineRequests).toEqual([]);
     expect(writes).toEqual([]);
     expect(blocked).toEqual([]);

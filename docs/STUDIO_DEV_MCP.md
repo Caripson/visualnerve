@@ -133,7 +133,7 @@ Check `capabilities.replaceReady` in `GET /studio` and enable **Read + write** i
 }
 ```
 
-Omit `start` to begin at frame zero of the first scene, or pass `start: {sceneId, frame}` for an exact position. A marker start preserves the saved marker ID in the arrival trace on Play. The replacement reuses the run's seed, duration, model and physics scenarios, queue signals and native Behavior setting. The only request fields are `baseVersion`, `replaceReady` and the optional `start`. A zero `resetRevision` is valid for a run that has yet to reset.
+Omit `start` to begin at frame zero of the first saved scene, or pass `start: {sceneId, frame}` for an exact position. A marker start uses its position in the saved revision and preserves the marker ID in the arrival trace on Play. The replacement reuses the run's seed, duration, model and physics scenarios, queue signals and native Behavior setting. The only request fields are `baseVersion`, `replaceReady` and the optional `start`. A zero `resetRevision` is valid for a run that has yet to reset.
 
 The browser keeps the Ready run until the candidate confirms its paused start and the saved revision, old run boundary and bridge authority have been checked again. Success returns 201 with a new run at tick zero. The old run ID then returns 404. Send `play` to dispatch the destination arrival. Use an identical body and the same retained operation ID to recover the original response through either transport. [Operation receipts](MCP.md)
 

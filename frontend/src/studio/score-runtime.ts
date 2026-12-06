@@ -56,6 +56,17 @@ export interface StudioScoreProgram {
   tempoPoints?: readonly StudioTempoPoint[];
 }
 
+export function resolveStudioScoreStartPosition(
+  program: Pick<StudioScoreProgram, 'scenes' | 'markers'>,
+  start?: StudioScoreStart,
+): StudioScorePosition | undefined {
+  if (start) {
+    return 'markerId' in start ? program.markers?.find(({ id }) => id === start.markerId) : start;
+  }
+  const [scene] = program.scenes;
+  return scene && { sceneId: scene.id, frame: 0 };
+}
+
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
 
 export type StudioScoreIntent =

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { StudioPlayerContent } from './document';
 import { StudioStandalonePlayer } from './Player';
 import {
   loadStudioPlayerRuntime,
   openHostedStudioPlayer,
   openStudioPlayerPackage,
+  type OpenedStudioPlayerPackage,
   type StudioPlayerRuntime,
 } from './package';
 import { receiveStudioPlayerPreview, takeStudioPlayerPreviewId } from './preview';
@@ -16,18 +16,23 @@ const base = new URL('./', location.href);
 
 function PlayerApp() {
   const [runtime, setRuntime] = useState<StudioPlayerRuntime>();
-  const [ready, setReady] = useState<{
-    content: StudioPlayerContent;
-    key: number;
-    mounted(): void;
-  }>();
+  const [ready, setReady] = useState<
+    OpenedStudioPlayerPackage & {
+      key: number;
+      mounted(): void;
+    }
+  >();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const pending = useRef<AbortController | undefined>(undefined);
   const main = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  function install(content: StudioPlayerContent, signal: AbortSignal, { preview = false } = {}) {
+  function install(
+    loaded: OpenedStudioPlayerPackage,
+    signal: AbortSignal,
+    { preview = false } = {},
+  ) {
     return new Promise<void>((resolve, reject) => {
       signal.throwIfAborted();
       const abort = () => reject(signal.reason);
@@ -39,7 +44,7 @@ function PlayerApp() {
       if (main.current?.contains(document.activeElement)) picker.current?.focus();
       const commit = () =>
         setReady((before) =>
-          signal.aborted ? before : { content, key: (before?.key ?? 0) + 1, mounted },
+          signal.aborted ? before : { ...loaded, key: (before?.key ?? 0) + 1, mounted },
         );
       // The preview can be canceled until the validated Player is actually committed.
       if (preview) flushSync(commit);
@@ -85,13 +90,13 @@ function PlayerApp() {
           signal,
           prepareRuntime,
           openStudioPlayerPackage,
-          (content, lifetime) => install(content, lifetime, { preview: true }),
+          (loaded, lifetime) => install(loaded, lifetime, { preview: true }),
         );
         return;
       }
       const available = await prepareRuntime(signal);
-      const content = await openHostedStudioPlayer(base, available, signal);
-      if (content) await install(content, signal);
+      const loaded = await openHostedStudioPlayer(base, available, signal);
+      if (loaded) await install(loaded, signal);
     });
     return () => pending.current?.abort();
   }, []);
@@ -113,8 +118,8 @@ function PlayerApp() {
               event.currentTarget.value = '';
               if (file && runtime)
                 load(async (signal) => {
-                  const content = await openStudioPlayerPackage(file, runtime, signal);
-                  await install(content, signal);
+                  const loaded = await openStudioPlayerPackage(file, runtime, signal);
+                  await install(loaded, signal);
                 });
             }}
           />
@@ -129,7 +134,13 @@ function PlayerApp() {
             {error}
           </p>
         )}
-        {ready && <StudioStandalonePlayer key={ready.key} content={ready.content} />}
+        {ready && (
+          <StudioStandalonePlayer
+            key={ready.key}
+            content={ready.content}
+            identity={ready.identity}
+          />
+        )}
       </main>
     </>
   );

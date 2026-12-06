@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 
 const title = 'Direct keyframe authoring';
 const name = 'Motion card';
@@ -124,6 +131,80 @@ async function drag(
     await page.mouse.up();
   }
 }
+
+test('discards keyframe editing and Stage recording after restoring the same project', async ({
+  context,
+  page,
+}) => {
+  const { middleKey, spanId, password } = await openKeyframeProject(page);
+  const original = authored(await exportStudio(page));
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const diagramTitle = page.locator('.document-title h1');
+  const editor = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  const x = editor.getByLabel('X position (px)', { exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  const sibling = await context.newPage();
+
+  const rename = async (label: string) => {
+    await diagramTitle.getByRole('button').click();
+    const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+    await name.fill(label);
+    await name.press('Enter');
+    await expect(diagramTitle).toHaveText(label);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  };
+  const restore = async (workingName: string) => {
+    await expect(sibling.locator('.document-title h1')).toHaveText(workingName);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(diagramTitle).toHaveText(title);
+  };
+  const chooseKeyframe = async () => {
+    await selectSpan(page, spanId);
+    await seek(page, 10);
+    await expect(positionKey(page, 10)).toHaveAttribute('data-keyframe-id', middleKey);
+  };
+
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await rename('Unsaved Score keyframe edit');
+    await chooseKeyframe();
+    await positionKey(page, 10).press('Enter');
+    await x.fill('987');
+    await restore('Unsaved Score keyframe edit');
+    await expect(editor).toBeHidden();
+    expect(authored(await exportStudio(page))).toEqual(original);
+
+    await rename('Armed Stage position recording');
+    await chooseKeyframe();
+    await stage.getByRole('button', { name: 'Edit Stage keyframes', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Edit Stage keyframes', exact: true })
+      .getByRole('button', { name: 'Record position on Stage', exact: true })
+      .click();
+    const done = stage.getByRole('button', { name: 'Done', exact: true });
+    await expect(done).toBeVisible();
+    await restore('Armed Stage position recording');
+    await expect(done).toBeHidden();
+    expect(authored(await exportStudio(page))).toEqual(original);
+
+    await chooseKeyframe();
+    await positionKey(page, 10).press('Enter');
+    await expect(x).toHaveValue('96');
+    await x.fill('110');
+    await editor.getByRole('button', { name: 'Save keyframe', exact: true }).press('Enter');
+    await expect(editor).toBeHidden();
+    const saved = authored(await exportStudio(page));
+    expect(saved.tracks?.[0].keyframes.find(({ id }) => id === middleKey)?.value).toEqual({
+      xPx: 110,
+      yPx: 72,
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(original);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('authors and retimes Score diamonds while the captured run stays paused', async ({ page }) => {
   const { middleKey, spriteId, spanId, password } = await openKeyframeProject(page);

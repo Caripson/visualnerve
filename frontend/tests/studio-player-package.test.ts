@@ -96,9 +96,16 @@ it('pins the runtime and saved revision in a runnable static bundle and locally 
     content: { sha256: sha(entries['content.json']) },
   });
   const fetch = serve(entries);
-  expect(await openHostedStudioPlayer(base, runtime)).toEqual(content);
+  const opened = {
+    content,
+    identity: {
+      revision: content.graph.diagram.version,
+      contentSha256: sha(entries['content.json']),
+    },
+  };
+  expect(await openHostedStudioPlayer(base, runtime)).toEqual(opened);
   const hostedLoads = fetch.mock.calls.length;
-  expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(content);
+  expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(opened);
   expect(fetch).toHaveBeenCalledTimes(hostedLoads);
 });
 
@@ -141,7 +148,7 @@ it('omits editor-only Chart state from new archives and still opens older v1 arc
     expect(packaged.graph.diagram.settings).not.toHaveProperty(key);
   expect(node).toMatchObject(editorNodeState);
   expect(graph.diagram.settings).toMatchObject(editorSettings);
-  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(packaged);
+  expect((await openStudioPlayerPackage(file(entries), runtime)).content).toEqual(packaged);
 
   Object.assign(packaged.graph.diagram.settings, editorSettings);
   Object.assign(packagedNode, editorNodeState);
@@ -156,8 +163,12 @@ it('omits editor-only Chart state from new archives and still opens older v1 arc
     }),
   };
   const opened = await openStudioPlayerPackage(file(legacyEntries), runtime);
-  expect(opened).toEqual(packaged);
-  expect(createStudioPlayerCapture(opened, 'archive')).toEqual(
+  expect(opened.content).toEqual(packaged);
+  expect(opened.identity).toEqual({
+    revision: packaged.graph.diagram.version,
+    contentSha256: sha(legacyBytes),
+  });
+  expect(createStudioPlayerCapture(opened.content, 'archive')).toEqual(
     createStudioPlayerCapture(content, 'archive'),
   );
   serve(legacyEntries);
@@ -197,7 +208,7 @@ it('rejects a package with a playable but unsupported Base reserve-closing scena
   const { archive, manifest } = await buildStudioPlayerPackage(content, base);
   const runtime = await validateStudioPlayerRuntime(descriptor);
   const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
-  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(content);
+  expect((await openStudioPlayerPackage(file(entries), runtime)).content).toEqual(content);
 
   const invalid = json({
     ...content,
@@ -232,7 +243,7 @@ it('declares the solver in an archive with a published empty physics world', asy
   expect(manifest.physics).toEqual({ engine: 'planck@1.4.2', stepTicks: 50 });
   const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const runtime = await validateStudioPlayerRuntime(descriptor);
-  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(content);
+  expect((await openStudioPlayerPackage(file(entries), runtime)).content).toEqual(content);
 
   const { physics: _missing, ...incomplete } = manifest;
   await expect(

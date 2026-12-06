@@ -68,17 +68,19 @@ You can keep using the current presentation while Player checks another ZIP. If 
 
 Once the Player finishes loading and checking the package, keep that tab open to continue playing offline. The package supplies the model, images, and runtime without external content requests during playback. Opening the hosted page in a new tab or reloading it requires access to the hosting origin.
 
+Player shows the **Saved revision** of the loaded presentation. Open **Package details** to compare its **Content SHA-256** with the reviewed manifest. Different exports from one revision can have different hashes when they include different content or playback settings. An open tab keeps displaying the identity of its own package after a file at the hosted URL changes.
+
 ### Publish on a static HTTPS host
 
 1. Choose a directory on a separate static HTTPS origin you control. For example, publish under `/workshops/queue/` at `https://examples.example.org/workshops/queue/`.
 2. Extract the whole ZIP. Upload the extracted `index.html`, `runtime.json`, `manifest.json`, `content.json`, and `assets/` together at that directory. Serve JavaScript, CSS, and JSON with their usual MIME types. Publish only packages from a trusted source because the hosted page runs the Player bundled with the ZIP.
-3. Open the directory URL with its trailing slash, or open its `index.html` directly, in a fresh browser profile. Compare the audience view with your review and confirm that the hosted `manifest.json` shows the saved revision you chose. Share the tested directory URL.
+3. Open the directory URL with its trailing slash, or open its `index.html` directly, in a fresh browser profile. Compare the audience view with your review and confirm the **Saved revision** and the hash under **Package details**. Share the tested directory URL.
 
 The saved project is your editable source. The downloaded ZIP is a snapshot of one reviewed revision. You can finish reviewing an older revision after further edits in that workspace. If another tab replaces the workspace from a backup, reopen **Export Player package** and review the restored project before starting another preview or download. A Player that has already opened its reviewed package can continue independently. The hosted directory serves the revision you explicitly place there. Visual Nerve’s app deployment serves the application files. The app has no user-content hosting or managed links.
 
 ### Replace or remove a publication
 
-To replace a publication, review and download a new ZIP, extract it to a staging directory, and replace the whole hosted directory in one publication step if your host supports it. A host without directory switching can serve the complete replacement from a new versioned path such as `/workshops/queue-v2/`. If you reuse the existing URL, revalidate or invalidate any cached copies of that path on your host and CDN. Open the URL in a fresh profile and confirm the new revision in `manifest.json`. Later edits to the Studio project take effect on the hosted URL only after another manual publication.
+To replace a publication, review and download a new ZIP, extract it to a staging directory, and replace the whole hosted directory in one publication step if your host supports it. A host without directory switching can serve the complete replacement from a new versioned path such as `/workshops/queue-v2/`. If you reuse the existing URL, revalidate or invalidate any cached copies of that path on your host and CDN. Open the URL in a fresh profile and confirm the new package’s revision and hash in Player. Later edits to the Studio project take effect on the hosted URL only after another manual publication.
 
 To remove a publication, delete its hosted directory, including its JSON files and assets. Purge cached responses for the directory and its files from any CDN you control. In a fresh profile, check that the page and its `manifest.json` and `content.json` return 404 or 410. Tabs that already loaded the presentation can keep playing. Downloaded ZIPs and copies cached outside your control remain available to their holders.
 

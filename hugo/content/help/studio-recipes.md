@@ -95,6 +95,8 @@ Choose an earlier, different frame to make a repeat take time. A cue chain that 
 
 In **Markers and cues**, use the pencil to edit a saved marker or cue and the trash can to remove it. During playback or pause, **Score marker** shows the names and frames captured when that run started. Stop the run and choose **Play** to use edits and new markers.
 
+If you move the opening marker or change which scene comes first, **Reset** returns the run to **Ready** with **Captured start** selected. Choose the saved marker or **Scene start** before pressing **Play** to use the new opening with the same starting conditions.
+
 Removing the last saved scene leaves the current run's Score controls available. **Reset** returns to the captured opening and **Play** uses the captured scenes. Choose **Stop run** to end that run. **Create Score** adds a scene to the saved project for a new run.
 
 ## Bind a sprite to a model value
