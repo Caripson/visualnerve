@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
@@ -78,6 +80,81 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(timeline.getByText(second.name, { exact: true })).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(ordered);
+});
+
+test('places the same timed sprite at the selected channel and frame in a second scene', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  const scene = { id: crypto.randomUUID(), name: 'Closing credits', frameCount: 60 };
+  const background = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Background' };
+  const chosen = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Credits layer' };
+  project.scenes.push(scene);
+  project.channels.push(background, chosen);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'scene-placement.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+
+  const stage = page.locator('.studio-dock-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).press('Enter');
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  const original = authored(await exportStudio(page));
+  const sprite = original.sprites.find(({ name }) => name === 'Rectangle')!;
+  expect(original.spans.filter(({ spriteId }) => spriteId === sprite.id)).toHaveLength(1);
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const add = page.getByRole('button', { name: 'Add to Score', exact: true });
+  await score.getByRole('combobox', { name: 'Scene to edit', exact: true }).selectOption(scene.id);
+  const track = score.locator(`[data-channel-id="${chosen.id}"]`);
+  const bounds = (await track.boundingBox())!;
+  const frame = 12;
+  await track.click({
+    position: { x: (bounds.width * (frame + 0.5)) / scene.frameCount, y: bounds.height / 2 },
+  });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await expect(playhead).toHaveAttribute('aria-valuenow', String(frame));
+  await expect(score.getByRole('button', { name: 'Select channel Credits layer' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await add.click();
+
+  const placement = track.getByRole('button', {
+    name: 'Rectangle, Credits layer, frames 12 through 41',
+    exact: true,
+  });
+  await expect(placement).toHaveAttribute('aria-pressed', 'true');
+  await expect(stage.getByRole('button', { name: 'Select sprite Rectangle' })).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...original,
+    spans: [
+      ...original.spans,
+      {
+        id: expect.any(String),
+        spriteId: sprite.id,
+        channelId: chosen.id,
+        firstFrame: frame,
+        endFrame: 42,
+      },
+    ],
+  });
+
+  await add.click();
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: 'This sprite already has a placement at Score frame 12.' }),
+  ).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(original);
 });
 
 test('keeps Stop run available after the last authored scene is removed', async ({ page }) => {

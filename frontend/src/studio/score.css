@@ -88,6 +88,7 @@
 }
 
 .studio-score-scroll {
+  --score-scroll-end-gutter: 20px;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -102,7 +103,10 @@
 }
 
 .studio-score-grid {
-  width: calc(var(--score-channel-width) + var(--score-time-width));
+  width: calc(
+    var(--score-channel-width) + var(--score-time-width) + var(--score-scroll-end-gutter)
+  );
+  padding-bottom: var(--score-scroll-end-gutter);
 }
 
 .studio-score-ruler,

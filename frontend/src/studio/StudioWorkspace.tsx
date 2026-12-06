@@ -690,6 +690,10 @@ function StudioWorkspaceView({
   const castScript =
     castScriptDraft?.documentSession === documentSession ? castScriptDraft : undefined;
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
+  const [newStagePlacement, setNewStagePlacement] = useState<{
+    spanId: string;
+    documentSession: number;
+  }>();
   const [scoreSpanSelection, setScoreSpanSelection] = useState<StudioScoreSpanSelection>();
   const [scoreKeyframeSelection, setScoreKeyframeSelection] =
     useState<StudioScoreKeyframeSelection>();
@@ -731,7 +735,12 @@ function StudioWorkspaceView({
     setScoreActionStatus(undefined);
     setScoreEditError('');
   }, [documentSession]);
-  const [removalTarget, setRemovalTarget] = useState<StudioRemoval>();
+  const [removalRequest, setRemovalRequest] = useState<{
+    target: StudioRemoval;
+    documentSession: number;
+  }>();
+  const removalTarget =
+    removalRequest?.documentSession === documentSession ? removalRequest.target : undefined;
   const [removalError, setRemovalError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -928,7 +937,6 @@ function StudioWorkspaceView({
     project?.scenes[0];
   const codeScene = project?.scenes.find(({ id }) => id === codeSceneId) ?? scene;
   const sceneChannels = project?.channels.filter(({ sceneId }) => sceneId === scene?.id) ?? [];
-  const firstChannel = sceneChannels[0];
   const sceneChannelView = scene && channelViews.get(scene.id);
   const scorePlacementFrame =
     scene && livePosition?.sceneId === scene.id
@@ -981,8 +989,8 @@ function StudioWorkspaceView({
     [graph],
   );
   useEffect(() => {
-    if (removalTarget && removalLabel === undefined) setRemovalTarget(undefined);
-  }, [removalLabel, removalTarget]);
+    if (removalRequest && removalLabel === undefined) setRemovalRequest(undefined);
+  }, [removalLabel, removalRequest]);
   const spatial = getSpatialView(graph).mode === '3d';
   const stageOnly = fullscreen.mode === 'stage';
   const spatialExplainStage = spatial && editable && audienceSurface === 'stage';
@@ -1483,7 +1491,7 @@ function StudioWorkspaceView({
   function requestRemoval(target: StudioRemoval) {
     if (!editable) return;
     setRemovalError('');
-    setRemovalTarget(target);
+    setRemovalRequest({ target, documentSession });
   }
 
   function confirmRemoval(target: StudioRemoval) {
@@ -1503,7 +1511,7 @@ function StudioWorkspaceView({
     else if (selection.spanId && !next?.spans.some(({ id }) => id === selection.spanId))
       rememberSelection({ spriteId: selection.spriteId });
     if (kind === 'body') setPhysicsBodyId(id);
-    setRemovalTarget(undefined);
+    setRemovalRequest(undefined);
     requestAnimationFrame(() => {
       if (origin === 'physics') {
         const picker = kind === 'body' ? physicsBodyPicker : physicsScenarioPicker;
@@ -1615,6 +1623,7 @@ function StudioWorkspaceView({
     const sceneId = target.sceneId;
     const visibility = sceneId ? currentChannelViews.current.get(sceneId) : undefined;
     let placedChannelId: string | undefined;
+    let placedSpanId: string | undefined;
     const saved = editAndReport(label, (current) => {
       const placed = placeSprite(current);
       if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
@@ -1623,8 +1632,10 @@ function StudioWorkspaceView({
         visibility,
       });
       placedChannelId = placement.channelId;
+      placedSpanId = placement.spanId;
       return { ...placed, ...placement, behaviorScope: 'sprite' };
     });
+    if (saved && placedSpanId) setNewStagePlacement({ spanId: placedSpanId, documentSession });
     if (saved && sceneId) {
       const soloChannelId = visibility?.soloChannelId;
       if (soloChannelId && placedChannelId !== soloChannelId) {
@@ -1660,12 +1671,13 @@ function StudioWorkspaceView({
     if (saved) revealPanel('score');
   }
 
-  function scheduleUntimedSprite(spriteId: string) {
-    const saved = editAtStagePlayhead('Add sprite to Score', (current) => ({
-      graph: current,
-      spriteId,
-    }));
-    if (saved) revealPanel('score');
+  function scheduleSprite(spriteId: string, allowAdditionalSpan: boolean) {
+    const saved = editAtStagePlayhead(
+      'Add sprite to Score',
+      (current) => ({ graph: current, spriteId }),
+      { ...stageScoreTarget(), allowAdditionalSpan },
+    );
+    if (saved && !allowAdditionalSpan) revealPanel('score');
   }
 
   function placeScoreMember(current: Graph, castId: string) {
@@ -1679,24 +1691,31 @@ function StudioWorkspaceView({
     target: { channelId: string; firstFrame: number },
     fromCast = false,
   ) {
-    editAndReport(
+    let sceneId: string | undefined;
+    const saved = editAndReport(
       'Place Cast member in Score',
       (current) => {
         const { graph: placed, spriteId } = placeScoreMember(current, id);
+        const placement = addStudioSpan(
+          placed,
+          spriteId,
+          target.channelId,
+          target.firstFrame,
+          stillDurationFrames,
+        );
+        sceneId = getStudioProject(placement.graph)?.channels.find(
+          ({ id }) => id === target.channelId,
+        )?.sceneId;
         return {
-          ...addStudioSpan(
-            placed,
-            spriteId,
-            target.channelId,
-            target.firstFrame,
-            stillDurationFrames,
-          ),
+          ...placement,
           spriteId,
           openStage: fromCast,
         };
       },
       fromCast ? setError : setScoreEditError,
     );
+    if (saved && sceneId && !simulationService.studioView(diagramId))
+      changeEditorPreview({ sceneId, frame: target.firstFrame });
   }
 
   function copyScoreSprites(spanIds: readonly string[]) {
@@ -3612,21 +3631,9 @@ function StudioWorkspaceView({
               : undefined
           }
           onAddToScore={
-            canAuthorStage && selectedSpans.length === 0
-              ? () => scheduleUntimedSprite(selected.id)
-              : scoreVisible && firstChannel
-                ? () =>
-                    editAndReport('Add sprite to Score', (current) => ({
-                      ...addStudioSpan(
-                        current,
-                        selected.id,
-                        firstChannel.id,
-                        undefined,
-                        stillDurationFrames,
-                      ),
-                      spriteId: selected.id,
-                    }))
-                : undefined
+            (selectedSpans.length ? scoreVisible : canAuthorStage)
+              ? () => scheduleSprite(selected.id, selectedSpans.length > 0)
+              : undefined
           }
         />
         {renderPhysicsInspector({
@@ -4176,6 +4183,12 @@ function StudioWorkspaceView({
           diagramId={diagramId}
           sceneId={scene.id}
           castUsage={panelRequest?.scoreUsage}
+          stagePlacementToReveal={
+            newStagePlacement?.documentSession === documentSession &&
+            newStagePlacement.spanId === selection.spanId
+              ? newStagePlacement.spanId
+              : undefined
+          }
           spriteClipboardAvailable={!!scoreClipboard}
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
@@ -4780,7 +4793,7 @@ function StudioWorkspaceView({
       {removalTarget && removalLabel !== undefined && (
         <Modal
           title={`Remove ${removalNouns[removalTarget.kind]}`}
-          close={() => setRemovalTarget(undefined)}
+          close={() => setRemovalRequest(undefined)}
         >
           <p>
             <strong>{removalLabel}</strong>
@@ -4795,7 +4808,7 @@ function StudioWorkspaceView({
             </p>
           )}
           <div className="modal-actions">
-            <button type="button" onClick={() => setRemovalTarget(undefined)}>
+            <button type="button" onClick={() => setRemovalRequest(undefined)}>
               Cancel
             </button>
             <button

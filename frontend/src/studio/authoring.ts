@@ -32,6 +32,7 @@ export type StudioStageScoreTarget = {
   frame: number;
   stillDurationFrames?: number;
   visibility?: StudioChannelVisibility;
+  allowAdditionalSpan?: boolean;
 };
 export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
 export const studioSpanRangeEditLimit = 256;
@@ -411,7 +412,8 @@ export function placeStudioSpriteAtPlayhead(
   if (!scene) throw new StorageError(422, 'Choose a Score scene for this sprite.');
   const sprite = studio.sprites.find(({ id }) => id === spriteId);
   if (!sprite) throw new StorageError(422, 'Choose a sprite in this project.');
-  if (studio.spans.some((span) => span.spriteId === spriteId))
+  const hasPlacement = studio.spans.some((span) => span.spriteId === spriteId);
+  if (hasPlacement && !target.allowAdditionalSpan)
     throw new StorageError(422, 'This sprite already has a placement in Score.');
   const { frame } = target;
   if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
@@ -420,6 +422,11 @@ export function placeStudioSpriteAtPlayhead(
   const active = studio.spans.filter(
     ({ firstFrame, endFrame }) => firstFrame <= frame && frame < endFrame,
   );
+  const spriteSceneChannels = hasPlacement ? new Set(sceneChannels.map(({ id }) => id)) : undefined;
+  const isSameSpriteInScene = ({ spriteId: id, channelId }: ScoreSpan) =>
+    id === spriteId && spriteSceneChannels?.has(channelId);
+  if (hasPlacement && active.some(isSameSpriteInScene))
+    throw new StorageError(422, `This sprite already has a placement at Score frame ${frame}.`);
   const occupied = new Set(active.map(({ channelId }) => channelId));
   const available = sceneChannels.filter(({ id }) => !occupied.has(id));
   const solo = available.find(({ id }) => id === target.visibility?.soloChannelId);
@@ -433,10 +440,14 @@ export function placeStudioSpriteAtPlayhead(
   const channels = channel
     ? studio.channels
     : [...studio.channels, { id: channelId, sceneId: scene.id, name: sprite.name }];
-  const duration = spriteSpanDuration(studio, sprite, target.stillDurationFrames);
+  const duration = spriteSpanDuration(
+    studio,
+    sprite,
+    target.stillDurationFrames ?? (hasPlacement ? defaultSpanFrames : undefined),
+  );
   const endFrame = studio.spans.reduce(
     (end, item) =>
-      item.channelId === channelId && item.firstFrame > frame
+      item.firstFrame > frame && (item.channelId === channelId || isSameSpriteInScene(item))
         ? Math.min(end, item.firstFrame)
         : end,
     duration === undefined ? scene.frameCount : Math.min(scene.frameCount, frame + duration),
@@ -449,7 +460,7 @@ export function placeStudioSpriteAtPlayhead(
     endFrame,
   };
   let sprites = studio.sprites;
-  if (channel) {
+  if (channel && !hasPlacement) {
     const higherChannels = new Set(
       sceneChannels.slice(sceneChannels.indexOf(channel) + 1).map(({ id }) => id),
     );

@@ -6,9 +6,9 @@ weight: 2
 
 In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
 
-Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. The shape appears in Cast, its sprite is selected on Stage, and its span appears at the playhead in Score.
+Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. The shape appears in Cast and its sprite is selected on Stage. Score brings the selected span into view at the playhead while you continue drawing.
 
-To give existing untimed artwork a span, select its sprite on Stage and choose **Inspector → Add to Score**. Studio opens Score and selects the new span at the stopped playhead, or at the first frame if you have yet to move the playhead.
+To give existing untimed artwork a span, select its sprite on Stage and choose **Inspector → Add to Score**. Studio opens Score and selects the new span at the stopped playhead, or at the first frame if you have yet to move the playhead. To reuse a timed sprite in another scene, keep the sprite selected, choose a free visible channel and frame in that scene, then choose **Add to Score**. Both placements use the same sprite.
 
 ## Open Studio
 
@@ -62,7 +62,7 @@ On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. Wi
 
 With several sprites selected, Inspector shows their shared opacity and geometry lock. **Mixed** means the saved values differ. Enter one opacity or change **Lock geometry** to apply that value to the group in one Undo step. If a selected sprite has opacity keyframes or an opacity binding, Inspector identifies it and keeps the group's current opacity values. You can still change the geometry lock.
 
-In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
+In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. With the run stopped, Studio moves the editing playhead to the drop frame so you can position the sprite immediately. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
 
 For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
@@ -78,7 +78,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
-After a workspace restore, Cast starts with the restored content. Unsaved member names, content edits and Cast script drafts from the previous session are discarded.
+After a workspace restore, Cast starts with the restored content. Unsaved member names, content edits and Cast script drafts from the previous session are discarded. Open a new confirmation to remove a restored sprite or Score span.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Score → Edit → Show Effects Lanes**.

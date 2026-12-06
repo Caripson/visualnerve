@@ -1,6 +1,7 @@
 import { ArrowRight, Blend, Code2, Eye, EyeOff, Flag, Focus, Gauge, Plus } from 'lucide-react';
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -31,6 +32,7 @@ import type {
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
+import { StudioDockPanelVisibility } from './StudioDock';
 import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
@@ -42,7 +44,7 @@ import {
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
-import { revealScoreRange } from './score-scroll';
+import { revealScorePlacement, revealScoreRange } from './score-scroll';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import {
   studioTransitionKinds,
@@ -70,6 +72,7 @@ interface StudioScoreProps {
   spanSelection?: StudioScoreSpanSelection;
   keyframeSelection?: StudioScoreKeyframeSelection;
   castUsage?: StudioScoreUsageRequest;
+  stagePlacementToReveal?: string;
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
@@ -1356,6 +1359,7 @@ export function StudioScore({
   spanSelection: sharedSpanSelection,
   keyframeSelection: sharedKeyframeSelection,
   castUsage,
+  stagePlacementToReveal,
   hiddenChannelIds,
   soloChannelId,
   spriteClipboardAvailable,
@@ -1413,6 +1417,8 @@ export function StudioScore({
   }>(undefined);
   const scrollport = useRef<HTMLDivElement>(null);
   const pendingPasteFocus = useRef<string>(undefined);
+  const revealedStagePlacement = useRef<string>(undefined);
+  const visible = useContext(StudioDockPanelVisibility);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
   const pendingTouchTap = useRef<string>(undefined);
@@ -1466,6 +1472,22 @@ export function StudioScore({
     [scenes, projectChannels, projectSpans, sceneId],
   );
   const { scene, channels, spansByChannel, spans } = timeline;
+  useLayoutEffect(() => {
+    const port = scrollport.current;
+    if (
+      !visible ||
+      !port ||
+      !stagePlacementToReveal ||
+      revealedStagePlacement.current === stagePlacementToReveal
+    )
+      return;
+    const placement = port.querySelector<HTMLButtonElement>(
+      `[data-span-id="${stagePlacementToReveal}"] > button`,
+    );
+    if (!placement) return;
+    revealScorePlacement(port, placement);
+    revealedStagePlacement.current = stagePlacementToReveal;
+  }, [sceneId, stagePlacementToReveal, visible]);
   const activeMenu = actionMenu?.sceneId === sceneId ? actionMenu : undefined;
   const menuSpan = activeMenu?.kind === 'span' ? spans.get(activeMenu.spanId) : undefined;
   const closeActionMenu = useCallback(() => setActionMenu(undefined), []);

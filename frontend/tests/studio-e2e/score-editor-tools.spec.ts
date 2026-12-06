@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, dragCastMemberToStage, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  dragCastMemberToStage,
+  dragStudioItem,
+  exportStudio,
+  openWorkspace,
+} from './fixtures';
 
 const title = 'Score editor artwork';
 const sceneName = 'Opening';
@@ -938,6 +944,51 @@ test('drawing on Stage honors the selected Score cell while a different channel 
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect(authored(await exportStudio(page))).toEqual(project);
+});
+
+test('opens the dropped Score frame on Stage so the new Cast sprite can be moved immediately', async ({
+  page,
+}) => {
+  const { envelope, channelId, newCastId } = scoreFixture();
+  authored(envelope).scenes[0].frameCount = 40;
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('ArrowRight');
+  await playhead.press('ArrowRight');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '2');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: castName, exact: true });
+  const row = score.locator(`[data-channel-id="${channelId}"]`);
+  const frameCount = initial.scenes[0].frameCount;
+  await dragStudioItem(page, member, row, { x: (targetFrame + 0.5) / frameCount, y: 0.5 });
+  await expect(playhead).toHaveAttribute('aria-valuenow', String(targetFrame));
+  const placed = authored(await exportStudio(page));
+  const sprite = placed.sprites.find(({ castId }) => castId === newCastId)!;
+  const span = placed.spans.find(({ spriteId }) => spriteId === sprite.id)!;
+  expect(span).toMatchObject({ channelId, firstFrame: targetFrame, endFrame: nextOccupiedFrame });
+  const spanButton = score.locator(`[data-span-id="${span.id}"]`).getByRole('button');
+  await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+  const artwork = stageArtwork(page, sprite.id);
+  await expect(artwork).toHaveAttribute('data-selected', 'true');
+  const move = artwork.getByRole('button', { name: `Select sprite ${castName}`, exact: true });
+  await move.press('Shift+ArrowRight');
+  await expect(artwork).toHaveCSS('left', `${sprite.transform.xPx + 10}px`);
+  const moved = authored(await exportStudio(page));
+  expect(moved.sprites.find(({ id }) => id === sprite.id)?.transform).toEqual({
+    ...sprite.transform,
+    xPx: sprite.transform.xPx + 10,
+  });
+  expect(moved.spans).toEqual(placed.spans);
+  expect(moved.cast).toEqual(initial.cast);
+  await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  expect(authored(await exportStudio(page))).toEqual(placed);
+  await undo.click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
 });
 
 test('dragging a Cast member onto Stage uses the selected Score cell', async ({ page }) => {

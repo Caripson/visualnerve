@@ -11,6 +11,66 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 
+test('requires a new sprite removal confirmation after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const projectName = 'Saved Stage drawing';
+  const graph = blankGraph(projectName);
+  graph.diagram.settings.studio = emptyStudioProject();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  const original = await exportStudio(page);
+  const project = authored(original);
+  expect(project.sprites).toHaveLength(1);
+  expect(project.spans).toHaveLength(1);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const title = page.locator('.document-title h1');
+  await title.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working Stage drawing');
+  await name.press('Enter');
+  await expect(title).toHaveText('Working Stage drawing');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const sprite = stage.getByRole('button', { name: 'Select sprite Rectangle', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Remove sprite', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Confirm sprite removal', exact: true });
+  await sprite.press('Delete');
+  await expect(confirm).toBeEnabled();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(title).toHaveText(projectName);
+    await expect(dialog).toBeHidden();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+    expect(authored(restored)).toEqual(project);
+
+    await sprite.press('Delete');
+    await confirm.click();
+    const removed = authored(await exportStudio(page));
+    expect(removed.sprites).toEqual([]);
+    expect(removed.spans).toEqual([]);
+    expect(removed.cast).toEqual(project.cast);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(project);
+  } finally {
+    await sibling.close();
+  }
+});
+
 async function openCastRecoveryFixture(page: Page) {
   const graph = blankGraph('Saved Cast project');
   const project = emptyStudioProject();

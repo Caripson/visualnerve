@@ -278,6 +278,83 @@ test('draws a timed Stage button without automatically linking an existing marke
   await expect(stage.locator(`[data-sprite-id="${sprite.id}"]`)).toHaveCSS('opacity', '0.6');
 });
 
+test('reveals a newly drawn Stage sprite in the visible Score timeline', async ({ page }) => {
+  await openBlankStudio(page, 'Rectangle with a visible Score placement');
+  const stage = page.locator('.studio-dock-stage');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const placementIsVisible = (placement: Locator) =>
+    placement.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const port = element.closest('.studio-score-scroll')!;
+      const portBounds = port.getBoundingClientRect();
+      const workspace = element.closest('.studio-score-workspace')!.getBoundingClientRect();
+      const ruler = port.querySelector('.studio-score-ruler')!.getBoundingClientRect();
+      const label = element
+        .closest('.studio-score-row')!
+        .querySelector('.studio-score-channel-header')!;
+      const left = Math.max(bounds.left, portBounds.left, label.getBoundingClientRect().right);
+      const right = Math.min(bounds.right, portBounds.left + port.clientWidth, workspace.right);
+      const top = Math.max(bounds.top, ruler.bottom, workspace.top);
+      const bottom = Math.min(bounds.bottom, portBounds.top + port.clientHeight, workspace.bottom);
+      return (
+        right > left &&
+        bottom - top >= bounds.height - 1 &&
+        element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+      );
+    });
+
+  await expect(score).toBeVisible();
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  const area = (await drawing.boundingBox())!;
+  await page.mouse.move(area.x + area.width * 0.28, area.y + area.height * 0.25);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * 0.69, area.y + area.height * 0.59, { steps: 8 });
+  await page.mouse.up();
+
+  const rectangle = score.getByRole('button', { name: /^Rectangle, Channel 1, frames 0 through / });
+  await expect(rectangle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => placementIsVisible(rectangle)).toBe(true);
+  await expect(drawing).toBeFocused();
+  await expect(stage.locator('.studio-stage-sprite[data-selected="true"]')).toBeVisible();
+  await expect(cast.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await ruler.press('End');
+  const frame = Number(await ruler.getAttribute('aria-valuenow'));
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Close Score', exact: true }).press('Enter');
+  await expect(score).toBeHidden();
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  await stage.getByRole('group', { name: 'Draw circle on Stage', exact: true }).press('Enter');
+  await expect(score).toBeHidden();
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Open Score', exact: true }).press('Enter');
+  const circle = score.getByRole('button', {
+    name: new RegExp(`^Circle, Circle, frames ${frame} through `),
+  });
+  await expect(circle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => placementIsVisible(circle)).toBe(true);
+
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toMatchObject([
+    { content: { kind: 'shape', shape: 'rectangle' } },
+    { content: { kind: 'shape', shape: 'ellipse' } },
+  ]);
+  const ids = saved.cast.map(
+    (member) => saved.sprites.find(({ castId }) => castId === member.id)!.id,
+  );
+  expect(saved.spans).toMatchObject([
+    { spriteId: ids[0], firstFrame: 0 },
+    { spriteId: ids[1], firstFrame: frame },
+  ]);
+});
+
 test('reuses Stage-drawn text and button bounds on Stage and Score after reopening', async ({
   page,
 }) => {
