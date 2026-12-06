@@ -763,6 +763,7 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const included = await review(dialog);
   await page.setViewportSize({ width: 390, height: 844 });
   const artwork = included.getByText('Included Stage artwork (1)', { exact: true });
+  await expect(artwork).toBeVisible();
   await artwork.press('Enter');
   const castSummary = included.getByText('Rectangle · Reviewed shapes', { exact: true });
   await expect(included.getByText(clipped.name, { exact: true })).toHaveCount(0);
@@ -787,8 +788,15 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const cropped = stage.locator(`[data-sprite-id="${clipped.id}"]`);
   await expect(cropped).toHaveCount(1);
   await expect(stage.locator(`[data-sprite-id="${later.id}"]`)).toHaveCount(0);
-  const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
-  expect((await cropped.boundingBox())!.x).toBeGreaterThan(frame.x + frame.width);
+  await expect
+    .poll(async () => {
+      const [frame, position] = await Promise.all([
+        stage.locator('[data-stage-frame]').boundingBox(),
+        cropped.boundingBox(),
+      ]);
+      return !!frame && !!position && position.x > frame.x + frame.width;
+    })
+    .toBe(true);
   const digest = await reviewedDigest(page);
   const downloading = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();

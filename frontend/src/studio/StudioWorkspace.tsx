@@ -717,12 +717,12 @@ function StudioWorkspaceView({
       | ({ kind: 'frame'; definitionId?: string; editSource: true } & StudioScorePosition)
     ) & { documentSession: number }
   >();
-  const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
   const behaviorRequest =
     behaviorNavigation?.documentSession === documentSession ? behaviorNavigation : undefined;
+  const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
   const [spriteScriptRequest, setSpriteScriptRequest] = useState<{
-    spriteId: string;
     documentSession: number;
+    spriteId: string;
     spanId?: string;
   }>();
   const [attachmentDraft, setBehaviorAttachment] = useState<{
@@ -730,9 +730,9 @@ function StudioWorkspaceView({
     definitionId: string;
     scopes: readonly ('sprite' | 'frame')[];
   }>();
-  const [scoreEditError, setScoreEditError] = useState('');
   const behaviorAttachment =
     attachmentDraft?.documentSession === documentSession ? attachmentDraft : undefined;
+  const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreActionStatus, setScoreActionStatus] = useState<{
     text: string;
@@ -2486,16 +2486,16 @@ function StudioWorkspaceView({
       if (command.kind === 'studio-reset' && explainAudience) presentation.close();
     }
     if (command.kind === 'studio-pause' || command.kind === 'studio-reset') interruptPlayback();
-    setRunError('');
-    void simulationService
-      .controlStudio(diagramId, run.id, command, undefined, undefined, { signalResetRevision })
-      .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
     const signalResetRevision =
       command.kind === 'studio-input' &&
       command.intent.kind === 'signal' &&
       command.intent.arrivalOrdinal !== undefined
         ? run.resetRevision
         : undefined;
+    setRunError('');
+    void simulationService
+      .controlStudio(diagramId, run.id, command, undefined, undefined, { signalResetRevision })
+      .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
   }
 
   async function verifyReplay() {
@@ -4328,6 +4328,7 @@ function StudioWorkspaceView({
                 };
               if (
                 previous?.kind === 'frame' &&
+                previous.documentSession === documentSession &&
                 previous.sceneId === scene.id &&
                 previous.frame === frame &&
                 previous.definitionId === definitionId
@@ -4335,7 +4336,6 @@ function StudioWorkspaceView({
                 return previous;
               return definitionId
                 ? { kind: 'frame', sceneId: scene.id, frame, definitionId, documentSession }
-                previous.documentSession === documentSession &&
                 : undefined;
             });
             revealPanel('code');
