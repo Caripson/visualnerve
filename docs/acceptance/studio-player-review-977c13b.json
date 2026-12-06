@@ -1,0 +1,94 @@
+{
+  "formatVersion": 1,
+  "recordedAt": "2026-12-06T18:13:50.674030+00:00",
+  "artifact": {
+    "recordedAt": "2026-12-06T18:12:23.313481+00:00",
+    "revision": "977c13b83c9033808401f30d79f2371289421c15",
+    "sourceDirty": false,
+    "editorSHA256": "974463c91adae02c9a2eab7d882b51056898c973022a5f02253219217ad20dd9",
+    "runtimeManifestSHA256": "1f78c18bd259b51bb58eea0216bc15cde1ae26c802cd2f7090d1d08f758454be",
+    "runtimeId": "d46d6a930939a29daa6273f10425f52666bd2952a8961dda7cd2975ae4f08ebd",
+    "previousProvenRevision": "721bd0f2b08a0cf2f63d938e668c5e2de73fae91",
+    "previousArchiveSHA256": "8e6bd97c16d6e01feb4f74c1dd288e10e4a6957128edcafdcd191d10706400cd",
+    "previousRuntimeId": "d46d6a930939a29daa6273f10425f52666bd2952a8961dda7cd2975ae4f08ebd",
+    "sameRuntimeBytes": true,
+    "files": [
+      {
+        "path": "assets/index-BKRcScyy.js",
+        "bytes": 1259355,
+        "sha256": "62ffd2a27b2cc558ed66ef592369457a58e2a9200f6d1d7f3fb7000e417c804b",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "assets/style-C_uqZrcg.css",
+        "bytes": 34042,
+        "sha256": "cdb70fc3bf51bfe9663fa8baf76d56bc6e75c2d0abfd4898cb12585c8dbdbe5b",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "index.html",
+        "bytes": 776,
+        "sha256": "bd99ad9a8f1e49fc3c8208f9b5aa34454aaeef61295abe8f9058dfea4169a310",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "runtime.json",
+        "bytes": 628,
+        "sha256": "1f78c18bd259b51bb58eea0216bc15cde1ae26c802cd2f7090d1d08f758454be",
+        "matchesPreviouslyVerifiedBytes": true
+      }
+    ]
+  },
+  "browsers": [
+    {
+      "browser": "chromium",
+      "review": [
+        {
+          "title": "previews the reviewed Player ZIP in a detached tab and downloads the same bytes",
+          "status": "passed",
+          "durationMs": 3248
+        },
+        {
+          "title": "reviews and previews the selected Explore controls and readout for each Explain step",
+          "status": "passed",
+          "durationMs": 2796
+        }
+      ],
+      "rollback": {
+        "title": "rolls back the staging editor to the archived b1b1c21 client and recovers Studio data",
+        "status": "passed",
+        "durationMs": 9169,
+        "previousRevision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+        "previousEditorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+        "candidateEditorSha256": "974463c91adae02c9a2eab7d882b51056898c973022a5f02253219217ad20dd9",
+        "playerZipSha256": "831a7b09abc11d1943a20f875388fc1e2414b7e9aa514ff0942c427918f87af1",
+        "playerRuntimeId": "d46d6a930939a29daa6273f10425f52666bd2952a8961dda7cd2975ae4f08ebd"
+      }
+    },
+    {
+      "browser": "webkit",
+      "review": [
+        {
+          "title": "previews the reviewed Player ZIP in a detached tab and downloads the same bytes",
+          "status": "passed",
+          "durationMs": 4068
+        },
+        {
+          "title": "reviews and previews the selected Explore controls and readout for each Explain step",
+          "status": "passed",
+          "durationMs": 3287
+        }
+      ],
+      "rollback": {
+        "title": "rolls back the staging editor to the archived b1b1c21 client and recovers Studio data",
+        "status": "passed",
+        "durationMs": 11580,
+        "previousRevision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+        "previousEditorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+        "candidateEditorSha256": "974463c91adae02c9a2eab7d882b51056898c973022a5f02253219217ad20dd9",
+        "playerZipSha256": "06533c2ffcfb92c52c44da4385e95be4ce020ca14063b81e3bfe6bfb2800ae02",
+        "playerRuntimeId": "d46d6a930939a29daa6273f10425f52666bd2952a8961dda7cd2975ae4f08ebd"
+      }
+    }
+  ]
+}
