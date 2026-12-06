@@ -855,6 +855,55 @@ test('maximizes Stage and Charts inside Studio and restores the original surface
   expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(split);
 });
 
+test('keeps Window keyboard focus between compact and desktop Studio layouts', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const compactWindow = page.locator('.studio-compact-menu-bar').getByRole('button', {
+    name: 'Window',
+    exact: true,
+  });
+  const desktopWindow = page.locator('.studio-top-menu').getByRole('button', {
+    name: 'Window',
+    exact: true,
+  });
+  await expect(desktopWindow).toBeVisible();
+  await stage.getByRole('button', { name: 'Maximize Stage panel', exact: true }).press('Enter');
+  const restore = stage.getByRole('button', { name: 'Restore Stage panel', exact: true });
+  await expect(restore).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(compactWindow).toBeVisible();
+  await expect(restore).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(stage).not.toHaveAttribute('data-expanded', 'true');
+  await expect(compactWindow).toBeFocused();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(desktopWindow).toBeVisible();
+  await expect(desktopWindow).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(desktopWindow).toHaveAttribute('aria-expanded', 'true');
+  const chartsOption = page.locator('.studio-dock-window-menu').getByRole('button', {
+    name: /^(Open|Close) Charts$/,
+  });
+  await chartsOption.focus();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'true');
+  await expect(chartsOption).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'false');
+  await expect(compactWindow).toBeFocused();
+
+  const brand = page.locator('a.site-brand');
+  await brand.focus();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(desktopWindow).toBeVisible();
+  await expect(brand).toBeFocused();
+});
+
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 

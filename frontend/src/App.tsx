@@ -258,9 +258,10 @@ export function App() {
   );
   const studioOpen = !!(StudioWorkspace && graph && !graph.diagram.analytics);
   useEffect(() => {
-    if (!acknowledged || !studioOpen || compact) return;
+    if (!acknowledged || !studioOpen) return;
     const brand = document.querySelector('body > .site-shell > .site-brand');
     if (!brand) return;
+    // Keep the source host attached until Studio moves the focused Window menu.
     const host = document.createElement('div');
     host.className = 'studio-top-menu';
     brand.after(host);
@@ -269,7 +270,7 @@ export function App() {
       host.remove();
       setDesktopWindowHost(null);
     };
-  }, [acknowledged, compact, studioOpen]);
+  }, [acknowledged, studioOpen]);
   const explorationResult = useEditor((s) => s.explorationResult);
   const viewCounts = useMemo(() => {
     if (!graph) return { nodes: 0, edges: 0, hidden: 0 };
@@ -858,9 +859,7 @@ export function App() {
           />
         </MobileWorkspacePanel>
         <main className="main-workspace" inert={compact && !!mobilePanel ? true : undefined}>
-          {studioOpen && compact && (
-            <div className="studio-compact-menu-bar" ref={setCompactWindowHost} />
-          )}
+          {studioOpen && <div className="studio-compact-menu-bar" ref={setCompactWindowHost} />}
           <PreferenceSaveNotice settings={() => open('settings')} />
           {graph ? (
             <>
