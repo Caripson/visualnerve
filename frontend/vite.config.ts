@@ -5,6 +5,8 @@ import { piperBrowserRuntime, vendorChunk } from './build/browser-runtime';
 import { studioHelpDev } from './build/help-runtime';
 import { studioPlayerRuntimeDev } from './build/player-runtime';
 
+const isSimulationWorker = (id: string | null) => id?.endsWith('/src/simulation/worker.ts');
+
 export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? '/editor/' : '/',
   plugins: [piperBrowserRuntime(), react(), studioPlayerRuntimeDev(), studioHelpDev()],
@@ -19,7 +21,44 @@ export default defineConfig(({ command, mode }) => ({
         ? ['planck']
         : undefined,
   },
-  worker: { format: 'es', plugins: () => [piperBrowserRuntime()] },
+  worker: {
+    format: 'es',
+    plugins: () => [
+      piperBrowserRuntime(),
+      {
+        name: 'simulation-worker-entry-isolation',
+        generateBundle(_, bundle) {
+          const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
+          const entry = chunks.find(
+            (chunk) => chunk.isEntry && isSimulationWorker(chunk.facadeModuleId),
+          );
+          if (!entry) return;
+          for (const chunk of chunks) {
+            if (
+              chunk.imports.includes(entry.fileName) ||
+              chunk.dynamicImports.includes(entry.fileName)
+            )
+              this.error(
+                `${chunk.fileName} imports the simulation worker entry ${entry.fileName}.`,
+              );
+          }
+        },
+      },
+    ],
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id, { getModuleIds, getModuleInfo }) {
+          // A lazy physics chunk importing the entry can reinstall its message handler in WebKit.
+          if (!/\/src\/(?:model\/errors|studio\/physics-definition)\.ts$/.test(id)) return;
+          const hasSimulationWorker = [...getModuleIds()].some(
+            (moduleId) => isSimulationWorker(moduleId) && getModuleInfo(moduleId)?.isEntry,
+          );
+          if (hasSimulationWorker) return 'simulation-worker-shared';
+        },
+      },
+    },
+  },
   build: {
     outDir: '../hugo/static/editor',
     emptyOutDir: true,
