@@ -36,6 +36,8 @@ VN_CAPTURE_SITE=1 npm run test:e2e -- site-screenshots.spec.ts
 
 Use the host's Chrome path through `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` when needed. Capture requires `cwebp`; normal CI never regenerates these images. Review the final device composition and individual screenshots visually after regenerating them.
 
+The home Studio images are 1440 × 900 viewport captures in light and dark from the compiled preview at `bc542ab`. For `studio-workspace`, open **Checkout queue**, choose **Rush hour**, and pause when Charts reports 23 waiting and Stage shows the Rush hour caption. For `studio-physics`, open **Bouncing ball**, allow the **Floor contact** Behavior, and pause after the first hit with the ball's physics fields visible in Inspector.
+
 ## Consent and Analytics
 
 Klaro 0.7.21 is pinned, locally bundled and retains its BSD-3-Clause license plus bundled component notices. `scripts/consent-assets.mjs` reproduces vendor files from installed dependencies; no CMP CDN request is needed. The build records licenses.
