@@ -171,6 +171,10 @@ Fem nya parade försök jämförde de kompilerade byggena från `5c3b9b4` och `3
 
 Kandidaten visade omkring 30 Score-uppdateringar per sekund i alla fem försök. Inget uppmätt mått försämrades mer än 20 procent i något försökspar. Provet täcker den stora editorn i Chrome på M5 Pro. Safari, fysisk mobil och en svagare fysisk värd återstår inför stabil release. [Råserier, byggrevisioner och filhashar](acceptance/studio-browser-compiled-staging.json)
 
+Fem ytterligare par jämförde `310a999` med `aa9d694` i installerad Chrome 158.0.8127.108 på samma M5 Pro. Den stora editorn hade 500 noder, 750 kopplingar och 250 sprites i 1 440 × 900. Varje försök körde tre sekunders uppspelning och tre Play/Pause/Reset-cykler utan CPU-emulering. Medianen för synliga Score-uppdateringar var 29,95 per sekund för båda byggena. Medianen för bildrutornas p95 gick från 16,8 till 16,7 ms, Paus från 31,2 till 32,2 ms och Reset från 32,1 till 32,8 ms. Heap efter tre cykler gick från 58,80 till 58,98 MB. Inget av nio mått överskred gränsen i minst tre jämförbara par. En Worker var aktiv under uppspelning och noll efter Stopp. [Jämförelse per försök och byggidentitet](acceptance/studio-browser-compiled-aa9d694.json)
+
+I samma kandidat gav fyra körningar i installerad Chrome samma slutläge vid tick 9 000 och verifierad Replay. Webbläsarens synlighetshändelse bekräftade ett verkligt flikbyte för bakgrundskörningarna innan första simulerade sekunden. Provet körde aktiv flik och bakgrundsflik med nyckelbildsanimation på och av. [Bakgrundsprov](acceptance/studio-native-background-aa9d694.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)

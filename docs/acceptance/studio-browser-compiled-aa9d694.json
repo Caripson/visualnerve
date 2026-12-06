@@ -1,0 +1,1266 @@
+{
+  "formatVersion": 1,
+  "capturedAt": "2026-12-06T08:49:49.183Z",
+  "fixture": {
+    "profile": "large",
+    "title": "Studio performance \u00b7 Large",
+    "nodes": 500,
+    "edges": 750,
+    "sprites": 250,
+    "sourceSHA256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+    "seed": 42,
+    "durationSeconds": 30
+  },
+  "environment": {
+    "os": "darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.108",
+    "browserType": "chromium",
+    "flags": [
+      "--disable-background-networking",
+      "--no-proxy-server",
+      "--host-resolver-rules=MAP * ~NOTFOUND"
+    ],
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuThrottle": 1,
+    "attempts": 5,
+    "cycles": 3,
+    "playbackMs": 3000,
+    "cpuProfiling": false,
+    "navigation": "canonical staging HTTPS origin; all requests fulfilled from static local files or blocked",
+    "readyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock"
+  },
+  "artifacts": [
+    {
+      "lane": "baseline",
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "sourceDirty": false,
+      "appSHA256": "5cad9d5e0c63fb2244b10d34aabee7bd2e10d96829b3b3b6d2f295b4179c2bab",
+      "appShellSHA256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "buildFingerprintSHA256": "fccb020e9663a2240c5f04b62d8839a1db4a4020c4d0684c9016efe1232b9f27"
+    },
+    {
+      "lane": "candidate",
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "sourceDirty": false,
+      "appSHA256": "4fa5cd9b915817acea39afaf887c85c7ccb3f8b00d43469ecd0b9b4d6b9b7344",
+      "appShellSHA256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "buildFingerprintSHA256": "453a7b9cc651cc7a0a3dcd629227b807a21a5125a171bd7a1ee67152d9c7761f"
+    }
+  ],
+  "results": [
+    {
+      "lane": "baseline",
+      "attempt": 1,
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 42.10000002384186,
+        "loadMs": 42.10000002384186,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1023.5999999642372,
+      "fitChartWallMs": 344.7101669999993,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3014.799999976158,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 59.705453098521794,
+        "frameTimeP95Ms": 16.800000000000182,
+        "scoreFramesPerSecond": 29.852726549260897,
+        "observedScoreUpdatesPerSecond": 29.852726549260897,
+        "callbackCount": 180
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.079541,
+        "RecalcStyleDuration": 0.015846,
+        "ScriptDuration": 0.18418,
+        "TaskDuration": 0.9699649999999997
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1033.5,
+            30.600000023841858,
+            31.19999998807907
+          ],
+          "p95Ms": 1033.5
+        },
+        "pause": {
+          "values": [
+            31,
+            31.600000023841858,
+            21.5
+          ],
+          "p95Ms": 31.600000023841858
+        },
+        "reset": {
+          "values": [
+            32.10000002384186,
+            32,
+            31.399999976158142
+          ],
+          "p95Ms": 32.10000002384186
+        }
+      },
+      "stopMs": 14.199999988079071,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 67298596
+        },
+        {
+          "cycle": 1,
+          "bytes": 58785284
+        },
+        {
+          "cycle": 3,
+          "bytes": 58833312
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-XVzHyJbl.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 64,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "candidate",
+      "attempt": 1,
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 42.19999998807907,
+        "loadMs": 42.19999998807907,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1005.7999999523163,
+      "fitChartWallMs": 328.0894589999989,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3005,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.232945091514146,
+        "frameTimeP95Ms": 16.799999999999272,
+        "scoreFramesPerSecond": 29.95008319467554,
+        "observedScoreUpdatesPerSecond": 29.95008319467554,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.072809,
+        "RecalcStyleDuration": 0.01510099999999999,
+        "ScriptDuration": 0.16875300000000004,
+        "TaskDuration": 0.8888419999999999
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            999.0999999642372,
+            31.099999964237213,
+            32.5
+          ],
+          "p95Ms": 999.0999999642372
+        },
+        "pause": {
+          "values": [
+            29.5,
+            30.100000023841858,
+            26
+          ],
+          "p95Ms": 30.100000023841858
+        },
+        "reset": {
+          "values": [
+            32.80000001192093,
+            31.799999952316284,
+            31.30000001192093
+          ],
+          "p95Ms": 32.80000001192093
+        }
+      },
+      "stopMs": 14.099999964237213,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 61331504
+        },
+        {
+          "cycle": 1,
+          "bytes": 58871124
+        },
+        {
+          "cycle": 3,
+          "bytes": 58971684
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-BmiYkpbt.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 66,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "candidate",
+      "attempt": 2,
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 42.89999997615814,
+        "loadMs": 42.89999997615814,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1031.699999988079,
+      "fitChartWallMs": 339.25391599999784,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3000.700000035763,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 59.986003265189694,
+        "frameTimeP95Ms": 16.700000000000728,
+        "scoreFramesPerSecond": 29.993001632594847,
+        "observedScoreUpdatesPerSecond": 29.993001632594847,
+        "callbackCount": 180
+      },
+      "playbackMetrics": {
+        "LayoutCount": 90,
+        "RecalcStyleCount": 181,
+        "LayoutDuration": 0.08206999999999999,
+        "RecalcStyleDuration": 0.016141000000000003,
+        "ScriptDuration": 0.19040800000000002,
+        "TaskDuration": 1.0209949999999997
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1121,
+            26.399999976158142,
+            24.30000001192093
+          ],
+          "p95Ms": 1121
+        },
+        "pause": {
+          "values": [
+            30.69999998807907,
+            28.80000001192093,
+            27.19999998807907
+          ],
+          "p95Ms": 30.69999998807907
+        },
+        "reset": {
+          "values": [
+            32.39999997615814,
+            31.100000023841858,
+            29.80000001192093
+          ],
+          "p95Ms": 32.39999997615814
+        }
+      },
+      "stopMs": 15,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 61316556
+        },
+        {
+          "cycle": 1,
+          "bytes": 58817052
+        },
+        {
+          "cycle": 3,
+          "bytes": 58983592
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-BmiYkpbt.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 66,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "baseline",
+      "attempt": 2,
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 47.10000002384186,
+        "loadMs": 47.19999998807907,
+        "firstContentfulPaintMs": 36
+      },
+      "readyMs": 1080.199999988079,
+      "fitChartWallMs": 606.6050419999992,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3005.299999964237,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 59.89418693712508,
+        "frameTimeP95Ms": 16.700000000000728,
+        "scoreFramesPerSecond": 29.94709346856254,
+        "observedScoreUpdatesPerSecond": 29.94709346856254,
+        "callbackCount": 180
+      },
+      "playbackMetrics": {
+        "LayoutCount": 90,
+        "RecalcStyleCount": 181,
+        "LayoutDuration": 0.082833,
+        "RecalcStyleDuration": 0.016946000000000003,
+        "ScriptDuration": 0.18655200000000005,
+        "TaskDuration": 1.029836
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1105,
+            31.600000023841858,
+            25.30000001192093
+          ],
+          "p95Ms": 1105
+        },
+        "pause": {
+          "values": [
+            18.5,
+            20.5,
+            24.400000035762787
+          ],
+          "p95Ms": 24.400000035762787
+        },
+        "reset": {
+          "values": [
+            32,
+            30.100000023841858,
+            31
+          ],
+          "p95Ms": 32
+        }
+      },
+      "stopMs": 16.19999998807907,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 69950852
+        },
+        {
+          "cycle": 1,
+          "bytes": 58598340
+        },
+        {
+          "cycle": 3,
+          "bytes": 58748236
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-XVzHyJbl.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 64,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "baseline",
+      "attempt": 3,
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 51.10000002384186,
+        "loadMs": 51.19999998807907,
+        "firstContentfulPaintMs": 52
+      },
+      "readyMs": 1229.5,
+      "fitChartWallMs": 183.99666699999943,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3004.600000011921,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 59.908140850457904,
+        "frameTimeP95Ms": 16.799999999999272,
+        "scoreFramesPerSecond": 29.954070425228952,
+        "observedScoreUpdatesPerSecond": 29.954070425228952,
+        "callbackCount": 180
+      },
+      "playbackMetrics": {
+        "LayoutCount": 90,
+        "RecalcStyleCount": 181,
+        "LayoutDuration": 0.083412,
+        "RecalcStyleDuration": 0.01758,
+        "ScriptDuration": 0.18965600000000005,
+        "TaskDuration": 1.0408410000000003
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1527.8999999761581,
+            31.899999976158142,
+            24.399999976158142
+          ],
+          "p95Ms": 1527.8999999761581
+        },
+        "pause": {
+          "values": [
+            18.399999976158142,
+            30.799999952316284,
+            24
+          ],
+          "p95Ms": 30.799999952316284
+        },
+        "reset": {
+          "values": [
+            31.5,
+            32,
+            30.5
+          ],
+          "p95Ms": 32
+        }
+      },
+      "stopMs": 15.899999976158142,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 56179952
+        },
+        {
+          "cycle": 1,
+          "bytes": 58667012
+        },
+        {
+          "cycle": 3,
+          "bytes": 58816740
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-XVzHyJbl.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 64,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "candidate",
+      "attempt": 3,
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 48.09999996423721,
+        "loadMs": 48.09999996423721,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1294.800000011921,
+      "fitChartWallMs": 437.6313749999972,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3016.400000023842,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.00530433582063,
+        "frameTimeP95Ms": 16.700000000000728,
+        "scoreFramesPerSecond": 29.83689165869534,
+        "observedScoreUpdatesPerSecond": 29.83689165869534,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 92,
+        "RecalcStyleCount": 185,
+        "LayoutDuration": 0.083116,
+        "RecalcStyleDuration": 0.016697000000000004,
+        "ScriptDuration": 0.18760699999999997,
+        "TaskDuration": 1.0386400000000005
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1191.8999999761581,
+            32.40000003576279,
+            25.400000035762787
+          ],
+          "p95Ms": 1191.8999999761581
+        },
+        "pause": {
+          "values": [
+            32.5,
+            22.30000001192093,
+            24.80000001192093
+          ],
+          "p95Ms": 32.5
+        },
+        "reset": {
+          "values": [
+            31.900000035762787,
+            32.10000002384186,
+            32.19999998807907
+          ],
+          "p95Ms": 32.19999998807907
+        }
+      },
+      "stopMs": 15.300000011920929,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 63601980
+        },
+        {
+          "cycle": 1,
+          "bytes": 58877504
+        },
+        {
+          "cycle": 3,
+          "bytes": 59090152
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-BmiYkpbt.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 66,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "candidate",
+      "attempt": 4,
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 47.60000002384186,
+        "loadMs": 47.69999998807907,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1204.1000000238419,
+      "fitChartWallMs": 342.4305000000022,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3014.4000000119213,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.04511677258631,
+        "frameTimeP95Ms": 16.799999999999727,
+        "scoreFramesPerSecond": 29.856687897971096,
+        "observedScoreUpdatesPerSecond": 29.856687897971096,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.07212,
+        "RecalcStyleDuration": 0.015730999999999995,
+        "ScriptDuration": 0.162528,
+        "TaskDuration": 0.8931650000000002
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            980.3999999761581,
+            30.900000035762787,
+            26.599999964237213
+          ],
+          "p95Ms": 980.3999999761581
+        },
+        "pause": {
+          "values": [
+            31.899999976158142,
+            21.80000001192093,
+            33.69999998807907
+          ],
+          "p95Ms": 33.69999998807907
+        },
+        "reset": {
+          "values": [
+            32.5,
+            33.80000001192093,
+            31.5
+          ],
+          "p95Ms": 33.80000001192093
+        }
+      },
+      "stopMs": 13.699999988079071,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 61569092
+        },
+        {
+          "cycle": 1,
+          "bytes": 59114440
+        },
+        {
+          "cycle": 3,
+          "bytes": 59215988
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-BmiYkpbt.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 66,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "baseline",
+      "attempt": 4,
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 41.60000002384186,
+        "loadMs": 41.700000047683716,
+        "firstContentfulPaintMs": 36
+      },
+      "readyMs": 999.5,
+      "fitChartWallMs": 318.8880419999987,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3008.4999999880793,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.16287186329306,
+        "frameTimeP95Ms": 16.700000000000728,
+        "scoreFramesPerSecond": 29.91524015301865,
+        "observedScoreUpdatesPerSecond": 29.91524015301865,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.071451,
+        "RecalcStyleDuration": 0.015674999999999994,
+        "ScriptDuration": 0.165875,
+        "TaskDuration": 0.8790620000000002
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            999.7000000476837,
+            31.299999952316284,
+            28.100000023841858
+          ],
+          "p95Ms": 999.7000000476837
+        },
+        "pause": {
+          "values": [
+            23.099999964237213,
+            30.30000001192093,
+            31.19999998807907
+          ],
+          "p95Ms": 31.19999998807907
+        },
+        "reset": {
+          "values": [
+            31.5,
+            30.799999952316284,
+            33.60000002384186
+          ],
+          "p95Ms": 33.60000002384186
+        }
+      },
+      "stopMs": 15.600000023841858,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 63199256
+        },
+        {
+          "cycle": 1,
+          "bytes": 58655752
+        },
+        {
+          "cycle": 3,
+          "bytes": 58756724
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-XVzHyJbl.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 64,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "baseline",
+      "attempt": 5,
+      "revision": "310a999895daa9ad852225fdc1aa8b67245a0e41",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 41.30000001192093,
+        "loadMs": 41.40000003576279,
+        "firstContentfulPaintMs": 36
+      },
+      "readyMs": 1000.6000000238419,
+      "fitChartWallMs": 341.64916699999594,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3004.599999976158,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.24096385589971,
+        "frameTimeP95Ms": 16.799999999999727,
+        "scoreFramesPerSecond": 29.954070425585492,
+        "observedScoreUpdatesPerSecond": 29.954070425585492,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.072739,
+        "RecalcStyleDuration": 0.015718999999999997,
+        "ScriptDuration": 0.16959499999999994,
+        "TaskDuration": 0.9012009999999999
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1080.5,
+            26,
+            25.099999964237213
+          ],
+          "p95Ms": 1080.5
+        },
+        "pause": {
+          "values": [
+            22.599999964237213,
+            32.69999998807907,
+            26.599999964237213
+          ],
+          "p95Ms": 32.69999998807907
+        },
+        "reset": {
+          "values": [
+            31.80000001192093,
+            29.400000035762787,
+            32.40000003576279
+          ],
+          "p95Ms": 32.40000003576279
+        }
+      },
+      "stopMs": 15.099999964237213,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 63309096
+        },
+        {
+          "cycle": 1,
+          "bytes": 58643452
+        },
+        {
+          "cycle": 3,
+          "bytes": 58800428
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-XVzHyJbl.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 64,
+        "missing": [],
+        "blocked": []
+      }
+    },
+    {
+      "lane": "candidate",
+      "attempt": 5,
+      "revision": "aa9d6947342cc79f7759b8e60a54c0e540264908",
+      "surface": "editor",
+      "navigation": {
+        "domContentLoadedMs": 46.10000002384186,
+        "loadMs": 46.10000002384186,
+        "firstContentfulPaintMs": 40
+      },
+      "readyMs": 1034.699999988079,
+      "fitChartWallMs": 334.35908299998846,
+      "chartNodesInDom": 500,
+      "chartEdgesInDom": 750,
+      "stageSpritesInDom": 250,
+      "chartRendererWillChange": "transform",
+      "playback": {
+        "startFrame": 0,
+        "endFrame": 90,
+        "elapsedMs": 3004.3,
+        "longTasksMs": [],
+        "distinctObservedFrames": 90,
+        "callbackHz": 60.24697932962753,
+        "frameTimeP95Ms": 16.700000000000728,
+        "scoreFramesPerSecond": 29.957061545118663,
+        "observedScoreUpdatesPerSecond": 29.957061545118663,
+        "callbackCount": 181
+      },
+      "playbackMetrics": {
+        "LayoutCount": 91,
+        "RecalcStyleCount": 183,
+        "LayoutDuration": 0.086595,
+        "RecalcStyleDuration": 0.018239000000000005,
+        "ScriptDuration": 0.1991170000000001,
+        "TaskDuration": 1.029092
+      },
+      "controlMs": {
+        "play": {
+          "values": [
+            1020.8000000119209,
+            25.399999976158142,
+            27.19999998807907
+          ],
+          "p95Ms": 1020.8000000119209
+        },
+        "pause": {
+          "values": [
+            31.5,
+            32.19999998807907,
+            31.5
+          ],
+          "p95Ms": 32.19999998807907
+        },
+        "reset": {
+          "values": [
+            32.09999996423721,
+            32.69999998807907,
+            33.80000001192093
+          ],
+          "p95Ms": 33.80000001192093
+        }
+      },
+      "stopMs": 14.599999964237213,
+      "rendererHeapAfterGc": [
+        {
+          "cycle": 0,
+          "bytes": 63475304
+        },
+        {
+          "cycle": 1,
+          "bytes": 58800244
+        },
+        {
+          "cycle": 3,
+          "bytes": 58967860
+        }
+      ],
+      "runningWorkers": [
+        "/editor/assets/worker-BmiYkpbt.js"
+      ],
+      "requestAudit": {
+        "servedLocalFiles": 66,
+        "missing": [],
+        "blocked": []
+      }
+    }
+  ],
+  "failures": [],
+  "comparison": {
+    "completeComparison": true,
+    "medianByLane": {
+      "baseline": {
+        "readyMs": 1023.5999999642372,
+        "playP95Ms": 1080.5,
+        "pauseP95Ms": 31.19999998807907,
+        "resetP95Ms": 32.10000002384186,
+        "frameP95Ms": 16.799999999999272,
+        "callbacksPerSecond": 59.908140850457904,
+        "visibleScorePerSecond": 29.94709346856254,
+        "logicalScorePerSecond": 29.94709346856254,
+        "afterResetHeapBytes": 58800428
+      },
+      "candidate": {
+        "readyMs": 1034.699999988079,
+        "playP95Ms": 1020.8000000119209,
+        "pauseP95Ms": 32.19999998807907,
+        "resetP95Ms": 32.80000001192093,
+        "frameP95Ms": 16.700000000000728,
+        "callbacksPerSecond": 60.04511677258631,
+        "visibleScorePerSecond": 29.95008319467554,
+        "logicalScorePerSecond": 29.95008319467554,
+        "afterResetHeapBytes": 58983592
+      }
+    },
+    "comparison": {
+      "readyMs": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 1023.5999999642372,
+            "current": 1005.7999999523163,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 1080.199999988079,
+            "current": 1031.699999988079,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 1229.5,
+            "current": 1294.800000011921,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 999.5,
+            "current": 1204.1000000238419,
+            "exceeds20Percent": true
+          },
+          {
+            "attempt": 5,
+            "old": 1000.6000000238419,
+            "current": 1034.699999988079,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "playP95Ms": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 1033.5,
+            "current": 999.0999999642372,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 1105,
+            "current": 1121,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 1527.8999999761581,
+            "current": 1191.8999999761581,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 999.7000000476837,
+            "current": 980.3999999761581,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 1080.5,
+            "current": 1020.8000000119209,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "pauseP95Ms": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 31.600000023841858,
+            "current": 30.100000023841858,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 24.400000035762787,
+            "current": 30.69999998807907,
+            "exceeds20Percent": true
+          },
+          {
+            "attempt": 3,
+            "old": 30.799999952316284,
+            "current": 32.5,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 31.19999998807907,
+            "current": 33.69999998807907,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 32.69999998807907,
+            "current": 32.19999998807907,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "resetP95Ms": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 32.10000002384186,
+            "current": 32.80000001192093,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 32,
+            "current": 32.39999997615814,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 32,
+            "current": 32.19999998807907,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 33.60000002384186,
+            "current": 33.80000001192093,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 32.40000003576279,
+            "current": 33.80000001192093,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "frameP95Ms": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 16.800000000000182,
+            "current": 16.799999999999272,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 16.700000000000728,
+            "current": 16.700000000000728,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 16.799999999999272,
+            "current": 16.700000000000728,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 16.700000000000728,
+            "current": 16.799999999999727,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 16.799999999999727,
+            "current": 16.700000000000728,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "callbacksPerSecond": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 59.705453098521794,
+            "current": 60.232945091514146,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 59.89418693712508,
+            "current": 59.986003265189694,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 59.908140850457904,
+            "current": 60.00530433582063,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 60.16287186329306,
+            "current": 60.04511677258631,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 60.24096385589971,
+            "current": 60.24697932962753,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "visibleScorePerSecond": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 29.852726549260897,
+            "current": 29.95008319467554,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 29.94709346856254,
+            "current": 29.993001632594847,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 29.954070425228952,
+            "current": 29.83689165869534,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 29.91524015301865,
+            "current": 29.856687897971096,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 29.954070425585492,
+            "current": 29.957061545118663,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "logicalScorePerSecond": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 29.852726549260897,
+            "current": 29.95008319467554,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 29.94709346856254,
+            "current": 29.993001632594847,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 29.954070425228952,
+            "current": 29.83689165869534,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 29.91524015301865,
+            "current": 29.856687897971096,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 29.954070425585492,
+            "current": 29.957061545118663,
+            "exceeds20Percent": false
+          }
+        ]
+      },
+      "afterResetHeapBytes": {
+        "flagged": false,
+        "pairs": [
+          {
+            "attempt": 1,
+            "old": 58833312,
+            "current": 58971684,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 2,
+            "old": 58748236,
+            "current": 58983592,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 3,
+            "old": 58816740,
+            "current": 59090152,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 4,
+            "old": 58756724,
+            "current": 59215988,
+            "exceeds20Percent": false
+          },
+          {
+            "attempt": 5,
+            "old": 58800428,
+            "current": 58967860,
+            "exceeds20Percent": false
+          }
+        ]
+      }
+    },
+    "failures": []
+  }
+}

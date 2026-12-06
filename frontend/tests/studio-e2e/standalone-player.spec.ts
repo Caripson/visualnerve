@@ -157,6 +157,27 @@ async function servePackage(files: Record<string, Uint8Array>, includeContent: b
   };
 }
 
+async function buildFixturePackage(content: StudioPlayerContent, baseURL?: string) {
+  const build = process.env.VN_STUDIO_ALPHA_BUILD;
+  if (!build) return buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+
+  // Node's fetch cannot see the editor context's route for the compiled staging build.
+  const directory = join(build, 'player-runtime');
+  const descriptor = await readFile(join(directory, 'runtime.json'));
+  const runtime = await validateStudioPlayerRuntime(JSON.parse(descriptor.toString('utf8')));
+  const files = Object.fromEntries(
+    await Promise.all(
+      runtime.files.map(async ({ path }) => [path, await readFile(join(directory, path))] as const),
+    ),
+  );
+  const hosting = await servePackage({ ...files, 'runtime.json': descriptor }, true);
+  try {
+    return await buildStudioPlayerPackage(content, new URL(hosting.url));
+  } finally {
+    await hosting.close();
+  }
+}
+
 async function keepOffline(context: BrowserContext, allowLocalFileReads = false) {
   const requests: string[] = [];
   context.on('request', (request) => {
@@ -293,7 +314,7 @@ async function matrixPackage(baseURL?: string) {
       },
     },
   );
-  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const { archive } = await buildFixturePackage(content, baseURL);
   return {
     files: unzipSync(new Uint8Array(await archive.arrayBuffer())),
     title: graph.diagram.name,
@@ -476,7 +497,7 @@ test('keeps keyboard focus through source approval and Player mode changes', asy
     { sceneIds: [sceneId], explainStepIds: [step.id], controlIds: [] },
     { seed: 42, durationSeconds: 30 },
   );
-  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const { archive } = await buildFixturePackage(content, baseURL);
   const bytes = Buffer.from(await archive.arrayBuffer());
   const hosting = await servePackage(unzipSync(bytes), false);
   const viewer = await browser.newContext({
@@ -589,7 +610,7 @@ test('reads published Chart connections and live Work values as text on a narrow
     },
     { seed: 42, durationSeconds: 30 },
   );
-  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const { archive } = await buildFixturePackage(content, baseURL);
   const bytes = Buffer.from(await archive.arrayBuffer());
   const hosting = await servePackage(unzipSync(bytes), false);
   const viewer = await browser.newContext({
@@ -2301,7 +2322,7 @@ test('ignores a delayed Stage activation after changing Explain steps in an offl
     },
     { seed: 42, durationSeconds: 30 },
   );
-  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const { archive } = await buildFixturePackage(content, baseURL);
   const bytes = Buffer.from(await archive.arrayBuffer());
   const hosting = await servePackage(unzipSync(bytes), false);
   const viewer = await browser.newContext({ serviceWorkers: 'block' });
@@ -2373,7 +2394,7 @@ test('pauses and resets offline Player without waiting for an old Stage acknowle
     { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
     { seed: 42, durationSeconds: 30 },
   );
-  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const { archive } = await buildFixturePackage(content, baseURL);
   const bytes = Buffer.from(await archive.arrayBuffer());
   const hosting = await servePackage(unzipSync(bytes), false);
   const viewer = await browser.newContext({ serviceWorkers: 'block' });

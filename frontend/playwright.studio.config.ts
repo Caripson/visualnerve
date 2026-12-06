@@ -97,6 +97,8 @@ const compiledAlphaCases = new RegExp(
     'discloses Score cues, markers, tempo and fades from the exact published scenes',
     'preserves a published Stage frame without artwork in preview and offline Player',
     'keeps visible keyboard focus at both Explain boundaries in a reviewed offline Player',
+    'keeps keyboard focus through source approval and Player mode changes',
+    'pauses and resets offline Player without waiting for an old Stage acknowledgement',
     'restarts markerless Explain from the package opening after a later reset in offline Player',
     'restarts markerless Studio Explain at the opening scenario after a later Score reset',
     'identifies the frame Behavior stopped by the Score budget and resets offline',
