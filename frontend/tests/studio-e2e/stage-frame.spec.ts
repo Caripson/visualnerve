@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -34,6 +34,97 @@ async function exportFrame(page: Page, format: 'png' | 'svg', transparent = fals
   await expect(dialog).toBeHidden();
   return contents;
 }
+
+test('centers untimed Cast artwork on Stage without clipping its original', async ({ page }) => {
+  await openWorkspace(page);
+  const fixture = JSON.parse(await readFile(projectFile, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  project.sprites = [];
+  project.spans = [];
+  project.behaviorInstances = [];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-for-cast-image.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  await setStageFrame(page);
+
+  const size = { widthPx: 260, heightPx: 200 };
+  const image = await page.evaluate(({ widthPx, heightPx }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#ff0000';
+    context.fillRect(0, 0, widthPx, heightPx);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, size);
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: 'Stage original.png', exact: true });
+  const place = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  await cast.getByLabel('Import image to Cast', { exact: true }).setInputFiles({
+    name: 'Stage original.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(image, 'base64'),
+  });
+  await member.click();
+  await place.click();
+  const saved = authored(await exportStudio(page));
+  expect(saved.spans).toHaveLength(0);
+  expect(saved.assets).toMatchObject([{ ...size, data: image }]);
+
+  const png = await exportFrame(page, 'png');
+  const pixels = await page.evaluate(async (data) => {
+    const source = new Image();
+    source.src = `data:image/png;base64,${data}`;
+    await source.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = source.naturalWidth;
+    canvas.height = source.naturalHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(source, 0, 0);
+    const { data: bytes } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let red = 0;
+    for (let index = 0; index < bytes.length; index += 4) {
+      if (
+        bytes[index] === 255 &&
+        !bytes[index + 1] &&
+        !bytes[index + 2] &&
+        bytes[index + 3] === 255
+      )
+        red++;
+    }
+    return { width: canvas.width, height: canvas.height, red };
+  }, png.toString('base64'));
+  expect(pixels).toEqual({ width: 300, height: 240, red: size.widthPx * size.heightPx });
+  expect(saved.sprites).toMatchObject([{ transform: { xPx: 20, yPx: 20, ...size } }]);
+
+  await page.getByRole('button', { name: 'Stage settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove frame', exact: true }).click();
+  await expect(page.locator('[data-stage-frame]')).toHaveCount(0);
+  const viewport = page.locator('.studio-stage-viewport');
+  const center = await viewport.evaluate((element) => {
+    const surface = element.querySelector('.react-flow__viewport')!;
+    const { width, height } = element.getBoundingClientRect();
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(surface).transform);
+    return {
+      x: Math.round((width / 2 - matrix.e) / matrix.a),
+      y: Math.round((height / 2 - matrix.f) / matrix.a),
+    };
+  });
+  await place.click();
+  const unframed = authored(await exportStudio(page));
+  expect(unframed.assets).toEqual(saved.assets);
+  expect(unframed.cast).toEqual(saved.cast);
+  expect(unframed.spans).toHaveLength(0);
+  expect(unframed.sprites).toHaveLength(2);
+  expect(unframed.sprites[0]).toEqual(saved.sprites[0]);
+  expect(unframed.sprites[1]).toMatchObject({
+    castId: saved.sprites[0].castId,
+    transform: { xPx: center.x - size.widthPx / 2, yPx: center.y - size.heightPx / 2, ...size },
+  });
+});
 
 test('authors and restores the frame and leaves sprites outside it editable in Build', async ({
   page,

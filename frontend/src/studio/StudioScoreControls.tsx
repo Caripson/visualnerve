@@ -300,8 +300,11 @@ export function StudioScoreControls({
   const previewFrame = activeDraft?.frame ?? String(currentFrame);
   const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
   const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
-  const canControl = liveScore && running;
   const pausedScore = liveScore && status === 'paused';
+  const canControl = liveScore && (running || status === 'paused');
+  const resumeScore = snapshot?.held && !pausedScore;
+  const holdLabel = resumeScore ? 'Resume Score' : 'Hold Score';
+  const nextFrameLabel = pausedScore ? 'Next frame on Play' : 'Next frame';
 
   return (
     <section className="studio-score-controls" aria-label="Score controls">
@@ -391,15 +394,20 @@ export function StudioScoreControls({
           <button
             type="button"
             disabled={!canControl}
-            onClick={() => onIntent({ kind: snapshot?.held ? 'resume' : 'hold' })}
+            onClick={() => onIntent({ kind: resumeScore ? 'resume' : 'hold' })}
           >
-            {snapshot?.held ? 'Resume Score' : 'Hold Score'}
+            {pausedScore ? 'Hold Score on Play' : holdLabel}
           </button>
+          {pausedScore && (
+            <button type="button" onClick={() => onIntent({ kind: 'resume' })}>
+              Resume Score on Play
+            </button>
+          )}
           <button
             type="button"
             className="studio-action-icon"
-            aria-label="Next frame"
-            title="Next frame"
+            aria-label={nextFrameLabel}
+            title={nextFrameLabel}
             disabled={!canControl}
             onClick={() => onIntent({ kind: 'next' })}
           >
@@ -432,7 +440,7 @@ export function StudioScoreControls({
             disabled={!canControl || !markerId}
             onClick={() => onIntent({ kind: 'goto', markerId })}
           >
-            Go to marker
+            {pausedScore ? 'Go to marker on Play' : 'Go to marker'}
           </button>
         </div>
       </div>
@@ -538,7 +546,7 @@ export function StudioScoreControls({
               <span>Waiting for {wait.signal}</span>
               <button
                 type="button"
-                disabled={!canControl && !pausedScore}
+                disabled={!canControl}
                 aria-label={`Send ${wait.signal} signal`}
                 onClick={() =>
                   onIntent({

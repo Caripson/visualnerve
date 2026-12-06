@@ -721,7 +721,7 @@ test.describe('Score transport with touch', () => {
     const pause = transport.getByRole('button', { name: 'Pause', exact: true });
     const reset = transport.getByRole('button', { name: 'Reset', exact: true });
     const stop = transport.getByRole('button', { name: 'Stop run', exact: true });
-    const status = score.getByRole('status');
+    const status = score.getByRole('status').filter({ hasText: /^(Playing|Paused|Ready)$/ });
     const clock = score.getByText(/^Simulation /);
 
     const touchPoint = (button: Locator) =>
@@ -743,13 +743,14 @@ test.describe('Score transport with touch', () => {
     await pause.tap();
     await expect(status).toHaveText('Paused');
     const pausedTime = await clock.textContent();
-    await reset.focus();
+    const queued = score.getByText('4 inputs queued for Play', { exact: true });
 
     for (const viewport of [
       { width: 768, height: 1024 },
       { width: 390, height: 844 },
       { width: 844, height: 390 },
     ]) {
+      await reset.focus();
       await page.setViewportSize(viewport);
       await expect(reset).toBeFocused();
       await expect(status).toHaveText('Paused');
@@ -761,10 +762,27 @@ test.describe('Score transport with touch', () => {
         })
         .toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+      if (viewport.width === 390) {
+        await score.getByRole('combobox', { name: 'Score marker', exact: true }).selectOption({
+          label: 'Rush · frame 30',
+        });
+        for (const name of [
+          'Hold Score on Play',
+          'Resume Score on Play',
+          'Next frame on Play',
+          'Go to marker on Play',
+        ]) {
+          await tapWithoutScrolling(score.getByRole('button', { name, exact: true }));
+        }
+        await expect(queued).toBeVisible();
+        await expect(clock).toHaveText(pausedTime!);
+      }
     }
 
+    await expect(queued).toHaveCount(1);
     await tapWithoutScrolling(play);
     await expect(status).toHaveText('Playing');
+    await expect(queued).toBeHidden();
     await tapWithoutScrolling(pause);
     await expect(status).toHaveText('Paused');
     await tapWithoutScrolling(reset);

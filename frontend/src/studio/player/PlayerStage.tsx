@@ -386,11 +386,13 @@ export function PlayerCharts({
                   data-chart-activation-id={node.id}
                   aria-label={`Activate Chart node ${node.title}`}
                   style={area}
-                  disabled={!enabled}
+                  aria-disabled={!enabled}
+                  tabIndex={enabled ? undefined : -1}
                   onClick={(event) => {
                     if (
-                      event.detail === 0 ||
-                      paintedChartNode(chart.current, event.clientX, event.clientY) === node.id
+                      enabled &&
+                      (event.detail === 0 ||
+                        paintedChartNode(chart.current, event.clientX, event.clientY) === node.id)
                     )
                       onActivate(node.id);
                   }}
@@ -449,8 +451,14 @@ export function PlayerCharts({
                           type="button"
                           className="standalone-chart-text-action"
                           aria-label={`Activate Chart node ${node.title}`}
-                          disabled={!enabled}
-                          onClick={() => onActivate(node.id)}
+                          aria-disabled={!enabled}
+                          tabIndex={enabled ? undefined : -1}
+                          onPointerDown={(event) => {
+                            if (!enabled) event.preventDefault();
+                          }}
+                          onClick={() => {
+                            if (enabled) onActivate(node.id);
+                          }}
                         >
                           Activate
                         </button>

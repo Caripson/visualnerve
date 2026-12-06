@@ -1617,9 +1617,15 @@ function StudioWorkspaceView({
     return placeStudioMember(current, castId, position, chosenNode ? { nodeId } : undefined);
   }
 
-  function place(id: string, position = stagePosition()) {
+  function placeCenteredCastMember(current: Graph, castId: string) {
+    const frame = getStudioProject(current)?.stageFrame;
+    const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
+    return placeCastMember(current, castId, { ...center, anchor: 'center' });
+  }
+
+  function placeUntimedCastMember(id: string) {
     editAndReport('Place Cast member', (current) => ({
-      ...placeCastMember(current, id, position),
+      ...placeCenteredCastMember(current, id),
       openStage: true,
     }));
   }
@@ -1702,12 +1708,6 @@ function StudioWorkspaceView({
     if (saved && !allowAdditionalSpan) revealPanel('score');
   }
 
-  function placeScoreMember(current: Graph, castId: string) {
-    const frame = getStudioProject(current)?.stageFrame;
-    const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
-    return placeCastMember(current, castId, { ...center, anchor: 'center' });
-  }
-
   function placeInScore(
     id: string,
     target: { channelId: string; firstFrame: number },
@@ -1717,7 +1717,7 @@ function StudioWorkspaceView({
     const saved = editAndReport(
       'Place Cast member in Score',
       (current) => {
-        const { graph: placed, spriteId } = placeScoreMember(current, id);
+        const { graph: placed, spriteId } = placeCenteredCastMember(current, id);
         const placement = addStudioSpan(
           placed,
           spriteId,
@@ -3413,7 +3413,7 @@ function StudioWorkspaceView({
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
-      onPlace={place}
+      onPlace={placeUntimedCastMember}
       chartPlacementNodes={chartPlacementNodes}
       onChartNodeChange={(id, nodeId) =>
         setCastChartTargets({
@@ -3437,7 +3437,7 @@ function StudioWorkspaceView({
                   editAtStagePlayhead(
                     'Place Cast member in Score',
                     (current) => ({
-                      ...placeScoreMember(current, id),
+                      ...placeCenteredCastMember(current, id),
                       openStage: true,
                     }),
                     { ...stageScoreTarget(), sceneId: scene?.id, frame: scorePlacementFrame },

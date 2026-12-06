@@ -195,7 +195,10 @@ function playerButton(player: Locator, name: string) {
 
 function delayPlayerAcknowledgement(
   page: Page,
-  resultKind: 'studio-activation-result' | 'studio-explore-result' = 'studio-activation-result',
+  resultKind:
+    | 'studio-state'
+    | 'studio-activation-result'
+    | 'studio-explore-result' = 'studio-activation-result',
 ) {
   return page.evaluateHandle((kind) => {
     const NativeWorker = window.Worker;
@@ -2153,6 +2156,7 @@ test('activates a tiny overlapped Chart node from the text view in the reviewed 
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
     const requests = await keepOffline(viewer, browserName === 'webkit');
+    const startup = await delayPlayerAcknowledgement(standalone, 'studio-state');
     const activations = await standalone.evaluateHandle(() => {
       const inputs: string[] = [];
       const send = Worker.prototype.postMessage;
@@ -2203,11 +2207,29 @@ test('activates a tiny overlapped Chart node from the text view in the reviewed 
     await expect(textView.getByRole('button')).toHaveCount(1);
     await expect(textAction).toBeEnabled();
     expect((await textAction.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await textAction.tap();
+
+    await startup.evaluate((gate) => gate.arm());
+    await textAction.press('Enter');
+    await expect.poll(() => startup.evaluate((gate) => gate.waiting())).toBe(true);
+    await expect(textAction).toBeDisabled();
+    await expect(textAction).toHaveAttribute('tabindex', '-1');
+    await expect(textAction).toBeFocused();
+    await expect(textAction).toHaveCSS('outline-style', 'solid');
+    await expect(diagramAction).toBeDisabled();
+    await expect(diagramAction).toHaveCSS('pointer-events', 'none');
+    await standalone.keyboard.press('Enter');
+    await diagramAction.dispatchEvent('click');
+    await startup.evaluate((gate) => gate.release());
     const detail = player.getByText('Live frame 35', { exact: true });
     await expect(detail).toBeVisible();
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(textAction).toBeFocused();
     expect(await activations.jsonValue()).toEqual([intake.id]);
+
+    await playerButton(player, 'Reset').click();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await textAction.tap();
+    await expect(detail).toBeVisible();
 
     await playerButton(player, 'Reset').click();
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
@@ -2215,7 +2237,7 @@ test('activates a tiny overlapped Chart node from the text view in the reviewed 
     await expect(detail).toBeVisible();
     await expect(textAction).toBeFocused();
     await expect(textAction).toHaveCSS('outline-style', 'solid');
-    expect(await activations.jsonValue()).toEqual([intake.id, intake.id]);
+    expect(await activations.jsonValue()).toEqual([intake.id, intake.id, intake.id]);
     expect(await standalone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await expectOfflineAudience(standalone, requests);
   } finally {

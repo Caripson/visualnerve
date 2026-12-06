@@ -534,7 +534,7 @@ Read `state.score.waits` and the top-level `resetRevision` from the same live ru
 
 The bridge waits for the Worker to queue a `signal`, `hold`, `resume`, `next` or `goto` input before it returns success. A paused live run applies those inputs on an eligible boundary after Play. A pending or active Score preview rejects new live Score inputs with 409 and preserves the existing queue. Use `leave-preview` before sending a new input. A completed or failed run, a full input queue or an exhausted input boundary also returns 409. When confirmation is missing after 10 seconds, the request returns 504 and the input may have been accepted. Inspect the original operation receipt and the current run before issuing a fresh command.
 
-In Studio, **Send signal** can queue the observed wait release while playback is paused. Score shows the number of inputs queued for Play regardless of which surface submitted them.
+In Studio, **Hold Score on Play**, **Resume Score on Play**, **Next frame on Play**, **Go to marker on Play** and **Send signal** queue their inputs during a global pause of a started Score. Hold and Resume remain independent choices until playback runs the queued commands. Score shows the number of inputs queued for Play regardless of which surface submitted them.
 
 The worker checks the occurrence at the scheduled boundary. If the run has since left that occurrence, `state.trace` records a signal with `outcome: "ignored"`. A later wait for the same name stays active. The executed input journal keeps the signal and ordinal. Read the waits again after each Reset. An identical retry with the same retained operation ID uses the original receipt.
 

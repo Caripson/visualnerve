@@ -7970,6 +7970,165 @@ test('queues a paused Score wait signal through Studio, REST and MCP', async ({
   }
 });
 
+test('queues paused Score transport commands through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Paused Score transport');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      cues: [
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: 0,
+          action: { kind: 'wait', signal: 'begin' },
+        },
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: marker.frame,
+          action: { kind: 'wait', signal: 'arrived' },
+        },
+      ],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'paused-score-transport.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const button = (name: string) => score.getByRole('button', { name, exact: true });
+    const play = button('Play');
+    const pause = button('Pause');
+    const reset = button('Reset');
+    const controls = [
+      { button: button('Hold Score on Play'), intent: { kind: 'hold' } },
+      { button: button('Resume Score on Play'), intent: { kind: 'resume' } },
+      { button: button('Next frame on Play'), intent: { kind: 'next' } },
+      { button: button('Go to marker on Play'), intent: { kind: 'goto', markerId: marker.id } },
+    ] as const;
+    const openingWait = score.getByText('Waiting for begin', { exact: true });
+    const openedRun = async () => {
+      await play.click();
+      await expect(openingWait).toBeVisible();
+      const { activeRunId } = await rest<StudioDocument>(studio);
+      expect(activeRunId).toBeDefined();
+      await pause.click();
+      await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+      return `${studio}/runs/${activeRunId}`;
+    };
+
+    for (const transport of [undefined, rest, mcp]) {
+      const run = await openedRun();
+      const before = (await rest<Run>(run)).state!;
+      expect(before.score).toMatchObject({
+        held: false,
+        position: { sceneId: scene.id, frame: 0 },
+      });
+      await score
+        .getByRole('combobox', { name: 'Score marker', exact: true })
+        .selectOption(marker.id);
+      for (const [index, control] of controls.entries()) {
+        if (transport) await transport(`${run}/controls`, 'POST', control.intent);
+        else await control.button.click();
+        await expect(
+          score.getByText(
+            index === 0 ? '1 input queued for Play' : `${index + 1} inputs queued for Play`,
+            { exact: true },
+          ),
+        ).toBeVisible();
+      }
+      const queued = { ...before, pendingInputs: controls.length };
+      expect((await mcp<Run>(run)).state).toEqual(queued);
+
+      if (!transport) {
+        await score.getByLabel('Preview frame', { exact: true }).fill('12');
+        await button('Preview').click();
+        await expect(
+          score.getByText('Previewing Opening, frame 12', { exact: true }),
+        ).toBeVisible();
+        await expect(play).toBeDisabled();
+        for (const control of controls) await expect(control.button).toBeHidden();
+        for (const label of ['Hold Score', 'Next frame', 'Go to marker'])
+          await expect(button(label)).toBeDisabled();
+        await rest(`${run}/controls`, 'POST', { kind: 'next' }, 409);
+        await mcp(`${run}/controls`, 'POST', { kind: 'goto', markerId: marker.id }, 409);
+        const { preview, ...frozen } = (await rest<Run>(run)).state!;
+        expect(preview?.position).toEqual({ sceneId: scene.id, frame: 12 });
+        expect(frozen).toEqual(queued);
+        await button('Return to live Score').click();
+        await expect(score.getByText('4 inputs queued for Play', { exact: true })).toBeVisible();
+        expect((await mcp<Run>(run)).state).toEqual(queued);
+      }
+
+      await play.click();
+      await expect(score.getByText('Waiting for arrived', { exact: true })).toBeVisible();
+      const state = (await rest<Run>(run)).state!;
+      const tick = before.tick + 1;
+      expect(state.pendingInputs).toBe(0);
+      expect(state.inputs).toEqual(
+        controls.map(({ intent }, index) => ({ tick, sequence: index + 1, intent })),
+      );
+      expect(state.score).toMatchObject({
+        held: false,
+        position: { sceneId: scene.id, frame: marker.frame },
+      });
+      expect(state.trace.slice(before.trace.length, before.trace.length + 4)).toMatchObject([
+        { kind: 'control', control: 'hold', tick },
+        { kind: 'control', control: 'resume', tick },
+        { kind: 'arrival', via: 'next', tick, position: { sceneId: scene.id, frame: 1 } },
+        { kind: 'arrival', via: 'goto', tick, markerId: marker.id },
+      ]);
+      await reset.click();
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    }
+
+    const run = await openedRun();
+    await controls[2].button.click();
+    await expect(score.getByText('1 input queued for Play', { exact: true })).toBeVisible();
+    const beforeReset = await rest<Run>(run);
+    await reset.click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    for (const control of controls) await expect(control.button).toBeHidden();
+    const afterReset = await mcp<Run>(run);
+    expect(afterReset.resetRevision).toBe(beforeReset.resetRevision! + 1);
+    expect(afterReset.state).toMatchObject({
+      tick: 0,
+      pendingInputs: 0,
+      inputs: [],
+      trace: [],
+      score: { started: false, position: { sceneId: scene.id, frame: 0 } },
+    });
+    await play.click();
+    await expect(openingWait).toBeVisible();
+    expect((await rest<Run>(run)).state?.inputs).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('rejects stale Score wait signals across Reset through REST and MCP', async ({
   page,
   playwright,

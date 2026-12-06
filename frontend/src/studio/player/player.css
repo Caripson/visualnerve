@@ -225,7 +225,7 @@
   color: var(--accent);
 }
 
-.standalone-player button.standalone-chart-action:not(:disabled) {
+.standalone-player button.standalone-chart-action:not([aria-disabled='true']) {
   pointer-events: auto;
   touch-action: manipulation;
 }
@@ -240,6 +240,14 @@
 .standalone-player button.standalone-chart-action:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
+}
+
+.standalone-player
+  button:is(
+    .standalone-chart-action,
+    .standalone-chart-text-action
+  )[aria-disabled='true']:focus-visible {
+  opacity: 1;
 }
 
 .studio-stage-highlight-status:not(:empty) {

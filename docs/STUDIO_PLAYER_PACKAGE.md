@@ -134,6 +134,8 @@ A Stage or Charts activation can resume the paused Explain step where it was sel
 
 A published Chart node with a saved **Go to marker** action is a playback control. Click or tap the node, or focus it and press Enter or Space. Stage jumps to the marker in the captured run. In **Explain**, the current step stays selected. Player replay includes the Chart input.
 
+When a Chart action starts the first run, keyboard focus stays on the action while Player opens the run.
+
 When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 
 When the system requests reduced motion, whole-Stage fades switch between visible and hidden at their usual endpoints. Score and simulation keep their authored timing, and sprite keyframes and video play normally.
