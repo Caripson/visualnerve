@@ -599,15 +599,6 @@ function PlayerSession({
           </span>
         )}
       </div>
-      <details className="standalone-player-package-details">
-        <summary>Package details</summary>
-        <dl>
-          <dt>Content SHA-256</dt>
-          <dd>
-            <code>{identity.contentSha256}</code>
-          </dd>
-        </dl>
-      </details>
       {currentStep && (
         <section className="standalone-explain-step" aria-label="Current Explain step">
           <h2>{currentStep.title}</h2>
@@ -696,6 +687,15 @@ function PlayerSession({
           onChange={setExploreControl}
         />
       )}
+      <details className="standalone-player-package-details">
+        <summary>Package details</summary>
+        <dl>
+          <dt>Content SHA-256</dt>
+          <dd>
+            <code>{identity.contentSha256}</code>
+          </dd>
+        </dl>
+      </details>
     </section>
   );
 }
