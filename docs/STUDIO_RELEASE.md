@@ -62,6 +62,8 @@ Revision `39082ce2fb099b25b32608d14a56c97c03771077` passerade 35 alpha-flöden i
 
 Revision `193524ed8f5a9ed8dd268c0f3a17fa64563dc3de` verifierade tangentbordsfokus efter gruppering och separering i **Window** i Chromium och WebKit. WebKit-provet för styrkällor hittade en separat blockering när en Stage-aktivering skickades till en körning med fysik. Den byggda fysikmodulen importerade Worker-ingången, som då utvärderades två gånger i samma WebKit-worker. Den första instansen fortsatte ticka medan den andra avvisade kommandot. Återgångsproven passerade i båda webbläsarna. [Återgång](acceptance/studio-release-rollback.md)
 
+Revision `7f578aa79d4a64224b17898b18296a7b4804515e` passerade 36 alpha-flöden i Chromium, sex riktade flöden i Playwright WebKit och återgång i båda motorerna. Samma WebKit-prov som tidigare fick 409 verifierade aktivering, paus, Score-förhandsvisning och styrkällornas prioritet. Fysiken laddas fortfarande separat. Ett kontrollerat bygge utan uppdelningen avvisades av det nya byggprovet. Den ordinarie editorn byggdes också med förhandsvisningsflaggorna avstängda och passerade paketkontrollen. Player-manifestets filhashar matchade `39082ce`. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-39082ce.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
