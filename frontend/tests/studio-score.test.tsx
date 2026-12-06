@@ -244,7 +244,10 @@ it('toggles channel preview state separately from channel and span selection', (
   fireEvent.click(select);
   expect(select).toHaveAttribute('aria-pressed', 'true');
   expect(hide).toHaveAttribute('aria-pressed', 'false');
-  expect(hide).toHaveAttribute('title', 'Hide channel in the Stage editor');
+  expect(hide).toHaveAttribute(
+    'title',
+    'Toggle channel visibility in the Stage editor (Alt/Option-click to solo)',
+  );
   expect(solo).toHaveAttribute('aria-pressed', 'false');
   expect(solo).toHaveAttribute('title', 'Solo channel in the Stage editor');
 
@@ -269,8 +272,9 @@ it('toggles channel preview state separately from channel and span selection', (
   expect(secondSolo).toHaveAttribute('aria-pressed', 'false');
   expect(secondSolo.parentElement).toHaveAttribute('data-preview-hidden', 'true');
 
-  fireEvent.click(solo);
+  fireEvent.click(hide, { altKey: true });
   expect(props.onToggleChannelSolo).toHaveBeenNthCalledWith(2, firstTrack);
+  expect(props.onToggleChannelHidden).toHaveBeenCalledExactlyOnceWith(firstTrack);
   rerender(<StudioScore {...props} hiddenChannelIds={hidden} />);
   expect(hide.parentElement).toHaveAttribute('data-preview-hidden', 'true');
   expect(secondSolo.parentElement).not.toHaveAttribute('data-preview-hidden');
