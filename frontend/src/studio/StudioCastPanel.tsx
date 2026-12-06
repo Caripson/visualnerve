@@ -902,7 +902,9 @@ export function StudioCastPanel({
               const selection = takeFileSelection('replace', event.currentTarget);
               if (!selection) return;
               const member = members.find(({ id }) => id === selection.castId);
-              if (member) onReplace(member.id, selection.file, member.content.kind === 'media');
+              if (!member) return;
+              if (member.content.kind === 'media') onReplace(member.id, selection.file, true);
+              else onReplace(member.id, selection.file);
             }}
           />
           {onDelete && (
