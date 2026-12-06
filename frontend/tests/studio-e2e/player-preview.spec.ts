@@ -694,6 +694,120 @@ test('discloses packaged Cast text outside the frame and before its Score placem
   await tab.close();
 });
 
+test('discloses off-frame and later Stage artwork in a reviewed Player package', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const title = 'Artwork disclosure';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+  const opening = { id: crypto.randomUUID(), name: 'Public opening', frameCount: 60 };
+  const omitted = { id: crypto.randomUUID(), name: 'Private take', frameCount: 60 };
+  const layer = { id: crypto.randomUUID(), sceneId: opening.id, name: 'Published layer' };
+  const omittedLayer = { id: crypto.randomUUID(), sceneId: omitted.id, name: 'Private layer' };
+  const member = {
+    id: crypto.randomUUID(),
+    name: 'Reviewed shapes',
+    content: { kind: 'shape' as const, shape: 'rectangle' as const, style: { fill: '#bb4411' } },
+  };
+  const excludedMember = { ...member, id: crypto.randomUUID(), name: 'Excluded shapes' };
+  const clipped = {
+    id: crypto.randomUUID(),
+    castId: member.id,
+    name: 'Internal preparation rectangle',
+    opacity: 1,
+    transform: { xPx: 500, yPx: 25, widthPx: 90, heightPx: 50, rotationRad: 0 },
+  };
+  const later = {
+    ...clipped,
+    id: crypto.randomUUID(),
+    name: 'Later scheduled rectangle',
+    color: '#1144bb',
+    transform: { ...clipped.transform, xPx: 20 },
+  };
+  const excluded = {
+    ...later,
+    id: crypto.randomUUID(),
+    castId: excludedMember.id,
+    name: 'Excluded rectangle',
+  };
+  const laterSpan = {
+    id: crypto.randomUUID(),
+    spriteId: later.id,
+    channelId: layer.id,
+    firstFrame: 12,
+    endFrame: 24,
+  };
+  project.scenes.push(opening, omitted);
+  project.channels.push(layer, omittedLayer);
+  project.cast.push(member, excludedMember);
+  project.sprites.push(clipped, later, excluded);
+  project.spans.push(laterSpan, {
+    ...laterSpan,
+    id: crypto.randomUUID(),
+    spriteId: excluded.id,
+    channelId: omittedLayer.id,
+  });
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'artwork-review.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const artwork = included.getByText('Included Stage artwork (1)', { exact: true });
+  await artwork.press('Enter');
+  const castSummary = included.getByText('Rectangle · Reviewed shapes', { exact: true });
+  await expect(included.getByText(clipped.name, { exact: true })).toHaveCount(0);
+  await castSummary.press('Enter');
+  const cast = castSummary.locator('..');
+  const clippedPlacement = cast.getByText(clipped.name, { exact: true }).locator('..');
+  await expect(clippedPlacement.getByText('Saved size · 90 × 50 px · Fill #bb4411')).toBeVisible();
+  await expect(clippedPlacement.getByText('Saved position outside Stage frame')).toBeVisible();
+  await expect(clippedPlacement.getByText('Untimed Stage placement')).toBeVisible();
+  const laterPlacement = cast.getByText(later.name, { exact: true }).locator('..');
+  await expect(laterPlacement.getByText('Saved size · 90 × 50 px · Fill #1144bb')).toBeVisible();
+  await expect(
+    laterPlacement.getByText('Public opening · Published layer · Frames 12–23'),
+  ).toBeVisible();
+  await expect(included.getByText(/Excluded shapes|Excluded rectangle/)).toHaveCount(0);
+  expect(await included.evaluate((section) => section.scrollWidth)).toBeLessThanOrEqual(
+    await included.evaluate((section) => section.clientWidth),
+  );
+
+  const { tab, player } = await preview(context, dialog, title);
+  const stage = player.getByRole('region', { name: 'Stage', exact: true });
+  const cropped = stage.locator(`[data-sprite-id="${clipped.id}"]`);
+  await expect(cropped).toHaveCount(1);
+  await expect(stage.locator(`[data-sprite-id="${later.id}"]`)).toHaveCount(0);
+  const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
+  expect((await cropped.boundingBox())!.x).toBeGreaterThan(frame.x + frame.width);
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const data = JSON.parse(
+    new TextDecoder().decode(unzipSync(bytes)['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(data.graph)!;
+  expect(published.cast).toEqual([member]);
+  expect(published.sprites).toEqual([clipped, later]);
+  expect(published.spans).toEqual([laterSpan]);
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
 test('discloses the reviewed queue contract and how included Explain steps enter playback', async ({
   context,
   page,

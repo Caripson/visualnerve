@@ -120,6 +120,7 @@ const compiledAlphaCases = new RegExp(
     'connects vertically arranged chart nodes with keyboard defaults',
     'requires an explicit target for a lone chart node and allows a self-loop',
     'discloses published property bindings and their static fallback before sharing',
+    'discloses off-frame and later Stage artwork in a reviewed Player package',
     'discloses Score cues, markers, tempo and fades from the exact published scenes',
     'preserves a published Stage frame without artwork in preview and offline Player',
     'keeps visible keyboard focus at both Explain boundaries in a reviewed offline Player',

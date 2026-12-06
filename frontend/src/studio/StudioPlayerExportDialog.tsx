@@ -35,7 +35,7 @@ import {
   StudioPlayerScoreTimingReview,
 } from './StudioPlayerPlaybackReview';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
-import { StudioPlayerStageTextReview } from './StudioPlayerStageTextReview';
+import { StudioPlayerStageReview } from './StudioPlayerStageReview';
 import './player-export-dialog.css';
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
@@ -647,7 +647,7 @@ export function StudioPlayerExportDialog({
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />
-            <StudioPlayerStageTextReview project={prepared} />
+            <StudioPlayerStageReview project={prepared} />
             <StudioPlayerImageReview project={prepared} />
             <StudioPlayerMediaReview project={prepared} />
             <StudioPlayerPropertyBindingReview project={prepared} model={model} />
