@@ -158,18 +158,29 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     await expect(exit).toHaveAttribute('title', 'Exit fullscreen');
     await expect(exit.locator('svg[aria-hidden="true"]')).toBeVisible();
     await expect(root).toHaveAttribute('data-studio-fullscreen', mode.toLowerCase());
-    await guide.click({ trial: true, timeout: 2500 });
     await expect.poll(nativeFullscreen).toBe(true);
     await expect(exit).toBeFocused();
     await expect(stage).toBeVisible();
     for (const name of [
+      'Guide',
       'Workspace',
       'API reference',
       'Privacy',
       'Johan Caripson · MPL-2.0',
       'Report an issue on GitHub',
-    ])
-      await site.getByRole('link', { name, exact: true }).click({ trial: true });
+    ]) {
+      const link = site.getByRole('link', { name, exact: true });
+      await expect(link).toBeVisible();
+      // Firefox can leave native fullscreen during Playwright's synthetic trial clicks.
+      await expect
+        .poll(() =>
+          link.evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        )
+        .toBe(true);
+    }
     await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeHidden();
     if (mode === 'Workspace') {
       await expectDefaultDocks(page);

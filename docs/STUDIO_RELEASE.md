@@ -141,6 +141,12 @@ Player-granskningen visade det valda startscenariot, extra Free play-scenarier o
 
 De parade prestandaproven för 500 noder gav noll flaggor för kompilerad Studio och vanliga Charts. I Studio var bildrutetidens median av p95 16,7 ms och den synliga Score-takten cirka 30 uppdateringar per sekund i båda byggena. [Prestandaproven](STUDIO_PERFORMANCE.md)
 
+Revision `9ab0f2ace6229b5c337741d92a6867054880f999` bevarade bild och ljud i Cast när import av ett äldre original slutfördes efter att en annan flik sparat ett nyare. Stage-fysiken stod still under pausade Explore-ändringar. Efter Play flyttades fysikkroppen på rätt tidsgräns, och replay och Reset gav samma körningsförlopp. Player-granskningen visade paketets budget, kostnadstakt och scenariovärden. Bildtexternas kontrast verifierades i båda teman i Stage, Player och Stage-exportens SVG.
+
+Alla 148 alpha-flöden passerade i Chromium. Tretton riktade prov vardera i WebKit och Firefox verifierade Cast, Score, Player och helskärm. Helskärmsprovet kontrollerar toppmenyns träffytor före tangentbordsstyrd återgång. Go-sviten och 5 716 frontendtester passerade. Vid den första parallella frontendkörningen nådde ett SVG-exportprov tidsgränsen. Provet passerade för sig och i den seriella omkörningen av hela sviten.
+
+De kompakta SVG-reglagen i Player verifierades i sex visningsstorlekar per webbläsare med tillgängliga namn, tangentbordsfokus och minst 44 px träffyta. Köexemplets granskade ZIP med SHA-256 `98ce08856543c6ee48b21466fa79638f370870e24563ffa3963c14cca513b52b` passerade 24 värdprov och fyra offlineprov i Chrome, Edge, WebKit och Firefox. Åtta Axe-skanningar gav noll träffar. Startsidan använder fyra nya 1440 × 900-bilder av kö- och bollexemplen från samma kompilerade editor. Elva webbplatsprov passerade i vardera Chromium och WebKit. Den lokala TLS-vägen från startsidan öppnade det isolerade Studio-valvet. Återgång passerade i Chromium och WebKit. [Återgång](acceptance/studio-release-rollback.md) · [Player-matris](acceptance/studio-player-browser-matrix-9ab0f2a.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
