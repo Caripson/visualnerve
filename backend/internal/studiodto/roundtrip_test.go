@@ -149,6 +149,16 @@ func TestSpriteGroupChangesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"sprite.group.update","spriteIds":["0cb33c81-b159-49ee-9cfc-2252b6765be0","5046e1bf-19d1-457f-8224-23a5e2896cb0"],"changes":{"opacity":0,"locked":false}}]}`), &batch)
 }
 
+func TestSpriteCastSourceRoundTrip(t *testing.T) {
+	const castID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"sprite.update","spriteId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","changes":{"castId":"`+castID+`"}}]}`), &batch)
+	change := batch.Actions[0].Value.(*StudioActionSpriteUpdate).Changes.CastID
+	if change == nil || *change != castID {
+		t.Fatalf("decoded Cast source got %v, want %s", change, castID)
+	}
+}
+
 func TestSpriteColorRoundTrip(t *testing.T) {
 	const color = "#AF2544"
 	cases := []struct {

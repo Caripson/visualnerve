@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  createContext,
   useCallback,
   useEffect,
   useId,
@@ -22,6 +23,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import './dock.css';
+
+export const StudioDockPanelVisibility = createContext(true);
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 const previousPanelIds = [...basePanelIds, 'code'] as const;
@@ -2713,7 +2716,9 @@ export function StudioDock({
                 aria-labelledby={visible && group ? `${idPrefix}-tab-${id}` : undefined}
                 hidden={group?.folded}
               >
-                {panels[id]}
+                <StudioDockPanelVisibility value={visible && !group?.folded}>
+                  {panels[id]}
+                </StudioDockPanelVisibility>
               </div>
               {visible &&
                 regular &&

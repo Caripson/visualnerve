@@ -604,10 +604,12 @@ function applyAction(
         input.changes,
         changesPath,
         [],
-        ['name', 'locked', 'opacity', 'color', 'transform'],
+        ['castId', 'name', 'locked', 'opacity', 'color', 'transform'],
       );
       if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
       const changes: StudioSpriteChanges = {};
+      if (Object.hasOwn(raw, 'castId'))
+        changes.castId = stableId(raw.castId, `${changesPath}.castId`);
       if (Object.hasOwn(raw, 'name')) changes.name = text(raw.name, `${changesPath}.name`);
       if (Object.hasOwn(raw, 'opacity'))
         changes.opacity = number(raw.opacity, `${changesPath}.opacity`);

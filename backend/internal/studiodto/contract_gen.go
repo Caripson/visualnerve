@@ -2364,6 +2364,7 @@ type StudioSpriteBinding struct {
 }
 
 type StudioSpriteChanges struct {
+	CastID    *string                       `json:"castId,omitempty"`
 	Color     Nullable[string]              `json:"color,omitzero"`
 	Locked    *bool                         `json:"locked,omitempty"`
 	Name      *string                       `json:"name,omitempty"`

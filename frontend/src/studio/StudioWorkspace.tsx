@@ -242,6 +242,7 @@ import {
   removeStudioSprite,
   reorderStudioSprite,
   scaleStudioSpanRanges,
+  studioSpriteCastMemberChoices,
   updateStudioKeyframe,
   updateStudioSpan,
   updateStudioSpanVolume,
@@ -893,6 +894,15 @@ function StudioWorkspaceView({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const alternateCastMembers = useMemo(
+    () =>
+      editable && project && selected
+        ? studioSpriteCastMemberChoices(project, selected).filter(
+            ({ id }) => id !== selected.castId,
+          )
+        : undefined,
+    [editable, project, selected],
+  );
   const stageLayerOrder = project ? getStudioStageLayerOrder(project) : 'score';
   const availablePlayerPreparation =
     editable &&
@@ -1693,9 +1703,13 @@ function StudioWorkspaceView({
   }
 
   function changeSprite(id: string, changes: StudioSpriteChanges) {
-    editAndReport('Edit sprite', (current) => ({
-      graph: updateStudioSpriteWithBody(current, id, changes),
-    }));
+    editAndReport(
+      changes.castId === undefined ? 'Edit sprite' : 'Change sprite Cast member',
+      (current) => ({
+        graph: updateStudioSpriteWithBody(current, id, changes),
+        castId: changes.castId,
+      }),
+    );
   }
 
   function resizeSprite(id: string, transform: SpriteInstance['transform']) {
@@ -3247,6 +3261,7 @@ function StudioWorkspaceView({
         <StudioSpriteInspector
           sprite={selected}
           member={selectedMember}
+          alternateCastMembers={alternateCastMembers}
           colorDisabled={!editable}
           renderedProperties={renderedProperties ?? null}
           propertyBindings={

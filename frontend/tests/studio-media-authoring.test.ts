@@ -5,13 +5,19 @@ import {
   addStudioSpan,
   placeStudioMember,
   placeStudioSpriteAtPlayhead,
+  updateStudioSpanVolume,
+  updateStudioSprite,
   withStudioProject,
 } from '../src/studio/authoring';
 import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
-import { deleteStudioCastMember, updateStudioCastContent } from '../src/studio/cast-authoring';
+import {
+  deleteStudioCastMember,
+  updateStudioCastContent,
+  upsertStudioCastMember,
+} from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, type StudioAudioClip } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
@@ -59,6 +65,35 @@ function fixture() {
   });
   return { graph, scene, channel, audio: cast[0], video: cast[1] };
 }
+
+it('preserves video volume and rejects incompatible Cast sources during sprite reassignment', () => {
+  const { graph, scene, channel, audio, video } = fixture();
+  const replacement = { ...video, name: 'Alternate video', id: crypto.randomUUID() };
+  const still = {
+    id: crypto.randomUUID(),
+    name: 'Still artwork',
+    content: { kind: 'shape', shape: 'rectangle' } as const,
+  };
+  const withChoices = upsertStudioCastMember(upsertStudioCastMember(graph, replacement), still);
+  const { graph: prepared, spriteId } = placeStudioMember(withChoices, video.id, {
+    xPx: 20,
+    yPx: 20,
+  });
+  const placed = placeStudioSpriteAtPlayhead(prepared, spriteId, {
+    sceneId: scene.id,
+    channelId: channel.id,
+    frame: 3,
+  });
+  const saved = updateStudioSpanVolume(placed.graph, placed.spanId, 0.4);
+  expect(() => updateStudioSprite(saved, spriteId, { castId: audio.id })).toThrow(/compatible/);
+  expect(() => updateStudioSprite(saved, spriteId, { castId: still.id })).toThrow(/compatible/);
+  const updated = updateStudioSprite(saved, spriteId, { castId: replacement.id });
+  const before = getStudioProject(saved)!;
+  expect(getStudioProject(updated)).toEqual({
+    ...before,
+    sprites: before.sprites.map((sprite) => ({ ...sprite, castId: replacement.id })),
+  });
+});
 
 it('keeps named audio tracks and their shared original coherent through scene edits and backup remapping', () => {
   const { graph, scene, audio, video } = fixture();

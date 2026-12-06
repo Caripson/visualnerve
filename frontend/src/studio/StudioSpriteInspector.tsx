@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -28,6 +29,7 @@ import './sprite-inspector.css';
 export interface StudioSpriteInspectorProps {
   sprite: SpriteInstance;
   member: CastMember;
+  alternateCastMembers?: readonly CastMember[];
   node?: GraphNode;
   onUpdate: (changes: StudioSpriteChanges) => void;
   onRevealNode: (id: string) => void;
@@ -65,6 +67,7 @@ const renderedNumber = new Intl.NumberFormat('en', {
   maximumFractionDigits: 3,
   useGrouping: false,
 });
+const castNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 function RenderedProperties({ properties }: { properties: StudioRenderedSpriteProperties | null }) {
   const heading = useId();
@@ -382,6 +385,7 @@ export function StudioSpriteGroupInspector({
 export function StudioSpriteInspector({
   sprite,
   member,
+  alternateCastMembers,
   node,
   onUpdate,
   onRevealNode,
@@ -401,6 +405,13 @@ export function StudioSpriteInspector({
   const linkedId = sprite.nodeId;
   const linked = node?.id === linkedId ? node : undefined;
   const attachments = instances?.filter(({ spriteId }) => spriteId === sprite.id) ?? [];
+  const castChoices = useMemo(
+    () =>
+      alternateCastMembers?.length
+        ? [member, ...alternateCastMembers].sort((a, b) => castNameOrder.compare(a.name, b.name))
+        : undefined,
+    [alternateCastMembers, member],
+  );
 
   return (
     <aside key={sprite.id} className="studio-sprite-inspector" aria-labelledby={heading}>
@@ -436,10 +447,25 @@ export function StudioSpriteInspector({
       </section>
       <section>
         <h3>Sprite appearance</h3>
-        <dl className="studio-inspector-facts">
-          <dt>Cast member</dt>
-          <dd>{member.name}</dd>
-        </dl>
+        {castChoices ? (
+          <Field title="Cast member">
+            <select
+              value={member.id}
+              onChange={(event) => onUpdate({ castId: event.currentTarget.value })}
+            >
+              {castChoices.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <dl className="studio-inspector-facts">
+            <dt>Cast member</dt>
+            <dd>{member.name}</dd>
+          </dl>
+        )}
         {isStudioSpriteColorEditable(member.content) && (
           <SpriteColorField
             content={member.content}

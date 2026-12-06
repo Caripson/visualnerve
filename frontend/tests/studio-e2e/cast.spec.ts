@@ -179,6 +179,206 @@ test('opens the exact timed, untimed and audio Cast uses from the compact worksp
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+test('pauses Cast audio when compact Score opens and resumes only on request', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWorkspace(page);
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+
+  const windowMenu = page.getByRole('button', { name: 'Window', exact: true });
+  const reveal = async (panel: 'Cast' | 'Score') => {
+    await windowMenu.press('Enter');
+    await page.getByRole('button', { name: `Open ${panel}`, exact: true }).press('Enter');
+  };
+  await reveal('Score');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('PageUp');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '10');
+
+  await reveal('Cast');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const tone = toneWav();
+  const samples = tone.buffer.subarray(44);
+  const wav = Buffer.concat([tone.buffer, ...Array.from({ length: 7 }, () => samples)]);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  await cast
+    .getByLabel('Import audio or video to Cast', { exact: true })
+    .setInputFiles({ ...tone, buffer: wav });
+  await cast.getByRole('button', { name: tone.name, exact: true }).press('Enter');
+  await cast.getByText('Preview media', { exact: true }).press('Enter');
+  const preview = page.locator('audio[aria-label="Cast audio preview"]');
+  const place = cast.getByRole('button', { name: 'Place audio at Score frame', exact: true });
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await expect(place).toBeEnabled();
+  await preview.evaluate(async (audio: HTMLAudioElement) => {
+    audio.currentTime = 2;
+    await audio.play();
+  });
+  await expect(preview).toHaveJSProperty('paused', false);
+
+  await place.focus();
+  await expect(place).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cast).toBeHidden();
+  await expect(
+    score.getByRole('button', { name: `Audio clip ${tone.name}, frames 10 to 60`, exact: true }),
+  ).toBeVisible();
+  await expect(preview).toHaveJSProperty('paused', true, { timeout: 1_000 });
+  const pausedAt = await preview.evaluate((audio: HTMLAudioElement) => audio.currentTime);
+  expect(pausedAt).toBeGreaterThanOrEqual(2);
+  expect(pausedAt).toBeLessThan(8);
+
+  await reveal('Cast');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveJSProperty('paused', true);
+  const reopenedAt = await preview.evaluate((audio: HTMLAudioElement) => audio.currentTime);
+  expect(reopenedAt).toBeCloseTo(pausedAt, 1);
+  await preview.evaluate((audio: HTMLAudioElement) => audio.play());
+  await expect(preview).toHaveJSProperty('paused', false);
+});
+
+test('changes one animated sprite’s Cast member and preserves its authored placements', async ({
+  page,
+}) => {
+  const graph = blankGraph('Independent Stage artwork');
+  const project = emptyStudioProject();
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 48 };
+  const original = {
+    id: randomUUID(),
+    name: 'Shared title',
+    content: { kind: 'text', text: 'Original artwork' },
+  } as const;
+  const replacement = {
+    id: randomUUID(),
+    name: 'Alternative title',
+    content: {
+      kind: 'text',
+      text: 'Alternative artwork',
+      intrinsicSize: { widthPx: 210, heightPx: 66 },
+    },
+  } as const;
+  project.scenes.push(scene);
+  project.stageFrame = { widthPx: 420, heightPx: 200, background: '#ffffff' };
+  project.cast.push(original, replacement, {
+    id: randomUUID(),
+    name: 'Incompatible Chart source',
+    content: { kind: 'chartNode' },
+  });
+  for (const [index, name] of ['First animation', 'Second animation'].entries()) {
+    const channelId = randomUUID();
+    const spriteId = randomUUID();
+    project.channels.push({ id: channelId, sceneId: scene.id, name });
+    project.sprites.push({
+      id: spriteId,
+      castId: original.id,
+      name,
+      opacity: 1,
+      transform: { xPx: 15 + index * 190, yPx: 45, widthPx: 160, heightPx: 56, rotationRad: 0 },
+    });
+    project.spans.push({ id: randomUUID(), channelId, spriteId, firstFrame: 0, endFrame: 30 });
+  }
+  const [first, second] = project.sprites;
+  const [firstSpan] = project.spans;
+  project.spans.push({ ...firstSpan, id: randomUUID(), firstFrame: 32, endFrame: 45 });
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: firstSpan.id,
+      property: 'position',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: { xPx: 15, yPx: 45 }, easing: 'ease-out' },
+        { id: randomUUID(), frame: 15, value: { xPx: 15, yPx: 90 } },
+      ],
+    },
+  ];
+  const definition = {
+    id: randomUUID(),
+    name: 'Set title opacity',
+    version: 4,
+    source:
+      'parameter amount as number\non spriteActivated\n  set opacity of sprite to amount\nend',
+  };
+  const library = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = project.sprites.map(({ id }, index) => ({
+    id: randomUUID(),
+    spriteId: id,
+    definitionId: definition.id,
+    enabled: false,
+    parameters: { amount: 65 + index * 10 },
+  }));
+  graph.diagram.settings.behaviors = library;
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-cast-member-change.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('ArrowRight');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '1');
+  const stage = page.locator('.studio-dock-stage');
+  const firstArtwork = stage.locator(`[data-sprite-id="${first.id}"]`);
+  const secondArtwork = stage.locator(`[data-sprite-id="${second.id}"]`);
+  await expect(firstArtwork).toHaveAttribute('data-span-id', firstSpan.id);
+  await firstArtwork
+    .getByRole('button', { name: 'Select sprite First animation', exact: true })
+    .click();
+  const inspector = page.getByRole('complementary', { name: 'Sprite Inspector', exact: true });
+  if (!(await inspector.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
+  }
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const replacementTile = cast.getByRole('button', { name: replacement.name, exact: true });
+  const source = inspector.getByRole('combobox', { name: 'Cast member', exact: true });
+  await expect(source).toHaveValue(original.id);
+  await expect(source.getByRole('option')).toHaveText([replacement.name, original.name]);
+  const before = authored(await exportStudio(page));
+
+  await source.selectOption(replacement.id);
+  await expect(source).toHaveValue(replacement.id);
+  await expect(replacementTile).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstArtwork.getByText(replacement.content.text, { exact: true })).toBeVisible();
+  await expect(firstArtwork).toHaveAttribute('data-selected', 'true');
+  await expect(firstArtwork).toHaveAttribute('data-span-id', firstSpan.id);
+  await expect(playhead).toHaveAttribute('aria-valuenow', '1');
+  await expect(secondArtwork.getByText(original.content.text, { exact: true })).toBeVisible();
+  const changed = await exportStudio(page);
+  expect(authored(changed)).toEqual({
+    ...before,
+    sprites: [{ ...before.sprites[0], castId: replacement.id }, before.sprites[1]],
+  });
+  expect(changed.graph.diagram.settings.behaviors).toEqual(library);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(source).toHaveValue(original.id);
+  await expect(firstArtwork.getByText(original.content.text, { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(source).toHaveValue(replacement.id);
+  await expect(firstArtwork.getByText(replacement.content.text, { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(changed));
+
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(firstArtwork.getByText(replacement.content.text, { exact: true })).toBeVisible();
+  await expect(secondArtwork.getByText(original.content.text, { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(changed));
+});
+
 test('centers a reused Cast rectangle when placing it directly in Score', async ({ page }) => {
   await openWorkspace(page);
   const graph = blankGraph('Centered Score artwork');

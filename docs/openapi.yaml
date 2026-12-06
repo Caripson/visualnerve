@@ -45697,6 +45697,11 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
+          "castId": {
+            "description": "Choose another compatible visual Cast member for this sprite. The sprite, its geometry, Score placements, keyframes and Behavior attachments keep their identities.",
+            "format": "uuid",
+            "type": "string"
+          },
           "color": {
             "description": "Set a saved per-sprite fill on a shape or tint on an image or video. Null clears the saved color and omission preserves it. This change leaves the shared Cast content intact.",
             "nullable": true,

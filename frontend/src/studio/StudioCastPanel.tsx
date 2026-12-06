@@ -15,7 +15,16 @@ import {
   Workflow,
   Video,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { behaviorDocumentLimits } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
@@ -32,6 +41,7 @@ import type { ScoreSpan, SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
+import { StudioDockPanelVisibility } from './StudioDock';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
 import './cast-panel.css';
 
@@ -982,26 +992,20 @@ function CastScorePlacementControl({
 
 export function CastMediaPreview({ asset }: { asset: StudioMediaAssetV1 }) {
   const url = useStudioMediaUrl(asset);
-  const media = useRef<HTMLMediaElement | null>(null);
-  useEffect(() => {
-    const element = media.current;
-    return () => element?.pause();
-  }, []);
+  const visible = useContext(StudioDockPanelVisibility);
+  const media = useCallback(
+    (element: HTMLMediaElement | null) => {
+      if (!element) return;
+      if (!visible) element.pause();
+      return () => element.pause();
+    },
+    [visible],
+  );
   return asset.kind === 'audio' ? (
-    <audio
-      ref={(element) => {
-        media.current = element;
-      }}
-      aria-label="Cast audio preview"
-      controls
-      src={url}
-      preload="metadata"
-    />
+    <audio ref={media} aria-label="Cast audio preview" controls src={url} preload="metadata" />
   ) : (
     <video
-      ref={(element) => {
-        media.current = element;
-      }}
+      ref={media}
       aria-label="Cast video preview"
       controls
       src={url}

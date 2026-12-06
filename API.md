@@ -510,6 +510,8 @@ Cast shape, text and button content can provide `intrinsicSize` with positive `w
 
 Use `sprite.update {spriteId, changes: {color: "#RRGGBB"}}` to set the fill of one shape sprite or the tint of one image or video sprite. Send `color: null` to clear the saved sprite color. Omission preserves it. `GET /studio` includes the saved value on that sprite. The shared Cast and other sprites keep their colors. [Sprite editing and validation](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `sprite.update {spriteId, changes: {castId}}` to select an existing compatible Cast member for one sprite. Its geometry, Score spans, keyframes and Behavior attachments stay linked to the same sprite ID. [Cast source compatibility](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Cast button content accepts `kind: "button"` and a nonblank `text`. An optional `action: {kind: "goto", markerId}` links it to a saved Score marker. Use `cast.upsert` with the same member UUID to set or clear the action. [Cast button fields](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `POST /export` accepts `{ "diagramId": "UUID", "format": "json" | "markdown" | "svg" }` with Read only access. JSON returns the canonical exchange document. Markdown and SVG return a JSON string; save SVG text as an `.svg` file with MIME `image/svg+xml`. SVG adds optional `scope: "complete" | "viewport" | "selected"` (default `complete`). Selected scope requires `nodeIds` with 1–20,000 unique existing node UUIDs; other scopes reject `nodeIds`, and area options are rejected for JSON/Markdown. Unknown formats/options return 422. Rendering never opens or changes the diagram.

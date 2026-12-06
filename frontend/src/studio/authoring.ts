@@ -85,8 +85,31 @@ export function addStudioChannel(graph: Graph, sceneId: string): Graph {
 }
 
 export type StudioSpriteChanges = Partial<
-  Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>
+  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity'>
 > & { color?: string | null };
+
+export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
+  const videoIds = new Set(
+    project.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),
+  );
+  const spans = project.spans.filter(({ spriteId }) => spriteId === sprite.id);
+  const hasVideoVolume = spans.some(({ mediaVolume }) => mediaVolume !== undefined);
+  const spanIds = new Set(spans.map(({ id }) => id));
+  const hasColor =
+    sprite.color !== undefined ||
+    project.propertyBindings?.some(
+      ({ spriteId, target }) => spriteId === sprite.id && target.kind === 'color',
+    ) ||
+    project.tracks?.some(({ spanId, property }) => spanIds.has(spanId) && property === 'color');
+
+  return project.cast.filter(({ content }) =>
+    content.kind === 'media'
+      ? videoIds.has(content.assetId)
+      : !hasVideoVolume &&
+        (content.kind !== 'chartNode' || !!sprite.nodeId) &&
+        (!hasColor || isStudioSpriteColorEditable(content)),
+  );
+}
 
 export function applyStudioSpriteChanges(
   project: StudioProjectV1,
@@ -98,11 +121,19 @@ export function applyStudioSpriteChanges(
   const updated = { ...current, ...changes };
   if (color === null) delete updated.color;
   else if (color !== undefined) {
-    const member = project.cast.find(({ id }) => id === current.castId);
+    const member = project.cast.find(({ id }) => id === updated.castId);
     if (!member || !isStudioSpriteColorEditable(member.content))
       throw new StorageError(422, 'Only shapes, images and videos can have a sprite color.');
     updated.color = color;
   }
+  if (
+    updated.castId !== current.castId &&
+    !studioSpriteCastMemberChoices(project, updated).some(({ id }) => id === updated.castId)
+  )
+    throw new StorageError(
+      422,
+      'Choose a Cast member compatible with this sprite’s saved properties.',
+    );
   return updated;
 }
 

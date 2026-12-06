@@ -48,6 +48,10 @@ Drag the right or bottom handle of a selected, unlocked sprite to set its width 
 
 Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member.
 
+Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
+
+**Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
+
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.
 
 On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. With focus on a sprite, use **Shift + Enter** or **Shift + Space** to add it or remove it from the selection. For touch, choose **Window → Align → Select multiple sprites**, then tap the sprites. Under **Align**, use **Align vertical centers** for two or more sprites or **Distribute horizontal centers** for three or more sprites. Distribution keeps the two outer centers in place. Each operation saves one Undo step. Unlock a selected sprite or choose a sprite with a static position if its lock, position keys or a position binding blocks the edit.

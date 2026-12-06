@@ -978,6 +978,111 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
   }
 });
 
+test('changes one sprite’s Cast source atomically through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Independent Stage sources');
+  const project = emptyStudioProject();
+  const [original, replacement, text] = [randomUUID(), randomUUID(), randomUUID()];
+  const [sceneId, channelId, firstId, secondId, spanId, trackId] = Array.from({ length: 6 }, () =>
+    randomUUID(),
+  );
+  project.cast.push(
+    { id: original, name: 'Original tile', content: { kind: 'shape', shape: 'rectangle' } },
+    { id: replacement, name: 'Alternate tile', content: { kind: 'shape', shape: 'ellipse' } },
+    { id: text, name: 'Caption', content: { kind: 'text', text: 'Visible text' } },
+  );
+  project.sprites.push(
+    ...[firstId, secondId].map((id, index) => ({
+      id,
+      castId: original,
+      name: `Tile ${index + 1}`,
+      color: '#CC6633',
+      locked: true,
+      transform: { xPx: index * 120, yPx: 20, widthPx: 96, heightPx: 54, rotationRad: 0 },
+      opacity: 1,
+    })),
+  );
+  project.scenes.push({ id: sceneId, name: 'First scene', frameCount: 60 });
+  project.channels.push({ id: channelId, sceneId, name: 'Sprite channel' });
+  project.spans.push({ id: spanId, channelId, spriteId: firstId, firstFrame: 3, endFrame: 60 });
+  project.tracks = [
+    {
+      id: trackId,
+      spanId,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 0, value: 0.8 }],
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'sprite-cast-source.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const saved = await rest<StudioDocument>(studio);
+    const reassign = (castId: string | null) => ({
+      type: 'sprite.update',
+      spriteId: firstId,
+      changes: { castId },
+    });
+    const batch = (...actions: ReturnType<typeof reassign>[]) => ({
+      baseVersion: saved.baseVersion,
+      actions,
+    });
+
+    const malformed = batch(reassign(null));
+    const badId = await rest(validate, 'POST', malformed, 422);
+    expect(badId).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.changes.castId' }],
+    });
+    expect(await mcp(commands, 'POST', malformed, 422)).toEqual(badId);
+    const rejected = batch(reassign(replacement), reassign(text));
+    const invalid = await mcp(validate, 'POST', rejected, 422);
+    expect(invalid).toMatchObject({
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [{ path: 'actions.1' }],
+    });
+    expect(await rest(commands, 'POST', rejected, 422)).toEqual(invalid);
+    expect(await rest<StudioDocument>(studio)).toEqual(saved);
+
+    const change = batch(reassign(replacement));
+    expect(await rest(validate, 'POST', change)).toEqual(await mcp(validate, 'POST', change));
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const edited = await mcp<AuthoringResult>(commands, 'POST', change, 200, operationId);
+    expect(await rest(commands, 'POST', change, 200, operationId)).toEqual(edited);
+    expect(edited.baseVersion).toBe(saved.baseVersion + 1);
+    const updated = await rest<StudioDocument>(studio);
+    expect(updated.project).toEqual({
+      ...saved.project!,
+      sprites: saved.project!.sprites.map((sprite) =>
+        sprite.id === firstId ? { ...sprite, castId: replacement } : sprite,
+      ),
+    });
+    expect(await mcp<StudioDocument>(studio)).toEqual(updated);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('saves per-sprite fill and tint through REST and MCP without changing shared Cast', async ({
   page,
   playwright,
