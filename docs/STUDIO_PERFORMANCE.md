@@ -191,6 +191,8 @@ Två försök vardera med referens- och stressprofilen verifierade belastning fr
 
 Alla försök verifierade samtliga noder, kopplingar och sprites i webbläsaren samt att **Stop run** avslutade körningens Worker. **Stop run** tog 24,6 och 26,0 ms i stressprovet. Tresekundersprovet beskriver redigeraren på M5 Pro. Mätning på den utsedda svagare fysiska enheten återstår. [Råserier, byggidentiteter och jämförelse](acceptance/studio-browser-compiled-ea20771.json)
 
+Fem alternerande par jämförde `5dfb05f` och `734da4c` i installerad Chrome 158.0.8127.108 på samma M5 Pro. Det kompilerade provet använde 500 noder, 750 kopplingar och 250 sprites vid 1 440 × 900. Varje försök spelade i tre sekunder och körde tre Play/Pause/Reset-cykler med seed 42. Bildrutetidens median av p95 var 16,7 ms i båda byggena och redigeraren visade omkring 30 Score-uppdateringar per sekund. Medianen för Paus gick från 36,9 till 36,0 ms p95 och Reset från 37,1 till 37,2 ms. Heap efter tre cykler gick från 59,14 till 59,11 MB. Jämförelsen gav noll flaggor vid gränsen 20 procent i minst tre par. [Mätserie från `734da4c`](acceptance/studio-browser-compiled-734da4c.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
@@ -216,6 +218,8 @@ I fem parade försök på Apple M5 Pro med Chrome 158.0.8127.108 vid 1 440 × 90
 | Rendererheap efter skräpinsamling, MB | 51,14 | 51,39 |
 
 **Fit view** överskred gränsen på 20 procent i två av fem par. Inget mått flaggades. Prov på en svagare fysisk enhet återstår. [Mätserie från `16fa58c`](acceptance/studio-ordinary-charts-16fa58c.json)
+
+Fem nya par med `b1b1c21` och `734da4c` använde samma stora vanliga diagram. Medianen gick från 152,0 till 151,7 ms för import, från 152,1 till 160,2 ms för **Fit view** och från 58,0 till 63,4 ms för tangentbordsvalets p95. Heap efter GC gick från 48,39 till 48,84 MB. Alla tio försök verifierade 500 noder, 750 kopplingar och valt nodfokus. Jämförelsen gav noll flaggor. [Mätserie från `734da4c`](acceptance/studio-ordinary-charts-734da4c.json)
 
 ## Körningscykler och fysik
 
