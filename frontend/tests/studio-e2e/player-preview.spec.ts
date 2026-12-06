@@ -200,6 +200,100 @@ test('discloses a body without a sprite and deduplicated image and audio origina
   expect(reviewedImage).toBe(`data:image/png;base64,${published.assets[0].data}`);
 });
 
+test('discloses a hidden collider that changes the packaged physics outcome', async ({
+  context,
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const floor = project.bodies!.find(({ type }) => type === 'static')!;
+  floor.collision = { categoryBits: 2, maskBits: 0 };
+  const hiddenPlatform = {
+    ...floor,
+    id: crypto.randomUUID(),
+    pose: { xM: 3, yM: -1.85, rotationRad: 0 },
+    collider: {
+      id: crypto.randomUUID(),
+      kind: 'rectangle' as const,
+      widthM: 2.4,
+      heightM: 0.12,
+    },
+    collision: { categoryBits: 2, maskBits: 1 },
+    restitution: 0.37,
+    friction: 0.42,
+  };
+  const noPlatform = {
+    id: crypto.randomUUID(),
+    name: 'Without hidden platform',
+    initialBodyIds: project.bodies!.map(({ id }) => id),
+  };
+  project.bodies!.push(hiddenPlatform);
+  project.physicsScenarios = [noPlatform];
+  project.physics!.impactThresholdNs = 0.5;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'hidden-platform.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('1');
+  await dialog.getByRole('checkbox', { name: noPlatform.name, exact: true }).check();
+  const included = await review(dialog);
+  await included.getByText('Included physics bodies (3)', { exact: true }).press('Enter');
+  await expect(included.getByText('Impact threshold · 0.5 N·s', { exact: true })).toBeVisible();
+  const hidden = included
+    .getByRole('listitem')
+    .filter({ hasText: 'Body without a published sprite' });
+  await expect(hidden).toContainText(hiddenPlatform.id);
+  await hidden.getByText('Body settings', { exact: true }).press('Enter');
+  for (const value of [
+    'X 3 m · Y -1.85 m · Rotation 0 rad',
+    '2.4 × 0.12 m',
+    '0.37',
+    '0.42',
+    'Category bits 2 · Mask bits 1',
+    'Off',
+  ]) {
+    await expect(hidden.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(hidden.getByText('Initial velocity', { exact: true })).toHaveCount(0);
+  const { player, tab } = await preview(context, dialog, graph.diagram.name);
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText('Floor contact · v4', { exact: true }).click();
+  await button(sources, 'Allow Floor contact').click();
+  const results = player.getByRole('region', { name: 'Physics values', exact: true });
+  const status = player.getByLabel('Playback status', { exact: true });
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(results.getByText(/^Hits [1-9]\d*$/)).toBeVisible();
+  await button(player, 'Stop run').click();
+  await player
+    .getByRole('combobox', { name: 'Physics scenario', exact: true })
+    .selectOption(noPlatform.id);
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(results.getByText('Hits 0', { exact: true })).toBeVisible();
+  await tab.close();
+
+  const previewArchive = await reviewedDigest(page);
+  const download = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const archive = await readFile((await (await download).path())!);
+  expect(createHash('sha256').update(archive).digest('hex')).toBe(previewArchive.hash);
+  const data = unzipSync(archive);
+  const content = JSON.parse(new TextDecoder().decode(data['content.json'])) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.bodies).toContainEqual(hiddenPlatform);
+  expect(published.physics?.impactThresholdNs).toBe(0.5);
+  expect(published.sprites.some(({ bodyId }) => bodyId === hiddenPlatform.id)).toBe(false);
+});
+
 test('discloses published property bindings and their static fallback before sharing', async ({
   context,
   page,

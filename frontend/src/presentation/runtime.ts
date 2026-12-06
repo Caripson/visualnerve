@@ -348,7 +348,8 @@ export class PresentationPlayer {
         entered?.id === updatedStep.id &&
         entered.score?.markerId === updatedStep.score?.markerId &&
         entered.score?.mode === updatedStep.score?.mode &&
-        entered.score?.scenarioId === updatedStep.score?.scenarioId
+        entered.score?.scenarioId === updatedStep.score?.scenarioId &&
+        entered.score?.physicsScenarioId === updatedStep.score?.physicsScenarioId
           ? updatedStep
           : undefined;
       this.needsFocus = !!this.enteredExplain;

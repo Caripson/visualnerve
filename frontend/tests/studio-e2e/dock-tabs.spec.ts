@@ -367,6 +367,26 @@ test('groups and separates panels from Window on a compact workspace', async ({ 
   await expect(castTab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('keeps focus in Code while typing after activating the selected tab', async ({ page }) => {
+  await openStudio(page);
+  await groupCodeWithScore(page);
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+  const code = panel(page, 'Code');
+  const tab = code.getByRole('tab', { name: 'Code', exact: true });
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await tab.press('Enter');
+  await expect(tab).toBeFocused();
+
+  await frame.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('1');
+  await expect(frame).toBeFocused();
+  await page.keyboard.press('7');
+  await expect(frame).toHaveValue('17');
+  await expect(frame).toBeFocused();
+});
+
 test('opens folded panel content from Window and preserves its draft', async ({ page }) => {
   await openStudio(page);
   await groupCodeWithScore(page);

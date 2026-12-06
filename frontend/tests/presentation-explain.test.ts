@@ -72,6 +72,7 @@ function explainFixture(withControls = false) {
     ...(controls.length ? { exploreControls: controls } : {}),
   };
   let current = withStudioProject(graph, project);
+  const physics = { id: crypto.randomUUID(), pixelsPerMetre: 100, gravityMps2: 9.81 };
   const host = {
     prepareStep: vi.fn<NonNullable<StudioExplainHost['prepareStep']>>(),
     enterStep: vi.fn<StudioExplainHost['enterStep']>(),
@@ -109,6 +110,21 @@ function explainFixture(withControls = false) {
         ...project,
         explainSteps: [steps[2], steps[0], steps[1]],
       });
+    },
+    setPhysicsScenario: (physicsScenarioId: null | undefined) => {
+      const step = {
+        ...steps[1],
+        score: {
+          ...steps[1].score!,
+          ...(physicsScenarioId !== undefined ? { physicsScenarioId } : {}),
+        },
+      };
+      current = withStudioProject(current, {
+        ...project,
+        physics,
+        explainSteps: [steps[0], step, steps[2]],
+      });
+      return step;
     },
   };
 }
@@ -442,5 +458,29 @@ it('filters missing diagram targets, keeps the selected identity when reordered 
   expect(host.enterStep).toHaveBeenCalledOnce();
   expect(deps.focusStep).toHaveBeenCalledTimes(2);
   expect(host.setPaused).toHaveBeenCalledExactlyOnceWith(steps[1], false, expect.any(AbortSignal));
+  player.close();
+});
+
+it('re-enters a paused reset step when its saved physics starting set changes', async () => {
+  const { player, host, setPhysicsScenario } = explainFixture();
+  const allBodies = setPhysicsScenario(null);
+  player.open('explain', allBodies.id);
+  await settle();
+  expect(host.enterStep).toHaveBeenCalledExactlyOnceWith(
+    allBodies,
+    expect.any(AbortSignal),
+    'initial',
+  );
+
+  const inherited = setPhysicsScenario(undefined);
+  player.changed();
+  expect(player.getState()).toMatchObject({ explainStepId: inherited.id, status: 'paused' });
+  expect(host.enterStep).toHaveBeenCalledOnce();
+
+  await player.play();
+  expect(host.enterStep).toHaveBeenCalledTimes(2);
+  expect(host.enterStep).toHaveBeenLastCalledWith(inherited, expect.any(AbortSignal), 'initial');
+  expect(host.setPaused).toHaveBeenCalledExactlyOnceWith(inherited, false, expect.any(AbortSignal));
+  expect(player.getState().status).toBe('playing');
   player.close();
 });

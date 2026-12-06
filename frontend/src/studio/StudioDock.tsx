@@ -1132,12 +1132,12 @@ export function StudioDock({
     if (!group) return;
     if (compact) setCompactPanel(id);
     if (maximized && overlay) setMaximized(id);
-    if (focus) tabToFocus.current = id;
     const folded = unfold ? undefined : group.folded;
     if (layout.panels[id].open && group.active === id && group.folded === folded) {
       if (focus) document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
       return;
     }
+    if (focus) tabToFocus.current = id;
     setRaised(slotOf(id));
     onChange({
       ...layout,

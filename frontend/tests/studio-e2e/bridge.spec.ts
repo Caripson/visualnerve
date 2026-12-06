@@ -9,7 +9,9 @@ import type { PresentationRuntimeState } from '../../src/presentation/types';
 import { remapSimulationModel } from '../../src/simulation/copy';
 import type {
   StudioReplayVerification,
+  StudioRunCapture,
   StudioRunState,
+  StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
@@ -11840,9 +11842,24 @@ test('builds the documented checkout from an empty vault and runs it identically
   const build = (...args: string[]) =>
     JSON.parse(execFileSync(process.execPath, [builder, ...args], { encoding: 'utf8' }));
 
+  await page.addInitScript(() => {
+    const observed = window as Window & { checkoutCapture?: StudioRunCapture };
+    window.Worker = class extends window.Worker {
+      postMessage(
+        message: StudioWorkerCommand,
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (message.kind === 'studio-start')
+          observed.checkoutCapture = structuredClone(message.capture);
+        if (Array.isArray(options)) super.postMessage(message, options);
+        else super.postMessage(message, options);
+      }
+    };
+  });
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -12045,32 +12062,18 @@ test('builds the documented checkout from an empty vault and runs it identically
         status: 'paused',
         state: { tick: 0, pendingInputs: 0, inputs: [], score: { started: false } },
       });
-      const captured = await page.evaluate(async (diagramId) => {
-        const url = performance
-          .getEntriesByType('resource')
-          .map(({ name }) => new URL(name))
-          .filter(({ pathname }) => pathname === '/src/simulation/service.ts')
-          .at(-1);
-        if (!url) throw new Error('The active Studio simulation service was not loaded.');
-        const { simulationService } = (await import(
-          url.href
-        )) as typeof import('../../src/simulation/service');
-        const view = simulationService.studioView(diagramId);
-        return (
-          view && {
-            id: view.id,
-            model: view.model,
-            project: view.project,
-            sources: view.behaviorSources,
-          }
-        );
-      }, diagram.id);
-      expect(captured).toEqual({
-        id: runId,
-        model,
-        project: savedProject,
-        sources: [spriteSource, frameSource],
+      const capture = await page.evaluate(
+        () => (window as Window & { checkoutCapture?: StudioRunCapture }).checkoutCapture,
+      );
+      expect(capture?.options).toMatchObject({
+        runId,
+        seed: options.seed,
+        durationSeconds: options.durationSeconds,
       });
+      expect(capture?.model).toEqual(model);
+      expect(capture?.project).toEqual(savedProject);
+      expect(capture?.behaviorSources).toEqual([spriteSource, frameSource]);
+      expect(capture?.queueSignals).toEqual(options.queueSignals);
       await bridgeCall(controls, 'POST', input);
       await expect.poll(async () => (await read()).state?.pendingInputs).toBe(1);
       if (host === 'ui') await play.click();

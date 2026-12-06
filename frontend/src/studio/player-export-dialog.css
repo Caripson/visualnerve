@@ -39,22 +39,22 @@
   white-space: pre-wrap;
 }
 
-.studio-player-control-review {
+.studio-player-review-values {
   display: grid;
   gap: 0.65rem;
 }
 
-.studio-player-control-review dt {
+.studio-player-review-values dt {
   font-weight: 600;
 }
 
-.studio-player-control-review dd {
+.studio-player-review-values dd {
   display: grid;
   gap: 0.2rem;
   margin-inline-start: 0.85rem;
 }
 
-.studio-player-control-review ul {
+.studio-player-review-values ul {
   margin: 0;
   padding-inline-start: 1.2rem;
 }

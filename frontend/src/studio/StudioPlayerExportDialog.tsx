@@ -12,6 +12,11 @@ import { useEditor } from '../state/editor';
 import { getStudioProject, type StudioExploreControl, type StudioProjectV1 } from './document';
 import { formatStudioExploreValue } from './explore-controls';
 import {
+  studioPhysicsDefaultCollision,
+  studioPhysicsDefaultImpactThresholdNs,
+  type StudioPhysicsBody,
+} from './physics-definition';
+import {
   studioPlayerExposedControls,
   studioPlayerExposedScenarios,
   studioPlayerStepControls,
@@ -146,6 +151,70 @@ function PackageModelScenarios({ content }: Pick<ReviewedStudioPlayerPackage, 'c
   );
 }
 
+function PackagePhysicsBodySettings({ body }: { body: StudioPhysicsBody }) {
+  const [open, setOpen] = useState(false);
+  const { pose, collider, restitution, friction } = body;
+  const collision = body.collision ?? studioPhysicsDefaultCollision;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Body settings</summary>
+      {open && (
+        <dl className="studio-player-review-values">
+          <div>
+            <dt>Saved pose</dt>
+            <dd>
+              X {pose.xM} m · Y {pose.yM} m · Rotation {pose.rotationRad} rad
+            </dd>
+          </div>
+          <div>
+            <dt>Collider size</dt>
+            <dd>
+              {collider.kind === 'circle'
+                ? `Radius ${collider.radiusM} m`
+                : `${collider.widthM} × ${collider.heightM} m`}
+            </dd>
+          </div>
+          <div>
+            <dt>Restitution (bounce)</dt>
+            <dd>{restitution}</dd>
+          </div>
+          <div>
+            <dt>Friction</dt>
+            <dd>{friction}</dd>
+          </div>
+          <div>
+            <dt>Collision filter</dt>
+            <dd>
+              Category bits {collision.categoryBits} · Mask bits {collision.maskBits}
+            </dd>
+          </div>
+          <div>
+            <dt>Sensor</dt>
+            <dd>{collision.sensor ? 'On' : 'Off'}</dd>
+          </div>
+          {body.type !== 'static' && (
+            <div>
+              <dt>Initial velocity</dt>
+              <dd>
+                X {body.velocity.xMps} m/s · Y {body.velocity.yMps} m/s · Angular{' '}
+                {body.velocity.angularRadps} rad/s
+              </dd>
+            </div>
+          )}
+          {body.type === 'dynamic' && (
+            <div>
+              <dt>Damping</dt>
+              <dd>
+                Linear {body.linearDamping} · Angular {body.angularDamping}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </details>
+  );
+}
+
 function PackagePhysics({
   project,
   contract,
@@ -174,6 +243,10 @@ function PackagePhysics({
           {contract.engine} · {contract.stepTicks} ticks per physics step · {physics.pixelsPerMetre}{' '}
           px/m · Gravity {physics.gravityMps2} m/s² downward
         </p>
+        <p>
+          Impact threshold · {physics.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs}{' '}
+          N·s
+        </p>
         {bodies.length > 0 && (
           <ul>
             {bodies.map((body) => (
@@ -186,6 +259,7 @@ function PackagePhysics({
                   {body.collision?.sensor ? ' sensor' : ''}
                   {body.type === 'dynamic' ? ` · ${body.massKg} kg` : ''} · <code>{body.id}</code>
                 </p>
+                <PackagePhysicsBodySettings body={body} />
               </li>
             ))}
           </ul>
@@ -332,7 +406,7 @@ function PackageExploreValues({
               ? 'Starting values applied internally when a run starts.'
               : 'Starting values for a fresh run.'}
           </p>
-          <dl className="studio-player-control-review">
+          <dl className="studio-player-review-values">
             {controls.map((control) => {
               const { input, label, help } = control;
               const unit = control.unit ? ` ${control.unit}` : '';

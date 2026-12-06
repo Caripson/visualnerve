@@ -151,6 +151,8 @@ Revision `b6ed297884279cbc2aa17bc2b24da99d87785a08` använder samma validering i
 
 Nio riktade prov vardera passerade i Chromium, WebKit och Firefox. De omfattade bland annat överlappande Score-placeringar, REST/MCP-kvitton, återöppning av panelen, mallkopian med återanvända UUID:n och ett exporterat fysikexempel. En impuls på 3,25 N·s gav visade hastigheter på 3,25 och 0,81 m/s för kropparna på 1 respektive 4 kg i förhandsvisningen och i offline-Player. Replay och Reset passerade. Den lokala TLS-vägen från startsidan öppnade det isolerade Studio-valvet. Go-sviten, typkontrollen och alla 5 720 frontendtester passerade efter att två testförväntningar uppdaterats för de nya kapabiliteterna.
 
+Två ytterligare kompilerade prov passerade i Chromium, WebKit och Firefox mot den lokala TLS-bryggan. Köreceptet byggde från ett tomt krypterat valv och gav samma fångade modell, källor och händelsespår i Studio, REST och MCP. Det andra provet verifierade rutternas beteende vid Read only, Off, låsning, ny grant efter upplåsning och stängd flik. [Integrationsparitet](STUDIO_PARITY.md)
+
 Köexemplets granskade ZIP med SHA-256 `f0d422c0c77a521d2cc3c9fbfb6344d66cc65f27b080f4f547c919832d4e7f8f` passerade 24 värdprov och fyra offlineprov i Chrome, Edge, WebKit och Firefox. Åtta Axe-skanningar gav noll träffar. Återgång till den äldre editorn passerade i Chromium och WebKit. [Återgång](acceptance/studio-release-rollback.md) · [Player-matris](acceptance/studio-player-browser-matrix-b6ed297.json)
 
 ## Beta med nya användare

@@ -54,7 +54,7 @@ A published sprite carries its saved presentation property bindings. A Work metr
 
 Expand **Included property bindings** to see the sprite and property each binding drives, its Work metric or physics body, the source and output ranges, and the authored value shown before its source is available.
 
-Expand **Included physics bodies** to see the solver, step size, scale and gravity, plus each included body's identifier, type and collider. The review names the published sprites attached to each body and identifies any body without a published sprite.
+Expand **Included physics bodies** to see the solver, step size, scale, gravity and impact threshold. The review names the published sprites attached to each body and identifies any body without a published sprite. Open **Body settings** to inspect its saved pose, collider size, bounce, friction, collision filter and sensor state. Moving bodies show their initial velocity and dynamic bodies show their damping.
 
 Expand **Included audio and video originals** to see each included original once with its Cast names, format and duration. Open a recording to play or seek through the full original carried in the reviewed ZIP. Its Score uses show each included audio clip or video span, the scene and frame range where it plays, and its volume in Player. The ZIP carries the original bytes, including any embedded audio and metadata.
 

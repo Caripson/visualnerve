@@ -610,7 +610,6 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
 }) => {
   test.setTimeout(120_000);
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const password = await openWorkspace(page);
   const graph = blankGraph('Studio grant lifecycle');
   const project = emptyStudioProject();
@@ -653,6 +652,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
   await expect(heading).toBeVisible();
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
     timeout: 60_000,
   });
