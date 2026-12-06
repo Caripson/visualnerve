@@ -698,6 +698,8 @@ describe('Studio bridge edits', () => {
       physicsEnableBodyId: true,
       exploreAdmission: true,
       decimalExploreValues: true,
+      decimalPhysicsVectors: true,
+      scheduleAdditionalSpan: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -959,6 +961,8 @@ describe('Studio bridge edits', () => {
         physicsEnableBodyId: true,
         exploreAdmission: true,
         decimalExploreValues: true,
+        decimalPhysicsVectors: true,
+        scheduleAdditionalSpan: true,
       },
       project: null,
       definitions: [],
