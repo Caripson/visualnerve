@@ -90,6 +90,15 @@ test('keeps visible keyboard focus at both Explain boundaries in a reviewed offl
 
     await player.getByRole('button', { name: 'Explain', exact: true }).press('Enter');
     await expectStep(steps[0]);
+    await expect(previous).toHaveAttribute('title', 'Previous step');
+    await expect(next).toHaveAttribute('title', 'Next step');
+    for (const button of [previous, next]) {
+      await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+      await expect(button).toHaveText('');
+      const { width, height } = (await button.boundingBox())!;
+      expect(width).toBeGreaterThanOrEqual(44);
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
     await next.press('Enter');
     await expectStep(steps[1]);
     await expect(next).toBeFocused();

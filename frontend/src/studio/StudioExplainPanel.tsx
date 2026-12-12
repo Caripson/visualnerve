@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -559,6 +560,9 @@ export function StudioExplainPanel({
           <div className="studio-explain-actions" role="group" aria-label="Explain step actions">
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Move step earlier"
+              title="Move step earlier"
               disabled={savedIndex <= 0}
               onClick={() =>
                 void perform(
@@ -569,10 +573,13 @@ export function StudioExplainPanel({
                 )
               }
             >
-              Move step earlier
+              <ArrowUp size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Move step later"
+              title="Move step later"
               disabled={savedIndex >= steps.length - 1}
               onClick={() =>
                 void perform(
@@ -583,7 +590,7 @@ export function StudioExplainPanel({
                 )
               }
             >
-              Move step later
+              <ArrowDown size={16} aria-hidden="true" />
             </button>
             {onPreview && (
               <button

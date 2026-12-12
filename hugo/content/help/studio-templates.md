@@ -160,6 +160,8 @@ Select **Light ball** on Stage. Open **Sprite Behaviors** in Inspector, select *
 6. To include the diagram in the explanation, choose **Explain → Add step**. In the step settings, write a title and instructions, select `Review step` as the **Score marker**, and choose **Intake**, **Review** and their link under **Chart objects**. Choose **Save step**.
 7. Open **Window → Export Player package**, select the scene and your saved Explain step, and choose **Review package**. Choose **Open audience preview** to open the reviewed package in a separate Player tab. Open **Behavior sources** in Player and review and allow the included source for that session. Try the picture in **Free play** and choose **Explain** to see the saved step. Back in the editor, choose **Download Player package** to save the reviewed ZIP. [Player and publication guide](/help/presentations/)
 
+Use the up and down arrows in Explain to reorder saved steps. In a Player package, use the previous and next icons to move through the published steps. If another tab restores the project from a backup, Explain shows the saved steps from that backup and clears pending edits and removal confirmations.
+
 To compare a fresh playthrough with the current one, pause it and choose **Verify replay**. Use **Reset** to return to the captured starting state. After editing a saved project, use **Stop run** and **Play** to start with the new revision. Scrubbing **Preview frame** lets you inspect the picture and animation while retaining the live run position.
 
 When Score shows **Ready**, choose a **Score marker** or **Scene start** before pressing **Play** to change where the run starts. After **Pause**, **Play** continues from the paused position.

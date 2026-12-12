@@ -3807,6 +3807,7 @@ function StudioWorkspaceView({
   const explainInspector = useMemo(
     () => (
       <StudioExplainPanel
+        key={documentSession}
         graph={graph}
         steps={project?.explainSteps ?? []}
         markers={project?.markers}
@@ -3834,7 +3835,7 @@ function StudioWorkspaceView({
         onPreview={(id) => void presentation.open('explain', id)}
       />
     ),
-    [editable, explainAudience, graph, project, selectedEdges, selectedNodes],
+    [documentSession, editable, explainAudience, graph, project, selectedEdges, selectedNodes],
   );
   const inspector = (
     <>

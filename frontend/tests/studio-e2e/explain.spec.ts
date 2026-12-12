@@ -11,7 +11,15 @@ import {
 } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
-import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+  whiteboard,
+} from './fixtures';
 import { button, openExport, preview, review } from './player-preview-fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -488,6 +496,59 @@ test('keeps the Explain camera moving when an encrypted view save is acknowledge
   ]);
 });
 
+test('discards an Explain draft and removal confirmation after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  const heading = page.locator('.document-title h1');
+  await expect(heading).toHaveText('Studio · Normalday and Rush');
+  const panel = await openExplain(page);
+  await addStep(panel, { title: 'Saved walkthrough', instruction: 'Saved instructions.' });
+  const original = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const instructions = panel.getByRole('textbox', { name: 'Instructions', exact: true });
+  const save = panel.getByRole('button', { name: 'Save step', exact: true });
+  const remove = panel.getByRole('button', { name: 'Remove step', exact: true });
+  const confirm = panel.getByRole('button', { name: 'Confirm step removal', exact: true });
+  await instructions.fill('Unsaved instructions from before restore.');
+
+  await heading.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working Explain project');
+  await name.press('Enter');
+  await expect(heading).toHaveText('Working Explain project');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  await expect(instructions).toHaveValue('Unsaved instructions from before restore.');
+  await expect(save).toBeEnabled();
+  await remove.click();
+  await expect(confirm).toBeEnabled();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(heading).toHaveText('Studio · Normalday and Rush');
+    await expect(instructions).toHaveValue('Saved instructions.');
+    await expect(save).toBeDisabled();
+    await expect(confirm).toBeHidden();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+    expect(authored(restored)).toEqual(authored(original));
+
+    await instructions.fill('Edited after restore.');
+    await save.click();
+    expect(authored(await exportStudio(page)).explainSteps).toEqual([
+      { ...authored(original).explainSteps![0], instruction: 'Edited after restore.' },
+    ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('authors three steps for the same queue and distinguishes continue, reset and restart', async ({
   page,
 }) => {
@@ -539,9 +600,21 @@ test('authors three steps for the same queue and distinguishes continue, reset a
     scenario: 'Slower checkout',
   });
   const choose = explain.getByRole('combobox', { name: 'Explain step', exact: true });
-  await explain.getByRole('button', { name: 'Move step earlier', exact: true }).click();
+  const earlier = explain.getByRole('button', { name: 'Move step earlier', exact: true });
+  const later = explain.getByRole('button', { name: 'Move step later', exact: true });
+  for (const [button, label] of [
+    [earlier, 'Move step earlier'],
+    [later, 'Move step later'],
+  ] as const) {
+    await expect(button).toHaveAttribute('title', label);
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(button).toHaveText('');
+  }
+  await expect(later).toBeDisabled();
+  await earlier.press('Enter');
   await expect(choose.getByRole('option').nth(1)).toHaveText('Compare slower checkout');
-  await explain.getByRole('button', { name: 'Move step later', exact: true }).click();
+  await expect(choose).toBeFocused();
+  await later.press('Space');
   await expect(choose.getByRole('option').nth(2)).toHaveText('Compare slower checkout');
   await addStep(explain, {
     title: 'Temporary draft',

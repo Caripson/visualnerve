@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { BehaviorSourceCode } from '../../behaviors/BehaviorSource';
 import type { BehaviorSource } from '../../behaviors/source-tools';
@@ -500,10 +500,13 @@ function PlayerSession({
             <>
               <button
                 type="button"
+                className="standalone-player-action-icon"
+                aria-label="Previous step"
+                title="Previous step"
                 disabled={!!behaviorFault || replaying || player.index <= 0}
                 onClick={(event) => skipExplainStep(event, -1)}
               >
-                Previous step
+                <SkipBack size={18} aria-hidden="true" />
               </button>
               <label>
                 Explain step
@@ -524,10 +527,13 @@ function PlayerSession({
               </label>
               <button
                 type="button"
+                className="standalone-player-action-icon"
+                aria-label="Next step"
+                title="Next step"
                 disabled={!!behaviorFault || replaying || player.index + 1 >= player.total}
                 onClick={(event) => skipExplainStep(event, 1)}
               >
-                Next step
+                <SkipForward size={18} aria-hidden="true" />
               </button>
             </>
           ) : (
