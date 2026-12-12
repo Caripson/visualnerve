@@ -26,7 +26,8 @@ export type ScoreEffectEdit<Point> =
 
 export type StudioScoreEffectChange =
   | { kind: 'tempo'; edit: ScoreEffectEdit<StudioTempoPoint> }
-  | { kind: 'transition'; edit: ScoreEffectEdit<StudioTransitionPoint> };
+  | { kind: 'transition'; edit: ScoreEffectEdit<StudioTransitionPoint> }
+  | { kind: 'audio'; edit: { original: StudioAudioClip; point?: StudioAudioClip } };
 
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
@@ -408,6 +409,13 @@ export function removeStudioTransitionPoint(graph: Graph, pointId: string): Grap
 
 export function applyStudioScoreEffectEdit(graph: Graph, change: StudioScoreEffectChange): Graph {
   const project = scoreProject(graph);
+  if (change.kind === 'audio') {
+    const { point, original } = change.edit;
+    const saved = project.audioClips?.find(({ id }) => id === original.id);
+    if (stableJson(saved) !== stableJson(original))
+      throw new StorageError(409, 'This audio clip changed. Reopen it before editing again.');
+    return point ? upsertStudioAudioClip(graph, point) : removeStudioAudioClip(graph, original.id);
+  }
   const { point, original } = change.edit;
   const id = original?.id ?? point?.id;
   const points = change.kind === 'tempo' ? project.tempoPoints : project.transitionPoints;

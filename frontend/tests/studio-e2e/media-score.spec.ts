@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
-import { authored, dragStudioItem, exportStudio, openWorkspace } from './fixtures';
+import { expect, test, type Page } from '@playwright/test';
+import {
+  authored,
+  dragStudioItem,
+  exportStudio,
+  openWorkspace,
+  unlockStudioWorkspace,
+} from './fixtures';
 import {
   authorScoreMedia,
   endMediaFrame,
@@ -10,6 +16,195 @@ import {
   sampleSwatchVideo,
   toneWav,
 } from './media-clip-fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
+
+async function openAudioProject(page: Page) {
+  const { envelope, title } = await mediaScoreFixture();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-audio-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const tone = toneWav();
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(tone);
+  const member = cast.getByRole('button', { name: tone.name, exact: true });
+  await member.click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  return { password, score, cast, member, tone };
+}
+
+async function expectAudioWriteAborted(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+}
+
+test('preserves audio clip edits and removal until the encrypted save succeeds', async ({
+  page,
+}) => {
+  const { cast, password, score } = await openAudioProject(page);
+  await cast.getByRole('button', { name: 'Place audio at Score frame', exact: true }).click();
+  const before = authored(await exportStudio(page));
+  const [original] = before.audioClips!;
+  const point = score.getByRole('button', {
+    name: `Audio clip ${original.name}, frames ${original.firstFrame} to ${original.endFrame}`,
+    exact: true,
+  });
+  await point.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Score audio clip', exact: true });
+  const name = dialog.getByLabel('Audio track name', { exact: true });
+  const first = dialog.getByLabel('Audio first frame', { exact: true });
+  const end = dialog.getByLabel('Audio end frame (exclusive)', { exact: true });
+  const volume = dialog.getByLabel('Audio volume (%)', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Save audio clip', exact: true });
+  await name.fill('Voice over');
+  await first.fill('9');
+  await end.fill('21');
+  await volume.fill('30');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.click();
+  await expectAudioWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(name).toHaveValue('Voice over');
+  await expect(first).toHaveValue('9');
+  await expect(end).toHaveValue('21');
+  await expect(volume).toHaveValue('30');
+  await expect(point).toHaveCount(1);
+
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  const edited = score.getByRole('button', {
+    name: 'Audio clip Voice over, frames 9 to 21',
+    exact: true,
+  });
+  await expect(edited).toBeFocused();
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...before,
+    audioClips: [{ ...original, name: 'Voice over', firstFrame: 9, endFrame: 21, volume: 0.3 }],
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(edited).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+
+  await edited.press('Enter');
+  const remove = dialog.getByRole('button', { name: 'Remove audio clip', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await remove.click();
+  await expectAudioWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(edited).toHaveCount(1);
+  await remove.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(edited).toHaveCount(0);
+  await expect(score.getByRole('button', { name: 'Edit Score', exact: true })).toBeFocused();
+  const { audioClips, ...rest } = authored(await exportStudio(page));
+  expect(audioClips ?? []).toEqual([]);
+  const { audioClips: _, ...originalProject } = before;
+  expect(rest).toEqual(originalProject);
+});
+
+test('retries failed Cast audio placement at the original Score frame', async ({ page }) => {
+  const { cast, member, tone, score } = await openAudioProject(page);
+  const before = authored(await exportStudio(page));
+  const [scene] = before.scenes;
+  const frame = 11;
+  const placement = score.getByRole('group', { name: 'Score audio placement', exact: true });
+  const end = Math.min(scene.frameCount, frame + 30);
+  const point = score.getByRole('button', {
+    name: `Audio clip ${tone.name}, frames ${frame} to ${end}`,
+    exact: true,
+  });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await dragStudioItem(page, member, placement, { x: (frame + 0.5) / scene.frameCount, y: 0.5 });
+  await expectAudioWriteAborted(page);
+  const retry = page.getByRole('button', { name: 'Retry audio placement', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(point).toHaveCount(0);
+
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('End');
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(scene.frameCount - 1));
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(point).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  expect(saved.audioClips).toMatchObject([{ sceneId: scene.id, firstFrame: frame }]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  await ruler.press('Home');
+  const place = cast.getByRole('button', { name: 'Place audio at Score frame', exact: true });
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await place.press('Enter');
+  await expectAudioWriteAborted(page);
+  await expect(retry).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel audio placement', exact: true }).click();
+  await expect(retry).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await place.press('Enter');
+  await expect(
+    score.getByRole('button', {
+      name: `Audio clip ${tone.name}, frames 0 to ${Math.min(scene.frameCount, 30)}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test('preserves a newer saved audio clip when another tab submits an old edit', async ({
+  context,
+  page,
+}) => {
+  const { cast, password } = await openAudioProject(page);
+  await cast.getByRole('button', { name: 'Place audio at Score frame', exact: true }).click();
+  const [original] = authored(await exportStudio(page)).audioClips!;
+  const pointName = `Audio clip ${original.name}, frames ${original.firstFrame} to ${original.endFrame}`;
+  await page.getByRole('button', { name: pointName, exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Score audio clip', exact: true });
+  const volume = dialog.getByLabel('Audio volume (%)', { exact: true });
+  await volume.fill('30');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.getByRole('button', { name: pointName, exact: true }).press('Enter');
+    await sibling.getByLabel('Audio track name', { exact: true }).fill('Newer mix');
+    await sibling.getByRole('button', { name: 'Save audio clip', exact: true }).click();
+    await expect(
+      sibling.getByRole('dialog', { name: 'Edit Score audio clip', exact: true }),
+    ).toBeHidden();
+    const saved = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    const updated = page.getByRole('button', {
+      name: `Audio clip Newer mix, frames ${original.firstFrame} to ${original.endFrame}`,
+      exact: true,
+    });
+    await expect(updated).toHaveCount(1);
+    await expect(volume).toHaveValue('30');
+    await dialog.getByRole('button', { name: 'Save audio clip', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('This audio clip changed');
+    await expect(volume).toHaveValue('30');
+    await volume.press('Escape');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+    await updated.press('Enter');
+    await expect(dialog.getByLabel('Audio track name', { exact: true })).toHaveValue('Newer mix');
+    await expect(volume).toHaveValue('100');
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('keeps new Cast video placements at the original size after resizing and reopening', async ({
   page,

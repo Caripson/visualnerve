@@ -1403,18 +1403,50 @@ export class Workspace {
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { applyStudioScoreEffectEdit } = await import('../studio/score-authoring');
-    const label = `${change.edit.point ? 'Save' : 'Remove'} Score ${change.kind} point`;
+    const item = change.kind === 'audio' ? 'audio clip' : `${change.kind} point`;
+    const label = `${change.edit.point ? 'Save' : 'Remove'} Score ${item}`;
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
         label,
-        recovery: 'Reopen the Score point before editing again.',
-        action: 'editing a Score point',
+        recovery: 'Reopen the Score editor before editing again.',
+        action: `editing a Score ${item}`,
         conflict:
-          'The Score point was saved while this project was being edited. Your unsaved local edits are preserved.',
+          'The Score entry was saved while this project was being edited. Your unsaved local edits are preserved.',
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioScoreEffectEdit(graph, change), result: undefined }),
+    );
+  }
+  async placeStudioScoreAudio(
+    destination: StudioEditDestination,
+    castId: string,
+    { sceneId, firstFrame }: { sceneId?: string; firstFrame: number },
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const [{ ensureStudioScene }, { placeStudioAudioClip }] = await Promise.all([
+      import('../studio/authoring'),
+      import('../studio/score-authoring'),
+    ]);
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Place audio in Score',
+        recovery: 'Select the Cast audio and Score frame again.',
+        action: 'placing audio in Score',
+        conflict:
+          'The audio was placed while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const prepared = sceneId ? graph : ensureStudioScene(graph);
+        const target = sceneId ?? getStudioProject(prepared)?.scenes[0]?.id;
+        if (!target) throw new StorageError(422, 'Choose a Score scene.');
+        return {
+          graph: placeStudioAudioClip(prepared, castId, target, firstFrame),
+          result: undefined,
+        };
+      },
     );
   }
   async saveStudioCastContent(

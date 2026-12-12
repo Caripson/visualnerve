@@ -56,6 +56,8 @@ Select the spans and choose **Edit Score → Set End to Playhead** to make them 
 
 With effects lanes visible in stopped Build, drag an audio member from Cast onto a frame in the **Audio** row. The clip begins at that frame and uses its source duration up to the end of the scene. The Cast action **Place audio at Score frame** still uses the playhead. Audio clips live only in Score. The Director tutorial places a sound from Cast on printed pages 64–65.
 
+Audio placement waits for the encrypted write before showing a Score clip. If the write fails, **Retry audio placement** uses the original Cast member, scene and frame. Editing or removing an existing clip keeps the dialog open until the write commits. The save compares the clip with the saved version captured when the dialog opened. Each successful placement, edit or removal is one Undo step.
+
 **Delete Placement**, **Backspace** and **Delete** on a Score span remove the placement. If it is the sprite's final placement, this uses `sprite.remove` and preserves the Cast member. For sprites used in other spans it uses `span.remove`. The span editor's **Remove span** action keeps the sprite, including when that makes it untimed.
 
 The workflow reference is *Getting Started with Director MX 2004*, printed pages 22–27, 48–54 and 65–66. Verify the three views together. Draw on Stage and check the original in Cast, the selected sprite on Stage and its selected placement in open Score. Drop a Cast original on a later Score frame and position its new sprite directly on Stage. Reuse an existing sprite in a second scene by choosing its channel and first frame in Score. Validate saved identities, timing and one-step Undo for each placement.

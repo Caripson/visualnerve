@@ -172,6 +172,7 @@ interface StudioCastPanelProps {
   chartPlacementNodes?: Readonly<Record<string, string>>;
   onChartNodeChange: (castId: string, nodeId: string) => void;
   onPlaceAudio?: (id: string) => void;
+  audioPlacementPending?: boolean;
   canDragAudio?: boolean;
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
@@ -239,6 +240,7 @@ export function StudioCastPanel({
   chartPlacementNodes,
   onChartNodeChange,
   onPlaceAudio,
+  audioPlacementPending,
   canDragAudio,
   scorePlacement,
   onRename,
@@ -1024,7 +1026,11 @@ export function StudioCastPanel({
             </button>
           )}
           {isAudio && selected && onPlaceAudio && (
-            <button type="button" disabled={busy} onClick={() => onPlaceAudio(selected.id)}>
+            <button
+              type="button"
+              disabled={busy || audioPlacementPending}
+              onClick={() => onPlaceAudio(selected.id)}
+            >
               <Plus size={15} aria-hidden="true" />
               Place audio at Score frame
             </button>

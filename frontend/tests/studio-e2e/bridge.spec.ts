@@ -11102,7 +11102,7 @@ test('REST and MCP keep exact Score media originals and leave native run state u
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const fixture = await mediaScoreFixture();
   await openWorkspace(page);
   const wav = toneWav();
@@ -11118,6 +11118,7 @@ test('REST and MCP keep exact Score media originals and leave native run state u
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
   });
   try {
     const rest = client(request, 'rest');

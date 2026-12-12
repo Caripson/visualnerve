@@ -1,7 +1,8 @@
 import { Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { Modal } from '../components/Modal';
 import type { Scene, StudioAudioClip } from './document';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 
@@ -256,81 +257,138 @@ export function ScoreCueForm({
   );
 }
 
-export function ScoreAudioClipForm({
+export function useScoreDraftSave() {
+  const pending = useRef(false);
+  const mounted = useRef(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (error) alert.current?.focus({ preventScroll: true });
+  }, [error]);
+
+  async function save(change: () => Promise<void>, onCommit: () => void) {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await change();
+      if (mounted.current) onCommit();
+    } catch (issue) {
+      if (mounted.current)
+        setError(issue instanceof Error ? issue.message : 'The Score edit could not be saved.');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  return { alert, error, save, saving };
+}
+
+export function ScoreAudioClipEditor({
   clip,
   frameCount,
-  error,
   onSave,
   onClose,
   onRemove,
 }: {
   clip: StudioAudioClip;
   frameCount: number;
-  onSave: (clip: StudioAudioClip) => void;
-} & ScoreEventFormOptions) {
+  onSave: (clip: StudioAudioClip) => Promise<void>;
+  onClose: (removed?: boolean) => void;
+  onRemove: () => Promise<void>;
+}) {
+  const { alert, error, save, saving } = useScoreDraftSave();
   return (
-    <form
-      className="studio-score-event-form"
-      aria-label="Score audio clip settings"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const name = String(values.get('name'));
-        const volume = Number(values.get('volume'));
-        onSave({
-          ...clip,
-          name: name === clip.name ? clip.name : name.trim(),
-          firstFrame: Number(values.get('firstFrame')),
-          endFrame: Number(values.get('endFrame')),
-          volume: volume === clip.volume * 100 ? clip.volume : volume / 100,
-        });
-      }}
+    <Modal
+      title="Edit Score audio clip"
+      className="studio-score-event-dialog"
+      close={() => onClose()}
+      dismissible={!saving}
     >
-      <label>
-        Audio track name
-        <input name="name" required defaultValue={clip.name} />
-      </label>
-      <label>
-        Audio first frame
-        <input
-          name="firstFrame"
-          type="number"
-          min={0}
-          max={frameCount - 1}
-          required
-          defaultValue={clip.firstFrame}
-          data-modal-initial-focus=""
-        />
-      </label>
-      <label>
-        Audio end frame (exclusive)
-        <input
-          name="endFrame"
-          type="number"
-          min={1}
-          max={frameCount}
-          required
-          defaultValue={clip.endFrame}
-        />
-      </label>
-      <label>
-        Audio volume (%)
-        <input
-          name="volume"
-          type="number"
-          min={0}
-          max={100}
-          step="any"
-          required
-          defaultValue={clip.volume * 100}
-        />
-      </label>
-      {error && (
-        <p className="studio-score-error" role="alert">
-          {error}
-        </p>
-      )}
-      <ScoreEventActions kind="audio clip" editing dialog onClose={onClose} onRemove={onRemove} />
-    </form>
+      <form
+        aria-label="Score audio clip settings"
+        aria-busy={saving || undefined}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const name = String(values.get('name'));
+          const volume = Number(values.get('volume'));
+          const edited = {
+            ...clip,
+            name: name === clip.name ? clip.name : name.trim(),
+            firstFrame: Number(values.get('firstFrame')),
+            endFrame: Number(values.get('endFrame')),
+            volume: volume === clip.volume * 100 ? clip.volume : volume / 100,
+          };
+          void save(
+            () => onSave(edited),
+            () => onClose(),
+          );
+        }}
+      >
+        <fieldset className="studio-score-event-form studio-score-audio-fields" disabled={saving}>
+          <label>
+            Audio track name
+            <input name="name" required defaultValue={clip.name} />
+          </label>
+          <label>
+            Audio first frame
+            <input
+              name="firstFrame"
+              type="number"
+              min={0}
+              max={frameCount - 1}
+              required
+              defaultValue={clip.firstFrame}
+              data-modal-initial-focus=""
+            />
+          </label>
+          <label>
+            Audio end frame (exclusive)
+            <input
+              name="endFrame"
+              type="number"
+              min={1}
+              max={frameCount}
+              required
+              defaultValue={clip.endFrame}
+            />
+          </label>
+          <label>
+            Audio volume (%)
+            <input
+              name="volume"
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              required
+              defaultValue={clip.volume * 100}
+            />
+          </label>
+          {error && (
+            <p className="studio-score-error" role="alert" tabIndex={-1} ref={alert}>
+              {error}
+            </p>
+          )}
+          <ScoreEventActions
+            kind="audio clip"
+            editing
+            dialog
+            onClose={() => onClose()}
+            onRemove={() => void save(onRemove, () => onClose(true))}
+          />
+        </fieldset>
+      </form>
+    </Modal>
   );
 }

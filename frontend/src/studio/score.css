@@ -440,6 +440,12 @@ button.studio-score-channel-name[aria-pressed='true'] {
   margin-inline-end: auto;
 }
 
+.studio-score-audio-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .studio-score-point-dialog {
   width: 23rem;
 }

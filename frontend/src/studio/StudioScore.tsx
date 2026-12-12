@@ -48,7 +48,12 @@ import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
 import type { ScoreEffectEdit, StudioScoreEffectChange } from './score-authoring';
-import { ScoreAudioClipForm, ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
+import {
+  ScoreAudioClipEditor,
+  ScoreCueForm,
+  ScoreMarkerForm,
+  useScoreDraftSave,
+} from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import { readStudioStillSpanDuration } from './placement-preferences';
@@ -146,8 +151,6 @@ interface StudioScoreProps {
     frame: number,
   ) => boolean | void;
   onEditScoreEffect?: (change: StudioScoreEffectChange) => Promise<void>;
-  onUpsertAudioClip?: ScoreEventEdit<StudioAudioClip>;
-  onRemoveAudioClip?: ScoreEventEdit<string>;
 }
 
 interface SpanDrag {
@@ -217,7 +220,8 @@ type PointEditorSelection = {
   initialFrame: number;
   pointId?: string;
 } & (
-  | { kind: ScoreEventKind | 'audio' }
+  | { kind: ScoreEventKind }
+  | { kind: 'audio'; original: StudioAudioClip }
   | { kind: 'tempo'; original?: StudioTempoPoint }
   | { kind: 'transition'; original?: StudioTransitionPoint; durationFrames?: number }
 );
@@ -1114,37 +1118,7 @@ function ScorePointEditorForm({
   const name = label.toLowerCase();
   const title = `${pointId ? 'Edit' : 'Add'} ${label === 'Tempo' ? 'tempo point' : 'transition'}`;
   const newPointId = useRef<string>(undefined);
-  const pending = useRef(false);
-  const mounted = useRef(false);
-  const alert = useRef<HTMLParagraphElement>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    if (error) alert.current?.focus({ preventScroll: true });
-  }, [error]);
-
-  async function save(change: () => Promise<void>, savedPointId?: string) {
-    if (pending.current) return;
-    pending.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      await change();
-      if (mounted.current) onClose(savedPointId === undefined, savedPointId);
-    } catch (issue) {
-      if (mounted.current)
-        setError(issue instanceof Error ? issue.message : 'The Score point could not be saved.');
-    } finally {
-      pending.current = false;
-      if (mounted.current) setSaving(false);
-    }
-  }
+  const { alert, error, save, saving } = useScoreDraftSave();
 
   const removeLabel = `Remove ${name} point`;
   return createPortal(
@@ -1161,7 +1135,10 @@ function ScorePointEditorForm({
           event.preventDefault();
           if (!canSave) return;
           const id = pointId ?? (newPointId.current ??= crypto.randomUUID());
-          void save(() => onSave(id), id);
+          void save(
+            () => onSave(id),
+            () => onClose(false, id),
+          );
         }}
       >
         <fieldset className="studio-score-point-form" disabled={saving}>
@@ -1192,7 +1169,7 @@ function ScorePointEditorForm({
                 className="studio-action-icon"
                 aria-label={removeLabel}
                 title={removeLabel}
-                onClick={() => void save(onRemove)}
+                onClick={() => void save(onRemove, () => onClose(true))}
               >
                 <Trash2 size={16} aria-hidden="true" />
               </button>
@@ -1400,8 +1377,6 @@ export function StudioScore({
   onRemoveCue,
   onMoveEvent,
   onEditScoreEffect,
-  onUpsertAudioClip,
-  onRemoveAudioClip,
 }: StudioScoreProps) {
   const heading = useId();
   const shortcuts = useId();
@@ -1638,9 +1613,7 @@ export function StudioScore({
   };
   const currentPointEditor = pointEditor?.sceneId === sceneId ? pointEditor : undefined;
   const editedAudio =
-    currentPointEditor?.kind === 'audio' && currentPointEditor.pointId === selectedAudio?.id
-      ? selectedAudio
-      : undefined;
+    currentPointEditor?.kind === 'audio' ? currentPointEditor.original : undefined;
   const markerDraft = currentPointEditor?.kind === 'markers' ? currentPointEditor : undefined;
   const cueDraft = currentPointEditor?.kind === 'cues' ? currentPointEditor : undefined;
   const editedMarker = markerDraft?.pointId
@@ -1703,15 +1676,16 @@ export function StudioScore({
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
   useLayoutEffect(() => {
-    const audioUnavailable = pointEditor?.kind === 'audio' && !(editedAudio && onUpsertAudioClip);
     const effectUnavailable =
-      (pointEditor?.kind === 'tempo' || pointEditor?.kind === 'transition') &&
+      (pointEditor?.kind === 'tempo' ||
+        pointEditor?.kind === 'transition' ||
+        pointEditor?.kind === 'audio') &&
       (!currentPointEditor || !effectsEditable);
-    if (!audioUnavailable && !effectUnavailable) return;
+    if (!effectUnavailable) return;
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
     setEventEditError('');
-  }, [currentPointEditor, editedAudio, effectsEditable, onUpsertAudioClip, pointEditor]);
+  }, [currentPointEditor, effectsEditable, pointEditor]);
   useLayoutEffect(() => {
     if (activeDocumentSession.current === documentSession) return;
     activeDocumentSession.current = documentSession;
@@ -2184,7 +2158,10 @@ export function StudioScore({
         kind,
         original: project.transitionPoints?.find(({ id }) => id === pointId),
       });
-    else setPointEditor({ ...selection, kind });
+    else if (kind === 'audio') {
+      const original = visibleAudioClips.find(({ id }) => id === pointId);
+      if (original) setPointEditor({ ...selection, kind, original });
+    } else setPointEditor({ ...selection, kind });
   };
   const addTransition = (frame: number, durationFrames: number, trigger: HTMLButtonElement) => {
     setSelectedAudioId(undefined);
@@ -3063,13 +3040,13 @@ export function StudioScore({
                     <button
                       type="button"
                       aria-label={`Audio clip ${clip.name}, frames ${clip.firstFrame} to ${clip.endFrame}`}
-                      aria-haspopup={onUpsertAudioClip ? 'dialog' : undefined}
+                      aria-haspopup={effectsEditable ? 'dialog' : undefined}
                       aria-pressed={selectedAudio?.id === clip.id}
                       data-studio-request-focus={usageClipId === clip.id ? 'cast-usage' : undefined}
                       onClick={(event) => {
                         setSelectedAudioId(clip.id);
                         setSelectedPoint(undefined);
-                        if (onUpsertAudioClip)
+                        if (effectsEditable)
                           openEventEditor(
                             'audio',
                             clip.firstFrame,
@@ -3097,32 +3074,19 @@ export function StudioScore({
         </span>
       )}
       {editedAudio &&
-        onUpsertAudioClip &&
+        onEditScoreEffect &&
+        effectsEditable &&
         createPortal(
-          <Modal
-            title="Edit Score audio clip"
-            className="studio-score-event-dialog"
-            close={() => closeEventEditor()}
-          >
-            <ScoreAudioClipForm
-              key={JSON.stringify(editedAudio)}
-              clip={editedAudio}
-              frameCount={frameCount}
-              error={eventEditError}
-              onSave={(clip) => {
-                if (onUpsertAudioClip(clip, setEventEditError) !== false) closeEventEditor();
-              }}
-              onClose={() => closeEventEditor()}
-              onRemove={
-                onRemoveAudioClip
-                  ? () => {
-                      if (onRemoveAudioClip(editedAudio.id, setEventEditError) !== false)
-                        closeEventEditor(true);
-                    }
-                  : undefined
-              }
-            />
-          </Modal>,
+          <ScoreAudioClipEditor
+            key={editedAudio.id}
+            clip={editedAudio}
+            frameCount={frameCount}
+            onSave={(point) =>
+              onEditScoreEffect({ kind: 'audio', edit: { original: editedAudio, point } })
+            }
+            onRemove={() => onEditScoreEffect({ kind: 'audio', edit: { original: editedAudio } })}
+            onClose={closeEventEditor}
+          />,
           document.fullscreenElement ?? document.body,
         )}
       {markerDraft &&

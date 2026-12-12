@@ -77,6 +77,21 @@ button.studio-action-icon {
   gap: 6px;
 }
 
+.studio-audio-placement-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-audio-placement-notice[data-saving='true'] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .studio-workspace-controls button[hidden] {
   display: none;
 }

@@ -18,6 +18,7 @@ import {
   ScanLine,
   Settings2,
   Square,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -237,8 +238,6 @@ import {
 import {
   moveStudioChannel,
   moveStudioScene,
-  placeStudioAudioClip,
-  removeStudioAudioClip,
   removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
@@ -246,7 +245,6 @@ import {
   removeStudioSpan,
   renameStudioChannel,
   upsertStudioCue,
-  upsertStudioAudioClip,
   upsertStudioMarker,
   upsertStudioScene,
 } from './score-authoring';
@@ -305,6 +303,14 @@ type StageMemberDraft = StageDraftLocation & {
   settingsOpen?: boolean;
 };
 type StageShapeDraft = StageDraftLocation & { id: string; shape: StudioShape };
+type StudioAudioPlacementDraft = {
+  documentSession: number;
+  castId: string;
+  name: string;
+  sceneId?: string;
+  firstFrame: number;
+  error?: string;
+};
 type StudioKeyframeSessionRequest = StudioKeyframeRequest & { documentSession: number };
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
@@ -667,6 +673,8 @@ function StudioWorkspaceView({
   const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const [stageShapeDraft, setStageShapeDraft] = useState<StageShapeDraft>();
+  const [audioPlacementDraft, setAudioPlacementDraft] = useState<StudioAudioPlacementDraft>();
+  const audioPlacementWrite = useRef<StudioAudioPlacementDraft>(undefined);
   const stageMemberWrite = useRef<{ shape: boolean; leaveTool: boolean } | undefined>(undefined);
   const [savingStageMemberId, setSavingStageMemberId] = useState<string>();
   const [stageDraftActionRail, setStageDraftActionRail] = useState<HTMLDivElement | null>(null);
@@ -1147,11 +1155,18 @@ function StudioWorkspaceView({
   const stageShapeSaving =
     !!retainedStageShapeDraft && savingStageMemberId === retainedStageShapeDraft.id;
   const stageTool = activeStageShapeDraft?.shape ?? drawingTool;
+  const activeAudioPlacement =
+    editable && audioPlacementDraft?.documentSession === documentSession
+      ? audioPlacementDraft
+      : undefined;
   useEffect(() => {
     if (stageKeyboardOutline && !retainedStageOutline) setStageKeyboardOutline(undefined);
     if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
     if (stageShapeDraft && !retainedStageShapeDraft) setStageShapeDraft(undefined);
+    if (audioPlacementDraft && !activeAudioPlacement) setAudioPlacementDraft(undefined);
   }, [
+    activeAudioPlacement,
+    audioPlacementDraft,
     retainedStageMemberDraft,
     retainedStageOutline,
     retainedStageShapeDraft,
@@ -1821,20 +1836,49 @@ function StudioWorkspaceView({
   }
 
   function placeAudio(id: string, placement?: { sceneId: string; firstFrame: number }) {
+    if (
+      !editable ||
+      activeAudioPlacement ||
+      audioPlacementWrite.current?.documentSession === documentSession
+    )
+      return;
     if (placement && (!canDropScoreAudio || simulationService.studioView(diagramId))) return;
-    const saved = editAndReport(
-      'Place audio in Score',
-      (current) => {
-        const sceneId = placement?.sceneId ?? scene?.id;
-        const prepared = sceneId ? current : ensureStudioScene(current);
-        const target = sceneId ?? getStudioProject(prepared)?.scenes[0]?.id;
-        if (!target) throw new Error('Choose a Score scene.');
-        const firstFrame = placement?.firstFrame ?? scorePlacementFrame;
-        return { graph: placeStudioAudioClip(prepared, id, target, firstFrame) };
-      },
-      placement ? setScoreEditError : setError,
-    );
-    if (saved) revealPanel('score');
+    const member = project?.cast.find(({ id: castId }) => castId === id);
+    if (!member) return;
+    void saveAudioPlacement({
+      documentSession,
+      castId: id,
+      name: member.name,
+      sceneId: placement?.sceneId ?? scene?.id,
+      firstFrame: placement?.firstFrame ?? scorePlacementFrame,
+    });
+  }
+
+  async function saveAudioPlacement(draft: StudioAudioPlacementDraft) {
+    const isCurrent = () => useEditor.getState().documentSession === draft.documentSession;
+    if (!isCurrent() || audioPlacementWrite.current?.documentSession === draft.documentSession)
+      return;
+    audioPlacementWrite.current = draft;
+    setAudioPlacementDraft({ ...draft, error: undefined });
+    try {
+      await workspace.placeStudioScoreAudio(
+        { diagramId, documentSession: draft.documentSession },
+        draft.castId,
+        draft,
+      );
+      if (isCurrent()) {
+        setAudioPlacementDraft(undefined);
+        revealPanel('score');
+      }
+    } catch (issue) {
+      if (isCurrent())
+        setAudioPlacementDraft({
+          ...draft,
+          error: issue instanceof Error ? issue.message : 'The audio placement could not be saved.',
+        });
+    } finally {
+      if (audioPlacementWrite.current === draft) audioPlacementWrite.current = undefined;
+    }
   }
 
   function scheduleSprite(spriteId: string, allowAdditionalSpan: boolean) {
@@ -3680,7 +3724,8 @@ function StudioWorkspaceView({
         })
       }
       onPlaceAudio={editable ? placeAudio : undefined}
-      canDragAudio={canDropScoreAudio}
+      audioPlacementPending={!!activeAudioPlacement}
+      canDragAudio={canDropScoreAudio && !activeAudioPlacement}
       scorePlacement={
         editable && (sceneChannels.length > 0 || canAuthorStage)
           ? {
@@ -4582,26 +4627,6 @@ function StudioWorkspaceView({
               ? (change) => workspace.editStudioScoreEffect({ diagramId, documentSession }, change)
               : undefined
           }
-          onUpsertAudioClip={
-            editable
-              ? (clip, report) =>
-                  editAndReport(
-                    'Save Score audio clip',
-                    (current) => ({ graph: upsertStudioAudioClip(current, clip) }),
-                    report,
-                  )
-              : undefined
-          }
-          onRemoveAudioClip={
-            editable
-              ? (id, report) =>
-                  editAndReport(
-                    'Remove Score audio clip',
-                    (current) => ({ graph: removeStudioAudioClip(current, id) }),
-                    report,
-                  )
-              : undefined
-          }
           onSelectFrameBehavior={(frame, action) => {
             const bindings =
               project.frameBehaviors?.filter(
@@ -5119,6 +5144,36 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {workspaceError}
         </p>
+      )}
+      {activeAudioPlacement && (
+        <div
+          className="notice studio-audio-placement-notice"
+          data-saving={!activeAudioPlacement.error || undefined}
+        >
+          {activeAudioPlacement.error ? (
+            <>
+              <span role="alert">
+                {activeAudioPlacement.name} at frame {activeAudioPlacement.firstFrame}.{' '}
+                {activeAudioPlacement.error}
+              </span>
+              <button type="button" onClick={() => void saveAudioPlacement(activeAudioPlacement)}>
+                <RotateCcw size={14} aria-hidden="true" />
+                Retry audio placement
+              </button>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Cancel audio placement"
+                title="Cancel audio placement"
+                onClick={() => setAudioPlacementDraft(undefined)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <span role="status">Saving audio placement…</span>
+          )}
+        </div>
       )}
       {stageArrangementError && (
         <p className="notice" role="alert">
