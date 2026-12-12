@@ -2,7 +2,15 @@ import { StorageError } from '../model/errors';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { stableJson } from '../history/codec';
 import type { Graph } from '../model/types';
-import { addStudioScene, filterStudioSpans, withStudioProject } from './authoring';
+import {
+  addStudioScene,
+  filterStudioSpans,
+  scaleStudioSpanRanges,
+  updateStudioSpanRanges,
+  updateStudioSpanVolume,
+  withStudioProject,
+  type StudioSpanRangeEdit,
+} from './authoring';
 import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 import {
@@ -11,10 +19,12 @@ import {
   validateStudioAudioClip,
   type Scene,
   type ScoreChannel,
+  type ScoreSpan,
   type StudioAudioClip,
   type StudioMarker,
   type StudioProjectV1,
   type StudioScoreCue,
+  type StudioTrack,
 } from './document';
 import { studioMediaFrameCount } from './media-definition';
 import type { StudioTempoPoint } from './score-tempo';
@@ -44,6 +54,12 @@ export type StudioScoreSceneChange =
   | StudioScoreSceneMove
   | { kind: 'remove'; id: string; review: string };
 
+export type StudioScoreSpanChange = {
+  sceneId: string;
+  originals: readonly ScoreSpan[];
+  edits: readonly StudioSpanRangeEdit[];
+} & ({ kind: 'range'; mediaVolume?: number } | { kind: 'scale'; tracks: readonly StudioTrack[] });
+
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
@@ -54,6 +70,35 @@ function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
   return items.some(({ id }) => id === item.id)
     ? items.map((current) => (current.id === item.id ? item : current))
     : [...items, item];
+}
+
+export function applyStudioScoreSpanEdit(graph: Graph, change: StudioScoreSpanChange): Graph {
+  const project = scoreProject(graph);
+  const spans = new Map(project.spans.map((span) => [span.id, span]));
+  const originals = new Map(change.originals.map((span) => [span.id, span]));
+  for (const { spanId } of change.edits) {
+    const original = originals.get(spanId);
+    if (!original || stableJson(spans.get(spanId)) !== stableJson(original))
+      throw new StorageError(
+        409,
+        'A selected Score span changed. Discard the draft to edit its saved range.',
+      );
+  }
+  if (change.kind === 'scale') {
+    const targets = new Set(change.edits.map(({ spanId }) => spanId));
+    const tracks = project.tracks?.filter(({ spanId }) => targets.has(spanId)) ?? [];
+    if (stableJson(tracks) !== stableJson(change.tracks))
+      throw new StorageError(
+        409,
+        'The saved keyframes changed. Discard the draft before scaling the animation.',
+      );
+    return scaleStudioSpanRanges(graph, change.sceneId, change.edits);
+  }
+  const changed = updateStudioSpanRanges(graph, change.sceneId, change.edits);
+  if (change.mediaVolume === undefined) return changed;
+  if (change.edits.length !== 1)
+    throw new StorageError(422, 'Choose one video span to edit its volume.');
+  return updateStudioSpanVolume(changed, change.edits[0].spanId, change.mediaVolume);
 }
 
 export function reviewStudioSceneRemoval(project: StudioProjectV1, id: string): string {

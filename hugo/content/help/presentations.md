@@ -154,6 +154,12 @@ To edit at the current playhead from Stage, select **Edit Stage keyframes** in t
 
 In Inspector, the diamond with a plus adds a keyframe and the trash icon removes the selected keyframe. Score, Stage and Inspector show saved changes once the encrypted write completes. If a form fails to save, your entered values stay available for another attempt. After a failed move or Stage recording, choose **Retry keyframe edit** to save the same move, or use the × icon to dismiss it. Reopen the keyframe editor if another tab changed the saved keyframe while you were editing it.
 
+## Move and trim spans in Score
+
+Drag a span to move it in time or to another channel. With the span focused, use Left or Right Arrow to move one frame and Up or Down Arrow to move between channels. Drag an edge to trim. To edit several spans together, turn on **Select multiple spans** and select them. Enter exact values under **Selected Score spans**. **Apply trim** keeps keyframe offsets and **Apply scale** fits the animation to the changed duration.
+
+A failed save leaves the saved spans in place. Submit the same form again or use **Retry span move** or **Retry span trim**. The × icon discards a failed draft. If a newer edit changed a selected span or the keys being scaled, discard the draft to edit the saved values.
+
 ## Edit Score markers and cues
 
 Under **Scene settings** in Score, use the up and down arrows to change the order of the selected scene. The trash icon opens the removal confirmation. Scene changes appear after the encrypted save completes. If saving fails, the name, length and removal confirmation stay available for another attempt. Use **Retry scene move** after a failed move. If another tab changed the scene, reopen **Scene settings** or review the removal again before saving.

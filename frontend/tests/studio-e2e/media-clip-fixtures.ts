@@ -211,7 +211,10 @@ export async function authorScoreMedia(
   await span.press('Enter');
   const videoSettings = score.getByRole('form', { name: 'Selected Score span', exact: true });
   await videoSettings.getByRole('spinbutton', { name: 'Video volume (%)', exact: true }).fill('40');
-  await videoSettings.getByRole('button', { name: 'Apply range', exact: true }).click();
+  const apply = videoSettings.getByRole('button', { name: 'Apply range', exact: true });
+  await apply.click();
+  await expect(videoSettings).not.toHaveAttribute('aria-busy', 'true');
+  await expect(apply).toBeDisabled();
   const saved = await exportStudio(page);
   return { password, wav, video, saved };
 }

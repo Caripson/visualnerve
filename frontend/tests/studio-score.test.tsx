@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import type { StudioSpanRangeEdit } from '../src/studio/authoring';
 import { StudioScore } from '../src/studio/StudioScore';
 import { emptyStudioProject } from '../src/studio/document';
 import { studioCastDragType } from '../src/studio/StudioCastPanel';
@@ -38,10 +39,18 @@ function scoreProps() {
     sceneId,
     onSelect: vi.fn(),
     onAddChannel: vi.fn(),
-    onUpdateSpan: vi.fn(),
+    onEditSpans: vi.fn().mockResolvedValue(undefined),
     onDropCast: vi.fn(),
     onPreviewFrame: vi.fn(),
     onSelectFrameBehavior: vi.fn(),
+  };
+}
+
+function expectedEdit(props: ReturnType<typeof scoreProps>, edits: StudioSpanRangeEdit[]) {
+  return {
+    sceneId,
+    originals: edits.map(({ spanId }) => props.project.spans.find(({ id }) => id === spanId)),
+    edits,
   };
 }
 
@@ -279,11 +288,11 @@ it('toggles channel preview state separately from channel and span selection', (
   expect(hide.parentElement).toHaveAttribute('data-preview-hidden', 'true');
   expect(secondSolo.parentElement).not.toHaveAttribute('data-preview-hidden');
   expect(props.onSelect).not.toHaveBeenCalled();
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.onEditSpans).not.toHaveBeenCalled();
   expect(props.onRemoveChannel).not.toHaveBeenCalled();
 });
 
-it('previews a pointer move and commits one timed range in the targeted channel', () => {
+it('previews a pointer move and commits one timed range in the targeted channel', async () => {
   const props = scoreProps();
   const { container } = render(<StudioScore {...props} />);
   mockTrackBounds(container, firstTrack, 100);
@@ -296,19 +305,22 @@ it('previews a pointer move and commits one timed range in the targeted channel'
     left: '144px',
     width: '126px',
   });
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
-  fireEvent.pointerUp(block, { pointerId: 7, clientX: 262, clientY: 148 });
-  expect(props.onUpdateSpan).toHaveBeenCalledExactlyOnceWith(firstSpan, {
-    channelId: nextTrack,
-    firstFrame: 8,
-    endFrame: 15,
+  expect(props.onEditSpans).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.pointerUp(block, { pointerId: 7, clientX: 262, clientY: 148 });
+  });
+  expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: nextTrack, firstFrame: 8, endFrame: 15 },
+    ]),
   });
   expect(container.querySelector('.studio-score-span-preview')).toBeNull();
   expect(props.onPreviewFrame).not.toHaveBeenCalled();
   expect(props.project).toEqual(original);
 });
 
-it('resizes whole-frame boundaries without changing channels and cancels abandoned drags', () => {
+it('resizes whole-frame boundaries without changing channels and cancels abandoned drags', async () => {
   const props = scoreProps();
   const { container } = render(<StudioScore {...props} />);
   mockTrackBounds(container, firstTrack, 100);
@@ -317,21 +329,24 @@ it('resizes whole-frame boundaries without changing channels and cancels abandon
   const start = block.querySelector('.studio-score-grip-start')!;
   const end = block.querySelector('.studio-score-grip-end')!;
   fireEvent.pointerDown(start, { pointerId: 1, button: 0, clientX: 190, clientY: 113 });
-  fireEvent.pointerUp(start, { pointerId: 1, clientX: 390, clientY: 147 });
-  expect(props.onUpdateSpan).toHaveBeenLastCalledWith(firstSpan, {
-    channelId: firstTrack,
-    firstFrame: 11,
-    endFrame: 12,
+  await act(async () => {
+    fireEvent.pointerUp(start, { pointerId: 1, clientX: 390, clientY: 147 });
+  });
+  expect(props.onEditSpans).toHaveBeenLastCalledWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 11, endFrame: 12 },
+    ]),
   });
   fireEvent.pointerDown(end, { pointerId: 2, button: 0, clientX: 316, clientY: 113 });
   fireEvent.pointerMove(end, { pointerId: 2, clientX: 352, clientY: 113 });
   expect(container.querySelector('.studio-score-span-preview')).toBeInTheDocument();
   fireEvent.pointerCancel(end, { pointerId: 2, clientX: 352, clientY: 113 });
-  expect(props.onUpdateSpan).toHaveBeenCalledOnce();
+  expect(props.onEditSpans).toHaveBeenCalledOnce();
   expect(container.querySelector('.studio-score-span-preview')).toBeNull();
 });
 
-it('submits one explicit range from a selected sprite and supports keyboard moves', () => {
+it('submits one explicit range from a selected sprite and supports keyboard moves', async () => {
   const props = scoreProps();
   render(<StudioScore {...props} selectedSpriteId={spriteId} />);
   const form = screen.getByRole('form', { name: 'Selected Score span' });
@@ -344,31 +359,40 @@ it('submits one explicit range from a selected sprite and supports keyboard move
   fireEvent.change(screen.getByRole('spinbutton', { name: 'End frame (exclusive)' }), {
     target: { value: '30' },
   });
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
-  fireEvent.submit(form);
-  expect(props.onUpdateSpan).toHaveBeenCalledExactlyOnceWith(firstSpan, {
-    channelId: nextTrack,
-    firstFrame: 24,
-    endFrame: 30,
+  expect(props.onEditSpans).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+  expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: nextTrack, firstFrame: 24, endFrame: 30 },
+    ]),
   });
   const block = screen.getByRole('button', { name: /frames 5 through 11/ });
-  fireEvent.keyDown(block, { key: 'ArrowDown' });
-  expect(props.onSelect).toHaveBeenLastCalledWith(spriteId, firstSpan);
-  expect(props.onUpdateSpan).toHaveBeenLastCalledWith(firstSpan, {
-    channelId: nextTrack,
-    firstFrame: 5,
-    endFrame: 12,
+  await act(async () => {
+    fireEvent.keyDown(block, { key: 'ArrowDown' });
   });
-  fireEvent.keyDown(block, { key: 'ArrowRight' });
-  expect(props.onUpdateSpan).toHaveBeenLastCalledWith(firstSpan, {
-    channelId: firstTrack,
-    firstFrame: 6,
-    endFrame: 13,
+  expect(props.onSelect).toHaveBeenLastCalledWith(spriteId, firstSpan);
+  expect(props.onEditSpans).toHaveBeenLastCalledWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: nextTrack, firstFrame: 5, endFrame: 12 },
+    ]),
+  });
+  await act(async () => {
+    fireEvent.keyDown(block, { key: 'ArrowRight' });
+  });
+  expect(props.onEditSpans).toHaveBeenLastCalledWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 6, endFrame: 13 },
+    ]),
   });
 });
 
-it('offers a separate animation scale for a changed duration on a keyframed span', () => {
-  const props = { ...scoreProps(), onScaleSpans: vi.fn() };
+it('offers a separate animation scale for a changed duration on a keyframed span', async () => {
+  const props = scoreProps();
   props.project.tracks = [
     {
       id: 'fade',
@@ -392,28 +416,35 @@ it('offers a separate animation scale for a changed duration on a keyframed span
   fireEvent.change(endFrame, { target: { value: '10' } });
 
   expect(animate).toBeEnabled();
-  fireEvent.click(animate);
-  expect(props.onScaleSpans).toHaveBeenCalledExactlyOnceWith([
-    { spanId: firstSpan, channelId: firstTrack, firstFrame: 6, endFrame: 10 },
-  ]);
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
-  fireEvent.click(form.getByRole('button', { name: 'Apply range' }));
-  expect(props.onUpdateSpan).toHaveBeenCalledExactlyOnceWith(firstSpan, {
-    channelId: firstTrack,
-    firstFrame: 6,
-    endFrame: 10,
+  await act(async () => {
+    fireEvent.click(animate);
   });
-  expect(props.onScaleSpans).toHaveBeenCalledOnce();
+  const edits = [{ spanId: firstSpan, channelId: firstTrack, firstFrame: 6, endFrame: 10 }];
+  expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+    kind: 'scale',
+    ...expectedEdit(props, edits),
+    tracks: props.project.tracks,
+  });
+  fireEvent.change(firstFrame, { target: { value: '6' } });
+  fireEvent.change(endFrame, { target: { value: '10' } });
+  await act(async () => {
+    fireEvent.click(form.getByRole('button', { name: 'Apply range' }));
+  });
+  expect(props.onEditSpans).toHaveBeenNthCalledWith(2, {
+    kind: 'range',
+    ...expectedEdit(props, edits),
+  });
 
   rerender(<StudioScore {...props} selectedSpanId="span-later" />);
-  fireEvent.change(form.getByRole('spinbutton', { name: 'End frame (exclusive)' }), {
+  const otherForm = within(screen.getByRole('form', { name: 'Selected Score span' }));
+  fireEvent.change(otherForm.getByRole('spinbutton', { name: 'End frame (exclusive)' }), {
     target: { value: '15' },
   });
-  expect(form.queryByRole('button', { name: 'Scale animation' })).not.toBeInTheDocument();
+  expect(otherForm.queryByRole('button', { name: 'Scale animation' })).not.toBeInTheDocument();
 });
 
-it('sends an exact Scale delta for all selected spans and keeps group trim separate', () => {
-  const props = { ...scoreProps(), onUpdateSpans: vi.fn(), onScaleSpans: vi.fn() };
+it('sends an exact Scale delta for all selected spans and keeps group trim separate', async () => {
+  const props = scoreProps();
   props.project.tracks = [
     {
       id: 'fade',
@@ -428,7 +459,7 @@ it('sends an exact Scale delta for all selected spans and keeps group trim separ
   const group = within(screen.getByRole('group', { name: 'Selected Score spans' }));
   const scale = group.getByRole('button', { name: 'Apply scale' });
   fireEvent.click(scale);
-  expect(props.onScaleSpans).not.toHaveBeenCalled();
+  expect(props.onEditSpans).not.toHaveBeenCalled();
 
   fireEvent.change(group.getByRole('combobox', { name: 'Scale edge' }), {
     target: { value: 'end' },
@@ -436,12 +467,17 @@ it('sends an exact Scale delta for all selected spans and keeps group trim separ
   fireEvent.change(group.getByRole('spinbutton', { name: 'Scale by frames' }), {
     target: { value: '-3' },
   });
-  fireEvent.click(scale);
-  expect(props.onScaleSpans).toHaveBeenCalledExactlyOnceWith([
-    { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 9 },
-    { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 11 },
-  ]);
-  expect(props.onUpdateSpans).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(scale);
+  });
+  expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+    kind: 'scale',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 9 },
+      { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 11 },
+    ]),
+    tracks: props.project.tracks,
+  });
 
   fireEvent.change(group.getByRole('combobox', { name: 'Trim edge' }), {
     target: { value: 'end' },
@@ -449,12 +485,16 @@ it('sends an exact Scale delta for all selected spans and keeps group trim separ
   fireEvent.change(group.getByRole('spinbutton', { name: 'Trim by frames' }), {
     target: { value: '-3' },
   });
-  fireEvent.click(group.getByRole('button', { name: 'Apply trim' }));
-  expect(props.onUpdateSpans).toHaveBeenCalledExactlyOnceWith([
-    { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 11 },
-    { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 13 },
-  ]);
-  expect(props.onScaleSpans).toHaveBeenCalledOnce();
+  await act(async () => {
+    fireEvent.click(group.getByRole('button', { name: 'Apply trim' }));
+  });
+  expect(props.onEditSpans).toHaveBeenNthCalledWith(2, {
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 11 },
+      { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 13 },
+    ]),
+  });
 });
 
 it('places a dragged Cast original at the zero-based frame within its channel', () => {
@@ -506,7 +546,7 @@ it('scrubs exact zero-based frames with pointer capture and renders the live and
   expect(container.querySelector('[data-playhead-frame="31"]')).toHaveStyle({ left: '558px' });
   expect(container.querySelector('[data-preview-frame="59"]')).toHaveStyle({ left: '1062px' });
   expect(props.onSelect).not.toHaveBeenCalled();
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.onEditSpans).not.toHaveBeenCalled();
   expect(props.project).toEqual(original);
 });
 
@@ -531,7 +571,7 @@ it('previews by keyboard and retains the logical scroll position when zoom chang
   expect(container.querySelector('[data-playhead-frame="20"]')).toHaveStyle({ left: '720px' });
   const span = screen.getByRole('button', { name: /frames 5 through 11/ });
   expect(span.parentElement).toHaveStyle({ left: '180px', width: '252px' });
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.onEditSpans).not.toHaveBeenCalled();
 });
 
 it('shows frame-aligned, individually selectable marker and cue points alongside frame code', () => {
@@ -573,7 +613,7 @@ it('shows frame-aligned, individually selectable marker and cue points alongside
   fireEvent.click(code);
   expect(props.onPreviewFrame.mock.calls).toEqual([[5], [9]]);
   expect(props.onSelectFrameBehavior).toHaveBeenCalledExactlyOnceWith(11);
-  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.onEditSpans).not.toHaveBeenCalled();
 });
 
 it('opens Frame code at an exact empty frame or at the current playhead', () => {

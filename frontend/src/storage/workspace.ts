@@ -71,7 +71,11 @@ import {
 import { studioDevEnabled } from '../studio/feature';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
-import type { StudioScoreEntryChange, StudioScoreSceneChange } from '../studio/score-authoring';
+import type {
+  StudioScoreEntryChange,
+  StudioScoreSceneChange,
+  StudioScoreSpanChange,
+} from '../studio/score-authoring';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -1417,6 +1421,31 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioScoreSceneEdit(graph, change), result: undefined }),
+    );
+  }
+  async editStudioScoreSpans(
+    destination: StudioEditDestination,
+    change: StudioScoreSpanChange,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioScoreSpanEdit } = await import('../studio/score-authoring');
+    const label =
+      change.kind === 'scale'
+        ? 'Scale Score animation'
+        : change.edits.length === 1
+          ? 'Edit Score span'
+          : 'Edit Score spans';
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Reopen the Score span editor before editing again.',
+        action: 'editing Score spans',
+        conflict:
+          'The Score was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyStudioScoreSpanEdit(graph, change), result: undefined }),
     );
   }
   async editStudioScoreEntry(

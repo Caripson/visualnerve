@@ -30,6 +30,194 @@ async function expectScoreWriteAborted(page: Page) {
     .toMatchObject({ aborted: true, committed: false });
 }
 
+const spanProjectTitle = 'Studio · Shared Cast and two sprites';
+
+test('preserves the Score range draft and saved span when an encrypted write aborts', async ({
+  page,
+}) => {
+  const password = await loadProject(page, 'project', spanProjectTitle);
+  const initial = authored(await exportStudio(page));
+  const [span] = initial.spans;
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const button = score.locator(`[data-span-id="${span.id}"] > button`);
+  await button.press('Enter');
+  const form = score.getByRole('form', { name: 'Selected Score span', exact: true });
+  const end = form.getByLabel('End frame (exclusive)', { exact: true });
+  const apply = form.getByRole('button', { name: 'Apply range', exact: true });
+  await end.fill('24');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await apply.press('Enter');
+  await expectScoreWriteAborted(page);
+  await expect(form.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(end).toHaveValue('24');
+  await expect(button).toHaveAccessibleName(/frames 0 through 29$/);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await apply.press('Enter');
+  await expect(button).toHaveAccessibleName(/frames 0 through 23$/);
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...initial,
+    spans: [{ ...span, endFrame: 24 }, ...initial.spans.slice(1)],
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('retries the same grouped Score span move with focus after a quota failure', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/project.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const initial = authored(envelope);
+  const secondary = { ...initial.channels[0], id: randomUUID(), name: 'Another layer' };
+  initial.channels.push(secondary);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'group-span-write.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const [first, second] = initial.spans.map(({ id }) =>
+    score.locator(`[data-span-id="${id}"] > button`),
+  );
+  await first.press('Enter');
+  await second.press('Shift+Enter');
+  const before = authored(await exportStudio(page));
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await second.press('ArrowDown');
+  await expectScoreWriteAborted(page);
+  const retry = score.getByRole('button', { name: 'Retry span move', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  await retry.press('Enter');
+  await expect(first).toHaveAccessibleName(/Another layer, frames 0 through 29$/);
+  await expect(second).toHaveAccessibleName(/Another layer, frames 30 through 59$/);
+  await expect(second).toBeFocused();
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...before,
+    spans: before.spans.map((span) => ({ ...span, channelId: secondary.id })),
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+});
+
+test('preserves a newer Score span range when another tab submits an old draft', async ({
+  context,
+  page,
+}) => {
+  const password = await loadProject(page, 'project', spanProjectTitle);
+  const initial = authored(await exportStudio(page));
+  const [span] = initial.spans;
+  const selector = `[data-span-id="${span.id}"] > button`;
+  await page.locator(selector).press('Enter');
+  const form = page.getByRole('form', { name: 'Selected Score span', exact: true });
+  const end = form.getByLabel('End frame (exclusive)', { exact: true });
+  await end.fill('24');
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.locator(selector).press('Enter');
+    const newForm = sibling.getByRole('form', { name: 'Selected Score span', exact: true });
+    await newForm.getByLabel('End frame (exclusive)', { exact: true }).fill('27');
+    await newForm.getByRole('button', { name: 'Apply range', exact: true }).press('Enter');
+    await expect(sibling.locator(selector)).toHaveAccessibleName(/frames 0 through 26$/);
+    const saved = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    await expect(page.locator(selector)).toHaveAccessibleName(/frames 0 through 26$/);
+    await expect(end).toHaveValue('24');
+    await form.getByRole('button', { name: 'Apply range', exact: true }).press('Enter');
+    await expect(form.getByRole('alert')).toContainText('A selected Score span changed');
+    await expect(end).toHaveValue('24');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+    const discard = form.getByRole('button', { name: 'Discard span draft', exact: true });
+    await expect(discard).toHaveAttribute('title', 'Discard span draft');
+    await expect(discard.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await discard.press('Enter');
+    await expect(end).toHaveValue('27');
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('keeps grouped trim and animation scaling distinct after an encrypted save fails', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/project.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const project = authored(envelope);
+  project.tracks = project.spans.map(({ id }) => ({
+    id: randomUUID(),
+    spanId: id,
+    property: 'opacity',
+    keyframes: [
+      { id: randomUUID(), frame: 0, value: 1 },
+      { id: randomUUID(), frame: 20, value: 0.5, easing: 'ease-out' },
+    ],
+  }));
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'group-span-scale.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const [first, second] = project.spans.map(({ id }) =>
+    score.locator(`[data-span-id="${id}"] > button`),
+  );
+  await first.press('Enter');
+  await second.press('Shift+Enter');
+  const initial = authored(await exportStudio(page));
+  const group = score.getByRole('group', { name: 'Selected Score spans', exact: true });
+  const shortened = initial.spans.map((span) => ({ ...span, endFrame: span.endFrame - 5 }));
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+
+  await group.getByRole('combobox', { name: 'Trim edge', exact: true }).selectOption('end');
+  await group.getByLabel('Trim by frames', { exact: true }).fill('-5');
+  await group.getByRole('button', { name: 'Apply trim', exact: true }).press('Enter');
+  await expect(first).toHaveAccessibleName(/frames 0 through 24$/);
+  expect(authored(await exportStudio(page))).toEqual({ ...initial, spans: shortened });
+  await undo.click();
+  await expect(first).toHaveAccessibleName(/frames 0 through 29$/);
+
+  const scaleFrames = group.getByLabel('Scale by frames', { exact: true });
+  const scale = group.getByRole('button', { name: 'Apply scale', exact: true });
+  await group.getByRole('combobox', { name: 'Scale edge', exact: true }).selectOption('end');
+  await scaleFrames.fill('-5');
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await scale.press('Enter');
+  await expectScoreWriteAborted(page);
+  await expect(group.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(scaleFrames).toHaveValue('-5');
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await scale.press('Enter');
+  await expect(second).toHaveAccessibleName(/frames 30 through 54$/);
+  expect(authored(await exportStudio(page))).toEqual({
+    ...initial,
+    spans: shortened,
+    tracks: initial.tracks?.map(({ keyframes: [start, end], ...track }) => ({
+      ...track,
+      keyframes: [start, { ...end, frame: 17 }],
+    })),
+  });
+  await undo.click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
+
 test('keeps a timeline marker draft after its encrypted save fails', async ({ page }) => {
   const password = await loadProject(page, 'queue-score', recoveryTitle);
   const initial = authored(await exportStudio(page));

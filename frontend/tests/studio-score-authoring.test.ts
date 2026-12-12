@@ -20,6 +20,7 @@ import {
 } from '../src/studio/document';
 import {
   applyStudioScoreSceneEdit,
+  applyStudioScoreSpanEdit,
   moveStudioChannel,
   moveStudioScene,
   removeStudioChannel,
@@ -108,6 +109,33 @@ function animationFixture(ranges: readonly (readonly [number, number])[], frameC
     project: { ...project, scenes: [scene], channels: [channel], cast: [member], sprites, spans },
   };
 }
+
+it('preserves newer keys while rejecting a stale animation scale draft', () => {
+  const { graph, project, sceneId } = animationFixture([[0, 10]]);
+  const [span] = project.spans;
+  const track: StudioTrack = {
+    id: id(),
+    spanId: span.id,
+    property: 'opacity',
+    keyframes: [{ id: id(), frame: 3, value: 0.5 }],
+  };
+  const updatedTrack: StudioTrack = {
+    ...track,
+    keyframes: [{ ...track.keyframes[0], frame: 4 }],
+  };
+  const updated = withStudioProject(graph, { ...project, tracks: [updatedTrack] });
+  const draft = {
+    sceneId,
+    originals: [span],
+    edits: [{ spanId: span.id, channelId: span.channelId, firstFrame: 0, endFrame: 8 }],
+  };
+  expect(() =>
+    applyStudioScoreSpanEdit(updated, { ...draft, kind: 'scale', tracks: [track] }),
+  ).toThrow('The saved keyframes changed');
+  const trimmed = applyStudioScoreSpanEdit(updated, { ...draft, kind: 'range' });
+  expect(getStudioProject(trimmed)?.tracks).toEqual([updatedTrack]);
+  expect(getStudioProject(trimmed)?.spans[0].endFrame).toBe(8);
+});
 
 it('moves a whole channel within its scene and preserves the earlier runtime capture', () => {
   const { graph, sceneId, project } = animationFixture([

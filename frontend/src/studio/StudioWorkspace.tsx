@@ -255,11 +255,7 @@ import {
   placeStudioSpriteAtPlayhead,
   removeStudioSprite,
   reorderStudioSprite,
-  scaleStudioSpanRanges,
   studioSpriteCastMemberChoices,
-  updateStudioSpan,
-  updateStudioSpanVolume,
-  updateStudioSpanRanges,
   updateStudioSpriteGroup,
   withStudioProject,
   type StudioSpriteChanges,
@@ -4661,37 +4657,9 @@ function StudioWorkspaceView({
               graph: addStudioChannel(current, scene.id),
             }))
           }
-          onUpdateSpan={(spanId, range, volume) =>
-            editAndReport(
-              'Edit Score span',
-              (current) => {
-                const ranged = updateStudioSpan(current, spanId, range);
-                return {
-                  graph:
-                    volume === undefined ? ranged : updateStudioSpanVolume(ranged, spanId, volume),
-                };
-              },
-              setScoreEditError,
-            )
-          }
-          onUpdateSpans={
+          onEditSpans={
             editable
-              ? (edits) =>
-                  editAndReport(
-                    'Edit Score spans',
-                    (current) => ({ graph: updateStudioSpanRanges(current, scene.id, edits) }),
-                    setScoreEditError,
-                  )
-              : undefined
-          }
-          onScaleSpans={
-            editable
-              ? (edits) =>
-                  editAndReport(
-                    'Scale Score animation',
-                    (current) => ({ graph: scaleStudioSpanRanges(current, scene.id, edits) }),
-                    setScoreEditError,
-                  )
+              ? (change) => workspace.editStudioScoreSpans({ diagramId, documentSession }, change)
               : undefined
           }
           onRemoveSpan={
