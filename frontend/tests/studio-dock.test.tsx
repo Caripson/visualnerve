@@ -750,7 +750,9 @@ it('docks, floats and reopens panels without remounting Stage or panel content',
 
 it('resizes docked panels with pointer previews and arrow keys', () => {
   const onChange = vi.fn();
-  render(<Demo onChange={onChange} />);
+  const { container } = render(<Demo onChange={onChange} />);
+  const body = container.querySelector<HTMLElement>('.studio-dock-body')!;
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 640));
   const grip = screen.getByRole('separator', { name: 'Resize Cast panel' });
   expect(grip).toHaveAttribute('aria-valuenow', '244');
   fireEvent.pointerDown(grip, {
