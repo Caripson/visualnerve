@@ -1,16 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
-import { dirname, extname, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { getStudioProject } from '../src/studio/document';
-import { projectStudioPlayer } from '../src/studio/player/document';
-import { buildStudioPlayerPackage } from '../src/studio/player/package';
-import { openWorkspace } from '../tests/studio-e2e/fixtures';
+import { projectStudioPlayer, type StudioPlayerContent } from '../src/studio/player/document';
+import {
+  buildStudioPlayerPackage,
+  validateStudioPlayerRuntime,
+} from '../src/studio/player/package';
+import { openWorkspace, routeCompiledStudio } from '../tests/studio-e2e/fixtures';
 import {
   collectRendererHeap,
   measureAction,
@@ -29,6 +32,8 @@ import {
 
 const viewport = { width: 1440, height: 900 };
 const surfaces: readonly Surface[] = ['editor', 'player'];
+const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
+const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 function setting(name: string, fallback: number, min: number, max: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -104,13 +109,34 @@ async function hostPackage(files: Record<string, Uint8Array>) {
   };
 }
 
+async function buildBenchmarkPackage(content: StudioPlayerContent, baseURL: string) {
+  const signal = AbortSignal.timeout(90_000);
+  if (!compiledBuild)
+    return buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL), signal);
+
+  const runtimeDirectory = join(compiledBuild, 'player-runtime');
+  const descriptor = await readFile(join(runtimeDirectory, 'runtime.json'));
+  const runtime = await validateStudioPlayerRuntime(JSON.parse(descriptor.toString('utf8')));
+  const files = await Promise.all(
+    runtime.files.map(
+      async ({ path }) => [path, await readFile(join(runtimeDirectory, path))] as const,
+    ),
+  );
+  const host = await hostPackage({ ...Object.fromEntries(files), 'runtime.json': descriptor });
+  try {
+    return await buildStudioPlayerPackage(content, new URL(host.url), signal);
+  } finally {
+    host.close();
+  }
+}
+
 async function unlockStudio(
   page: Page,
   baseURL: string,
   password: string,
   { title, sprites }: (typeof studioPerfProfiles)[StudioPerfProfile],
 ) {
-  await page.goto(new URL('/?studio=1', baseURL).href);
+  await page.goto(new URL('?studio=1', baseURL).href);
   await page.getByLabel('Workspace password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).evaluate(
     (button, expected) => {
@@ -221,6 +247,7 @@ async function browserSample(
     storageState: surface === 'editor' ? seeded.state : undefined,
   });
   try {
+    if (compiledBuild && surface === 'editor') await routeCompiledStudio(context, compiledBuild);
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
@@ -276,7 +303,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
   browser,
   baseURL,
 }, testInfo) => {
-  if (!baseURL) throw new Error('The Studio benchmark needs its loopback Vite server.');
+  if (!baseURL) throw new Error('The Studio benchmark needs an editor URL.');
   const attempts = setting('VN_PERF_ATTEMPTS', 5, 1, 25);
   const playbackMs = setting('VN_PERF_PLAYBACK_MS', 2500, 1000, 12000);
   const cpuThrottle = setting('VN_PERF_CPU_THROTTLE', 1, 1, 8);
@@ -303,10 +330,22 @@ test('samples the real Studio editor and shipped Player with the same authored p
     attempt: number;
     error: string;
   }[] = [];
+  const harnessRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const build = compiledBuild
+    ? {
+        editorSha256: digest(await readFile(join(compiledBuild, 'editor/app.js'))),
+        appShellSha256: digest(await readFile(join(compiledBuild, 'app/index.html'))),
+        playerDescriptorSha256: digest(
+          await readFile(join(compiledBuild, 'player-runtime/runtime.json')),
+        ),
+      }
+    : undefined;
   const report = {
     formatVersion: 1,
     capturedAt: new Date().toISOString(),
-    revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    revision: compiledBuild ? process.env.VN_STUDIO_ALPHA_REVISION : harnessRevision,
+    harnessRevision,
+    build,
     trackedEditsAtStart: execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
       encoding: 'utf8',
     }).trim(),
@@ -328,7 +367,9 @@ test('samples the real Studio editor and shipped Player with the same authored p
       headless: true,
       cpuThrottle,
       cpuProfiling: !!cpuProfileDirectory,
-      editorMode: 'loopback Vite with VITE_VISUAL_NERVE_STUDIO_DEV=1',
+      editorMode: compiledBuild
+        ? 'compiled staging editor served from disk on its HTTPS origin'
+        : 'loopback Vite with VITE_VISUAL_NERVE_STUDIO_DEV=1',
       editorReadyMeasurement:
         'first animation frame with visible diagram title, Stage and Charts after unlock',
       playerMode: 'production-built Player served from the verified ZIP on loopback',
@@ -359,14 +400,10 @@ test('samples the real Studio editor and shipped Player with the same authored p
       },
       { seed: studioPerfSeed, durationSeconds: studioPerfDurationSeconds },
     );
-    const { archive, manifest } = await buildStudioPlayerPackage(
-      content,
-      new URL('/player-runtime/', baseURL),
-      AbortSignal.timeout(90_000),
-    );
+    const { archive, manifest } = await buildBenchmarkPackage(content, baseURL);
     fixtures.push({
       profile,
-      sourceSha256: createHash('sha256').update(buffer).digest('hex'),
+      sourceSha256: digest(buffer),
       playerContentSha256: manifest.content.sha256,
       runtimeId: manifest.runtime.id,
       nodes: load.nodes,

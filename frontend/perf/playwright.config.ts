@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test';
+import studio from '../playwright.studio.config';
 
 const port = 5292;
+const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
 
 export default defineConfig({
   testDir: '.',
@@ -10,14 +12,16 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL: compiledBuild ? studio.use?.baseURL : `http://127.0.0.1:${port}`,
     viewport: { width: 1440, height: 900 },
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
   },
-  webServer: {
-    command: `npm run dev -- --port ${port} --strictPort`,
-    env: { VITE_VISUAL_NERVE_STUDIO_DEV: '1' },
-    url: `http://127.0.0.1:${port}/?studio=1`,
-    timeout: 90_000,
-  },
+  webServer: compiledBuild
+    ? undefined
+    : {
+        command: `npm run dev -- --port ${port} --strictPort`,
+        env: { VITE_VISUAL_NERVE_STUDIO_DEV: '1' },
+        url: `http://127.0.0.1:${port}/?studio=1`,
+        timeout: 90_000,
+      },
 });

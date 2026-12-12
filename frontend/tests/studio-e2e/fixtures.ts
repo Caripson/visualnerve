@@ -1,27 +1,30 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope, StudioProjectV1 } from '../../src/studio/document';
+
+const compiledOrigin = 'https://visualnerve.caripson.com';
+
+export async function routeCompiledStudio(context: BrowserContext, build: string) {
+  await context.route(/^https?:\/\//, async (route) => {
+    const request = route.request();
+    const { origin, pathname } = new URL(request.url());
+    if (origin !== compiledOrigin || request.method() !== 'GET' || pathname === '/sw.js')
+      return route.abort();
+    const filename = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+    try {
+      await route.fulfill({ path: join(build, filename) });
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
+      await route.fulfill({ status: 404 });
+    }
+  });
+}
 
 export async function openWorkspace(page: Page) {
   const password = 'Disposable Studio browser testing passphrase';
   const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
-  const compiledOrigin = 'https://visualnerve.caripson.com';
-  if (compiledBuild) {
-    await page.context().route(/^https?:\/\//, async (route) => {
-      const { origin: authority, pathname } = new URL(route.request().url());
-      if (authority !== compiledOrigin || route.request().method() !== 'GET') return route.abort();
-      // Serve the exact test build directly from disk, including in native browser profiles.
-      if (pathname === '/sw.js') return route.abort();
-      const filename = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
-      try {
-        await route.fulfill({ path: join(compiledBuild, filename) });
-      } catch (cause) {
-        if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
-        await route.fulfill({ status: 404 });
-      }
-    });
-  }
+  if (compiledBuild) await routeCompiledStudio(page.context(), compiledBuild);
   await page.goto(compiledBuild ? `${compiledOrigin}/app/?studio=1` : '/?studio=1');
   await page.getByLabel('New workspace password', { exact: true }).fill(password);
   await page.getByLabel('Confirm new password', { exact: true }).fill(password);

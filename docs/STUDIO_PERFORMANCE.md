@@ -12,7 +12,18 @@ npx playwright test --config perf/player-matrix.config.ts
 VN_SOAK_OUTPUT_DIR=/tmp/studio-soak npx playwright test --config perf/soak.config.ts
 ```
 
-För att prova en byggd kandidat, importera `tests/fixtures/studio/queue-score.json` i den byggda Studio-versionen. Granska paketet under **Window → Export Player package** och ladda ned ZIP-filen. Kör sedan matrisen med paketet och katalogen från samma bygge.
+För att mäta kompilerad Studio och Player använder samma prestandaprov ett rent stagingbygge och dess fullständiga Git-revision.
+
+```sh
+VN_STUDIO_ALPHA_BUILD=/absolute/path/to/staging/public \
+VN_STUDIO_ALPHA_REVISION='<full-commit-sha>' \
+VN_PERF_PROFILES=reference,large VN_PERF_OUTPUT=/tmp/studio-browser-compiled.json \
+  npm run perf:studio
+```
+
+Byggmanifestet måste ange den valda revisionen och ett rent källbygge. Editorn öppnas på stagingadressen med lokala svar från byggkatalogen. Playerpaketen byggs med samma katalogs verifierade runtime. Rapporten sparar byggets och mätverktygets revisioner samt SHA-256 för editor, appsida och Playerns runtimebeskrivning. Använd två kompilerade körningar med samma mätinställningar vid jämförelse.
+
+För att prova ett granskat paket i webbläsarmatrisen, importera `tests/fixtures/studio/queue-score.json` i den byggda Studio-versionen. Granska paketet under **Window → Export Player package** och ladda ned ZIP-filen. Kör sedan matrisen med paketet och katalogen från samma bygge.
 
 ```sh
 VN_PLAYER_MATRIX_ARCHIVE=/tmp/queue-player.zip VN_PLAYER_MATRIX_BUILD=../public \
