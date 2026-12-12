@@ -374,7 +374,8 @@ function ScorePointLane({
     const trackLeft = track.current?.getBoundingClientRect().left;
     if (trackLeft === undefined) return;
     const control = event.currentTarget;
-    event.preventDefault();
+    // WebKit needs the default touch gesture to deliver the click after a tap.
+    if (event.pointerType === 'mouse') event.preventDefault();
     control.focus({ preventScroll: true });
     control.setPointerCapture?.(event.pointerId);
     gesture.current = {
