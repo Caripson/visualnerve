@@ -212,6 +212,8 @@ Revision `5fec0bed2ff257e451d2ce098d0fd13f034946d9` spelar om avslutade Explain-
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. Chromium verifierade också numrerad genomgång, videoexport i 2D och 3D och återöppning av det krypterade Studio-projektet efter återgång till den arkiverade produktionseditorn. [Genomgångsprov](../frontend/tests/e2e/presentation.spec.ts) · [Videoprov](../frontend/tests/e2e/presentation-video.spec.ts) · [Återgångsprov](../frontend/tests/e2e/studio-release-rollback.spec.ts)
 
+Revision `493930b128525f387cc9375590c7e2eb714f732d` fyller arbetsytan när en hopfälld panel maximeras. På `5fec0be` öppnades innehållet men Code lämnade 343 pixlar under panelen i provet. Den nya revisionen fyllde både skrivbordsvyn och 390 × 844. Utkastet och Window-menyns fokus följde med vid storleksbytet. Escape återställde den hopfällda dockningen och fokus på maximeringsknappen. 24 prov på det kompilerade bygget passerade i Chromium, Firefox och WebKit. De 48 dockningsproven i Chromiums källbygge, 39 riktade frontendtester och typkontrollen passerade också. [Panelprov](../frontend/tests/studio-e2e/dock-tabs.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
