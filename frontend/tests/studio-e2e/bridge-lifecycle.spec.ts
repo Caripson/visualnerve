@@ -245,6 +245,127 @@ test('a later confirmed bridge Pause keeps a queued Stage activation paused afte
   }
 });
 
+test('discards Stage activations queued before and during Reset', async ({ page, playwright }) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const opening = { id: randomUUID(), sceneId: fixture.sceneId, frame: 0, name: 'Opening' };
+  project.markers!.push(opening);
+  project.explainSteps = [
+    {
+      id: randomUUID(),
+      title: 'Try the Stage interaction',
+      instruction: '',
+      nodeIds: [],
+      edgeIds: [],
+      score: { markerId: opening.id, mode: 'reset' },
+      pauseForExperiment: false,
+    },
+  ];
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const gate = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    const paused: (() => void)[] = [];
+    const rebuilt: (() => void)[] = [];
+    let armed = false;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const update = message.data;
+          if (!armed || update.kind !== 'studio-state' || update.state.status !== 'paused') return;
+          if (update.resetRevision === 0 && update.state.score.started)
+            paused.push(() => this.onmessage?.call(this, message));
+          else if (update.resetRevision === 1)
+            rebuilt.push(() => this.onmessage?.call(this, message));
+          else return;
+          message.stopImmediatePropagation();
+        });
+      }
+    };
+    return {
+      arm: () => (armed = true),
+      pauseHeld: () => paused.length > 0,
+      resetHeld: () => rebuilt.length > 0,
+      release: () => {
+        armed = false;
+        for (const deliver of [...rebuilt.splice(0), ...paused.splice(0)]) deliver();
+      },
+    };
+  });
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    await openBridgeSettings(page, bridge);
+    await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    type Run = { id: string; resetRevision: number; state: StudioRunState };
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    expect(
+      await rest({ path: '/presentation/open', method: 'POST', data: { source: 'explain' } }),
+    ).toMatchObject({ status: 200, body: { status: 'playing' } });
+    const { activeRunId } = (await rest<StudioDocument>({ path: studio })).body;
+    expect(activeRunId).toBeDefined();
+    const path = `${studio}/runs/${activeRunId}`;
+    const read = () => rest<Run>({ path });
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const activation = page.getByRole('button', { name: `Activate ${actor}`, exact: true });
+
+    await gate.evaluate((hold) => hold.arm());
+    await player.getByRole('button', { name: 'Pause presentation', exact: true }).press('Enter');
+    await expect.poll(() => gate.evaluate((hold) => hold.pauseHeld())).toBe(true);
+    expect((await read()).body.state).toMatchObject({
+      status: 'running',
+      pendingInputs: 0,
+      score: { started: true },
+    });
+    await activation.press('Enter');
+    const resetting = mcp<Run>({
+      path: `${path}/controls`,
+      method: 'POST',
+      data: { kind: 'reset' },
+    });
+    await expect.poll(() => gate.evaluate((hold) => hold.resetHeld())).toBe(true);
+    await activation.press('Enter');
+    await gate.evaluate((hold) => hold.release());
+    const reset = await resetting;
+    expect(reset).toMatchObject({
+      status: 200,
+      body: { id: activeRunId, resetRevision: 1, state: { status: 'paused', tick: 0 } },
+    });
+    // A fresh click serializes behind any older activation left in the editor's queue.
+    await activation.click();
+    const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${fixture.spriteId}"]`);
+    await expect(sprite).toHaveCSS('opacity', '0.31');
+    expect((await read()).body).toMatchObject({
+      id: activeRunId,
+      resetRevision: 1,
+      state: {
+        pendingInputs: 0,
+        inputs: [
+          {
+            tick: 0,
+            sequence: 1,
+            intent: { kind: 'sprite-activate', spriteId: fixture.spriteId, input: 'pointer' },
+          },
+        ],
+      },
+    });
+  } finally {
+    await request.dispose();
+    await gate.dispose();
+  }
+});
+
 test('keeps paused Explore live while an admitted Explain marker waits for Play', async ({
   page,
   playwright,

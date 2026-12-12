@@ -552,7 +552,7 @@ The Studio projection reports `capabilities.spriteActivation` on hosts that supp
 
 The worker returns `acceptedActivationTick`. A globally paused run queues the activation until Play. `state.inputs` records the executed input with `input: "api"` and its actual tick. The same journal uses `pointer`, `touch` and `keyboard` for direct Stage or Player interaction. A sprite that becomes inactive before the assigned boundary records an `inactive` Score trace. The worker applies this check to scripted artwork and Cast buttons that point to a marker. A handled script activation reports the receiving sprite, binding, input and source location in `state.behaviors.trace`.
 
-A direct Stage or Chart activation in Studio can queue its input and start playback. If a later Pause arrives while the activation acknowledgement is pending, the run stays paused. An admitted input remains queued and runs once after Play.
+A direct Stage or Chart activation in Studio can queue its input and start playback. If a later Pause arrives while the activation acknowledgement is pending, the run stays paused. An admitted input remains queued and runs once after Play. Reset clears admitted inputs and discards queued Stage and Chart activations from before publication of the rebuilt run.
 
 An unknown sprite or a sprite without a captured activation returns 422. A terminal run or a seek preview returns 409. Use an ordinary reserved operation ID for retries, which recover the original acknowledgement. An activation changes the run and its journal. The authored revision and Undo history remain intact. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 

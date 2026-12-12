@@ -3055,11 +3055,18 @@ function StudioWorkspaceView({
       !activation && clicked?.state?.status === 'completed' && !clicked.error ? clicked : undefined;
     const clickedScore = markerId === undefined ? undefined : reusableRun(clicked);
     const clickedRun = activation && reusableRun(clicked);
+    if (activation && clicked && simulationService.studioResetPending(diagramId, clicked.id))
+      return;
+    const clickedActivationScope =
+      activation && clicked
+        ? simulationService.studioControlSignal(diagramId, clicked.id)
+        : undefined;
     let automaticPlay = clickedRun
       ? simulationService.studioAutomaticPlaySignal(diagramId, clickedRun.id)
       : undefined;
     const current = () =>
       requestSession === playbackSession.current &&
+      !clickedActivationScope?.aborted &&
       (!activation || requestPreview === previewRevision.current) &&
       isPlaybackDocumentCurrent();
     playbackQueue.current = playbackQueue.current.then(async () => {
@@ -3076,6 +3083,15 @@ function StudioWorkspaceView({
         }
         const existing = simulationService.studioView(diagramId);
         if (existing?.state?.behaviorFault) return;
+        const clickedResetRevision =
+          clicked?.id === existing?.id ? (clicked?.resetRevision ?? 0) : 0;
+        if (
+          activation &&
+          existing &&
+          (existing.resetRevision !== clickedResetRevision ||
+            simulationService.studioResetPending(diagramId, existing.id))
+        )
+          return;
         let active = reusableRun(existing);
         const start = markerId ? { markerId } : undefined;
         if (
@@ -3126,11 +3142,11 @@ function StudioWorkspaceView({
             return;
           }
         }
-        const activationScope = activation
-          ? simulationService.studioControlSignal(diagramId, active.id)
-          : undefined;
-        if (activation && active.id !== clickedRun?.id)
+        let activationScope = clickedActivationScope;
+        if (activation && active.id !== clickedRun?.id) {
+          activationScope = simulationService.studioControlSignal(diagramId, active.id);
           automaticPlay = simulationService.studioAutomaticPlaySignal(diagramId, active.id);
+        }
         if (leavePreview && active.state?.preview)
           await simulationService.controlStudio(diagramId, active.id, {
             kind: 'studio-leave-preview',

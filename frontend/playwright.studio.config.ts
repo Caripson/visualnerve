@@ -156,6 +156,8 @@ const compiledAlphaCases = new RegExp(
     'keeps keyboard focus visible behind a floating Studio panel',
     'keeps the active Score transport hittable when Animation rotates to a short viewport',
     'a later confirmed bridge Pause keeps a queued Stage activation paused',
+    'discards Stage activations queued before and during Reset',
+    'a saved Chart click action selects in Build and activates Studio Score',
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
     'atomically replaces a Ready Score start through REST and MCP without losing its marker',
     'distinguishes captured and saved Ready starts after moving a marker',

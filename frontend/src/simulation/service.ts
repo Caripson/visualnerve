@@ -1021,6 +1021,11 @@ export class SimulationService {
     return (live.controlScope ??= new AbortController()).signal;
   }
 
+  studioResetPending(diagramId: string, id: string) {
+    const live = this.studioRuns.get(diagramId);
+    return live?.view.id === id && !!live.client?.hasPendingReset();
+  }
+
   studioAutomaticPlaySignal(diagramId: string, id: string) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id)
