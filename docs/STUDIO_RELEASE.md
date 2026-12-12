@@ -218,6 +218,10 @@ Revision `518b2b01e79572c5d5a26e7caf40332cf0a8c4f8` spärrar nya Explore-värden
 
 Åtta riktade prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Chromium körde också 100 Play-, Pause- och Reset-cykler med en Worker och en Stage-aktivering per cykel. Projektet och modellen behöll sina sparade värden. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+Revision `6d7aac67274c06b6b0ce7e0fd08aa9de3a466356` kasserar Stage- och Charts-aktiveringar som väntar i redigeraren före eller under Reset. Provet höll tillbaka en pausuppdatering från Explain och köade ett tryck på Stage. Före rättningen följde trycket med till den återställda körningen och den färska aktiveringen gav 32 procent opacitet. På kandidaten tryckte testet en gång före Reset och en gång medan återställningen väntade på publicering. Klicket efter Reset gav 31 procent opacitet och var den enda journalraden. En vanlig Pause behöll tidigare antagna aktiveringar till Play. [Bryggprov](../frontend/tests/studio-e2e/bridge-lifecycle.spec.ts)
+
+Sju prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. De verifierade också Charts med mus, touch och tangentbord. Chromium körde dessutom 100 Play-, Pause- och Reset-cykler med en aktivering per cykel. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Charts-prov](../frontend/tests/studio-e2e/chart-interactions.spec.ts) · [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
