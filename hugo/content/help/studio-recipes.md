@@ -15,6 +15,8 @@ Play, Pause and Reset use the triangle, pause bars and circular arrow in Stage, 
 3. Choose **Pause**, enter `60` in **Preview frame** and choose **Preview**. Stage shows **2** at the inspected frame. Choose **Return to live Score** to return to the paused playhead.
 4. Preview frame `60` again, then choose **Start from preview** and **Start new run**. Score starts at frame 60 and the simulation clock starts at zero. **Reset** returns to the start of this capture. With a run open, preview uses its captured scenes and frame ranges. To start from preview after a scene edit, stop the run and preview a frame in the saved Score.
 
+If another tab restores a workspace backup, choose a frame again before using **Start from preview**. Score clears the old preview and closes the start dialog.
+
 The numbers and card motion are authored illustrations. They describe the sequence you saved. For comparison, the [queue binding](#bind-a-sprite-to-a-model-value) below updates from values produced by a simulation. [Animate a sprite in Studio](/help/presentations/#animate-a-sprite-in-studio)
 
 ## Change state on click

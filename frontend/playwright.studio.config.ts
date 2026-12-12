@@ -90,6 +90,8 @@ const compiledAlphaCases = new RegExp(
     'discards an Explain draft and removal confirmation after restoring the same project',
     'clears Explore proposals and control edits when restoring the same project',
     'discards queued Explore Play when another tab restores the same project',
+    'discards the Score preview and its open start confirmation after a workspace restore',
+    'discards a Score preview start awaiting its Worker after a workspace restore',
     'requires a new sprite removal confirmation after restoring the same project',
     'closes an unsaved Cast script when the workspace restores the same project UUID',
     'discards an unsaved span script when the workspace restores the same project',

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { withStudioProject } from '../../src/studio/authoring';
 import {
   getStudioProject,
@@ -8,7 +9,14 @@ import {
 } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioScorePosition } from '../../src/studio/score-runtime';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 import {
   approveScriptedStageSource,
   openScriptedStage,
@@ -182,6 +190,140 @@ async function previewReplacementFixture() {
   };
 }
 
+async function openPreviewRecovery(page: Page) {
+  const { fixture, previewScene, scenarioName, physicsScenario, hold, targetCue } =
+    await previewReplacementFixture();
+  const projectName = fixture.graph.diagram.name;
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'recover-score-preview.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(projectName);
+  const original = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const score = scoreControls(page);
+  const dialog = page.getByRole('dialog', { name: startTitle, exact: true });
+  await previewScore(score, targetCue.frame, previewScene.name, true);
+  await title.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working score preview');
+  await name.press('Enter');
+  await expect(title).toHaveText('Working score preview');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(
+    score.getByText(`Previewing ${previewScene.name}, frame ${targetCue.frame}`, { exact: true }),
+  ).toBeVisible();
+  await action(score, startTitle).press('Enter');
+  await dialog.getByRole('combobox', { name: 'Model scenario', exact: true }).selectOption({
+    label: scenarioName,
+  });
+  await dialog.getByRole('combobox', { name: 'Physics scenario', exact: true }).selectOption({
+    label: physicsScenario.name,
+  });
+  const start = action(dialog, 'Start new run');
+  return {
+    score,
+    dialog,
+    start,
+    position: { sceneId: previewScene.id, frame: targetCue.frame },
+    async restore() {
+      const sibling = await page.context().newPage();
+      try {
+        await sibling.goto(page.url());
+        await unlockStudioWorkspace(sibling, password);
+        await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+        await expect(title).toHaveText(projectName);
+      } finally {
+        await sibling.close();
+      }
+    },
+    async verifyRestoredStart() {
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+      await expect(dialog).toBeHidden();
+      await expect(action(score, startTitle)).toHaveCount(0);
+      await expect(score.getByLabel('Preview frame', { exact: true })).toHaveValue('0');
+      await expect(page.getByRole('region', { name: 'Score editing', exact: true })).toBeFocused();
+      const restored = await exportStudio(page);
+      expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+      expect(authored(restored)).toEqual(authored(original));
+      expect(restored.graph.simulation).toEqual(original.graph.simulation);
+
+      await previewScore(score, hold.frame, 'Original scene', true);
+      await action(score, startTitle).press('Enter');
+      await expect(
+        dialog.getByRole('combobox', { name: 'Model scenario', exact: true }),
+      ).toHaveValue('');
+      await expect(
+        dialog.getByRole('combobox', { name: 'Physics scenario', exact: true }),
+      ).toHaveValue('');
+      await start.press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(score.getByText('Waiting for original-hold', { exact: true })).toBeVisible();
+      await expect(score.getByText(`Live frame ${hold.frame}`, { exact: true })).toBeVisible();
+    },
+  };
+}
+
+test('discards the Score preview and its open start confirmation after a workspace restore', async ({
+  page,
+}) => {
+  const recovery = await openPreviewRecovery(page);
+  await recovery.restore();
+  // A stale confirmation could previously start the restored project at the old selected frame.
+  if (await recovery.start.isVisible()) await recovery.start.press('Enter');
+  await recovery.verifyRestoredStart();
+});
+
+test('discards a Score preview start awaiting its Worker after a workspace restore', async ({
+  page,
+}) => {
+  const recovery = await openPreviewRecovery(page);
+  const gate = await page.evaluateHandle(({ sceneId, frame }) => {
+    const NativeWorker = window.Worker;
+    let candidate: { worker: Worker; event: MessageEvent; terminated: boolean } | undefined;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (event: MessageEvent<StudioWorkerUpdate>) => {
+          const update = event.data;
+          if (
+            !candidate &&
+            update.kind === 'studio-state' &&
+            update.state.tick === 0 &&
+            !update.state.score.started &&
+            update.state.score.position.sceneId === sceneId &&
+            update.state.score.position.frame === frame
+          ) {
+            event.stopImmediatePropagation();
+            candidate = { worker: this, event, terminated: false };
+          }
+        });
+      }
+      terminate() {
+        if (candidate?.worker === this) candidate.terminated = true;
+        super.terminate();
+      }
+    };
+    return {
+      held: () => !!candidate,
+      terminated: () => candidate?.terminated === true,
+      release: () => {
+        candidate?.worker.onmessage?.call(candidate.worker, candidate.event);
+      },
+    };
+  }, recovery.position);
+  await recovery.start.press('Enter');
+  await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
+  await expect(action(recovery.dialog, 'Preparing run…')).toBeDisabled();
+  await recovery.restore();
+  await expect.poll(() => gate.evaluate((probe) => probe.terminated())).toBe(true);
+  await gate.evaluate((probe) => probe.release());
+  await recovery.verifyRestoredStart();
+});
+
 test('cancels a paused preview, replaces it with chosen model and physics scenarios, and resets there', async ({
   page,
 }) => {
@@ -254,15 +396,14 @@ test('cancels a paused preview, replaces it with chosen model and physics scenar
   await action(scorePanel, 'Save scene').click();
   await settings.click();
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
-  await previewScore(score, target.frame, updatedName, true);
+  await expect(editingScene.getByRole('option', { name: updatedName, exact: true })).toHaveCount(1);
+  await previewScore(score, target.frame, previewScene.name, true);
   await action(score, startTitle).click();
-  await chooseScenarios();
-  await action(dialog, 'Start new run').click();
-  await expect(dialog.getByRole('alert')).toContainText(
-    'The saved Studio or Stage content changed.',
+  await expect(dialog).toBeHidden();
+  await expect(score.getByRole('alert')).toHaveText(
+    'The saved Studio or Stage content changed. Stop the captured run and preview the saved frame again.',
   );
   expect(await read()).toEqual(oldPreview);
-  await action(dialog, 'Cancel').click();
   await action(score, 'Return to live Score').click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await editingScene.selectOption('');
