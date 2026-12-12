@@ -330,6 +330,14 @@ Genererat OpenAPI matchade filen i repot. Player-runtimens filer var byte-identi
 
 Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. Proven verifierade redigering med tangentbord och touch, återställning från krypterad backup, väntsignaler och att en pausad körning behåller sina fångade markörer. REST och MCP provades över TLS. Player-granskningen visade paketets sparade markörer och cues. Typkontrollen, samtliga 5 731 frontendtester, Go-sviten och byggkontrollerna passerade. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Player-granskning](../frontend/tests/studio-e2e/player-preview.spec.ts)
 
+Revision `3c341481bfb0f3aab808b23018c3b28f504ebcb1` publicerar nyckelbildsändringar till Score, Stage och Inspector efter den krypterade skrivningen. Ett skrivavbrott bevarade bildruta, position och easing i Score-dialogen. Kvotfel behöll den valda nyckeln i Inspector och den inspelade positionen från Stage. Försök igen sparade samma flytt på tidslinjen eller rörelsebanan i ett Undo-steg. Ett gammalt dialogutkast kunde inte skriva över en nyare nyckelbild från en annan flik. Diamanten med plus och krysset har verktygstips och kan aktiveras med tangentbordet. Sexton källprov passerade i Chromium. [Keyframe-prov](../frontend/tests/studio-e2e/keyframe-authoring.spec.ts) · [Rörelsebanor i Linear](https://linear.app/caripson/issue/CAR-413/stage-visa-och-redigera-en-sprites-rorelsebana)
+
+Genererat OpenAPI matchade filen i repot. Player-runtimens filer var byte-identiska med `8d8bb1b4`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. [Återställningsprov](acceptance/studio-release-rollback.md)
+
+Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. Proven verifierade nya försök efter avbrott och lagringskvot, konflikt mellan flikar, fokus på en flyttad nyckel, pausad Score, krypterad återställning och samma val för nyckelbildsanimering i REST- och MCP-export över TLS. Typkontrollen, Go-sviten och byggkontrollerna passerade. [Exportprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Score- och Inspector-prov](../frontend/tests/studio-e2e/keyframes.spec.ts)
+
+Den breda frontendsviten gav 5 729 godkända prov. Hemsidans Hugo-byggen nådde tidsgränsen för den gemensamma förberedelsen. Båda hemsideproven passerade vid separat körning med projektets Hugo-version tillsammans med de 46 publiceringsproven. [Hemsidans prov](../frontend/tests/homepage-infrastructure.test.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
