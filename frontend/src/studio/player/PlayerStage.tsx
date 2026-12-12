@@ -411,7 +411,9 @@ export function PlayerCharts({
           <div>
             <dt>Queue length</dt>
             <dd>
-              <output aria-label="Queue length">{state.model.metrics.queue.current}</output>
+              <output aria-label="Queue length" aria-live="off">
+                {state.model.metrics.queue.current}
+              </output>
             </dd>
           </div>
           <div>

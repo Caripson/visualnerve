@@ -409,6 +409,7 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
             await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
           ).toBe(true);
           await expect(status).toHaveText('Ready');
+          await expect(player.getByRole('status', { name: 'Score status' })).toBeEmpty();
           await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
           expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 
@@ -424,7 +425,9 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
           await page.keyboard.press('Enter');
           await expect(status).toHaveText('Playing');
           await expect(stage.getByText('Rush', { exact: true })).toBeVisible();
-          await expect(charts.getByLabel('Queue length', { exact: true })).toHaveText(/^[1-9]\d*$/);
+          const queueLength = charts.getByLabel('Queue length', { exact: true });
+          await expect(queueLength).toHaveText(/^[1-9]\d*$/);
+          await expect(queueLength).toHaveAttribute('aria-live', 'off');
           await page.keyboard.press(tab);
           await expect(pause).toBeFocused();
           await expect(pause).toHaveCSS('outline-style', 'solid');
@@ -781,7 +784,9 @@ test('reads published Chart connections and live Work values as text on a narrow
     await expectNoAccessibilityViolations(page);
 
     await playerButton(player, 'Play').press('Enter');
-    await expect(charts.getByLabel('Queue length', { exact: true })).toHaveText(/^[1-9]\d*$/);
+    const queueLength = charts.getByLabel('Queue length', { exact: true });
+    await expect(queueLength).toHaveText(/^[1-9]\d*$/);
+    await expect(queueLength).toHaveAttribute('aria-live', 'off');
     await player.getByRole('checkbox', { name: 'Delivery route', exact: true }).press('Space');
     await expect(route).toContainText('Closed');
     await playerButton(player, 'Pause').press('Enter');
@@ -801,6 +806,111 @@ test('reads published Chart connections and live Work values as text on a narrow
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('announces Score waits and continuation without moving focus in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const primary = 'ready for the next part';
+  const alternate = 'manual  continuation';
+  const finish = 'operator-confirmation-after-validation-and-review-of-the-final-scene';
+  const wait = (frame: number, signal: string) => ({
+    id: crypto.randomUUID(),
+    sceneId: fixture.sceneId,
+    frame,
+    action: { kind: 'wait' as const, signal },
+  });
+  project.cues = [wait(0, primary), wait(0, alternate), wait(0, alternate), wait(90, finish)];
+  const definition = {
+    ...fixture.definition,
+    source: `on spriteActivated\n  signal score "${alternate}"\nend`,
+  };
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [fixture.sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'score-waits.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const score = player.getByRole('status', { name: 'Score status', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const play = playerButton(player, 'Play');
+    const activate = playerButton(player, `Activate ${actor}`);
+    await expect(status).toHaveText('Ready');
+    await expect(score).toBeEmpty();
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+    await playerButton(sources, `Allow ${definition.name}`).press('Enter');
+
+    await play.press('Enter');
+    await expect(score).toHaveText(`Score waiting · ${primary} or ${alternate}`);
+    expect(await score.locator('code').allTextContents()).toEqual([primary, alternate]);
+    await expect(score).toHaveAttribute('aria-atomic', 'true');
+    await expect(play).toBeFocused();
+    await expectNoAccessibilityViolations(page);
+    const changes = await score.evaluateHandle((target) => {
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((batch) => changes.push(...batch));
+      observer.observe(target, { childList: true, subtree: true, characterData: true });
+      return () => changes.length;
+    });
+    const before = await clock.textContent();
+    await expect(clock).not.toHaveText(before!);
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    expect(await changes.evaluate((count) => count())).toBe(0);
+
+    await activate.press('Enter');
+    await expect(score).toHaveText('Score advancing');
+    await expect(activate).toBeFocused();
+    await expect(score).toHaveText(`Score waiting · ${finish}`);
+    await expect(player.getByText('Live frame 90', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      360,
+    );
+    const pause = playerButton(player, 'Pause');
+    await pause.press('Enter');
+    await expect(status).toHaveText('Paused');
+    await expect(score).toHaveText(`Score waiting · ${finish}`);
+    await expect(pause).toBeFocused();
+    await playerButton(player, 'Verify replay').press('Enter');
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expect(score).toHaveText(`Score waiting · ${finish}`);
+    const reset = playerButton(player, 'Reset');
+    await reset.press('Enter');
+    await expect(status).toHaveText('Ready');
+    await expect(score).toBeEmpty();
+    await expect(reset).toBeFocused();
     await expectOfflineAudience(page, requests);
   } finally {
     await viewer.close();

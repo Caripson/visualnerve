@@ -154,6 +154,19 @@
   font-weight: 650;
 }
 
+.standalone-player-score-status {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.standalone-player-score-status:empty {
+  position: absolute;
+}
+
+.standalone-player-score-status code {
+  white-space: pre-wrap;
+}
+
 .standalone-player-source,
 .standalone-explain-step,
 .standalone-player-pane,

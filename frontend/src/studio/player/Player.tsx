@@ -147,6 +147,10 @@ function PlayerSession({
   }, [canPlayFree, presentation, trustNeeded]);
 
   const live = state.live;
+  const score = live?.score;
+  const waitSignals = [...new Set(score?.waits.map(({ signal }) => signal))];
+  const scoreAdvancing =
+    live?.status === 'running' && score?.started && score.nextBoundaryTick !== undefined;
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
   const replaying = !!state.replaying;
@@ -611,11 +615,28 @@ function PlayerSession({
         )}
         {scene && <span aria-label="Live scene">{scene.name}</span>}
         {position && <span>Live frame {position.frame}</span>}
-        {live?.score.held ? (
-          <span>Score held</span>
-        ) : (
-          !!live?.score.waits.length && <span>Score waiting</span>
-        )}
+        <span
+          className="standalone-player-score-status"
+          role="status"
+          aria-label="Score status"
+          aria-atomic="true"
+        >
+          {score?.held && <span>Score held</span>}
+          {score?.held && waitSignals.length > 0 && ' · '}
+          {waitSignals.length > 0 ? (
+            <>
+              <span>Score waiting</span> ·{' '}
+              {waitSignals.map((signal, index) => (
+                <span key={signal}>
+                  {index > 0 && (index === waitSignals.length - 1 ? ' or ' : ', ')}
+                  <code>{signal}</code>
+                </span>
+              ))}
+            </>
+          ) : (
+            !score?.held && scoreAdvancing && 'Score advancing'
+          )}
+        </span>
         {state.lastReplay && (
           <span role="status">
             Replay verified at {(state.lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s

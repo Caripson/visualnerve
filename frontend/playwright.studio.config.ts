@@ -232,6 +232,8 @@ const compiledAlphaCases = new RegExp(
     'activates a tiny overlapped Chart node from the text view in the reviewed offline ZIP',
     'keeps focus while changing route and numeric Explore controls in a reviewed Player',
     'keeps transport focus through playback, reset and completion in a reviewed offline Player',
+    'announces Score waits and continuation without moving focus in an offline Player ZIP',
+    'reads published Chart connections and live Work values as text on a narrow offline Player',
     'keeps keyboard focus after enabling audio in a reviewed offline Player',
     'pauses and resets offline Player without waiting for an old Stage acknowledgement',
     'plays a completed Explain run again from its captured opening in offline Player',
