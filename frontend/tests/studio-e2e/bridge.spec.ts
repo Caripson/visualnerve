@@ -4629,6 +4629,7 @@ test('Cast upserts can exchange originals and release the last reference in encr
   const password = await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -4717,6 +4718,152 @@ test('Cast upserts can exchange originals and release the last reference in encr
     await page.getByLabel('Workspace password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
     await expect(heading).toBeVisible();
+    expect(authored(await exportStudio(page))).toEqual(after);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('reuses saved Cast originals after replacements and removals in the same batch', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const password = await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const [image, newImage] = await Promise.all([
+      whiteboard(page, 'First sketch.png', '#385a78'),
+      whiteboard(page, 'Second sketch.png', '#a04d67'),
+    ]);
+    const firstAudio = toneWav();
+    const secondAudio = toneWav(220);
+    const title = 'Transfer existing Cast originals';
+    const graph = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const [imageCast, otherImage, audioCast, otherAudio] = Array.from({ length: 4 }, () =>
+      randomUUID(),
+    );
+    const spriteId = randomUUID();
+    const saved = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: graph.diagram.version,
+      actions: [
+        {
+          type: 'cast.image.import',
+          castId: imageCast,
+          name: image.name,
+          data: image.buffer.toString('base64'),
+        },
+        {
+          type: 'cast.image.import',
+          castId: otherImage,
+          name: newImage.name,
+          data: newImage.buffer.toString('base64'),
+        },
+        {
+          type: 'cast.media.import',
+          castId: audioCast,
+          name: firstAudio.name,
+          mime: 'audio/wav',
+          data: firstAudio.buffer.toString('base64'),
+        },
+        {
+          type: 'cast.media.import',
+          castId: otherAudio,
+          name: 'Alternate tone',
+          mime: 'audio/wav',
+          data: secondAudio.buffer.toString('base64'),
+        },
+        { type: 'sprite.place', spriteId, castId: imageCast, position: { xPx: 20, yPx: 20 } },
+      ],
+    });
+    const [imageId, secondImageId, audioId, secondAudioId] = saved.results.map(
+      ({ assetId }) => assetId!,
+    );
+    await page.getByRole('button', { name: title, exact: true }).click();
+    const before = authored(await exportStudio(page));
+    const archiveImage = {
+      id: randomUUID(),
+      name: 'Archived sketch',
+      content: { kind: 'asset', assetId: imageId },
+    };
+    const archiveAudio = {
+      id: randomUUID(),
+      name: 'Archived tone',
+      content: { kind: 'media', assetId: audioId },
+    };
+    const batch = {
+      baseVersion: saved.baseVersion,
+      actions: [
+        { type: 'cast.image.replace', castId: imageCast, data: newImage.buffer.toString('base64') },
+        { type: 'cast.upsert', member: { ...archiveImage, id: otherImage } },
+        {
+          type: 'cast.media.replace',
+          castId: audioCast,
+          mime: 'audio/wav',
+          data: secondAudio.buffer.toString('base64'),
+        },
+        { type: 'cast.upsert', member: { ...archiveAudio, id: otherAudio } },
+        { type: 'cast.remove', castId: otherImage },
+        { type: 'cast.remove', castId: otherAudio },
+        { type: 'cast.upsert', member: archiveImage },
+        { type: 'cast.upsert', member: archiveAudio },
+      ],
+    };
+    const validation = {
+      diagramId: graph.diagram.id,
+      baseVersion: saved.baseVersion,
+      actionCount: batch.actions.length,
+    };
+    expect(await mcp(`${edits}/validate`, 'POST', batch)).toEqual(validation);
+    expect(await rest(`${edits}/validate`, 'POST', batch)).toEqual(validation);
+    const unknownOriginal = {
+      ...archiveImage,
+      content: { ...archiveImage.content, assetId: randomUUID() },
+    };
+    const invalid = {
+      ...batch,
+      actions: [...batch.actions, { type: 'cast.upsert', member: unknownOriginal }],
+    };
+    const rejected = await rest(`${edits}/validate`, 'POST', invalid, 422);
+    expect(await mcp(edits, 'POST', invalid, 422)).toEqual(rejected);
+    expect(authored(await exportStudio(page))).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const committed = await mcp<AuthoringResult>(edits, 'POST', batch, 200, operationId);
+    expect(committed.baseVersion).toBe(saved.baseVersion + 1);
+    expect(await rest(edits, 'POST', batch, 200, operationId)).toEqual(committed);
+
+    const after = {
+      ...before,
+      cast: [
+        { ...before.cast[0], content: { kind: 'asset', assetId: secondImageId } },
+        { ...before.cast[2], content: { kind: 'media', assetId: secondAudioId } },
+        archiveImage,
+        archiveAudio,
+      ],
+    };
+    expect(authored(await exportStudio(page))).toEqual(after);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(before);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(after);
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
     expect(authored(await exportStudio(page))).toEqual(after);
   } finally {
     await request.dispose();

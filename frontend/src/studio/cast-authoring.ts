@@ -13,7 +13,12 @@ import {
 import { removeUnusedStudioAsset } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
 
-export type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
+type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
+
+export interface StudioCastOriginalBatch {
+  source: () => StudioProjectV1 | undefined;
+  releasedOriginals: StudioCastOriginalReference[];
+}
 
 function releaseStudioCastOriginals(
   project: StudioProjectV1,
@@ -84,11 +89,52 @@ function saveCastMember(
 export function upsertStudioCastMember(
   graph: Graph,
   member: CastMember,
-  deferredReleases?: StudioCastOriginalReference[],
+  batch?: StudioCastOriginalBatch,
 ): Graph {
-  const project = getStudioProject(graph);
+  let project = getStudioProject(graph);
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
-  return saveCastMember(graph, project, member, deferredReleases);
+  const { content } = member;
+  // Replacement and removal can release an original before a later action reuses it.
+  if (batch && content.kind === 'asset') {
+    const assets = reuseBatchOriginal(
+      project.assets,
+      content.assetId,
+      () => batch.source()?.assets,
+    );
+    if (assets !== project.assets) project = { ...project, assets };
+  } else if (batch && content.kind === 'media') {
+    const current = project.mediaAssets ?? [];
+    const mediaAssets = reuseBatchOriginal(
+      current,
+      content.assetId,
+      () => batch.source()?.mediaAssets,
+    );
+    if (mediaAssets !== current) project = { ...project, mediaAssets };
+  }
+  return saveCastMember(graph, project, member, batch?.releasedOriginals);
+}
+
+function reuseBatchOriginal<T extends { id: string }>(
+  current: T[],
+  assetId: string,
+  readSaved: () => T[] | undefined,
+): T[] {
+  if (current.some(({ id }) => id === assetId)) return current;
+  const saved = readSaved();
+  const original = saved?.find(({ id }) => id === assetId);
+  if (!saved || !original) return current;
+
+  const byId = new Map(current.map((asset) => [asset.id, asset]));
+  byId.set(assetId, original);
+  const next: T[] = [];
+  for (const { id } of saved) {
+    const retained = byId.get(id);
+    if (retained) {
+      next.push(retained);
+      byId.delete(id);
+    }
+  }
+  return [...next, ...byId.values()];
 }
 
 export function updateStudioCastContent(graph: Graph, id: string, content: CastContent): Graph {

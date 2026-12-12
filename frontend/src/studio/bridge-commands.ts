@@ -37,7 +37,7 @@ import {
   deleteStudioCastMember,
   pruneReleasedStudioCastOriginals,
   upsertStudioCastMember,
-  type StudioCastOriginalReference,
+  type StudioCastOriginalBatch,
 } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import {
@@ -427,7 +427,7 @@ function applyAction(
   graph: Graph,
   value: unknown,
   path: string,
-  releasedCastOriginals: StudioCastOriginalReference[],
+  castOriginals: StudioCastOriginalBatch,
   original?: PreparedStudioOriginal,
 ) {
   const raw = object(value, path);
@@ -474,7 +474,7 @@ function applyAction(
         !project.markers?.some(({ id }) => id === content.action?.markerId)
       )
         invalid(`${contentPath}.action.markerId`, 'Choose a saved Score marker in this project.');
-      return done(upsertStudioCastMember(graph, member, releasedCastOriginals), member.id);
+      return done(upsertStudioCastMember(graph, member, castOriginals), member.id);
     }
     case 'cast.remove': {
       const id = stableId(input.castId, `${path}.castId`);
@@ -1350,18 +1350,15 @@ export function applyStudioBridgeCommands(
 
   let next = graph;
   const results: StudioBridgeActionResult[] = [];
-  // Later Cast edits in the batch can still reference originals released by an upsert.
-  const releasedCastOriginals: StudioCastOriginalReference[] = [];
+  let sourceProject: StudioProjectV1 | undefined;
+  const castOriginals: StudioCastOriginalBatch = {
+    source: () => (sourceProject ??= getStudioProject(graph)),
+    releasedOriginals: [],
+  };
   for (const [index, raw] of actions.entries()) {
     const path = `actions.${index}`;
     try {
-      const applied = applyAction(
-        next,
-        raw,
-        path,
-        releasedCastOriginals,
-        preparedOriginals?.get(index),
-      );
+      const applied = applyAction(next, raw, path, castOriginals, preparedOriginals?.get(index));
       next = applied.graph;
       results.push(applied.result);
     } catch (error) {
@@ -1375,5 +1372,8 @@ export function applyStudioBridgeCommands(
       throw error;
     }
   }
-  return { graph: pruneReleasedStudioCastOriginals(next, releasedCastOriginals), results };
+  return {
+    graph: pruneReleasedStudioCastOriginals(next, castOriginals.releasedOriginals),
+    results,
+  };
 }

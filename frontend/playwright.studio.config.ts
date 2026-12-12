@@ -78,6 +78,8 @@ const compiledAlphaCases = new RegExp(
     'preserves intrinsic Cast text and button dimensions through REST and MCP placements',
     'saves per-sprite fill and tint through REST and MCP without changing shared Cast',
     'changes one sprite’s Cast source atomically through REST and MCP',
+    'Cast upserts can exchange originals and release the last reference in encrypted storage',
+    'reuses saved Cast originals after replacements and removals in the same batch',
     'changes one animated sprite’s Cast member and preserves its authored placements',
     'places a Chart Cast member after its last sprite was removed',
     'pauses Cast audio when compact Score opens and resumes only on request',
