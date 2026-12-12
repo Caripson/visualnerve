@@ -234,6 +234,12 @@ Revision `c57fbcdbfda037e9cdf2d947e8de7eebf7af2b02` visar modellens vägval i **
 
 Sex prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även scenariourval genom REST och MCP samt publicering, ersättning och borttagning på den separata lokala HTTPS-testvärden. Hela sviten med 18 Player-granskningar passerade i Chromium. Samtliga 5 729 frontendtester, typkontrollen och byggkontrollerna passerade. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+Revision `db7b0c9de5c0d20ea1800e90a30ad7d2aef64fd4` öppnar en redigeringsdialog när en bildruta väljs på **Markers** eller **Cues**. Revision `9eb93c2` återställer tryck på sparade punkter i WebKit. Vid 390 × 844 skapade provet en markör på bildruta 9 med touch och en cue nära scenens slut med tangentbord. Escape återgav fokus, svep rullade tidslinjen och en referensspärr visades i dialogen för markören. Ett utkast i dialogen försvann när en annan flik återställde det krypterade projektet. Redigeringarna bevarade en redan pausad körnings bildruta, simuleringstid och kövärde. [Score-prov](../frontend/tests/studio-e2e/score-timeline.spec.ts)
+
+Revision `1b5e0467e6d80f9198d85227a562f3ee30a320c1` använder SVG-pilar och papperskorg i **Scene settings** samt penna och papperskorg för sparade egenskapskopplingar. Ikonerna har verktygstips och tillgängliga namn. Provet markerade en scen, flyttade den med Enter och öppnade borttagningsbekräftelsen. Provet för egenskapskopplingar öppnade en sparad koppling och kontrollerade att Cancel återförde fokus till pennan. [Scenprov](../frontend/tests/studio-e2e/score-scenes.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Tolv prov vardera passerade mot samma kompilerade webbbygge i Chromium, Firefox och WebKit. De tre proven för egenskapskopplingar kördes om sedan testet fick stöd för HTTPS mot den lokala Go-bryggan. Typkontroll och byggkontroller passerade och genererat OpenAPI matchade filen i repot. Frontendsvitens övriga prov passerade med Node 22. De två deploysviterna passerade vid omkörning med Bash 5.
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
