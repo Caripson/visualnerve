@@ -1832,7 +1832,7 @@ export function StudioDock({
   const panelStyle = (id: StudioPanelId): CSSProperties => {
     const panel = view[id];
     const slot = slotOf(id);
-    const folded = groupOf(id)?.folded;
+    const folded = isPanelFolded(id);
     if (overlay === id)
       return {
         position: 'absolute',

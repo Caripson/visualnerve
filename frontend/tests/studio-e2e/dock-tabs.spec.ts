@@ -440,6 +440,21 @@ test('maximizes folded panel content and restores the saved group and focus', as
   const fold = code.getByRole('button', { name: 'Fold tab group', exact: true });
   const unfold = code.getByRole('button', { name: 'Unfold tab group', exact: true });
   const window = windowButton(page);
+  const dock = page.locator('.studio-dock-body');
+  const fillsDock = async () => {
+    await expect
+      .poll(async () => {
+        const [bounds, workspace] = await Promise.all([code.boundingBox(), dock.boundingBox()]);
+        if (!bounds || !workspace) return Infinity;
+        return Math.max(
+          Math.abs(bounds.x - workspace.x),
+          Math.abs(bounds.y - workspace.y),
+          Math.abs(bounds.width - workspace.width),
+          Math.abs(bounds.height - workspace.height),
+        );
+      })
+      .toBeLessThan(2);
+  };
 
   await frame.fill('17');
   await fold.press('Enter');
@@ -450,8 +465,17 @@ test('maximizes folded panel content and restores the saved group and focus', as
   await expect(restore).toBeFocused();
   await expect(frame).toBeVisible();
   await expect(frame).toHaveValue('17');
+  await fillsDock();
   await window.press('Enter');
   await expect(page.getByRole('button', { name: 'Close Code', exact: true })).toBeVisible();
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fillsDock();
+  await expect(frame).toHaveValue('17');
+  await expect(window).toBeFocused();
+  await page.setViewportSize(desktop);
+  await expect(restore).toBeVisible();
+  await fillsDock();
   await window.press('Escape');
 
   await restore.press('Escape');
