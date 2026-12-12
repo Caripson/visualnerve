@@ -7,12 +7,14 @@ import {
   Flag,
   Focus,
   Gauge,
+  ListMinus,
   ListPlus,
   Pencil,
   Plus,
   SquareDashedMousePointer,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   useCallback,
@@ -103,6 +105,7 @@ interface StudioScoreProps {
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
+  scoreSequenceSaving?: boolean;
   onSelect: (spriteId: string, spanId: string) => void;
   onKeyframeSelectionChange?: (selection: StudioScoreKeyframeSelection | undefined) => void;
   onSpanSelectionChange?: (
@@ -112,7 +115,11 @@ interface StudioScoreProps {
   onSelectChannel?: (channelId?: string) => void;
   onOpenSpanScript?: (span: ScoreSpan) => void;
   onCopySprites?: (spanIds: readonly string[]) => boolean | void;
-  onPasteSprites?: (channelId: string, frame: number) => readonly string[] | undefined;
+  onPasteSprites?: (
+    channelId: string,
+    frame: number,
+    onCommitted: (spanIds: readonly string[]) => void,
+  ) => void;
   onReverseSequence?: (spanIds: readonly string[]) => void;
   onEditChannel?: (change: StudioScoreChannelChange) => Promise<void>;
   onEditSpans?: (change: StudioScoreSpanChange) => Promise<void>;
@@ -1170,8 +1177,15 @@ function ScoreGroupEditor({
     >
       <div className="studio-score-group-actions">
         <span role="status">{spans.length} spans selected</span>
-        <button type="button" disabled={disabled} onClick={onClear}>
-          Clear extra spans
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label="Clear extra spans"
+          title="Clear extra spans"
+          disabled={disabled}
+          onClick={onClear}
+        >
+          <ListMinus size={16} aria-hidden="true" />
         </button>
         {onRemovePrimary && (
           <button
@@ -1501,6 +1515,7 @@ export function StudioScore({
   hiddenChannelIds,
   soloChannelId,
   spriteClipboardAvailable,
+  scoreSequenceSaving = false,
   onSelect,
   onKeyframeSelectionChange,
   onSpanSelectionChange,
@@ -2028,7 +2043,12 @@ export function StudioScore({
 
   const clipboardEditable = !!(onCopySprites || onPasteSprites);
   const canEditSequence = !!onReverseSequence;
-  const pasteAvailable = !!(onPasteSprites && spriteClipboardAvailable && channels.length);
+  const pasteAvailable = !!(
+    onPasteSprites &&
+    spriteClipboardAvailable &&
+    channels.length &&
+    !scoreSequenceSaving
+  );
   const spanIdsForAction = (span?: ScoreSpan): string[] => {
     if (span && !selectedIds.has(span.id)) return [span.id];
     if (!span && selectedAudio) return [];
@@ -2043,13 +2063,16 @@ export function StudioScore({
   };
 
   const pasteSprites = (target: ScoreClipboardTarget) => {
-    const ids = onPasteSprites?.(target.channelId, target.frame);
-    const primaryId = ids?.[0];
-    if (!ids || !primaryId) return;
-    pendingPasteFocus.current = primaryId;
-    setSelectedAudioId(undefined);
-    selectChannel();
-    setSpanSelection(ids.length > 1 ? { sceneId, primaryId, ids: [...ids] } : undefined);
+    onPasteSprites?.(target.channelId, target.frame, (ids) => {
+      if (activeDocumentSession.current !== documentSession || activeSceneId.current !== sceneId)
+        return;
+      const primaryId = ids[0];
+      if (!primaryId) return;
+      pendingPasteFocus.current = primaryId;
+      setSelectedAudioId(undefined);
+      selectChannel();
+      setSpanSelection(ids.length > 1 ? { sceneId, primaryId, ids: [...ids] } : undefined);
+    });
   };
 
   const clipboardShortcut = (event: KeyboardEvent<HTMLElement>) => {
@@ -2971,7 +2994,7 @@ export function StudioScore({
   if (onReverseSequence && (activeMenu?.kind === 'edit' || menuSpan))
     menuItems.push({
       label: 'Reverse Sequence',
-      disabled: !actionSpanIds.length,
+      disabled: !actionSpanIds.length || scoreSequenceSaving,
       choose: () => onReverseSequence(actionSpanIds),
     });
   if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan)) {
@@ -3129,8 +3152,8 @@ export function StudioScore({
           </button>
         )}
         {hasTimeline && (
-          <label className="studio-score-zoom">
-            Zoom
+          <label className="studio-score-zoom" title="Score zoom">
+            <ZoomIn size={15} aria-hidden="true" />
             <select
               aria-label="Score zoom"
               value={zoom}
@@ -3272,12 +3295,15 @@ export function StudioScore({
           </button>
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label="Cancel move"
+            title="Cancel move"
             onClick={() => {
               activeEventMove.trigger.focus({ preventScroll: true });
               setEventMove(undefined);
             }}
           >
-            Cancel move
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
       )}

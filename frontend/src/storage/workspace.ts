@@ -72,6 +72,8 @@ import { studioDevEnabled } from '../studio/feature';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { StudioSavedObject } from '../studio/saved-removal';
+import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
+import type { StudioScoreSequenceReview } from '../studio/score-sequence';
 import type {
   StudioScoreChannelChange,
   StudioScoreEntryChange,
@@ -1465,6 +1467,50 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioSavedRemoval(graph, target, review), result: undefined }),
+    );
+  }
+  async pasteStudioScoreSprites(
+    destination: StudioEditDestination,
+    clipboard: StudioScoreClipboard,
+    target: StudioScorePasteReview,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { pasteStudioScoreSprites } = await import('../studio/score-clipboard');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Paste Score sprites',
+        recovery: 'Copy the Score spans again before pasting.',
+        action: 'pasting Score sprites',
+        conflict: 'The Score changed during paste. Review the saved spans before pasting again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const { graph: pasted, ...result } = pasteStudioScoreSprites(graph, clipboard, target);
+        return { graph: pasted, result };
+      },
+    );
+  }
+  async reverseStudioScoreSequence(
+    destination: StudioEditDestination,
+    review: StudioScoreSequenceReview,
+  ): Promise<boolean> {
+    const workspaceIdentity = this.incarnation;
+    const { reverseReviewedStudioSpanSequence } = await import('../studio/score-sequence');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Reverse Score sequence',
+        recovery: 'Review the Score sequence before reversing it again.',
+        action: 'reversing a Score sequence',
+        conflict:
+          'The Score changed during reversal. Review the saved spans before reversing again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const reversed = reverseReviewedStudioSpanSequence(graph, review);
+        return { graph: reversed, result: reversed !== graph };
+      },
     );
   }
   async editStudioScoreSpans(

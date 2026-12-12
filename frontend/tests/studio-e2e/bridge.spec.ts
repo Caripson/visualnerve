@@ -6069,6 +6069,7 @@ test('Score sprite copy uses one saved transaction and returns the same IDs on r
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
   });
   try {
     const rest = client(request, 'rest');

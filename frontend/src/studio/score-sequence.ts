@@ -1,12 +1,50 @@
+import { stableJson } from '../history/codec';
+import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { studioSpanRangeEditLimit, withStudioProject } from './authoring';
 import {
   getStudioProject,
   StudioDocumentError,
   type ScoreSpan,
+  type StudioProjectV1,
   type StudioTrack,
 } from './document';
 import { reverseStudioKeyframeEasing } from './keyframes';
+
+export type StudioScoreSequenceReview = {
+  sceneId: string;
+  spanIds: readonly string[];
+  content: string;
+};
+
+function sequenceReviewContent(project: StudioProjectV1, ids: readonly string[]): string {
+  const selected = new Set(ids);
+  return stableJson({
+    spans: project.spans.filter(({ id }) => selected.has(id)),
+    tracks: project.tracks?.filter(({ spanId }) => selected.has(spanId)) ?? [],
+  });
+}
+
+export function reviewStudioSpanSequence(
+  project: StudioProjectV1,
+  sceneId: string,
+  spanIds: readonly string[],
+): StudioScoreSequenceReview {
+  return { sceneId, spanIds: [...spanIds], content: sequenceReviewContent(project, spanIds) };
+}
+
+export function reverseReviewedStudioSpanSequence(
+  graph: Graph,
+  review: StudioScoreSequenceReview,
+): Graph {
+  const project = getStudioProject(graph);
+  if (!project || sequenceReviewContent(project, review.spanIds) !== review.content)
+    throw new StorageError(
+      409,
+      'The selected Score sequence changed. Review it before reversing again.',
+    );
+  return reverseStudioSpanSequence(graph, review.sceneId, review.spanIds);
+}
 
 function reverseStudioTrack(track: StudioTrack, lastFrame: number): StudioTrack {
   if (lastFrame === 0 || !track.keyframes.length) return track;

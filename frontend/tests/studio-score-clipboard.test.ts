@@ -4,7 +4,12 @@ import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/documen
 import { newNode } from '../src/model/types';
 import { getStudioProject, validateStudioGraph } from '../src/studio/document';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
-import { copyStudioScoreSprites, pasteStudioScoreSprites } from '../src/studio/score-clipboard';
+import { moveStudioChannel } from '../src/studio/score-authoring';
+import {
+  copyStudioScoreSprites,
+  pasteStudioScoreSprites,
+  reviewStudioScorePaste,
+} from '../src/studio/score-clipboard';
 
 const id = () => crypto.randomUUID();
 
@@ -140,6 +145,31 @@ end`,
     definition,
   };
 }
+
+it('rejects a paste when reordering would redirect its copied spans to different channels', () => {
+  const { graph, selection, target, channels } = fixture();
+  const clipboard = copyStudioScoreSprites(graph, selection);
+  const review = reviewStudioScorePaste(graph, clipboard, target);
+  const project = getStudioProject(graph)!;
+  const moved = moveStudioChannel(
+    graph,
+    channels[2].id,
+    project.channels.findIndex(({ id }) => id === channels[1].id),
+  );
+  const updatedReview = reviewStudioScorePaste(moved, clipboard, target);
+  const anchor = clipboard.spans.findIndex(({ channelOffset }) => channelOffset === 0);
+  expect(review.channelIds[anchor]).toBe(target.channelId);
+  expect(updatedReview.channelIds[anchor]).toBe(target.channelId);
+  expect(review.channelIds).not.toEqual(updatedReview.channelIds);
+  expect(() => pasteStudioScoreSprites(moved, clipboard, review)).toThrow(
+    'The destination Score channels changed',
+  );
+
+  const saved = getStudioProject(pasteStudioScoreSprites(moved, clipboard, updatedReview).graph)!;
+  expect(saved.spans.slice(project.spans.length).map(({ channelId }) => channelId)).toEqual(
+    updatedReview.channelIds,
+  );
+});
 
 it('pastes the full group at its destination and preserves shared links and independent copied state', () => {
   const data = fixture();

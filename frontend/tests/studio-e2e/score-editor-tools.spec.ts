@@ -425,6 +425,12 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
 
   const firstSpan = authored(envelope).spans[0];
   await score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button').press('Enter');
+  const zoom = score.getByRole('combobox', { name: 'Score zoom', exact: true });
+  const zoomLabel = zoom.locator('..');
+  await expect(zoomLabel).toHaveAttribute('title', 'Score zoom');
+  await expect(zoomLabel.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await zoom.selectOption('150');
+  await expect(zoom).toHaveValue('150');
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   await ruler.press('Home');
   const tempo = score.getByRole('button', { name: 'Add tempo point at playhead', exact: true });
@@ -485,6 +491,20 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   await expect(
     score.getByRole('button', { name: 'Select channel Channel 3', exact: true }),
   ).toBeVisible();
+
+  const secondSpan = project.spans[1];
+  const first = score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button');
+  const second = score.locator(`[data-span-id="${secondSpan.id}"]`).getByRole('button');
+  await first.press('Enter');
+  await score.getByRole('button', { name: 'Select multiple spans' }).press('Enter');
+  await second.press('Enter');
+  const clear = score.getByRole('button', { name: 'Clear extra spans', exact: true });
+  await expect(clear).toHaveAttribute('title', 'Clear extra spans');
+  await expect(clear).toHaveText('');
+  await expect(clear.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await clear.tap();
+  await expect(clear).toBeHidden();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('places an existing untimed Stage sprite at the playhead with Score closed', async ({
@@ -1626,10 +1646,19 @@ test('copies animated Score sprites as one undoable paste while retaining shared
   await ruler.press('Home');
   for (let frame = 0; frame < 30; frame += 10) await ruler.press('PageUp');
   await expect(ruler).toHaveAttribute('aria-valuenow', '30');
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
   await ruler.press(`${command}+v`);
+  await expectChannelWriteAborted(page);
+  const retryPaste = score.getByRole('button', { name: 'Retry sprite paste', exact: true });
+  await expect(retryPaste).toBeVisible({ timeout: 3500 });
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '40');
+  await retryPaste.press('Enter');
   await expect(
     score.getByRole('status').filter({ hasText: /^Pasted 2 sprite spans\.$/ }),
   ).toBeVisible();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '30');
   const focusedSpan = score.locator('[data-span-id] > button:focus');
   await expect(focusedSpan).toHaveAttribute('aria-pressed', 'true');
   const focusedId = await focusedSpan.evaluate(
@@ -1854,7 +1883,14 @@ test('reverses a pasted Score sequence and preserves the source and copied ident
   ).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(pastedButton).toBeFocused();
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
   await editAction('Reverse Sequence');
+  await expectChannelWriteAborted(page);
+  const retryReverse = score.getByRole('button', { name: 'Retry sequence reversal', exact: true });
+  await expect(retryReverse).toBeVisible({ timeout: 3500 });
+  expect(authored(await exportStudio(page))).toEqual(pasted);
+  await expect(pastedButton).toHaveAttribute('aria-pressed', 'true');
+  await retryReverse.press('Enter');
   await expect(
     score.getByRole('status').filter({ hasText: 'Reversed the Score sequence.' }),
   ).toBeVisible();

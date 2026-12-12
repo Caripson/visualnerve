@@ -78,7 +78,8 @@ button.studio-action-icon {
 }
 
 .studio-audio-placement-notice,
-.studio-keyframe-edit-notice {
+.studio-keyframe-edit-notice,
+.studio-score-sequence-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

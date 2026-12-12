@@ -4,7 +4,11 @@ import { withStudioProject } from '../src/studio/authoring';
 import { emptyStudioProject, getStudioProject, validateStudioGraph } from '../src/studio/document';
 import type { StudioKeyframe, StudioTrack } from '../src/studio/document';
 import { evaluateStudioTrack, projectStudioKeyframes } from '../src/studio/keyframes';
-import { reverseStudioSpanSequence } from '../src/studio/score-sequence';
+import {
+  reverseReviewedStudioSpanSequence,
+  reverseStudioSpanSequence,
+  reviewStudioSpanSequence,
+} from '../src/studio/score-sequence';
 import { projectStudioSpriteProperties } from '../src/studio/sprite-properties';
 
 const id = () => crypto.randomUUID();
@@ -97,6 +101,31 @@ function fixture() {
   });
   return { graph, scene, leading, trailing, sprite, otherSprite, cast, channels, tracks };
 }
+
+it('keeps newer saved keyframes when a reviewed reversal retries', () => {
+  const { graph, scene, leading } = fixture();
+  const project = getStudioProject(graph)!;
+  const review = reviewStudioSpanSequence(project, scene.id, [leading.id]);
+  const newer = withStudioProject(graph, {
+    ...project,
+    tracks: project.tracks!.map((track) =>
+      track.property === 'opacity'
+        ? { ...track, keyframes: [{ ...track.keyframes[0], value: 0.6 }] }
+        : track,
+    ),
+  });
+  expect(() => reverseReviewedStudioSpanSequence(newer, review)).toThrow(
+    'The selected Score sequence changed',
+  );
+
+  const unrelated = withStudioProject(graph, {
+    ...project,
+    markers: project.markers?.map((marker) => ({ ...marker, name: 'Renamed marker' })),
+  });
+  expect(getStudioProject(reverseReviewedStudioSpanSequence(unrelated, review))?.markers).toEqual(
+    getStudioProject(unrelated)?.markers,
+  );
+});
 
 it('mirrors selected Score spans and exactly replays their authored artwork in reverse', () => {
   const { graph, scene, leading, trailing, sprite, cast, tracks } = fixture();

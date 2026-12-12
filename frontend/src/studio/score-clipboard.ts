@@ -27,6 +27,7 @@ import {
 import {
   getStudioProject,
   StudioDocumentError,
+  type ScoreChannel,
   type ScoreSpan,
   type SpriteInstance,
   type StudioBehaviorInstance,
@@ -35,7 +36,8 @@ import {
 } from './document';
 import type { StudioPropertyBinding } from './property-binding-definition';
 
-type Placement = { sceneId: string; channelId: string; frame: number };
+export type StudioScorePasteTarget = { sceneId: string; channelId: string; frame: number };
+export type StudioScorePasteReview = StudioScorePasteTarget & { channelIds: readonly string[] };
 type ReferenceMaps = Parameters<typeof remapStudioBehaviorDefinitionReferences>[1];
 
 export interface StudioScoreClipboard {
@@ -327,14 +329,7 @@ function remapCopiedBehaviors(
   };
 }
 
-export function pasteStudioScoreSprites(
-  graph: Graph,
-  clipboard: StudioScoreClipboard,
-  target: Placement,
-) {
-  const studio = studioForClipboard(graph);
-  if (clipboard.diagramId !== graph.diagram.id)
-    throw new StorageError(422, 'Paste into the Studio project that supplied these sprites.');
+function readPasteTarget(studio: StudioProjectV1, target: StudioScorePasteTarget) {
   const scene = studio.scenes.find(({ id }) => id === target.sceneId);
   const channels = studio.channels.filter(({ sceneId }) => sceneId === scene?.id);
   const firstChannel = channels.findIndex(({ id }) => id === target.channelId);
@@ -342,6 +337,46 @@ export function pasteStudioScoreSprites(
     throw new StorageError(422, 'Choose a destination channel in this Score scene.');
   if (!Number.isSafeInteger(target.frame) || target.frame < 0 || target.frame >= scene.frameCount)
     throw new StorageError(422, 'Choose a destination frame within the Score scene.');
+  return { scene, channels, firstChannel };
+}
+
+function pasteChannels(
+  clipboard: StudioScoreClipboard,
+  channels: readonly ScoreChannel[],
+  firstChannel: number,
+) {
+  return clipboard.spans.map(({ channelOffset }) => {
+    const channel = channels[firstChannel + channelOffset];
+    if (!channel)
+      throw new StorageError(
+        422,
+        'There are too few destination Score channels for these sprites.',
+      );
+    return channel;
+  });
+}
+
+export function reviewStudioScorePaste(
+  graph: Graph,
+  clipboard: StudioScoreClipboard,
+  target: StudioScorePasteTarget,
+): StudioScorePasteReview {
+  const { channels, firstChannel } = readPasteTarget(studioForClipboard(graph), target);
+  return {
+    ...target,
+    channelIds: pasteChannels(clipboard, channels, firstChannel).map(({ id }) => id),
+  };
+}
+
+export function pasteStudioScoreSprites(
+  graph: Graph,
+  clipboard: StudioScoreClipboard,
+  target: StudioScorePasteTarget & { channelIds?: readonly string[] },
+) {
+  const studio = studioForClipboard(graph);
+  if (clipboard.diagramId !== graph.diagram.id)
+    throw new StorageError(422, 'Paste into the Studio project that supplied these sprites.');
+  const { scene, channels, firstChannel } = readPasteTarget(studio, target);
   const collections = dependencyCollections(graph, studio);
   for (const { kind, id, source } of clipboard.dependencies) {
     const retained =
@@ -357,17 +392,24 @@ export function pasteStudioScoreSprites(
       );
   }
 
+  const destinations = pasteChannels(clipboard, channels, firstChannel);
+  const { channelIds } = target;
+  if (
+    channelIds &&
+    (channelIds.length !== destinations.length ||
+      destinations.some(({ id }, index) => id !== channelIds[index]))
+  )
+    throw new StorageError(
+      409,
+      'The destination Score channels changed. Choose a new place to paste.',
+    );
+
   const source = structuredClone(clipboard);
   const spriteIds = allocateIds(source.sprites);
   const spanIds = allocateIds(source.spans.map(({ span }) => span));
   const offset = target.frame - source.firstFrame;
-  const spans = source.spans.map(({ span, channelOffset }) => {
-    const channel = channels[firstChannel + channelOffset];
-    if (!channel)
-      throw new StorageError(
-        422,
-        'There are too few destination Score channels for these sprites.',
-      );
+  const spans = source.spans.map(({ span }, index) => {
+    const channel = destinations[index];
     const firstFrame = span.firstFrame + offset;
     const endFrame = span.endFrame + offset;
     if (endFrame > scene.frameCount)
