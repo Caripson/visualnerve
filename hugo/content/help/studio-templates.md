@@ -44,6 +44,8 @@ Use the expand icon for **Workspace fullscreen** and the inward corners for **Ex
 
 With no active run, choose **Scene to edit** in Score to start at frame 0 of a different scene. Click an empty spot in a Score channel to choose the channel and first frame together, or move the playhead with the ruler. Draw a rectangle or circle on Stage to save a reusable Cast member, a sprite on Stage and a span in Score in one edit. Stage outlines the new sprite at the editing playhead. Adding text or a button and dragging an image file or a visual Cast member onto Stage also place a timed sprite. A free channel you select in Score gets the new sprite unless the channel is hidden. Otherwise Studio prefers a free solo channel and can use another visible channel or create one. A placement outside the solo channel ends solo so you can see the new sprite. Still artwork continues to the next span on that channel or the end of the scene. Video also ends when its clip ends.
 
+If the encrypted save fails after you drop an image file, choose **Retry Stage image import** to use the original drop position and Score frame. Use the **Cancel Stage image import** icon to discard the pending image.
+
 If saving a rectangle or circle fails, the outline stays on Stage. Use **Retry save** or **Enter** to save it at the original frame and size. If the selected channel has become occupied, Studio uses the usual placement rules to find a free one. Press **Escape** or choose **Cancel drawing** to discard the draft.
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.

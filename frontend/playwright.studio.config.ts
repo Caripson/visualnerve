@@ -181,6 +181,7 @@ const compiledAlphaCases = new RegExp(
     'preserves the saved project when a valid Studio file import aborts or runs out of storage',
     'keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage',
     'shows rejected image drops on compact Stage and recovers on the next import',
+    'discards a failed Stage image import after another tab restores the same project',
     'places a drawn circle at its original Cast size',
     'centers untimed Cast artwork on Stage without clipping its original',
     'reuses Stage-drawn text and button bounds on Stage and Score after reopening',

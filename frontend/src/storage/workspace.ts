@@ -69,7 +69,7 @@ import {
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
-import type { StudioImagePosition } from '../studio/images';
+import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { StudioSavedObject } from '../studio/saved-removal';
@@ -1432,6 +1432,39 @@ export class Workspace {
       },
     );
   }
+  async importStudioStageImage(
+    destination: StudioEditDestination & { workspaceIdentity: string | undefined },
+    image: PreparedStudioImage,
+    position: StudioImagePosition,
+    target: StudioStageScoreTarget,
+  ) {
+    const [{ importStudioImage }, { ensureStudioScene, placeStudioSpriteAtPlayhead }] =
+      await Promise.all([import('../studio/images'), import('../studio/authoring')]);
+    return this.commitStudioGraphEdit(
+      destination,
+      {
+        label: 'Import image to Stage',
+        recovery: 'Drop the image onto Stage again.',
+        action: 'importing a Stage image',
+        conflict: 'The project changed during image import. Review the saved Stage and Score.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const {
+          graph: prepared,
+          castId,
+          spriteId,
+        } = importStudioImage(ensureStudioScene(graph), image, { position });
+        if (!spriteId) throw new StorageError(422, 'The image could not be placed on Stage.');
+        const { graph: placed, ...placement } = placeStudioSpriteAtPlayhead(
+          prepared,
+          spriteId,
+          target,
+        );
+        return { graph: placed, result: { castId, spriteId, ...placement } };
+      },
+    );
+  }
   async editStudioScoreScene(
     destination: StudioEditDestination,
     change: StudioScoreSceneChange,
@@ -1960,7 +1993,7 @@ export class Workspace {
     try {
       if (replacement) await this.settled();
       await apply(() => {});
-      return { operation, apply };
+      return { operation, apply, workspaceIdentity: original };
     } catch (error) {
       operation.dispose();
       throw error;

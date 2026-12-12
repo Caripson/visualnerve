@@ -88,6 +88,7 @@ import {
   importStudioImage,
   prepareStudioImage,
   replaceStudioCastImage,
+  type PreparedStudioImage,
   type StudioImagePosition,
 } from './images';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
@@ -251,7 +252,6 @@ import {
   studioStillSpanDurationPreference,
 } from './placement-preferences';
 import {
-  placeStudioSpriteAtPlayhead,
   reorderStudioSprite,
   studioSpriteCastMemberChoices,
   updateStudioSpriteGroup,
@@ -321,6 +321,14 @@ type StudioSpriteScheduleDraft = {
   name: string;
   target: StudioStageScoreTarget;
   error?: { message: string; retryable: boolean };
+};
+type StudioStageImageDraft = {
+  documentSession: number;
+  workspaceIdentity: string | undefined;
+  image: PreparedStudioImage;
+  position: StagePosition;
+  target: StudioStageScoreTarget;
+  error?: string;
 };
 type StudioScoreSequenceDraft = { documentSession: number; error?: string } & (
   | {
@@ -719,6 +727,8 @@ function StudioWorkspaceView({
   const castPlacementWrite = useRef<StudioCastPlacementDraft>(undefined);
   const [spriteScheduleDraft, setSpriteScheduleDraft] = useState<StudioSpriteScheduleDraft>();
   const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
+  const [stageImageDraft, setStageImageDraft] = useState<StudioStageImageDraft>();
+  const stageImageWrite = useRef<StudioStageImageDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
   const scoreSceneId = useRef<string>(undefined);
   const stageMemberWrite = useRef<{ shape: boolean; leaveTool: boolean } | undefined>(undefined);
@@ -830,6 +840,7 @@ function StudioWorkspaceView({
   useLayoutEffect(() => {
     setCastPlacementDraft(undefined);
     setSpriteScheduleDraft(undefined);
+    setStageImageDraft(undefined);
     setScoreClipboard(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
@@ -852,7 +863,6 @@ function StudioWorkspaceView({
   const [assetSaveError, setAssetSaveError] = useState<{
     documentSession: number;
     diagramVersion: number;
-    stage: boolean;
     message: string;
   }>();
   const surface = useRef<HTMLDivElement>(null);
@@ -1082,6 +1092,8 @@ function StudioWorkspaceView({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const activeStageImage =
+    editable && stageImageDraft?.documentSession === documentSession ? stageImageDraft : undefined;
   const activeCastPlacement =
     editable && castPlacementDraft?.documentSession === documentSession
       ? castPlacementDraft
@@ -1154,12 +1166,9 @@ function StudioWorkspaceView({
     assetSaveError.diagramVersion === graph.diagram.version
       ? assetSaveError
       : undefined;
-  const castError =
-    error ||
-    (activeAssetSaveError && !activeAssetSaveError.stage ? activeAssetSaveError.message : '');
+  const castError = error || activeAssetSaveError?.message || '';
   const workspaceError =
     (stageDropError?.documentSession === documentSession && stageDropError.message) ||
-    (activeAssetSaveError?.stage && activeAssetSaveError.message) ||
     (!panelOpen ? castError : '');
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
@@ -1729,20 +1738,12 @@ function StudioWorkspaceView({
     setStageDropError(message ? { documentSession, message } : undefined);
   }
 
-  async function importAsset(
-    file: File,
-    action: {
-      stage?: { position: StagePosition; target: StudioStageScoreTarget };
-      replaceCastId?: string;
-      media?: boolean;
-    } = {},
-  ) {
+  async function importAsset(file: File, action: { replaceCastId?: string; media?: boolean } = {}) {
     if (pending.current) return;
     const cancel = new AbortController();
     pending.current = cancel;
     let operation: WorkspaceOperation | undefined;
     let waitingForSave = false;
-    const reportError = action.stage ? reportStageDropError : setError;
     setBusy(true);
     setError('');
     setStageDropError(undefined);
@@ -1775,21 +1776,13 @@ function StudioWorkspaceView({
         );
       } else {
         const image = await prepareStudioImage(file, signal);
-        await apply(() => {
-          if (replaceCastId)
-            edit('Replace Cast image', (current) =>
-              replaceStudioCastImage(current, replaceCastId, image),
-            );
-          else if (action.stage) {
-            const { position, target } = action.stage;
-            editAtStagePlayhead(
-              'Import image to Stage',
-              (current) => importStudioImage(current, image, { position }),
-              target,
-              reportError,
-            );
-          } else edit('Import image to Cast', (current) => importStudioImage(current, image));
-        });
+        await apply(() =>
+          edit(replaceCastId ? 'Replace Cast image' : 'Import image to Cast', (current) =>
+            replaceCastId
+              ? replaceStudioCastImage(current, replaceCastId, image)
+              : importStudioImage(current, image),
+          ),
+        );
       }
       waitingForSave = true;
       await workspace.settled();
@@ -1802,15 +1795,88 @@ function StudioWorkspaceView({
           setAssetSaveError({
             documentSession,
             diagramVersion: useEditor.getState().graph?.diagram.version ?? graph.diagram.version,
-            stage: !!action.stage,
             message,
           });
-        } else reportError(message);
+        } else setError(message);
       }
     } finally {
       operation?.dispose();
       if (pending.current === cancel) pending.current = undefined;
       if (!cancel.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function importStageImage(file: File, position: StagePosition) {
+    if (pending.current || activeStageImage) return;
+    const target = stageScoreTarget();
+    const visibility = stagePlacementVisibility(target.sceneId);
+    const cancel = new AbortController();
+    pending.current = cancel;
+    let operation: WorkspaceOperation | undefined;
+    setBusy(true);
+    reportStageDropError('');
+    try {
+      const capture = await workspace.captureStudioAssetAuthoringOperation(diagramId);
+      operation = capture.operation;
+      const signal = AbortSignal.any([operation.signal, cancel.signal]);
+      const image = await prepareStudioImage(file, signal);
+      await operation.check();
+      signal.throwIfAborted();
+      await saveStageImage({
+        documentSession,
+        workspaceIdentity: capture.workspaceIdentity,
+        image,
+        position,
+        target: { ...target, visibility },
+      });
+    } catch (issue) {
+      if (!cancel.signal.aborted && !operation?.signal.aborted)
+        reportStageDropError(
+          issue instanceof Error ? issue.message : 'The Stage image could not be read.',
+        );
+    } finally {
+      operation?.dispose();
+      if (pending.current === cancel) pending.current = undefined;
+      if (!cancel.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function saveStageImage(draft: StudioStageImageDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (!isCurrent() || stageImageWrite.current?.documentSession === draft.documentSession) return;
+    stageImageWrite.current = draft;
+    setStageImageDraft({ ...draft, error: undefined });
+    reportStageDropError('');
+    const { workspaceIdentity, target } = draft;
+    try {
+      const placed = await workspace.importStudioStageImage(
+        { diagramId, documentSession: draft.documentSession, workspaceIdentity },
+        draft.image,
+        draft.position,
+        target,
+      );
+      if (!isCurrent()) return;
+      setStageImageDraft(undefined);
+      if (target.sceneId && scoreSceneId.current !== target.sceneId) return;
+      applyStudioEditSelection({ ...placed, behaviorScope: 'sprite' });
+      revealStagePlacement(placed, target.sceneId, target.visibility?.soloChannelId);
+      if (!simulationService.studioView(diagramId))
+        changeEditorPreview({ sceneId: placed.sceneId, frame: target.frame });
+    } catch (issue) {
+      if (!isCurrent()) return;
+      const message =
+        issue instanceof Error ? issue.message : 'The Stage image could not be saved.';
+      if (issue instanceof StorageError && issue.status >= 400 && issue.status < 500) {
+        setStageImageDraft(undefined);
+        reportStageDropError(message);
+      } else setStageImageDraft({ ...draft, error: message });
+    } finally {
+      if (stageImageWrite.current === draft) stageImageWrite.current = undefined;
     }
   }
 
@@ -1931,41 +1997,6 @@ function StudioWorkspaceView({
       selectedSpriteChannelId: selection.spanId ? selectedSpan?.channelId : undefined,
       stillDurationFrames,
     };
-  }
-
-  function editAtStagePlayhead(
-    label: string,
-    placeSprite: (current: Graph) => StudioEdit,
-    target = stageScoreTarget(),
-    reportError: (message: string) => void = setError,
-  ) {
-    const visibility = stagePlacementVisibility(target.sceneId);
-    let placedChannelId: string | undefined;
-    let placedSpanId: string | undefined;
-    let placedCastId: string | undefined;
-    const saved = editAndReport(
-      label,
-      (current) => {
-        const placed = placeSprite(current);
-        if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
-        const placement = placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, {
-          ...target,
-          visibility,
-        });
-        placedChannelId = placement.channelId;
-        placedSpanId = placement.spanId;
-        placedCastId = placed.castId;
-        return { ...placed, ...placement, behaviorScope: 'sprite' };
-      },
-      reportError,
-    );
-    if (saved)
-      revealStagePlacement(
-        { castId: placedCastId, spanId: placedSpanId, channelId: placedChannelId },
-        target.sceneId,
-        visibility?.soloChannelId,
-      );
-    return saved;
   }
 
   function stagePlacementVisibility(sceneId?: string) {
@@ -3717,7 +3748,7 @@ function StudioWorkspaceView({
       const id = dataTransfer.getData(studioCastDragType);
       startCastPlacement(id, { kind: 'playhead', ...stageScoreTarget() }, 'stage', position);
     } else if (dataTransfer.files.length === 1)
-      void importAsset(dataTransfer.files[0], { stage: { position, target: stageScoreTarget() } });
+      void importStageImage(dataTransfer.files[0], position);
     else reportStageDropError('Drop one image at a time.');
   }
 
@@ -3799,8 +3830,8 @@ function StudioWorkspaceView({
         if (kind) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect =
-            canDropOnStage && (kind !== 'cast' || !activeCastPlacement) ? 'copy' : 'none';
+          const placementPending = kind === 'cast' ? activeCastPlacement : activeStageImage;
+          event.dataTransfer.dropEffect = canDropOnStage && !placementPending ? 'copy' : 'none';
         }
       }}
       onDrop={stageDrop}
@@ -5314,6 +5345,27 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {workspaceError}
         </p>
+      )}
+      {activeStageImage?.error && (
+        <div className="notice studio-placement-notice">
+          <span role="alert">
+            {activeStageImage.image.name} at frame {activeStageImage.target.frame}.{' '}
+            {activeStageImage.error}
+          </span>
+          <button type="button" onClick={() => void saveStageImage(activeStageImage)}>
+            <RotateCcw size={14} aria-hidden="true" />
+            Retry Stage image import
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Cancel Stage image import"
+            title="Cancel Stage image import"
+            onClick={() => setStageImageDraft(undefined)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
       )}
       {activeCastPlacement?.error && (
         <div className="notice studio-placement-notice">

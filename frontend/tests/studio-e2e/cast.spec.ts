@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import {
@@ -181,6 +181,44 @@ test('opens the exact timed, untimed and audio Cast uses from the compact worksp
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+async function dropStageImage(
+  stage: Locator,
+  { name, mimeType, buffer }: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const transfer = await stage.page().evaluateHandle(
+    ({ name, mimeType, bytes }) => {
+      const data = Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0));
+      const files = new DataTransfer();
+      files.items.add(new File([data], name, { type: mimeType }));
+      return files;
+    },
+    { name, mimeType, bytes: buffer.toString('base64') },
+  );
+  try {
+    const { clientX, clientY, position } = await stage.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const flow = element.querySelector('.studio-stage-viewport')!;
+      const origin = flow.getBoundingClientRect();
+      const viewport = flow.querySelector('.react-flow__viewport')!;
+      const camera = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
+      const clientX = Math.round(bounds.x + bounds.width / 2);
+      const clientY = Math.round(bounds.y + bounds.height / 2);
+      return {
+        clientX,
+        clientY,
+        position: {
+          xPx: Math.round((clientX - origin.x - camera.e) / camera.a),
+          yPx: Math.round((clientY - origin.y - camera.f) / camera.d),
+        },
+      };
+    });
+    await stage.dispatchEvent('drop', { dataTransfer: transfer, clientX, clientY });
+    return position;
+  } finally {
+    await transfer.dispose();
+  }
+}
+
 test('shows rejected image drops on compact Stage and recovers on the next import', async ({
   page,
 }) => {
@@ -218,27 +256,9 @@ test('shows rejected image drops on compact Stage and recovers on the next impor
     mimeType: 'image/png',
     buffer: Buffer.from(wideImage, 'base64'),
   };
-  const dropImage = async ({ name, mimeType, buffer }: typeof oversized) => {
-    const transfer = await page.evaluateHandle(
-      ({ name, mimeType, bytes }) => {
-        const data = Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0));
-        const files = new DataTransfer();
-        files.items.add(new File([data], name, { type: mimeType }));
-        return files;
-      },
-      { name, mimeType, bytes: buffer.toString('base64') },
-    );
-    const bounds = (await stage.boundingBox())!;
-    await stage.dispatchEvent('drop', {
-      dataTransfer: transfer,
-      clientX: bounds.x + bounds.width / 2,
-      clientY: bounds.y + bounds.height / 2,
-    });
-    await transfer.dispose();
-  };
   const diagnostic = 'Studio images support at most 4096 pixels per side and 16 million pixels.';
   const alert = page.getByRole('alert').filter({ hasText: diagnostic });
-  await dropImage(oversized);
+  await dropStageImage(stage, oversized);
   await expect(alert).toHaveCount(1);
   await expect(alert).toBeVisible();
   await expect(cast).toBeHidden();
@@ -250,12 +270,26 @@ test('shows rejected image drops on compact Stage and recovers on the next impor
   await page.setViewportSize({ width: 650, height: 850 });
   await stageTab.click();
   const valid = await whiteboard(page, 'Recovered Stage import.png', '#214c6d');
-  await dropImage(valid);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  const dropPosition = await dropStageImage(stage, valid);
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
   await expect(alert).toHaveCount(0);
-  await expect(
-    stage.getByRole('button', { name: 'Select sprite Recovered Stage import.png' }),
-  ).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry Stage image import', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  const artwork = stage.getByRole('button', { name: 'Select sprite Recovered Stage import.png' });
+  await expect(artwork).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
+  expect(authored(await exportStudio(page))).toEqual(before);
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('Home');
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+  await expect(artwork).toBeVisible();
   const saved = authored(await exportStudio(page));
   expect(saved.assets).toMatchObject([
     ...before.assets,
@@ -268,8 +302,18 @@ test('shows rejected image drops on compact Stage and recovers on the next impor
   const sprite = saved.sprites.find(({ name }) => name === valid.name);
   expect(saved.sprites).toHaveLength(before.sprites.length + 1);
   expect(sprite?.castId).toBe(saved.cast.at(-1)?.id);
+  expect(sprite?.transform).toMatchObject(dropPosition);
   expect(saved.spans).toHaveLength(before.spans.length + 1);
-  expect(saved.spans).toContainEqual(expect.objectContaining({ spriteId: sprite?.id }));
+  expect(saved.spans).toContainEqual(
+    expect.objectContaining({ spriteId: sprite?.id, firstFrame: 0 }),
+  );
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(artwork).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(artwork).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
 
   await expect(cast).toBeVisible();
   await expect(cast.getByRole('alert')).toHaveCount(0);
@@ -277,6 +321,63 @@ test('shows rejected image drops on compact Stage and recovers on the next impor
   await expect(cast.getByRole('alert')).toHaveText(diagnostic);
   await expect(alert).toHaveCount(1);
   expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('discards a failed Stage image import after another tab restores the same project', async ({
+  context,
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const workspaceUrl = page.url();
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+  const baseline = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const stage = page.getByRole('region', { name: 'Studio', exact: true }).locator('.studio-stage');
+  const stageArt = (name: string) =>
+    stage.getByRole('button', { name: `Select sprite ${name}`, exact: true });
+  const added = await whiteboard(page, 'Image added after backup.png', '#225577');
+  const failed = await whiteboard(page, 'Image awaiting a retry.png', '#562a81');
+  await dropStageImage(stage, added);
+  await expect(stageArt(added.name)).toBeVisible();
+  const before = authored(await exportStudio(page));
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await dropStageImage(stage, failed);
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  const retry = page.getByRole('button', { name: 'Retry Stage image import', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(stageArt(failed.name)).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(workspaceUrl);
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await page.bringToFront();
+    await expect(retry).toBeHidden();
+    await expect(stageArt(added.name)).toHaveCount(0);
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(baseline.graph.diagram.id);
+    expect(authored(restored)).toEqual(authored(baseline));
+
+    await dropStageImage(stage, failed);
+    await expect(stageArt(failed.name)).toBeVisible();
+    const saved = authored(await exportStudio(page));
+    const original = authored(restored);
+    expect(saved.cast).toHaveLength(original.cast.length + 1);
+    expect(saved.sprites).toHaveLength(original.sprites.length + 1);
+    expect(saved.spans).toHaveLength(original.spans.length + 1);
+    expect(saved.assets.at(-1)?.data).toBe(failed.buffer.toString('base64'));
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('pauses Cast audio when compact Score opens and resumes only on request', async ({ page }) => {
