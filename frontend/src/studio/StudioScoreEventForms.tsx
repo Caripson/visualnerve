@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
@@ -20,21 +21,79 @@ export function scoreMarkerLabel(
   return `${prefix}${marker.name} · frame ${marker.frame}`;
 }
 
+interface ScoreEventFormOptions {
+  dialog?: boolean;
+  error?: string;
+  onClose?: () => void;
+  onRemove?: () => void;
+}
+
+function ScoreEventActions({
+  kind,
+  editing,
+  dialog,
+  onClose,
+  onRemove,
+  submitDisabled,
+}: ScoreEventFormOptions & {
+  kind: 'marker' | 'cue';
+  editing: boolean;
+  submitDisabled?: boolean;
+}) {
+  const removeLabel = `Remove ${kind}`;
+  const save = (
+    <button className={dialog ? 'primary' : undefined} type="submit" disabled={submitDisabled}>
+      {editing ? `Save ${kind}` : `Add ${kind}`}
+    </button>
+  );
+  if (!dialog)
+    return (
+      <>
+        {save}
+        {onClose && (
+          <button type="button" onClick={onClose}>
+            {editing ? `Close ${kind} editor` : 'Cancel'}
+          </button>
+        )}
+      </>
+    );
+  return (
+    <div className="modal-actions">
+      {onRemove && (
+        <button
+          type="button"
+          className="studio-action-icon danger"
+          aria-label={removeLabel}
+          title={removeLabel}
+          onClick={onRemove}
+        >
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
+      )}
+      <button type="button" onClick={onClose}>
+        Cancel
+      </button>
+      {save}
+    </div>
+  );
+}
+
 export function ScoreMarkerForm({
   scene,
   marker,
   initialFrame,
-  focusOnOpen = !!marker,
+  dialog,
+  error,
   onSave,
   onClose,
+  onRemove,
 }: {
   scene: Scene;
   marker?: StudioMarker;
   initialFrame?: number;
-  focusOnOpen?: boolean;
   onSave: (name: string, frame: number) => void;
-  onClose?: () => void;
-}) {
+} & ScoreEventFormOptions) {
+  const [nameError, setNameError] = useState('');
   return (
     <form
       className="studio-score-event-form"
@@ -45,12 +104,20 @@ export function ScoreMarkerForm({
         const enteredName = String(values.get('name') ?? '');
         const name = enteredName === marker?.name ? enteredName : enteredName.trim();
         const frame = parseScoreFrame(values.get('frame'), scene.frameCount);
-        if (name && frame !== undefined) onSave(name, frame);
+        if (!name) setNameError('Enter a marker name.');
+        else if (frame !== undefined) onSave(name, frame);
       }}
     >
       <label>
         Marker name
-        <input required name="name" defaultValue={marker?.name} autoFocus={focusOnOpen} />
+        <input
+          required
+          name="name"
+          defaultValue={marker?.name}
+          autoFocus={!!marker && !dialog}
+          data-modal-initial-focus={dialog ? '' : undefined}
+          onChange={() => setNameError('')}
+        />
       </label>
       <label>
         Marker frame
@@ -63,12 +130,18 @@ export function ScoreMarkerForm({
           required
         />
       </label>
-      <button type="submit">{marker ? 'Save marker' : 'Add marker'}</button>
-      {onClose && (
-        <button type="button" onClick={onClose}>
-          {marker ? 'Close marker editor' : 'Cancel'}
-        </button>
+      {(nameError || error) && (
+        <p className="studio-score-error" role="alert">
+          {nameError || error}
+        </p>
       )}
+      <ScoreEventActions
+        kind="marker"
+        editing={!!marker}
+        dialog={dialog}
+        onClose={onClose}
+        onRemove={onRemove}
+      />
     </form>
   );
 }
@@ -79,21 +152,22 @@ export function ScoreCueForm({
   markers,
   cue,
   initialFrame,
-  focusOnOpen = !!cue,
+  dialog,
+  error,
   onSave,
   onClose,
+  onRemove,
 }: {
   scene: Scene;
   scenes: ReadonlyMap<string, Scene>;
   markers: readonly StudioMarker[];
   cue?: StudioScoreCue;
   initialFrame?: number;
-  focusOnOpen?: boolean;
   onSave: (frame: number, action: StudioScoreCue['action']) => void;
-  onClose?: () => void;
-}) {
+} & ScoreEventFormOptions) {
   const [kind, setKind] = useState<StudioScoreCue['action']['kind']>(cue?.action.kind ?? 'wait');
   const [signal, setSignal] = useState(cue?.action.kind === 'wait' ? cue.action.signal : '');
+  const [signalError, setSignalError] = useState('');
   return (
     <form
       className="studio-score-event-form"
@@ -106,7 +180,8 @@ export function ScoreCueForm({
         const markerId = String(values.get('marker') ?? '');
         const validMarker = markers.some(({ id }) => id === markerId);
         if (kind === 'wait') {
-          if (isBehaviorMessageName(signal) && (!markerId || validMarker))
+          if (!isBehaviorMessageName(signal)) setSignalError('Enter a valid signal name.');
+          else if (!markerId || validMarker)
             onSave(frame, { kind, signal, ...(markerId ? { markerId } : {}) });
         } else if (validMarker) onSave(frame, { kind, markerId });
       }}
@@ -120,14 +195,18 @@ export function ScoreCueForm({
           max={scene.frameCount - 1}
           defaultValue={initialFrame ?? cue?.frame ?? 0}
           required
-          autoFocus={focusOnOpen}
+          autoFocus={!!cue && !dialog}
+          data-modal-initial-focus={dialog ? '' : undefined}
         />
       </label>
       <label>
         Cue action
         <select
           value={kind}
-          onChange={(event) => setKind(event.target.value as StudioScoreCue['action']['kind'])}
+          onChange={(event) => {
+            setSignalError('');
+            setKind(event.target.value as StudioScoreCue['action']['kind']);
+          }}
         >
           <option value="goto">Go to marker</option>
           <option value="loop">Loop to marker</option>
@@ -141,7 +220,10 @@ export function ScoreCueForm({
             name="signal"
             maxLength={BEHAVIOR_LIMITS.messageLength}
             value={signal}
-            onChange={(event) => setSignal(event.target.value)}
+            onChange={(event) => {
+              setSignalError('');
+              setSignal(event.target.value);
+            }}
             required
           />
         </label>
@@ -157,14 +239,19 @@ export function ScoreCueForm({
           ))}
         </select>
       </label>
-      <button type="submit" disabled={kind !== 'wait' && !markers.length}>
-        {cue ? 'Save cue' : 'Add cue'}
-      </button>
-      {onClose && (
-        <button type="button" onClick={onClose}>
-          {cue ? 'Close cue editor' : 'Cancel'}
-        </button>
+      {(signalError || error) && (
+        <p className="studio-score-error" role="alert">
+          {signalError || error}
+        </p>
       )}
+      <ScoreEventActions
+        kind="cue"
+        editing={!!cue}
+        dialog={dialog}
+        onClose={onClose}
+        onRemove={onRemove}
+        submitDisabled={kind !== 'wait' && !markers.length}
+      />
     </form>
   );
 }

@@ -7,7 +7,13 @@ interface ScoreFrameSelectionProps {
   pixelsPerFrame: number;
   currentFrame: number;
   range?: boolean;
-  onSelect: (frame: number, duration: number, input?: 'mouse-click') => void;
+  tapToSelect?: boolean;
+  onSelect: (
+    frame: number,
+    duration: number,
+    input: 'mouse-click' | undefined,
+    trigger: HTMLButtonElement,
+  ) => void;
   onDoubleSelect?: (frame: number) => void;
 }
 
@@ -17,10 +23,12 @@ export function StudioScoreFrameSelection({
   pixelsPerFrame,
   currentFrame,
   range = false,
+  tapToSelect = false,
   onSelect,
   onDoubleSelect,
 }: ScoreFrameSelectionProps) {
-  const gesture = useRef<{ pointerId: number; frame: number }>(undefined);
+  const gesture = useRef<{ pointerId: number; frame: number; x: number; y: number }>(undefined);
+  const tappedFrame = useRef<number | undefined>(undefined);
   const mouseFrame = useRef<{ frame: number; repeated: boolean }>(undefined);
   const marker = useRef<HTMLSpanElement>(null);
   const [pointerRange, setPointerRange] = useState<{ start: number; end: number }>();
@@ -79,11 +87,13 @@ export function StudioScoreFrameSelection({
       aria-label={label}
       aria-keyshortcuts="Enter Space ArrowLeft ArrowRight Home End"
       title={label}
+      data-score-tap-selection={tapToSelect || undefined}
       disabled={range && lastFrame < 1}
       onPointerDown={(event) => {
         if (event.button !== 0 || event.isPrimary === false || gesture.current) return;
         const frame = frameAt(event);
-        gesture.current = { pointerId: event.pointerId, frame };
+        tappedFrame.current = undefined;
+        gesture.current = { pointerId: event.pointerId, frame, x: event.clientX, y: event.clientY };
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture?.(event.pointerId);
         setPointerRange(selectedFrames(frame, frame));
@@ -91,6 +101,10 @@ export function StudioScoreFrameSelection({
       onPointerMove={(event) => {
         const start = gesture.current;
         if (start?.pointerId !== event.pointerId) return;
+        if (tapToSelect) {
+          if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4) cancel();
+          return;
+        }
         const end = frameAt(event);
         setPointerRange(range ? selectedFrames(start.frame, end) : selectedFrames(end, end));
       }}
@@ -98,14 +112,24 @@ export function StudioScoreFrameSelection({
         const start = gesture.current;
         if (start?.pointerId !== event.pointerId) return;
         const end = frameAt(event);
-        const frames = range ? selectedFrames(start.frame, end) : selectedFrames(end, end);
         cancel();
+        if (tapToSelect) {
+          if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4)
+            tappedFrame.current = end;
+          return;
+        }
+        const frames = range ? selectedFrames(start.frame, end) : selectedFrames(end, end);
         const mouseClick = onDoubleSelect && event.pointerType === 'mouse' && start.frame === end;
         mouseFrame.current = mouseClick
           ? { frame: end, repeated: mouseFrame.current?.frame === end }
           : undefined;
         setFramePreview(mouseClick ? { frame: frames.start, source: 'pointer' } : undefined);
-        onSelect(frames.start, frames.end - frames.start, mouseClick ? 'mouse-click' : undefined);
+        onSelect(
+          frames.start,
+          frames.end - frames.start,
+          mouseClick ? 'mouse-click' : undefined,
+          event.currentTarget,
+        );
       }}
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}
@@ -134,7 +158,11 @@ export function StudioScoreFrameSelection({
       }}
       onBlur={() => setFramePreview(undefined)}
       onClick={(event) => {
-        if (event.detail === 0) onSelect(keyboardStart, Number(range));
+        const frame = tappedFrame.current;
+        tappedFrame.current = undefined;
+        if (frame !== undefined) onSelect(frame, 0, undefined, event.currentTarget);
+        else if (event.detail === 0)
+          onSelect(keyboardStart, Number(range), undefined, event.currentTarget);
       }}
       onDoubleClick={
         onDoubleSelect

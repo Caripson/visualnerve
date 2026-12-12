@@ -76,6 +76,34 @@ test('discards an unsaved Score transition after restoring the same project', as
   expect(authored(await exportStudio(page)).transitionPoints).toMatchObject([{ frame: 18 }]);
 });
 
+test('discards a draft from a selected cue frame after restoring the same project', async ({
+  page,
+}) => {
+  const { original, score, restore } = await openScoreRecovery(page);
+  const lane = score.getByRole('button', { name: 'Add cue on timeline', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Add cue', exact: true });
+  const signal = dialog.getByLabel('Signal name', { exact: true });
+  await lane.press('End');
+  await lane.press('Enter');
+  await signal.fill('Unsaved cue');
+
+  await restore();
+  await expect(dialog).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+
+  await lane.press('Home');
+  await lane.press('ArrowRight');
+  await lane.press('Enter');
+  await expect(dialog.getByLabel('Cue frame', { exact: true })).toHaveValue('1');
+  await expect(signal).toHaveValue('');
+  await signal.fill('New cue');
+  await dialog.getByRole('button', { name: 'Add cue', exact: true }).click();
+  const saved = authored(await exportStudio(page));
+  expect(saved.cues).toContainEqual(
+    expect.objectContaining({ frame: 1, action: { kind: 'wait', signal: 'New cue' } }),
+  );
+});
+
 test('discards an unsaved Score channel name after restoring the same project', async ({
   page,
 }) => {
@@ -774,22 +802,25 @@ test('authors and moves Score markers and cues in the timeline without changing 
   const paused = await Promise.all(snapshot.map((value) => value.textContent()));
 
   await marker(rush.name, rush.frame).click();
-  const markerEditor = score.getByRole('form', { name: 'Edit Score marker', exact: true });
+  const markerEditor = page.getByRole('dialog', { name: 'Edit marker', exact: true });
   await expect(markerEditor.getByLabel('Marker name', { exact: true })).toHaveValue(rush.name);
+  await expect(markerEditor.getByLabel('Marker name', { exact: true })).toBeFocused();
   await expect(markerEditor.getByLabel('Marker frame', { exact: true })).toHaveValue('30');
   await expect(controls.getByText('Previewing Checkout, frame 30', { exact: true })).toBeVisible();
+  await markerEditor.getByRole('button', { name: 'Remove marker', exact: true }).click();
+  await expect(markerEditor.getByRole('alert')).toContainText(/Rush.*used by.*cue/i);
   await markerEditor.getByLabel('Marker name', { exact: true }).fill(renamedRush);
   await markerEditor.getByRole('button', { name: 'Save marker', exact: true }).click();
   await expect(markerEditor).toBeHidden();
   await expect(marker(renamedRush, 30)).toBeFocused();
   await cue(wait.frame).press('Enter');
-  const cueEditor = score.getByRole('form', { name: 'Edit Score cue', exact: true });
+  const cueEditor = page.getByRole('dialog', { name: 'Edit cue', exact: true });
   await expect(cueEditor.getByLabel('Cue frame', { exact: true })).toHaveValue('0');
   await expect(
     cueEditor.getByRole('combobox', { name: 'Cue destination', exact: true }),
   ).toHaveValue(rush.id);
   await expect(controls.getByText('Previewing Checkout, frame 0', { exact: true })).toBeVisible();
-  await cueEditor.getByRole('button', { name: 'Close cue editor', exact: true }).click();
+  await cueEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await marker(renamedRush, 30).press('ArrowRight');
   await expect(marker(renamedRush, 31)).toBeVisible();
@@ -835,7 +866,7 @@ test('authors and moves Score markers and cues in the timeline without changing 
     exact: true,
   });
   await addMarkerButton.click();
-  const addMarker = score.getByRole('form', { name: 'Add Score marker', exact: true });
+  const addMarker = page.getByRole('dialog', { name: 'Add marker', exact: true });
   await expect(addMarker.getByLabel('Marker frame', { exact: true })).toHaveValue('21');
   await addMarker.getByLabel('Marker name', { exact: true }).fill('Inspection');
   await addMarker.getByRole('button', { name: 'Add marker', exact: true }).click();
@@ -843,7 +874,7 @@ test('authors and moves Score markers and cues in the timeline without changing 
   await expect(addMarkerButton).toBeFocused();
 
   await cues.getByRole('button', { name: 'Add cue at playhead', exact: true }).click();
-  const addCue = score.getByRole('form', { name: 'Add Score cue', exact: true });
+  const addCue = page.getByRole('dialog', { name: 'Add cue', exact: true });
   await expect(addCue.getByLabel('Cue frame', { exact: true })).toHaveValue('21');
   await addCue.getByRole('combobox', { name: 'Cue action', exact: true }).selectOption('goto');
   await addCue
@@ -880,6 +911,96 @@ test('authors and moves Score markers and cues in the timeline without changing 
 test.describe('Score point touch editing', () => {
   test.use({ hasTouch: true });
 
+  test('opens marker and cue dialogs at the selected Score frames on touch and keyboard', async ({
+    page,
+  }) => {
+    await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');
+    const original = authored(await exportStudio(page));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    if (!(await score.isVisible())) {
+      await page.getByRole('button', { name: 'Window', exact: true }).tap();
+      await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+    }
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    await ruler.press('Home');
+    const lane = score.getByRole('button', { name: 'Add marker on timeline', exact: true });
+    await expect(lane).toBeVisible();
+    await lane.scrollIntoViewIfNeeded();
+    await lane.press('Home');
+    const markerFrame = 9;
+    const bounds = (await lane.boundingBox())!;
+    const x = bounds.x + (bounds.width * (markerFrame + 0.5)) / original.scenes[0].frameCount;
+    const y = bounds.y + bounds.height / 2;
+    const addMarker = page.getByRole('dialog', { name: 'Add marker', exact: true });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(addMarker).toBeHidden();
+    await page.touchscreen.tap(x, y);
+    await expect(addMarker.getByLabel('Marker frame', { exact: true })).toHaveValue('9');
+    const name = addMarker.getByLabel('Marker name', { exact: true });
+    await expect(name).toBeFocused();
+    await name.fill('Touch inspection');
+    await addMarker.getByRole('button', { name: 'Add marker', exact: true }).tap();
+    await expect(addMarker).toBeHidden();
+    await expect(lane).toBeFocused();
+    const added = score.getByRole('button', {
+      name: 'Marker Touch inspection at frame 9',
+      exact: true,
+    });
+    await expect(added).toBeVisible();
+    await added.tap();
+    const edit = page.getByRole('dialog', { name: 'Edit marker', exact: true });
+    const editName = edit.getByLabel('Marker name', { exact: true });
+    await expect(editName).toHaveValue('Touch inspection');
+    await expect(editName).toBeFocused();
+    await editName.press('Escape');
+    await expect(edit).toBeHidden();
+    await expect(added).toBeFocused();
+    await ruler.press('Home');
+
+    const addCue = page.getByRole('dialog', { name: 'Add cue', exact: true });
+    const cueLane = score.getByRole('button', { name: 'Add cue on timeline', exact: true });
+    const lastFrame = original.scenes[0].frameCount - 1;
+    await cueLane.press('End');
+    await page.keyboard.press('Enter');
+    const frame = addCue.getByLabel('Cue frame', { exact: true });
+    await expect(frame).toHaveValue(String(lastFrame));
+    await expect(frame).toBeFocused();
+    await frame.press('Escape');
+    await expect(addCue).toBeHidden();
+    await expect(cueLane).toBeFocused();
+    await expect(score.getByRole('button', { name: /^Cue at frame / })).toHaveCount(
+      original.cues!.length,
+    );
+
+    await cueLane.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    await expect(frame).toHaveValue(String(lastFrame - 1));
+    await addCue.getByRole('combobox', { name: 'Cue action', exact: true }).selectOption('goto');
+    await addCue
+      .getByRole('combobox', { name: 'Cue destination', exact: true })
+      .selectOption({ label: 'Touch inspection · frame 9' });
+    await addCue.getByRole('button', { name: 'Add cue', exact: true }).press('Enter');
+    await expect(addCue).toBeHidden();
+    await expect(cueLane).toBeFocused();
+    await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const saved = authored(await exportStudio(page));
+    const marker = saved.markers!.find(({ name }) => name === 'Touch inspection');
+    expect(marker).toMatchObject({ sceneId: original.scenes[0].id, frame: markerFrame });
+    expect(saved.cues).toContainEqual(
+      expect.objectContaining({
+        frame: lastFrame - 1,
+        action: { kind: 'goto', markerId: marker!.id },
+      }),
+    );
+  });
+
   test('drags a marker on its track with touch', async ({ context, page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Touch dragging uses the Chromium DevTools protocol.');
     await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');
@@ -903,8 +1024,32 @@ test.describe('Score point touch editing', () => {
     await expect(
       score.getByRole('button', { name: 'Marker Normalday at frame 3', exact: true }),
     ).toBeVisible();
-    await expect(score.getByRole('form', { name: 'Edit Score marker', exact: true })).toHaveCount(
-      0,
-    );
+    await expect(page.getByRole('dialog', { name: 'Edit marker', exact: true })).toHaveCount(0);
+
+    const lane = score.getByRole('button', { name: 'Add marker on timeline', exact: true });
+    const scrollport = score.getByRole('region', {
+      name: 'Score channels and frames',
+      exact: true,
+    });
+    await lane.scrollIntoViewIfNeeded();
+    await lane.press('Home');
+    await expect.poll(() => scrollport.evaluate((port) => port.scrollLeft)).toBe(0);
+    const track = (await lane.boundingBox())!;
+    const start = { x: track.x + 240, y: track.y + track.height / 2 };
+    expect(
+      await lane.evaluate(
+        (element, { x, y }) => document.elementFromPoint(x, y) === element,
+        start,
+      ),
+    ).toBe(true);
+    await client.send('Input.synthesizeScrollGesture', {
+      ...start,
+      xDistance: -125,
+      yDistance: 0,
+      gestureSourceType: 'touch',
+      preventFling: true,
+    });
+    await expect.poll(() => scrollport.evaluate((port) => port.scrollLeft)).toBeGreaterThan(0);
+    await expect(page.getByRole('dialog', { name: 'Add marker', exact: true })).toHaveCount(0);
   });
 });

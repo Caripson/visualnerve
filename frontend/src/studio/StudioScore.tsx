@@ -134,10 +134,10 @@ interface StudioScoreProps {
     sceneFrame?: number,
   ) => void;
   onMoveKeyframe?: (trackId: string, keyframeId: string, frame: number) => void;
-  onUpsertMarker?: (marker: StudioMarker) => boolean | void;
-  onRemoveMarker?: (id: string) => boolean | void;
-  onUpsertCue?: (cue: StudioScoreCue) => boolean | void;
-  onRemoveCue?: (id: string) => boolean | void;
+  onUpsertMarker?: ScoreEventEdit<StudioMarker>;
+  onRemoveMarker?: ScoreEventEdit<string>;
+  onUpsertCue?: ScoreEventEdit<StudioScoreCue>;
+  onRemoveCue?: ScoreEventEdit<string>;
   onMoveEvent?: (
     kind: ScoreEventKind,
     pointId: string,
@@ -210,6 +210,7 @@ const pointSize = 24;
 const spanDragThresholdPx = 3;
 
 type ScoreEventKind = 'markers' | 'cues';
+type ScoreEventEdit<T> = (value: T, report: (message: string) => void) => boolean | void;
 type EditablePointKind = ScoreEventKind | 'tempo' | 'transition';
 type PointKind = 'frameCode' | EditablePointKind;
 interface PointEditorSelection {
@@ -246,7 +247,8 @@ interface ScorePoint {
 interface ScorePointActions {
   name: 'marker' | 'cue';
   frameCount: number;
-  onAdd: (button: HTMLButtonElement) => void;
+  playheadFrame: number;
+  onAdd: (frame: number, trigger: HTMLButtonElement, addButton: HTMLButtonElement | null) => void;
   onMove?: (point: ScorePoint, frame: number) => void;
 }
 
@@ -339,6 +341,7 @@ function ScorePointLane({
   const addButton = useRef<HTMLButtonElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const gesture = useRef<PointGesture>(undefined);
+  const tappedPoint = useRef<HTMLButtonElement>(undefined);
   const mouseClick = useRef(false);
   const [offset, setOffset] = useState<{ id: string; frame: number }>();
   const frameCount = actions?.frameCount;
@@ -397,7 +400,7 @@ function ScorePointLane({
     );
     if (finish) {
       cancel();
-      if (!active.moved) onSelect(active.point, active.control, addButton.current);
+      if (!active.moved) tappedPoint.current = active.control;
       else if (frame !== active.point.frame) actions?.onMove?.(active.point, frame);
     } else if (active.moved)
       setOffset((before) =>
@@ -456,7 +459,9 @@ function ScorePointLane({
             className="studio-score-point-add"
             aria-label={`Add ${actions.name} at playhead`}
             title={`Add ${actions.name} at playhead`}
-            onClick={(event) => actions.onAdd(event.currentTarget)}
+            onClick={(event) =>
+              actions.onAdd(actions.playheadFrame, event.currentTarget, event.currentTarget)
+            }
           >
             <Plus aria-hidden="true" size={14} />
           </button>
@@ -470,7 +475,21 @@ function ScorePointLane({
         onDragLeave={frameDrop?.leave}
         onDrop={frameDrop?.drop}
       >
-        {placement}
+        {actions ? (
+          <StudioScoreFrameSelection
+            key={sceneId}
+            label={`Add ${actions.name} on timeline`}
+            frameCount={actions.frameCount}
+            pixelsPerFrame={pixelsPerFrame}
+            currentFrame={actions.playheadFrame}
+            tapToSelect
+            onSelect={(frame, _duration, _input, trigger) =>
+              actions.onAdd(frame, trigger, addButton.current)
+            }
+          />
+        ) : (
+          placement
+        )}
         {layout.map(({ point, left, top }) => (
           <button
             key={point.id}
@@ -492,6 +511,7 @@ function ScorePointLane({
               movable ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight' : undefined
             }
             onPointerDown={(event) => {
+              tappedPoint.current = undefined;
               if (onDoubleSelect && event.button === 0)
                 mouseClick.current = event.pointerType === 'mouse';
               begin(event, point);
@@ -502,7 +522,9 @@ function ScorePointLane({
             onLostPointerCapture={cancelPointer}
             onKeyDown={(event) => onPointKey(event, point)}
             onClick={(event) => {
-              if (!movable || event.detail === 0)
+              const tapped = tappedPoint.current === event.currentTarget;
+              tappedPoint.current = undefined;
+              if (!movable || event.detail === 0 || tapped)
                 onSelect(
                   point,
                   event.currentTarget,
@@ -1448,6 +1470,7 @@ export function StudioScore({
   const [zoom, setZoom] = useState(100);
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
+  const [eventEditError, setEventEditError] = useState('');
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [renamingChannelId, setRenamingChannelId] = useState<string>();
   const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
@@ -1738,6 +1761,7 @@ export function StudioScore({
     scrub.current = undefined;
     keyboardFrame.current = undefined;
     setPointEditor(undefined);
+    setEventEditError('');
     setSelectedPoint(undefined);
     setRenamingChannelId(undefined);
     setEditingPlacementPreferences(false);
@@ -1905,7 +1929,7 @@ export function StudioScore({
       event.shiftKey ||
       !(event.target instanceof HTMLElement) ||
       event.target.closest(
-        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-node-scroll]',
+        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-node-scroll],[aria-modal="true"]',
       )
     )
       return;
@@ -2214,6 +2238,7 @@ export function StudioScore({
     const focus = eventEditorFocus.current;
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
+    setEventEditError('');
     if (removed) setSelectedPoint(undefined);
     const target = removed || !focus?.trigger.isConnected ? focus?.addButton : focus.trigger;
     (target?.isConnected ? target : scoreEditButton.current)?.focus({ preventScroll: true });
@@ -2226,6 +2251,8 @@ export function StudioScore({
     pointId?: string,
   ) => {
     eventEditorFocus.current = { trigger, addButton };
+    setEventEditError('');
+    trigger.focus({ preventScroll: true });
     startPointEditor(kind, frame, pointId);
   };
   const eventActions = (kind: PointKind): ScorePointActions | undefined => {
@@ -2233,10 +2260,11 @@ export function StudioScore({
     return {
       name: kind === 'markers' ? 'marker' : 'cue',
       frameCount,
-      onAdd(button) {
+      playheadFrame: displayedFrame,
+      onAdd(frame, trigger, addButton) {
         setSelectedPoint(undefined);
         setSelectedAudioId(undefined);
-        openEventEditor(kind, displayedFrame, button, button);
+        openEventEditor(kind, frame, trigger, addButton);
       },
       onMove:
         onMoveEvent &&
@@ -3084,73 +3112,91 @@ export function StudioScore({
           to preview the first or last frame.
         </span>
       )}
-      {markerDraft && onUpsertMarker && (!markerDraft.pointId || editedMarker) && (
-        <div className="studio-score-event-editor">
-          <ScoreMarkerForm
-            key={
-              editedMarker ? JSON.stringify(editedMarker) : `${sceneId}/${markerDraft.initialFrame}`
-            }
-            scene={scene}
-            marker={editedMarker}
-            initialFrame={editedMarker ? undefined : markerDraft.initialFrame}
-            focusOnOpen
-            onSave={(name, frame) => {
-              const id = editedMarker?.id ?? crypto.randomUUID();
-              if (editedMarker?.name === name && editedMarker.frame === frame) {
-                closeEventEditor();
-                return;
+      {markerDraft &&
+        onUpsertMarker &&
+        (!markerDraft.pointId || editedMarker) &&
+        createPortal(
+          <Modal
+            title={editedMarker ? 'Edit marker' : 'Add marker'}
+            className="studio-score-event-dialog"
+            close={() => closeEventEditor()}
+          >
+            <ScoreMarkerForm
+              key={
+                editedMarker
+                  ? JSON.stringify(editedMarker)
+                  : `${sceneId}/${markerDraft.initialFrame}`
               }
-              if (onUpsertMarker({ id, sceneId, name, frame }) !== false) savedEvent('markers', id);
-            }}
-            onClose={() => closeEventEditor()}
-          />
-          {editedMarker && onRemoveMarker && (
-            <button
-              type="button"
-              onClick={() => {
-                if (onRemoveMarker(editedMarker.id) !== false) closeEventEditor(true);
+              scene={scene}
+              marker={editedMarker}
+              initialFrame={editedMarker ? undefined : markerDraft.initialFrame}
+              dialog
+              error={eventEditError}
+              onSave={(name, frame) => {
+                const id = editedMarker?.id ?? crypto.randomUUID();
+                if (editedMarker?.name === name && editedMarker.frame === frame) {
+                  closeEventEditor();
+                  return;
+                }
+                if (onUpsertMarker({ id, sceneId, name, frame }, setEventEditError) !== false)
+                  savedEvent('markers', id);
               }}
-            >
-              Remove marker
-            </button>
-          )}
-        </div>
-      )}
-      {cueDraft && onUpsertCue && (!cueDraft.pointId || editedCue) && (
-        <div className="studio-score-event-editor">
-          <ScoreCueForm
-            key={editedCue ? JSON.stringify(editedCue) : `${sceneId}/${cueDraft.initialFrame}`}
-            scene={scene}
-            scenes={new Map(scenes.map((item) => [item.id, item]))}
-            markers={project.markers ?? []}
-            cue={editedCue}
-            initialFrame={editedCue ? undefined : cueDraft.initialFrame}
-            focusOnOpen
-            onSave={(frame, action) => {
-              const id = editedCue?.id ?? crypto.randomUUID();
-              if (
-                editedCue?.frame === frame &&
-                stableJson(editedCue.action) === stableJson(action)
-              ) {
-                closeEventEditor();
-                return;
+              onClose={() => closeEventEditor()}
+              onRemove={
+                editedMarker && onRemoveMarker
+                  ? () => {
+                      if (onRemoveMarker(editedMarker.id, setEventEditError) !== false)
+                        closeEventEditor(true);
+                    }
+                  : undefined
               }
-              if (onUpsertCue({ id, sceneId, frame, action }) !== false) savedEvent('cues', id);
-            }}
-            onClose={() => closeEventEditor()}
-          />
-          {editedCue && onRemoveCue && (
-            <button
-              type="button"
-              onClick={() => {
-                if (onRemoveCue(editedCue.id) !== false) closeEventEditor(true);
+            />
+          </Modal>,
+          document.fullscreenElement ?? document.body,
+        )}
+      {cueDraft &&
+        onUpsertCue &&
+        (!cueDraft.pointId || editedCue) &&
+        createPortal(
+          <Modal
+            title={editedCue ? 'Edit cue' : 'Add cue'}
+            className="studio-score-event-dialog"
+            close={() => closeEventEditor()}
+          >
+            <ScoreCueForm
+              key={editedCue ? JSON.stringify(editedCue) : `${sceneId}/${cueDraft.initialFrame}`}
+              scene={scene}
+              scenes={new Map(scenes.map((item) => [item.id, item]))}
+              markers={project.markers ?? []}
+              cue={editedCue}
+              initialFrame={editedCue ? undefined : cueDraft.initialFrame}
+              dialog
+              error={eventEditError}
+              onSave={(frame, action) => {
+                const id = editedCue?.id ?? crypto.randomUUID();
+                if (
+                  editedCue?.frame === frame &&
+                  stableJson(editedCue.action) === stableJson(action)
+                ) {
+                  closeEventEditor();
+                  return;
+                }
+                if (onUpsertCue({ id, sceneId, frame, action }, setEventEditError) !== false)
+                  savedEvent('cues', id);
               }}
-            >
-              Remove cue
-            </button>
-          )}
-        </div>
-      )}
+              onClose={() => closeEventEditor()}
+              onRemove={
+                editedCue && onRemoveCue
+                  ? () => {
+                      if (onRemoveCue(editedCue.id, setEventEditError) !== false)
+                        closeEventEditor(true);
+                    }
+                  : undefined
+              }
+            />
+          </Modal>,
+          document.fullscreenElement ?? document.body,
+        )}
       {onUpsertTempoPoint && tempoDraft && (!tempoDraft.pointId || tempoPoint) && (
         <ScoreTempoEditor
           key={`${sceneId}/${tempoPoint?.id ?? 'new'}/${tempoPoint?.frame ?? tempoDraft.initialFrame}/${tempoPoint?.rate ?? ''}`}

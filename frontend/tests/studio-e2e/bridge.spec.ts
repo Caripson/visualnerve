@@ -8509,7 +8509,7 @@ test('preserves exact Score wait signal names through Studio, Script, REST and M
     const studio = `/diagrams/${graph.diagram.id}/studio`;
     const score = page.getByRole('region', { name: 'Score panel', exact: true });
     await score.getByRole('button', { name: 'Add cue at playhead', exact: true }).click();
-    const cueForm = score.getByRole('form', { name: 'Add Score cue', exact: true });
+    const cueForm = page.getByRole('dialog', { name: 'Add cue', exact: true });
     const name = cueForm.getByRole('textbox', { name: 'Signal name', exact: true });
     const add = cueForm.getByRole('button', { name: 'Add cue', exact: true });
     await name.fill('   ');
@@ -8968,14 +8968,14 @@ test('uses the captured marker list for live Score navigation through Studio, RE
     const timeline = page.getByRole('region', { name: 'Score panel', exact: true });
     const markers = timeline.getByRole('group', { name: 'Score markers', exact: true });
     await markers.getByRole('button', { name: 'Add marker at playhead', exact: true }).click();
-    const add = timeline.getByRole('form', { name: 'Add Score marker', exact: true });
+    const add = page.getByRole('dialog', { name: 'Add marker', exact: true });
     await add.getByLabel('Marker name', { exact: true }).fill('New authored destination');
     await add.getByLabel('Marker frame', { exact: true }).fill('40');
     await add.getByRole('button', { name: 'Add marker', exact: true }).click();
     await markers
       .getByRole('button', { name: 'Marker Captured checkpoint at frame 20', exact: true })
       .click();
-    const edit = timeline.getByRole('form', { name: 'Edit Score marker', exact: true });
+    const edit = page.getByRole('dialog', { name: 'Edit marker', exact: true });
     await edit.getByLabel('Marker name', { exact: true }).fill(revised.name);
     await edit.getByLabel('Marker frame', { exact: true }).fill(String(revised.frame));
     await edit.getByRole('button', { name: 'Save marker', exact: true }).click();
@@ -9666,7 +9666,7 @@ for (const edit of ['moving a marker', 'reordering scenes'] as const) {
         await markers
           .getByRole('button', { name: 'Marker Opening branch at frame 20', exact: true })
           .click();
-        const form = panel.getByRole('form', { name: 'Edit Score marker', exact: true });
+        const form = page.getByRole('dialog', { name: 'Edit marker', exact: true });
         await form.getByLabel('Marker frame', { exact: true }).fill('30');
         await form.getByRole('button', { name: 'Save marker', exact: true }).click();
         await expect(

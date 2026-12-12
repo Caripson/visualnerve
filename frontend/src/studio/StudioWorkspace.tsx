@@ -4204,31 +4204,37 @@ function StudioWorkspaceView({
   const scoreScenarioId = (run ? run.options.scenarioId : requestedScenarioId) ?? '';
   const scorePhysicsScenarios = (run?.project ?? project)?.physicsScenarios ?? [];
   const scorePhysicsScenarioId = run?.physicsScenarioId ?? (run ? '' : requestedPhysicsScenarioId);
-  const saveScoreMarker = (marker: StudioMarker) =>
+  const saveScoreMarker = (
+    marker: StudioMarker,
+    report: (message: string) => void = setScoreEditError,
+  ) =>
     editAndReport(
       project?.markers?.some(({ id }) => id === marker.id)
         ? 'Edit Score marker'
         : 'Add Score marker',
       (current) => ({ graph: upsertStudioMarker(current, marker) }),
-      setScoreEditError,
+      report,
     );
-  const saveScoreCue = (cue: StudioScoreCue) =>
+  const saveScoreCue = (
+    cue: StudioScoreCue,
+    report: (message: string) => void = setScoreEditError,
+  ) =>
     editAndReport(
       project?.cues?.some(({ id }) => id === cue.id) ? 'Edit Score cue' : 'Add Score cue',
       (current) => ({ graph: upsertStudioCue(current, cue) }),
-      setScoreEditError,
+      report,
     );
-  const removeScoreMarker = (id: string) =>
+  const removeScoreMarker = (id: string, report: (message: string) => void = setScoreEditError) =>
     editAndReport(
       'Remove Score marker',
       (current) => ({ graph: removeStudioMarker(current, id) }),
-      setScoreEditError,
+      report,
     );
-  const removeScoreCue = (id: string) =>
+  const removeScoreCue = (id: string, report: (message: string) => void = setScoreEditError) =>
     editAndReport(
       'Remove Score cue',
       (current) => ({ graph: removeStudioCue(current, id) }),
-      setScoreEditError,
+      report,
     );
   const scoreControlProject = scene ? project : run?.project;
   const scoreControlScene =
