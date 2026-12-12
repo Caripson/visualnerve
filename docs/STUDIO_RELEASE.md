@@ -226,6 +226,10 @@ Revision `cddbbd9de425550b2ab390d7ea00716bef692093` låter Stop från REST och M
 
 Åtta prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Chromium körde dessutom 100 Play-, Pause- och Reset-cykler med fysik och en Stage-aktivering per cykel. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+Revision `2c8a22fc4c93d008e67987441b0c3391db3d6d76` rättar Play efter att en Explain-körning har stoppats. Före rättningen visade Explain uppspelning medan projektet saknade en aktiv körning. Stop avbryter nu pågående förberedelse inför steget och behåller steget valt. Play startar vid stegets sparade markör med ett nytt körnings-ID och laddar Explore-värdena från projektet. **Restart Explain** går till första steget. [Explain-prov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Explore-prov](../frontend/tests/studio-e2e/bridge-lifecycle.spec.ts)
+
+Elva prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade Studio, REST och MCP via lokal Go-brygga över TLS samt uppspelning från ett exporterat paket offline. Chromium passerade också 100 Play-, Pause- och Reset-cykler med fysik och Stage-aktivering. Samtliga 5 729 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
