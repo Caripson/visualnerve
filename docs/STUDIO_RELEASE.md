@@ -208,6 +208,10 @@ Revision `644d2f22efc5b9c7b7ac635868fd25a6bbcd40cf` använder en papperskorgsiko
 
 Åtta riktade prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade borttagning med tangentbord och touch samt omspelning och återställning från en lokal ZIP utan nätverksanrop. Samtliga tre webbläsare klarade återgång till den arkiverade produktionseditorn, uppspelning av den nya kandidatens paket på en separat testvärd och återöppning av det krypterade Studio-projektet. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Återgångsprov](../frontend/tests/e2e/studio-release-rollback.spec.ts)
 
+Revision `5fec0bed2ff257e451d2ce098d0fd13f034946d9` spelar om avslutade Explain-körningar i redigeraren och via REST och MCP. Före rättningen svarade REST att uppspelningen pågick medan körningen stod kvar på **Completed**. Provet verifierade samma run-ID, fångade markör, seed och scenario efter omspelning. En paus vid fördröjd Worker-kvittens höll körningen vid den återställda bilden. **Restart Explain** öppnade projektets första steg med en ny körning. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. Chromium verifierade också numrerad genomgång, videoexport i 2D och 3D och återöppning av det krypterade Studio-projektet efter återgång till den arkiverade produktionseditorn. [Genomgångsprov](../frontend/tests/e2e/presentation.spec.ts) · [Videoprov](../frontend/tests/e2e/presentation-video.spec.ts) · [Återgångsprov](../frontend/tests/e2e/studio-release-rollback.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
