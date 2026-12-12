@@ -46,6 +46,8 @@ The Score transport uses icons for **Play**, **Pause**, **Reset**, **Stop run** 
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
+When the draft controls move to the tool strip, press **Tab** from the text field to reach **Create content** and **Shift+Tab** to return. If the encrypted save fails, you can retry in the drawn area or in **Content settings**. The text, drawing bounds and original Score frame stay with the draft.
+
 In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing at the same caret or text selection. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. Keyboard focus follows a draft action as it moves between Stage and the tool strip. When you create the sprite, it keeps the position and Score placement you chose before drawing.
 
 **Preview Stage**, **Explore** and Score playback show saved content while Studio keeps your draft in the editing session. Close the preview, return from Explore to **Build** or choose **Stop run** to resume the draft at its original placement.

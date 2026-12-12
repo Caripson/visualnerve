@@ -12,6 +12,7 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 import { openExport, preview, review } from './player-preview-fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -42,6 +43,32 @@ async function openBlankStudio(page: Page, name: string) {
 async function color(form: Locator, label: string, value: string) {
   await form.getByRole('combobox', { name: label, exact: true }).selectOption('solid');
   await form.getByLabel(`${label} value`, { exact: true }).fill(value);
+}
+
+function readStageDraft(entry: Locator) {
+  return entry.evaluate((element) => {
+    const field = element.getBoundingClientRect();
+    const stage = element.closest('.studio-stage-surface')!;
+    const bounds = stage.getBoundingClientRect();
+    const viewport = stage.querySelector('.react-flow__viewport')!;
+    const camera = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
+    return {
+      clipping: Math.max(
+        bounds.left - field.left,
+        field.right - bounds.right,
+        bounds.top - field.top,
+        field.bottom - bounds.bottom,
+        0,
+      ),
+      zoom: camera.a,
+      transform: {
+        xPx: Math.round((field.left - bounds.left - camera.e) / camera.a),
+        yPx: Math.round((field.top - bounds.top - camera.f) / camera.a),
+        widthPx: Math.round(field.width / camera.a),
+        heightPx: Math.round(field.height / camera.a),
+      },
+    };
+  });
 }
 
 test('places styled text and shapes, edits shared Cast content and reimports both instances', async ({
@@ -569,6 +596,117 @@ test('cancels or saves inline Stage text with the keyboard in one Score edit', a
   expect(authored(await exportStudio(page))).toEqual(original);
 });
 
+for (const kind of ['text', 'button'] as const) {
+  test(`keeps a drawn Stage ${kind} and its Score frame when the encrypted save fails`, async ({
+    page,
+    context,
+  }) => {
+    const text = kind === 'text';
+    const name = text ? 'Retry this caption' : 'Open the review';
+    const label = text ? 'Text' : 'Button label';
+    const password = await openBlankStudio(page, `Retry Stage ${kind}`);
+    const stage = page.locator('.studio-dock-stage .studio-stage');
+    const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+    if (!text) {
+      const score = page.getByRole('region', { name: 'Score controls', exact: true });
+      await score.getByText('Markers and cues', { exact: true }).click();
+      const marker = score.getByRole('form', { name: 'Add Score marker' });
+      await marker.getByLabel('Marker name').fill('Review loaded');
+      await marker.getByLabel('Marker frame').fill('30');
+      await marker.getByRole('button', { name: 'Add marker' }).click();
+    }
+    const before = await exportStudio(page);
+    const markerId = authored(before).markers?.[0]?.id;
+    await ruler.press('PageUp');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+    if (text) await stage.press('t');
+    else await stage.getByRole('button', { name: 'Add button', exact: true }).click();
+    const drawing = stage.getByRole('group', { name: `Place ${kind} on Stage`, exact: true });
+    await drawing.press('ArrowRight');
+    await drawing.press('Enter');
+    const inline = stage.getByRole('form', { name: `Add ${kind} to Stage`, exact: true });
+    const stageField = inline.getByRole('textbox', { name: label, exact: true });
+    await stageField.fill(name);
+    const { transform } = await readStageDraft(stageField);
+    await ruler.press('PageUp');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+    const editor = text
+      ? inline
+      : page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
+    if (!text) {
+      await stage.getByRole('button', { name: 'Content settings', exact: true }).click();
+      await editor
+        .getByRole('combobox', { name: 'Score marker', exact: true })
+        .selectOption(markerId!);
+    }
+    const field = editor.getByRole('textbox', { name: label, exact: true });
+    const save = stage.or(editor).getByRole('button', { name: 'Create content', exact: true });
+    const sprite = stage.getByRole('button', { name: `Select sprite ${name}`, exact: true });
+    const fault = text ? 'abort' : 'quota';
+    await injectStudioWriteFault(page, fault, 'diagrams');
+    await save.press('Enter');
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false, recordSucceeded: text });
+    await expect(field).toHaveValue(name);
+    await expect(stage.or(editor).getByRole('alert')).toHaveText(
+      text ? 'Encrypted workspace transaction aborted.' : 'Injected Studio write quota failure.',
+    );
+    await expect(sprite).toHaveCount(0);
+    await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+    if (text) {
+      const windows = page.getByRole('button', { name: 'Window', exact: true });
+      await windows.click();
+      await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+      await expect(inline).toBeHidden();
+      await windows.click();
+      await page.getByRole('button', { name: 'Open Stage', exact: true }).click();
+      await expect(field).toHaveValue(name);
+      await expect(stage.getByRole('alert')).toHaveText('Encrypted workspace transaction aborted.');
+    } else
+      await expect(editor.getByRole('combobox', { name: 'Score marker', exact: true })).toHaveValue(
+        markerId!,
+      );
+
+    const sibling = await context.newPage();
+    let savedBeforeRetry: StudioEnvelope;
+    try {
+      await sibling.goto(page.url());
+      await unlockStudioWorkspace(sibling, password);
+      savedBeforeRetry = await exportStudio(sibling);
+      expect(authored(savedBeforeRetry)).toEqual(authored(before));
+    } finally {
+      await sibling.close();
+    }
+
+    await save.press('Enter');
+    await expect(editor).toBeHidden();
+    await expect(sprite).toBeVisible();
+    await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+    const saved = await exportStudio(page);
+    const authoredResult = authored(saved);
+    const [member] = authoredResult.cast;
+    expect(saved.graph.diagram.version).toBe(savedBeforeRetry.graph.diagram.version + 1);
+    expect(authoredResult.cast).toHaveLength(1);
+    expect(member.content).toMatchObject({
+      kind,
+      text: name,
+      ...(!text && { action: { kind: 'goto', markerId } }),
+    });
+    expect(authoredResult.sprites).toMatchObject([{ castId: member.id, name, transform }]);
+    expect(authoredResult.spans).toMatchObject([
+      { spriteId: authoredResult.sprites[0].id, firstFrame: 10 },
+    ]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(authored(before));
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    expect(authored(await exportStudio(page))).toEqual(authoredResult);
+  });
+}
+
 test('resumes Stage drafts after Window and layout changes at the original Score frame', async ({
   page,
 }) => {
@@ -785,6 +923,9 @@ test('keeps a focused Stage draft action when the tools move into and out of the
   await expect(railCreate).toBeVisible();
   await expect(window).toBeFocused();
   await tabToCreate();
+  await railCreate.press('Shift+Tab');
+  await expect(field).toBeFocused();
+  await tabToCreate();
   await page.keyboard.press('Enter');
   await expect(field).toBeHidden();
 
@@ -828,30 +969,7 @@ test('keeps new Stage text and button fields visible when restoring a smaller fl
     await expect(entry).toBeFocused();
     const text = kind === 'text' ? 'Read after restore' : 'Wide button after restore';
     await entry.fill(text);
-    const readPlacement = () =>
-      entry.evaluate((element) => {
-        const field = element.getBoundingClientRect();
-        const stage = element.closest('.studio-stage-surface')!;
-        const bounds = stage.getBoundingClientRect();
-        const viewport = stage.querySelector('.react-flow__viewport')!;
-        const camera = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
-        return {
-          clipping: Math.max(
-            bounds.left - field.left,
-            field.right - bounds.right,
-            bounds.top - field.top,
-            field.bottom - bounds.bottom,
-            0,
-          ),
-          zoom: camera.a,
-          transform: {
-            xPx: Math.round((field.left - bounds.left - camera.e) / camera.a),
-            yPx: Math.round((field.top - bounds.top - camera.f) / camera.a),
-            widthPx: Math.round(field.width / camera.a),
-            heightPx: Math.round(field.height / camera.a),
-          },
-        };
-      });
+    const readPlacement = () => readStageDraft(entry);
     const expanded = await readPlacement();
     if (kind === 'text') await restore.press('Enter');
     else await restore.tap();

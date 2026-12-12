@@ -27,6 +27,8 @@ export function StudioStageContentDraft({
   position,
   fieldSelection,
   actionRail,
+  saving,
+  saveError,
   onChange,
   onSave,
   onCancel,
@@ -37,8 +39,10 @@ export function StudioStageContentDraft({
   position: { xPx: number; yPx: number; widthPx: number; heightPx: number };
   fieldSelection: RefObject<StudioStageDraftSelection | null>;
   actionRail: HTMLElement | null;
+  saving: boolean;
+  saveError?: string;
   onChange: (text: string) => void;
-  onSave: () => boolean;
+  onSave: () => Promise<boolean>;
   onCancel: () => void;
   onSettings: () => void;
 }) {
@@ -46,6 +50,8 @@ export function StudioStageContentDraft({
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const form = useRef<HTMLFormElement>(null);
+  const fieldControl = useRef<StageDraftField | null>(null);
+  const createAction = useRef<HTMLButtonElement>(null);
   const formId = useId();
   const [error, setError] = useState(false);
   const stageBackgroundPress = useRef(false);
@@ -70,7 +76,7 @@ export function StudioStageContentDraft({
       };
 
   useLayoutEffect(() => {
-    const control = form.current?.querySelector<StageDraftField>('.studio-stage-content-field');
+    const control = fieldControl.current;
     if (!control) return;
     const doc = control.ownerDocument;
     const focus = () => {
@@ -106,12 +112,19 @@ export function StudioStageContentDraft({
   }, []);
 
   const save = () => {
+    if (saving) return;
     if (kind === 'button' && !text.trim()) {
       setError(true);
       form.current?.querySelector('input')?.focus({ preventScroll: true });
       return;
     }
-    if (!onSave()) setError(true);
+    void onSave()
+      .then((saved) => {
+        if (!saved) setError(true);
+      })
+      .catch(() => {
+        // The Stage draft owns the storage error even if this field is temporarily unmounted.
+      });
   };
 
   const rememberSelection = ({ currentTarget }: SyntheticEvent<StageDraftField>) => {
@@ -125,11 +138,15 @@ export function StudioStageContentDraft({
   };
 
   const control = {
+    ref: (field: StageDraftField | null) => {
+      fieldControl.current = field;
+    },
     className: 'studio-stage-content-field',
     'aria-label': label,
     'aria-invalid': error && kind === 'button' && !text.trim(),
     placeholder: label,
     value: text,
+    readOnly: saving,
     style: field,
     onSelect: rememberSelection,
     onBlur: rememberSelection,
@@ -149,11 +166,13 @@ export function StudioStageContentDraft({
       style={toolPosition}
     >
       <button
+        ref={createAction}
         type="submit"
         form={formId}
         data-stage-draft-action="create"
         title="Create content"
         aria-label="Create content"
+        aria-disabled={saving || undefined}
       >
         <Check size={16} aria-hidden="true" />
       </button>
@@ -162,6 +181,7 @@ export function StudioStageContentDraft({
         data-stage-draft-action="cancel"
         title="Cancel"
         aria-label="Cancel"
+        disabled={saving}
         onClick={onCancel}
       >
         <X size={16} aria-hidden="true" />
@@ -171,15 +191,17 @@ export function StudioStageContentDraft({
         data-stage-draft-action="settings"
         title="Content settings"
         aria-label="Content settings"
+        disabled={saving}
         onClick={onSettings}
       >
         <Settings2 size={16} aria-hidden="true" />
       </button>
-      {error && (
+      {saving && <span role="status">Saving…</span>}
+      {!saving && (error || saveError) && (
         <span role="alert">
           {kind === 'button' && !text.trim()
             ? 'Enter a button label.'
-            : 'The Stage content could not be created.'}
+            : saveError || 'The Stage content could not be created.'}
         </span>
       )}
     </div>
@@ -203,10 +225,19 @@ export function StudioStageContentDraft({
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === 'Escape') {
+        if (event.key === 'Tab' && rail && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          // The action rail lives outside this form in the DOM on short Stage panels.
+          const next = event.shiftKey
+            ? event.target === createAction.current && fieldControl.current
+            : event.target === fieldControl.current && createAction.current;
+          if (next) {
+            event.preventDefault();
+            next.focus({ preventScroll: true });
+          }
+        } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          onCancel();
+          if (!saving) onCancel();
         } else if (
           event.key === 'Enter' &&
           (event.ctrlKey || event.metaKey) &&

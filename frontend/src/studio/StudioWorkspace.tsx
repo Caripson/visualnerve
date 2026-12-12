@@ -102,7 +102,6 @@ import {
   isEditableStudioCastContent,
   type StudioEditableCastContent,
 } from './StudioCastContentEditor';
-import { addStudioStageMember } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
 import {
@@ -305,6 +304,7 @@ type StageMemberDraft = {
   documentSession: number;
   fieldSelection: RefObject<StudioStageDraftSelection | null>;
   settingsOpen?: boolean;
+  saveError?: string;
 };
 type StudioKeyframeSessionRequest = StudioKeyframeRequest & { documentSession: number };
 type StudioPreviewActivation =
@@ -667,6 +667,8 @@ function StudioWorkspaceView({
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
   const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
+  const stageMemberWrite = useRef<string | undefined>(undefined);
+  const [savingStageMemberId, setSavingStageMemberId] = useState<string>();
   const [stageDraftActionRail, setStageDraftActionRail] = useState<HTMLDivElement | null>(null);
   const lastShape = useRef<StudioShape>('rectangle');
   const preview = live?.preview;
@@ -1136,6 +1138,8 @@ function StudioWorkspaceView({
       : undefined;
   const activeStageMemberDraft =
     canAuthorStage && layout.stageOpen ? retainedStageMemberDraft : undefined;
+  const stageMemberSaving =
+    !!retainedStageMemberDraft && savingStageMemberId === retainedStageMemberDraft.member.id;
   useEffect(() => {
     if (stageKeyboardOutline && !retainedStageOutline) setStageKeyboardOutline(undefined);
     if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
@@ -1555,6 +1559,10 @@ function StudioWorkspaceView({
     const next = useEditor.getState();
     if (result.graph !== current && next.editRevision === state.editRevision)
       throw new Error(next.commandError || 'The Studio edit was rejected.');
+    applyStudioEditSelection(result);
+  }
+
+  function applyStudioEditSelection(result: Omit<StudioEdit, 'graph'>) {
     if (result.castId) setCastId(result.castId);
     if (result.spriteId) chooseSprite(result.spriteId, result.spanId, result.behaviorScope);
     const currentPanels = currentLayout.current;
@@ -1741,8 +1749,7 @@ function StudioWorkspaceView({
     target = stageScoreTarget(),
     reportError: (message: string) => void = setError,
   ) {
-    const sceneId = target.sceneId;
-    const visibility = sceneId ? currentChannelViews.current.get(sceneId) : undefined;
+    const visibility = stagePlacementVisibility(target.sceneId);
     let placedChannelId: string | undefined;
     let placedSpanId: string | undefined;
     let placedCastId: string | undefined;
@@ -1762,11 +1769,27 @@ function StudioWorkspaceView({
       },
       reportError,
     );
-    if (saved && placedSpanId)
-      setNewStagePlacement({ castId: placedCastId, spanId: placedSpanId, documentSession });
-    if (saved && sceneId) {
-      const soloChannelId = visibility?.soloChannelId;
-      if (soloChannelId && placedChannelId !== soloChannelId) {
+    if (saved)
+      revealStagePlacement(
+        { castId: placedCastId, spanId: placedSpanId, channelId: placedChannelId },
+        target.sceneId,
+        visibility?.soloChannelId,
+      );
+    return saved;
+  }
+
+  function stagePlacementVisibility(sceneId?: string) {
+    return sceneId ? currentChannelViews.current.get(sceneId) : undefined;
+  }
+
+  function revealStagePlacement(
+    { castId, spanId, channelId }: { castId?: string; spanId?: string; channelId?: string },
+    sceneId: string | undefined,
+    soloChannelId: string | undefined,
+  ) {
+    if (spanId) setNewStagePlacement({ castId, spanId, documentSession });
+    if (sceneId) {
+      if (soloChannelId && channelId !== soloChannelId) {
         setChannelViews((previous) => {
           const current = previous.get(sceneId);
           if (current?.soloChannelId !== soloChannelId) return previous;
@@ -1779,7 +1802,6 @@ function StudioWorkspaceView({
       }
       if (sceneId !== scene?.id) chooseScoreScene(sceneId);
     }
-    return saved;
   }
 
   function placeAudio(id: string, placement?: { sceneId: string; firstFrame: number }) {
@@ -2151,6 +2173,7 @@ function StudioWorkspaceView({
   }
 
   function chooseStageTool(shape?: StudioStageTool) {
+    if (stageMemberWrite.current) return;
     if (shape === 'rectangle' || shape === 'circle') lastShape.current = shape;
     setStageKeyboardOutline(undefined);
     setStageMemberDraft(undefined);
@@ -2411,11 +2434,12 @@ function StudioWorkspaceView({
       changeEditorPreview({ sceneId: target.sceneId, frame: target.frame });
   }
 
-  function createStageMember(content: StudioEditableCastContent) {
+  async function createStageMember(content: StudioEditableCastContent) {
     if (
       !activeStageMemberDraft ||
       useEditor.getState().documentSession !== activeStageMemberDraft.documentSession ||
-      simulationService.studioView(diagramId)
+      simulationService.studioView(diagramId) ||
+      stageMemberWrite.current
     )
       return false;
     const { member, position, target } = activeStageMemberDraft;
@@ -2426,19 +2450,33 @@ function StudioWorkspaceView({
             .split(/\s*\n\s*/)[0]
             .slice(0, 80)
         : member.name;
-    const saved = editAtStagePlayhead(
-      `Add ${member.name.toLowerCase()} to Stage`,
-      (current) => ({
-        ...addStudioStageMember(current, { name, content, position }),
-        openStage: true,
-      }),
-      target,
-    );
-    if (saved) {
-      returnToStageScoreTarget(target);
-      closeStageMemberDraft();
+    const id = member.id;
+    stageMemberWrite.current = id;
+    setSavingStageMemberId(id);
+    const visibility = stagePlacementVisibility(target.sceneId);
+    try {
+      const placed = await workspace.createStudioStageContent(
+        { diagramId, documentSession },
+        `Add ${member.name.toLowerCase()} to Stage`,
+        { name, content, position },
+        { ...target, visibility },
+      );
+      if (useEditor.getState().documentSession === documentSession) {
+        applyStudioEditSelection({ ...placed, behaviorScope: 'sprite' });
+        revealStagePlacement(placed, target.sceneId, visibility?.soloChannelId);
+        returnToStageScoreTarget(target);
+        closeStageMemberDraft();
+      }
+      return true;
+    } catch (issue) {
+      const saveError =
+        issue instanceof Error ? issue.message : 'The Stage content could not be created.';
+      setStageMemberDraft((draft) => (draft?.member.id === id ? { ...draft, saveError } : draft));
+      throw issue;
+    } finally {
+      stageMemberWrite.current = undefined;
+      setSavingStageMemberId(undefined);
     }
-    return saved;
   }
 
   function chooseScoreScene(id?: string) {
@@ -3331,7 +3369,7 @@ function StudioWorkspaceView({
       {showStageTools && (
         <StudioStageTools
           shape={drawingTool}
-          disabled={!canAuthorStage}
+          disabled={!canAuthorStage || stageMemberSaving}
           onChange={chooseStageTool}
         />
       )}
@@ -3434,9 +3472,12 @@ function StudioWorkspaceView({
                 position={activeStageMemberDraft.position}
                 fieldSelection={activeStageMemberDraft.fieldSelection}
                 actionRail={stageDraftActionRail}
+                saving={stageMemberSaving}
+                saveError={activeStageMemberDraft.saveError}
                 onChange={(text) =>
                   setStageMemberDraft({
                     ...activeStageMemberDraft,
+                    saveError: undefined,
                     member: {
                       ...activeStageMemberDraft.member,
                       content: { ...activeStageMemberDraft.member.content, text },
@@ -5150,12 +5191,14 @@ function StudioWorkspaceView({
         <Modal
           title={`Add ${activeStageMemberDraft.member.name.toLowerCase()} to Stage`}
           close={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
+          dismissible={!stageMemberSaving}
         >
           <StudioCastContentEditor
             member={activeStageMemberDraft.member}
             create
             markers={project?.markers}
             scenes={project?.scenes ?? []}
+            disabled={stageMemberSaving}
             onSave={createStageMember}
             onCancel={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
           />

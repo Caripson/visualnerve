@@ -42,6 +42,8 @@ Draw a text box or button on Stage and type in the new area. Click elsewhere on 
 
 An unsaved Stage caption stays in its editing session while the author rearranges or closes Stage, switches to Explore, previews Stage or plays Score. The draft returns to Build with its original drawing bounds and Score placement. Locking or reopening the document clears the draft.
 
+A newly drawn caption or button becomes a Cast member, sprite and Score span together when the encrypted save succeeds. If the save fails, the drawing and its original placement remain available for retry. The Content settings form also retains entered values such as the button’s Score marker when its save fails.
+
 New Stage buttons start with **No Score action**, including when Score already has markers. Choose one under **Content settings** or later under **Edit content**, or attach a sprite activation Behavior. A button without either action is visible artwork in Preview and Player. The Director tutorial wires the buttons on page 70.
 
 Select the spans and choose **Edit Score → Set End to Playhead** to make them visible through the current Score frame. The span context menu offers the same action. It changes each exclusive end to the displayed frame plus one and validates the whole selection in one Undo step. The bridge can make the same edit with [`span.ranges.update`](STUDIO_DEV_MCP.md#edit-saved-studio-objects).

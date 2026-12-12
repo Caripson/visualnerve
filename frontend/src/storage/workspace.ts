@@ -52,6 +52,8 @@ import {
 } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
+import type { addStudioStageMember } from '../studio/cast-authoring';
+import type { StudioStageScoreTarget } from '../studio/authoring';
 import type {
   StudioBehaviorRemovalReview,
   StudioBehaviorTarget,
@@ -1362,6 +1364,37 @@ export class Workspace {
       const imported = prepare(graph);
       return { graph: imported.graph, result: imported.memberIds };
     });
+  }
+  async createStudioStageContent(
+    destination: StudioEditDestination,
+    label: string,
+    content: Parameters<typeof addStudioStageMember>[1],
+    target: StudioStageScoreTarget,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const [{ addStudioStageMember }, { placeStudioSpriteAtPlayhead }] = await Promise.all([
+      import('../studio/cast-authoring'),
+      import('../studio/authoring'),
+    ]);
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Reopen the Stage drawing before saving.',
+        action: 'creating Stage content',
+        conflict:
+          'The Stage content was saved while this project was being edited. Your unsaved local edits are preserved.',
+      },
+      (graph) => {
+        const { graph: prepared, castId, spriteId } = addStudioStageMember(graph, content);
+        const {
+          graph: placed,
+          spanId,
+          channelId,
+        } = placeStudioSpriteAtPlayhead(prepared, spriteId, target);
+        return { graph: placed, result: { castId, spriteId, spanId, channelId } };
+      },
+    );
   }
   async saveStudioCastContent(
     destination: StudioEditDestination,

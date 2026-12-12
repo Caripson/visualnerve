@@ -140,6 +140,7 @@ const compiledAlphaCases = new RegExp(
     'centers untimed Cast artwork on Stage without clipping its original',
     'reuses Stage-drawn text and button bounds on Stage and Score after reopening',
     'cancels or saves inline Stage text with the keyboard in one Score edit',
+    'and its Score frame when the encrypted save fails',
     'resumes Stage drafts after Window and layout changes at the original Score frame',
     'resumes a Stage draft after audience preview and Score playback',
     'keeps new Stage text and button fields visible when restoring a smaller floating Stage',
