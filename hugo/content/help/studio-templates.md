@@ -64,6 +64,8 @@ Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizi
 
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
 
+For shared shapes, text and buttons, open **Cast → Edit content** and choose **Save content**. Stage updates all placements when the encrypted save completes. If the save fails, Inspector keeps the draft so you can correct it or use **Save content** to retry.
+
 **Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
 
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.

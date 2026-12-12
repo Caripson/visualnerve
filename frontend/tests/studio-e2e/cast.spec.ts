@@ -1191,6 +1191,97 @@ test('preserves the saved project when a valid Studio file import aborts or runs
   ]);
 });
 
+test('keeps a Cast content draft and both saved sprites after a failed write', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  const original = 'Saved shared caption';
+  const revised = 'Reviewed shared caption';
+  const member = project.cast[0];
+  member.content = {
+    kind: 'text',
+    text: original,
+    style: { fontSizePx: 18 },
+    intrinsicSize: { widthPx: 200, heightPx: 80 },
+  };
+  const secondChannel = { ...project.channels[0], id: randomUUID(), name: 'Detail' };
+  project.channels.push(secondChannel);
+  project.spans[1] = { ...project.spans[1], channelId: secondChannel.id, firstFrame: 0 };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'shared-cast-text.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const title = envelope.graph.diagram.name;
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const stage = page.locator('.studio-stage .studio-stage-text-content');
+  await expect(stage).toHaveText([original, original]);
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: member.name, exact: true }).click();
+  await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Cast content', exact: true });
+  const text = form.getByRole('textbox', { name: 'Text', exact: true });
+  const save = form.getByRole('button', { name: 'Save content', exact: true });
+  const before = await exportStudio(page);
+  expect(authored(before).sprites.map(({ castId }) => castId)).toEqual([member.id, member.id]);
+  await text.fill(revised);
+
+  for (const [fault, diagnostic] of [
+    ['abort', 'Encrypted workspace transaction aborted.'],
+    ['quota', 'Injected Studio write quota failure.'],
+  ] as const) {
+    await injectStudioWriteFault(page, fault);
+    await save.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false, recordSucceeded: fault === 'abort' });
+    await expect(form.getByRole('alert')).toHaveText(diagnostic);
+    await expect(text).toHaveValue(revised);
+    await expect(save).toBeEnabled();
+    await expect(stage).toHaveText([original, original]);
+  }
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await expect(
+      sibling.getByRole('heading', { name: title, exact: true, level: 1 }),
+    ).toBeVisible();
+    expect(await exportStudio(sibling)).toEqual(before);
+  } finally {
+    await sibling.close();
+  }
+
+  await save.click();
+  await expect(stage).toHaveText([revised, revised]);
+  await expect(save).toBeDisabled();
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  const after = await exportStudio(page);
+  const saved = authored(after);
+  expect(after.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  expect(saved).toEqual({
+    ...authored(before),
+    cast: [{ ...member, content: { ...member.content, text: revised } }],
+  });
+  expect(after.graph.diagram.settings.behaviors).toEqual(before.graph.diagram.settings.behaviors);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(stage).toHaveText([original, original]);
+  expect(authored(await exportStudio(page))).toEqual(authored(before));
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(stage).toHaveText([revised, revised]);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(stage).toHaveText([revised, revised]);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
 test('keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage', async ({
   baseURL,
   browserName,

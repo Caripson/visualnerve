@@ -100,7 +100,6 @@ import {
   addStudioStageMember,
   deleteStudioCastMember,
   renameStudioCastMember,
-  updateStudioCastContent,
 } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
@@ -4070,9 +4069,12 @@ function StudioWorkspaceView({
             scenes={project.scenes}
             disabled={!editable || !!run}
             onSave={(content) =>
-              edit('Edit Cast content', (current) => ({
-                graph: updateStudioCastContent(current, editableCastMember.id, content),
-              }))
+              workspace.saveStudioCastContent(
+                { diagramId, documentSession },
+                editableCastMember.id,
+                editableCastMember.content,
+                content,
+              )
             }
           />
         </div>

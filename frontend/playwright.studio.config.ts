@@ -88,6 +88,7 @@ const compiledAlphaCases = new RegExp(
     'pauses Cast audio when compact Score opens and resumes only on request',
     'rejects a stale Cast import after another tab replaces the same project from backup',
     'keeps Cast collection import open after a failed save and retries it once',
+    'keeps a Cast content draft and both saved sprites after a failed write',
     'reuses selected Cast members and exact Behaviors across encrypted projects',
     'shows missing body and Explore command targets when reusing Cast scripts',
     'keeps a newer Cast original when a slower replacement finishes',

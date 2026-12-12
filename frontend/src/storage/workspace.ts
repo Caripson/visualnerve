@@ -5,6 +5,7 @@ import { workspaceStoreNames, type WorkspaceOperation, type WorkspaceStorage } f
 import { useEditor } from '../state/editor';
 import { clearAnalyticsIfLoaded } from '../analytics/lifecycle';
 import { diffGraph } from '../state/history';
+import { stableJson } from '../history/codec';
 import { ownersFor, type Graph } from '../model/types';
 import { graphDatasets } from '../data/model';
 import { StorageError } from '../model/validation';
@@ -47,8 +48,10 @@ import { studioCastCollectionsPreference } from './studio-cast-collections-prefe
 import type { StudioCastCollection } from '../studio/cast-collections';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
 import {
+  getStudioProject,
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
+  type CastContent,
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
@@ -148,13 +151,35 @@ export interface StudioCastCollectionCatalog {
   workspaceIdentity: string;
 }
 
-async function studioCastWorkspaceIdentity(scope: WorkspaceStorage): Promise<string> {
+interface StudioCastEditDestination {
+  diagramId: string;
+  documentSession: number;
+}
+
+const studioCastEdits = {
+  collection: {
+    label: 'Import Cast collection',
+    recovery: 'Reopen Cast collections before importing.',
+    action: 'using Cast collections',
+    conflict:
+      'The Cast collection was saved while this project was being edited. Your unsaved local edits are preserved.',
+  },
+  content: {
+    label: 'Edit Cast content',
+    recovery: 'Reopen the Cast member before saving.',
+    action: 'editing Cast content',
+    conflict:
+      'The Cast content was saved while this project was being edited. Your unsaved local edits are preserved.',
+  },
+};
+
+async function studioCastWorkspaceIdentity(
+  scope: WorkspaceStorage,
+  action = studioCastEdits.collection.action,
+): Promise<string> {
   const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
   if (transferPending)
-    throw new StorageError(
-      409,
-      'Wait for the encrypted transfer to be verified before using Cast collections.',
-    );
+    throw new StorageError(409, `Wait for the encrypted transfer to be verified before ${action}.`);
   return incarnation;
 }
 
@@ -1291,58 +1316,76 @@ export class Workspace {
     });
   }
   async applyStudioCastCollectionImport(
+    destination: StudioCastEditDestination & { workspaceIdentity: string },
+    prepare: (graph: Graph) => { graph: Graph; memberIds: string[] },
+  ): Promise<string[]> {
+    return this.commitStudioCastEdit(destination, 'collection', (graph) => {
+      const imported = prepare(graph);
+      return { graph: imported.graph, result: imported.memberIds };
+    });
+  }
+  async saveStudioCastContent(
+    destination: StudioCastEditDestination,
+    castId: string,
+    expected: CastContent,
+    content: CastContent,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { updateStudioCastContent } = await import('../studio/cast-authoring');
+    await this.commitStudioCastEdit({ ...destination, workspaceIdentity }, 'content', (graph) => {
+      const member = getStudioProject(graph)?.cast.find(({ id }) => id === castId);
+      if (!member || stableJson(member.content) !== stableJson(expected))
+        throw new StorageError(409, 'The saved Cast content changed while you were editing.');
+      return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
+    });
+  }
+  private async commitStudioCastEdit<Result>(
     {
       workspaceIdentity,
       diagramId,
       documentSession,
-    }: {
-      workspaceIdentity: string;
-      diagramId: string;
-      documentSession: number;
-    },
-    prepare: (graph: Graph) => { graph: Graph; memberIds: string[] },
-  ): Promise<string[]> {
+    }: StudioCastEditDestination & { workspaceIdentity: string | undefined },
+    kind: keyof typeof studioCastEdits,
+    prepare: (graph: Graph) => { graph: Graph; result: Result },
+  ): Promise<Result> {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
+    const workflow = studioCastEdits[kind];
     return this.withOperation(async (job) => {
       await this.settled();
       const readDestination = () => {
         const editor = useEditor.getState();
         if (editor.documentSession !== documentSession || editor.graph?.diagram.id !== diagramId)
-          throw new StorageError(
-            409,
-            'The Studio project changed. Reopen Cast collections before importing.',
-          );
+          throw new StorageError(409, `The Studio project changed. ${workflow.recovery}`);
+        if (collaborationPermissions.role(diagramId))
+          throw new StorageError(403, 'Open an editable Studio diagram first.');
         return { graph: editor.graph, owners: editor.owners };
       };
       const ensureDestination = async (scope: WorkspaceStorage) => {
         await this.requireStorageConsent(scope);
-        const incarnation = await studioCastWorkspaceIdentity(scope);
+        const incarnation = await studioCastWorkspaceIdentity(scope, workflow.action);
         await job.check();
         if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
-          throw new StorageError(
-            409,
-            'The workspace changed. Reopen Cast collections before importing.',
-          );
+          throw new StorageError(409, `The workspace changed. ${workflow.recovery}`);
         readDestination();
       };
       const pending = this.queue.then(async () => {
-        await job.operation.storage.atomic('r', ['settings'], ensureDestination);
         const { graph, owners } = readDestination();
         const before = ownersFor(graph, owners);
-        const imported = prepare(before);
+        await job.operation.storage.atomic('r', ['settings'], ensureDestination);
+        const edited = prepare(before);
+        if (edited.graph === before) return edited.result;
         const saved = await job.repo.saveGraph(
-          imported.graph,
+          edited.graph,
           before.diagram.version,
           ensureDestination,
         );
         await job.check();
         this.acknowledgeGraphWrite(before, saved, false, {
-          historyLabel: 'Import Cast collection',
-          conflictMessage:
-            'The Cast collection was saved while this project was being edited. Your unsaved local edits are preserved.',
+          historyLabel: workflow.label,
+          conflictMessage: workflow.conflict,
         });
-        return imported.memberIds;
+        return edited.result;
       });
       this.queue = pending.then(
         () => {},
