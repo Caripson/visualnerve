@@ -160,7 +160,7 @@ function initialBehaviorState(
 
 /** Freeze active simulation definitions only, in the document's binding order. */
 export function captureSimulationBehaviors(
-  graph: Graph,
+  graph: Pick<Graph, 'diagram' | 'simulation'>,
   allowsSource: (definition: Definition) => boolean = () => true,
   scenarioId?: string,
 ): SimulationBehaviorSnapshot | undefined {

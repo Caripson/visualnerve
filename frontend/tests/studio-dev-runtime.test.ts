@@ -265,6 +265,47 @@ async function studioPreviewFixture() {
   };
 }
 
+it('rejects a Stage label capture when its linked Chart node moves to another diagram', async () => {
+  const { db, graph, diagramId, service, workers, cleanup, projectOf, saveDiagram } =
+    await studioPreviewFixture();
+  const { newNode } = await import('../src/model/types');
+  try {
+    const node = newNode(diagramId, { title: 'Linked Chart label' });
+    const project = projectOf(graph)!;
+    const castId = crypto.randomUUID();
+    project.cast = [{ id: castId, name: 'Chart label', content: { kind: 'chartNode' } }];
+    project.sprites = [
+      {
+        id: crypto.randomUUID(),
+        castId,
+        nodeId: node.id,
+        name: 'Chart sprite',
+        opacity: 1,
+        transform: { xPx: 20, yPx: 20, widthPx: 160, heightPx: 50, rotationRad: 0 },
+      },
+    ];
+    graph.nodes = [node];
+    graph.diagram.settings.studio = project;
+    await db.diagrams.put(graph.diagram);
+    await db.nodes.put(node);
+
+    const run = await service.startStudio(graph);
+    expect(run.stageChart.nodeTitles.get(node.id)).toBe(node.title);
+    service.stopStudio(diagramId, run.id);
+    const other = await saveDiagram('Another Chart');
+    await db.nodes.put({ ...node, diagramId: other.diagram.id });
+
+    await expect(service.startStudio(graph)).rejects.toMatchObject({
+      status: 409,
+      message: 'The saved Studio project changed. Resume from its current revision.',
+    });
+    expect(workers).toHaveLength(1);
+    expect(service.studioView(diagramId)).toBeUndefined();
+  } finally {
+    await cleanup();
+  }
+});
+
 it('lets authorized Pause and preview supersede automatic Play without ending the input scope', async () => {
   const { graph, diagramId, position, service, workers, cleanup } = await studioPreviewFixture();
   const { StorageError } = await import('../src/model/errors');

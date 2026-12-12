@@ -58,8 +58,15 @@ export function projectStudioStageCollider(
   };
 }
 
-export function captureStudioStageChart(graph: Graph, project: StudioProjectV1): StudioStageChart {
-  const linkedNodes = new Set(project.sprites.flatMap(({ nodeId }) => (nodeId ? [nodeId] : [])));
+export function studioStageLinkedNodeIds(project: StudioProjectV1): Set<string> {
+  return new Set(project.sprites.flatMap(({ nodeId }) => (nodeId ? [nodeId] : [])));
+}
+
+export function captureStudioStageChart(
+  graph: Pick<Graph, 'diagram' | 'nodes'>,
+  project: StudioProjectV1,
+): StudioStageChart {
+  const linkedNodes = studioStageLinkedNodeIds(project);
   const nodeTitles = new Map<string, string>();
   for (const { id, title } of graph.nodes) if (linkedNodes.has(id)) nodeTitles.set(id, title);
   return { diagramName: graph.diagram.name, nodeTitles };

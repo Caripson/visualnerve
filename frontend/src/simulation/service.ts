@@ -69,7 +69,11 @@ import {
 } from '../studio/physics-definition';
 import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
 import { resolveStudioScoreStartPosition, type StudioScorePosition } from '../studio/score-runtime';
-import { captureStudioStageChart, type StudioStageChart } from '../studio/stage-projection';
+import {
+  captureStudioStageChart,
+  studioStageLinkedNodeIds,
+  type StudioStageChart,
+} from '../studio/stage-projection';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -754,7 +758,18 @@ export class SimulationService {
         async (scope) => {
           await checkSettings(scope);
           await input.beforeWrite?.(scope);
-          return scope.graph(diagramId);
+          const diagram = await scope.diagrams.get(diagramId);
+          if (!diagram) return;
+          const simulation = (await scope.simulationModels.get(diagramId))?.model;
+          // Admission compares the Score, simulation and captured Stage labels.
+          // Unlinked Charts, edges and datasets are not part of this capture.
+          const linkedIds = [...studioStageLinkedNodeIds(capture.project)];
+          const nodes = linkedIds.length
+            ? (await scope.nodes.bulkGet(linkedIds)).flatMap((node) =>
+                node?.diagramId === diagramId ? [node] : [],
+              )
+            : [];
+          return { diagram, simulation, nodes };
         },
       );
       await operation.check();

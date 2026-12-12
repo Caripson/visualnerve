@@ -115,7 +115,7 @@ export function validateBehaviorLibrary(value: unknown): void {
     throw new StorageError(422, 'Behavior binding refers to an unknown definition.');
 }
 
-export function getBehaviorLibrary(graph: Graph): BehaviorLibrary {
+export function getBehaviorLibrary(graph: Pick<Graph, 'diagram'>): BehaviorLibrary {
   const value = graph.diagram.settings.behaviors;
   return value ?? emptyLibrary;
 }
