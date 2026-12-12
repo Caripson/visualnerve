@@ -496,6 +496,7 @@ export function placeStudioSpriteAtPlayhead(
     }),
     spanId: span.id,
     channelId,
+    sceneId: scene.id,
   };
 }
 

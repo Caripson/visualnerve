@@ -525,10 +525,24 @@ test('places an existing untimed Stage sprite at the playhead with Score closed'
   await page.getByRole('button', { name: 'Close Score', exact: true }).click();
   await expect(score).toBeHidden();
 
-  await inspector.getByRole('button', { name: 'Add to Score', exact: true }).click();
+  const initial = authored(await exportStudio(page));
+  const add = inspector.getByRole('button', { name: 'Add to Score', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await add.press('Enter');
+  await expectChannelWriteAborted(page);
+  const retry = page.getByRole('button', { name: 'Retry Score placement', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(add).toBeFocused();
+  await expect(score).toBeHidden();
+  await expect(stageArtwork(page, freeId)).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
   await expect(score).toBeVisible();
   await expect(playhead).toHaveAttribute('aria-valuenow', '10');
-  const initial = authored(envelope);
+  await expect(
+    score.getByRole('button', { name: /^Untimed legend, Editing lane, frames 10 through/ }),
+  ).toHaveAttribute('aria-pressed', 'true');
   const timed = authored(await exportStudio(page));
   expect(timed.cast).toEqual(initial.cast);
   expect(timed.sprites).toEqual(initial.sprites);

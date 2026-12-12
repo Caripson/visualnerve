@@ -34,6 +34,7 @@ export interface StudioSpriteInspectorProps {
   onUpdate: (changes: StudioSpriteChanges) => void;
   onRevealNode: (id: string) => void;
   onAddToScore?: () => void;
+  scorePlacementPending?: boolean;
   onRemove?: () => void;
   instances?: readonly StudioBehaviorInstance[];
   definitions?: readonly BehaviorDefinition[];
@@ -390,6 +391,7 @@ export function StudioSpriteInspector({
   onUpdate,
   onRevealNode,
   onAddToScore,
+  scorePlacementPending,
   onRemove,
   instances,
   definitions,
@@ -565,7 +567,13 @@ export function StudioSpriteInspector({
       )}
       {behaviorEditor}
       {onAddToScore && (
-        <button type="button" onClick={onAddToScore}>
+        <button
+          type="button"
+          aria-disabled={scorePlacementPending || undefined}
+          onClick={() => {
+            if (!scorePlacementPending) onAddToScore();
+          }}
+        >
           <Plus size={15} aria-hidden="true" />
           Add to Score
         </button>

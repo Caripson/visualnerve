@@ -55,6 +55,7 @@ import {
   openScriptedStage,
   scriptedStageFixture,
 } from './scripted-stage';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 import { tempoScoreFixture } from './tempo-score-fixture';
 import { transitionScoreFixture } from './transition-score-fixture';
 
@@ -1239,7 +1240,17 @@ test('schedules existing sprites with the same Score and Stage placement through
       .getByRole('button', { name: 'Select sprite Untimed legend', exact: true })
       .click();
     const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    await injectStudioWriteFault(page, 'abort', 'diagrams');
     await inspector.getByRole('button', { name: 'Add to Score', exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false });
+    const retrySchedule = page.getByRole('button', { name: 'Retry Score placement', exact: true });
+    await expect(retrySchedule).toBeVisible({ timeout: 3500 });
+    expect(await rest<StudioDocument>(studio)).toEqual(initial);
+    expect(await read()).toEqual(initial);
+    await retrySchedule.press('Enter');
+    await expect(retrySchedule).toBeHidden();
     await expect.poll(async () => (await read()).baseVersion).toBeGreaterThan(initial.baseVersion);
     const fromUI = await read();
     expect(fromUI.project?.sprites).toEqual([untimed, foreground]);

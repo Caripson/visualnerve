@@ -1689,13 +1689,38 @@ export class Workspace {
           );
           return { graph: updated, result: { spriteId, spanId, channelId, sceneId } };
         }
-        const {
-          graph: updated,
-          spanId,
-          channelId,
-        } = placeStudioSpriteAtPlayhead(placed, spriteId, target);
-        const sceneId = target.sceneId ?? getStudioProject(updated)?.scenes[0]?.id;
-        return { graph: updated, result: { spriteId, spanId, channelId, sceneId } };
+        const { graph: updated, ...placement } = placeStudioSpriteAtPlayhead(
+          placed,
+          spriteId,
+          target,
+        );
+        return { graph: updated, result: { spriteId, ...placement } };
+      },
+    );
+  }
+  async scheduleStudioSprite(
+    destination: StudioEditDestination,
+    spriteId: string,
+    target: StudioStageScoreTarget,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { placeStudioSpriteAtPlayhead } = await import('../studio/authoring');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Add sprite to Score',
+        recovery: 'Select the sprite and Score frame again.',
+        action: 'scheduling a saved sprite',
+        conflict: 'The project changed during placement. Review the saved Stage and Score.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const { graph: scheduled, ...placement } = placeStudioSpriteAtPlayhead(
+          graph,
+          spriteId,
+          target,
+        );
+        return { graph: scheduled, result: placement };
       },
     );
   }

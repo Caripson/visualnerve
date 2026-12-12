@@ -315,6 +315,13 @@ type StudioCastPlacementDraft = StudioCastPlacement & {
   viewSceneId?: string;
   error?: string;
 };
+type StudioSpriteScheduleDraft = {
+  documentSession: number;
+  spriteId: string;
+  name: string;
+  target: StudioStageScoreTarget;
+  error?: { message: string; retryable: boolean };
+};
 type StudioScoreSequenceDraft = { documentSession: number; error?: string } & (
   | {
       kind: 'paste';
@@ -710,6 +717,8 @@ function StudioWorkspaceView({
   const audioPlacementWrite = useRef<StudioAudioPlacementDraft>(undefined);
   const [castPlacementDraft, setCastPlacementDraft] = useState<StudioCastPlacementDraft>();
   const castPlacementWrite = useRef<StudioCastPlacementDraft>(undefined);
+  const [spriteScheduleDraft, setSpriteScheduleDraft] = useState<StudioSpriteScheduleDraft>();
+  const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
   const scoreSceneId = useRef<string>(undefined);
   const stageMemberWrite = useRef<{ shape: boolean; leaveTool: boolean } | undefined>(undefined);
@@ -820,6 +829,7 @@ function StudioWorkspaceView({
   }>();
   useLayoutEffect(() => {
     setCastPlacementDraft(undefined);
+    setSpriteScheduleDraft(undefined);
     setScoreClipboard(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
@@ -1076,6 +1086,12 @@ function StudioWorkspaceView({
     editable && castPlacementDraft?.documentSession === documentSession
       ? castPlacementDraft
       : undefined;
+  const activeSpriteSchedule =
+    editable && spriteScheduleDraft?.documentSession === documentSession
+      ? spriteScheduleDraft
+      : undefined;
+  const spriteSchedulePending =
+    !!activeSpriteSchedule && (activeSpriteSchedule.error?.retryable ?? true);
   const activeScoreSequence =
     editable && scoreSequenceDraft?.documentSession === documentSession
       ? scoreSequenceDraft
@@ -2024,13 +2040,64 @@ function StudioWorkspaceView({
     }
   }
 
-  function scheduleSprite(spriteId: string, allowAdditionalSpan: boolean) {
-    const saved = editAtStagePlayhead(
-      'Add sprite to Score',
-      (current) => ({ graph: current, spriteId }),
-      { ...stageScoreTarget(), allowAdditionalSpan },
-    );
-    if (saved && !allowAdditionalSpan) revealPanel('score');
+  function scheduleSprite(sprite: SpriteInstance, allowAdditionalSpan: boolean) {
+    if (spriteSchedulePending) return;
+    const target = stageScoreTarget();
+    void saveSpriteSchedule({
+      documentSession,
+      spriteId: sprite.id,
+      name: sprite.name,
+      target: {
+        ...target,
+        allowAdditionalSpan,
+        visibility: stagePlacementVisibility(target.sceneId),
+      },
+    });
+  }
+
+  async function saveSpriteSchedule(draft: StudioSpriteScheduleDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    const { target } = draft;
+    if (
+      !isCurrent() ||
+      spriteScheduleWrite.current?.documentSession === draft.documentSession ||
+      (!target.allowAdditionalSpan && simulationService.studioView(diagramId))
+    )
+      return;
+    spriteScheduleWrite.current = draft;
+    setSpriteScheduleDraft({ ...draft, error: undefined });
+    try {
+      const placed = await workspace.scheduleStudioSprite(
+        { diagramId, documentSession: draft.documentSession },
+        draft.spriteId,
+        target,
+      );
+      if (!isCurrent()) return;
+      setSpriteScheduleDraft(undefined);
+      if (target.sceneId && scoreSceneId.current !== target.sceneId) return;
+      chooseSprite(draft.spriteId, placed.spanId, 'sprite');
+      revealStagePlacement(placed, target.sceneId, target.visibility?.soloChannelId);
+      if (!simulationService.studioView(diagramId))
+        changeEditorPreview({ sceneId: placed.sceneId, frame: target.frame });
+      if (!target.allowAdditionalSpan) revealPanel('score');
+    } catch (issue) {
+      if (!isCurrent()) return;
+      const message =
+        issue instanceof Error ? issue.message : 'The Score placement could not be saved.';
+      const retryable = !(
+        issue instanceof StorageError &&
+        issue.status >= 400 &&
+        issue.status < 500
+      );
+      setSpriteScheduleDraft({ ...draft, error: { message, retryable } });
+    } finally {
+      if (spriteScheduleWrite.current === draft) spriteScheduleWrite.current = undefined;
+    }
   }
 
   function placeInScore(
@@ -4232,10 +4299,12 @@ function StudioWorkspaceView({
               : undefined
           }
           onAddToScore={
-            (selectedSpans.length ? scoreVisible : canAuthorStage)
-              ? () => scheduleSprite(selected.id, selectedSpans.length > 0)
+            (selectedSpans.length ? scoreVisible : canAuthorStage) ||
+            (spriteSchedulePending && activeSpriteSchedule?.spriteId === selected.id)
+              ? () => scheduleSprite(selected, selectedSpans.length > 0)
               : undefined
           }
+          scorePlacementPending={spriteSchedulePending}
         />
         {renderPhysicsInspector({
           body: selectedBody,
@@ -5247,7 +5316,7 @@ function StudioWorkspaceView({
         </p>
       )}
       {activeCastPlacement?.error && (
-        <div className="notice studio-cast-placement-notice">
+        <div className="notice studio-placement-notice">
           <span role="alert">
             {activeCastPlacement.name}{' '}
             {activeCastPlacement.target.kind === 'untimed'
@@ -5265,6 +5334,46 @@ function StudioWorkspaceView({
             aria-label="Cancel Cast placement"
             title="Cancel Cast placement"
             onClick={() => setCastPlacementDraft(undefined)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {activeSpriteSchedule?.error && (
+        <div className="notice studio-placement-notice">
+          <span role="alert">
+            {activeSpriteSchedule.name} at frame {activeSpriteSchedule.target.frame}.{' '}
+            {activeSpriteSchedule.error.message}
+          </span>
+          {activeSpriteSchedule.error.retryable && (
+            <button
+              type="button"
+              disabled={!activeSpriteSchedule.target.allowAdditionalSpan && !!run}
+              title={
+                !activeSpriteSchedule.target.allowAdditionalSpan && run
+                  ? 'Stop the run to schedule this sprite.'
+                  : undefined
+              }
+              onClick={() => void saveSpriteSchedule(activeSpriteSchedule)}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              Retry Score placement
+            </button>
+          )}
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label={
+              activeSpriteSchedule.error.retryable
+                ? 'Cancel Score placement'
+                : 'Dismiss Score placement error'
+            }
+            title={
+              activeSpriteSchedule.error.retryable
+                ? 'Cancel Score placement'
+                : 'Dismiss Score placement error'
+            }
+            onClick={() => setSpriteScheduleDraft(undefined)}
           >
             <X size={14} aria-hidden="true" />
           </button>

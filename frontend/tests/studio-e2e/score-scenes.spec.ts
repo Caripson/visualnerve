@@ -318,12 +318,24 @@ test('places the same timed sprite at the selected channel and frame in a second
     'aria-pressed',
     'true',
   );
-  await add.click();
-
   const placement = track.getByRole('button', {
     name: 'Rectangle, Credits layer, frames 12 through 41',
     exact: true,
   });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await add.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  const retry = page.getByRole('button', { name: 'Retry Score placement', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(placement).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(original);
+  await playhead.press('End');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '59');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(playhead).toHaveAttribute('aria-valuenow', String(frame));
   await expect(placement).toHaveAttribute('aria-pressed', 'true');
   await expect(stage.getByRole('button', { name: 'Select sprite Rectangle' })).toBeVisible();
   const saved = authored(await exportStudio(page));

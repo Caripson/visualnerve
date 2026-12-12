@@ -10,6 +10,8 @@ Choose **Blank Studio** to start with Stage, Cast and Score in the default layou
 
 To give existing untimed artwork a span, select its sprite on Stage and choose **Inspector → Add to Score**. Studio opens Score and selects the new span at the stopped playhead, or at the first frame if you have yet to move the playhead. To reuse a timed sprite in another scene, keep the sprite selected, choose a free visible channel and frame in that scene, then choose **Add to Score**. Both placements use the same sprite.
 
+If the encrypted save fails, choose **Retry Score placement** to place that sprite at the original frame. Studio checks the saved timeline for an available channel and keeps the sprite's other placements. Use the **Cancel Score placement** icon to discard the request.
+
 ## Open Studio
 
 After a Studio-enabled staging build is published, open the [staging preview](https://visualnerve.caripson.com/app/?studio=1). It uses a separate encrypted workspace in your browser. Open the regular staging editor to return to your ordinary staging workspace.

@@ -19,6 +19,11 @@
   font-size: 0.94rem;
 }
 
+.studio-sprite-inspector > button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .studio-inspector-heading {
   display: flex;
   flex-wrap: wrap;

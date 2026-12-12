@@ -78,7 +78,7 @@ button.studio-action-icon {
 }
 
 .studio-audio-placement-notice,
-.studio-cast-placement-notice,
+.studio-placement-notice,
 .studio-keyframe-edit-notice,
 .studio-score-sequence-notice {
   display: flex;
