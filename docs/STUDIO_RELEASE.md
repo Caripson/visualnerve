@@ -300,6 +300,14 @@ Fjorton prov vardera passerade på det rena kompilerade bygget i Chromium, Firef
 
 Samtliga 5 731 frontendtester passerade i omkörningen efter webbläsarproven. SVG-exportprovet vars väntetid löpte ut vid den första körningen passerade också separat.
 
+Revision `4388683ebc365d71a720792340f507396285ec70` väntar på att den krypterade skrivningen av en ritad rektangel eller cirkel ska spara Cast-originalet, spriten och Score-spannet tillsammans. Efter ett skrivavbrott eller kvotfel låg konturen kvar som utkast. Ett nytt försök behöll måtten och bildrutan även efter att spelhuvudet flyttats. När en andra flik hade fyllt den valda cellen sparades formen i en ledig kanal på samma bildruta. Undo tog bort hela placeringen i ett steg och Redo återställde den. Placeringen fanns kvar efter krypterad återöppning. Escape kasserade ett misslyckat utkast även när verktygsraden var dold. [Stage-prov](../frontend/tests/studio-e2e/stage-content.spec.ts) · [Kanalplacering i Linear](https://linear.app/caripson/issue/CAR-426/score-anvand-uttryckligt-vald-kanal-nar-en-annan-kanal-ar-isolerad)
+
+Samma bygge inkluderar SVG-ikoner för Charts och Stage i den kompakta arbetsytan från `f3901d44`. Källproven verifierade tryckytor på minst 44 × 44 CSS-pixlar, tangentbordsaktivering och fokus i Window-menyn i Chromium, Firefox och WebKit. Typkontrollen, samtliga 5 731 frontendtester, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot. [Touchprov](../frontend/tests/studio-e2e/templates.spec.ts) · [Fokusprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts)
+
+Sexton prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade bland annat ikonreglagen, sparförsöken och Score-placering samt delade Cast-mått genom REST och MCP över TLS. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Bygget gav Player-runtime `ae2d2187fffc9bb907ae0915c4e8936bf0c76aa97cda8e3eca2660564d252156`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. Varje webbläsare spelade upp den granskade ZIP-filen med den nya runtimen och öppnade samma krypterade projekt när kandidatbygget återställdes. [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
