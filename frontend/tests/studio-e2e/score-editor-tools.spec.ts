@@ -120,11 +120,11 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   await score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button').press('Enter');
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   await ruler.press('Home');
-  const tempo = score.getByRole('button', { name: 'Add tempo point', exact: true });
+  const tempo = score.getByRole('button', { name: 'Add tempo point at playhead', exact: true });
   const channel = score.getByRole('button', { name: 'Add channel', exact: true });
   const key = score.getByRole('button', { name: 'Add keyframe at frame 0', exact: true });
   for (const [control, label] of [
-    [tempo, 'Add tempo point'],
+    [tempo, 'Add tempo point at playhead'],
     [channel, 'Add channel'],
     [key, 'Add keyframe at frame 0'],
   ] as const) {
@@ -134,14 +134,15 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   }
 
   await tempo.press('Enter');
-  const tempoEditor = score.getByRole('form', { name: 'Tempo point', exact: true });
-  await expect(tempoEditor.getByRole('spinbutton', { name: 'Tempo frame' })).toBeFocused();
-  await tempoEditor.getByRole('button', { name: 'Cancel tempo edit', exact: true }).press('Enter');
+  const addTempo = page.getByRole('dialog', { name: 'Add tempo point', exact: true });
+  await expect(addTempo.getByRole('spinbutton', { name: 'Tempo frame' })).toBeFocused();
+  await addTempo.getByRole('button', { name: 'Cancel tempo edit', exact: true }).press('Enter');
   await expect(tempo).toBeFocused();
 
   const tempoPoint = score.getByRole('button', { name: 'Tempo 2× at frame 3', exact: true });
   await tempoPoint.press('Enter');
-  const removeTempo = tempoEditor.getByRole('button', { name: 'Remove tempo point', exact: true });
+  const editTempo = page.getByRole('dialog', { name: 'Edit tempo point', exact: true });
+  const removeTempo = editTempo.getByRole('button', { name: 'Remove tempo point', exact: true });
   await expect(removeTempo).toHaveAttribute('title', 'Remove tempo point');
   await expect(removeTempo).toHaveText('');
   await expect(removeTempo.locator('svg')).toHaveAttribute('aria-hidden', 'true');

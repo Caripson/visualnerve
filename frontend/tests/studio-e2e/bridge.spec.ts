@@ -6170,7 +6170,7 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const { envelope, point, seed, durationSeconds, title, scenarioId, workId } =
     await tempoScoreFixture();
   const password = await openWorkspace(page);
@@ -6184,6 +6184,7 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
   });
   try {
     const rest = client(request, 'rest');
@@ -6246,8 +6247,10 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
     const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
     await ruler.press('Home');
     for (let frame = 0; frame < point.frame; frame++) await ruler.press('ArrowRight');
-    await score.getByRole('button', { name: 'Add tempo point', exact: true }).press('Enter');
-    const pointForm = score.getByRole('form', { name: 'Tempo point', exact: true });
+    await tempoLane
+      .getByRole('button', { name: 'Add tempo point at playhead', exact: true })
+      .press('Enter');
+    const pointForm = page.getByRole('form', { name: 'Tempo point', exact: true });
     const frameField = pointForm.getByRole('spinbutton', { name: 'Tempo frame', exact: true });
     const rateField = pointForm.getByRole('combobox', { name: 'Tempo rate', exact: true });
     const savePoint = pointForm.getByRole('button', { name: 'Save tempo point', exact: true });

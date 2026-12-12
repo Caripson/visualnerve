@@ -1001,6 +1001,106 @@ test.describe('Score point touch editing', () => {
     );
   });
 
+  test('edits tempo directly on the Score timeline without changing a paused run', async ({
+    page,
+  }) => {
+    await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');
+    const original = authored(await exportStudio(page));
+    const { id: sceneId, frameCount } = original.scenes[0];
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const controls = score.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(controls.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+    const clocks = [controls.getByText(/^Live frame /), controls.getByText(/^Simulation /)];
+    const paused = await Promise.all(clocks.map((clock) => clock.innerText()));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+    if (!(await score.isVisible())) {
+      await page.getByRole('button', { name: 'Window', exact: true }).tap();
+      await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+    }
+    await score.getByRole('slider', { name: 'Score playhead', exact: true }).press('Home');
+    const tempo = score.getByRole('group', { name: 'Score tempo', exact: true });
+    const track = tempo.getByRole('button', { name: 'Add tempo point on timeline', exact: true });
+    const addAtPlayhead = tempo.getByRole('button', {
+      name: 'Add tempo point at playhead',
+      exact: true,
+    });
+    await expect(track).toBeVisible();
+    await track.scrollIntoViewIfNeeded();
+    await track.press('Home');
+    const bounds = (await track.boundingBox())!;
+    const x = bounds.x + (bounds.width * 9.5) / frameCount;
+    const y = bounds.y + bounds.height / 2;
+    const add = page.getByRole('dialog', { name: 'Add tempo point', exact: true });
+    await page.touchscreen.tap(x, y);
+    const frame = (dialog: Locator) => dialog.getByLabel('Tempo frame', { exact: true });
+    const rate = (dialog: Locator) =>
+      dialog.getByRole('combobox', { name: 'Tempo rate', exact: true });
+    const save = (dialog: Locator) =>
+      dialog.getByRole('button', { name: 'Save tempo point', exact: true });
+    await expect(frame(add)).toHaveValue('9');
+    await expect(frame(add)).toBeFocused();
+    await rate(add).selectOption('2');
+    await save(add).tap();
+    await expect(add).toBeHidden();
+    await expect(track).toBeFocused();
+
+    await track.press('Home');
+    await track.press('ArrowRight');
+    await track.press('Enter');
+    await expect(frame(add)).toHaveValue('1');
+    await frame(add).press('Escape');
+    await expect(add).toBeHidden();
+    await expect(track).toBeFocused();
+
+    await addAtPlayhead.press('Enter');
+    await expect(frame(add)).toHaveValue('0');
+    await frame(add).fill('9');
+    await save(add).press('Enter');
+    await expect(add.getByRole('alert')).toContainText('This frame already has a tempo point');
+    await frame(add).fill('12');
+    await rate(add).selectOption('0.5');
+    await save(add).press('Enter');
+    await expect(add).toBeHidden();
+    await expect(addAtPlayhead).toBeFocused();
+
+    const point = (multiplier: number, at: number) =>
+      tempo.getByRole('button', { name: `Tempo ${multiplier}× at frame ${at}`, exact: true });
+    const edit = page.getByRole('dialog', { name: 'Edit tempo point', exact: true });
+    await point(2, 9).tap();
+    await expect(frame(edit)).toHaveValue('9');
+    await expect(rate(edit)).toHaveValue('2');
+    await frame(edit).fill('10');
+    await frame(edit).press('Escape');
+    await expect(edit).toBeHidden();
+    await expect(point(2, 9)).toBeFocused();
+    await point(2, 9).press('Enter');
+    await expect(frame(edit)).toHaveValue('9');
+    await frame(edit).fill('10');
+    await rate(edit).selectOption('4');
+    await save(edit).press('Enter');
+    await expect(edit).toBeHidden();
+    await expect(point(4, 10)).toBeFocused();
+
+    await point(0.5, 12).press('Enter');
+    const remove = edit.getByRole('button', { name: 'Remove tempo point', exact: true });
+    await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await remove.tap();
+    await expect(edit).toBeHidden();
+    await expect(point(0.5, 12)).toHaveCount(0);
+    await expect(addAtPlayhead).toBeFocused();
+    for (const [index, clock] of clocks.entries()) await expect(clock).toHaveText(paused[index]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('.studio-dock')).not.toHaveAttribute('data-studio-compact', 'true');
+    const { tempoPoints, ...saved } = authored(await exportStudio(page));
+    expect(saved).toEqual(original);
+    expect(tempoPoints).toEqual([{ id: expect.any(String), sceneId, frame: 10, rate: 4 }]);
+  });
+
   test('drags a marker on its track with touch', async ({ context, page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Touch dragging uses the Chromium DevTools protocol.');
     await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');

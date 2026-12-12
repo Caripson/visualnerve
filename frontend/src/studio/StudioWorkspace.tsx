@@ -4463,21 +4463,21 @@ function StudioWorkspaceView({
           }
           onUpsertTempoPoint={
             editable
-              ? (point) =>
+              ? (point, report) =>
                   editAndReport(
                     'Save Score tempo point',
                     (current) => ({ graph: upsertStudioTempoPoint(current, point) }),
-                    setScoreEditError,
+                    report,
                   )
               : undefined
           }
           onRemoveTempoPoint={
             editable
-              ? (id) =>
+              ? (id, report) =>
                   editAndReport(
                     'Remove Score tempo point',
                     (current) => ({ graph: removeStudioTempoPoint(current, id) }),
-                    setScoreEditError,
+                    report,
                   )
               : undefined
           }

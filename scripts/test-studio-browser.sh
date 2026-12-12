@@ -30,4 +30,5 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   property-sources.spec.ts \
   score-editor-tools.spec.ts \
   score-replay.spec.ts \
+  score-timeline.spec.ts \
   stage-artwork.spec.ts

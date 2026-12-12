@@ -658,13 +658,20 @@ it('retimes marker and cue points without previewing playback and discards cance
 });
 
 it('authors a tempo point at the visible cursor and retains its draft on rejected save', () => {
-  const props = { ...scoreProps(), onUpsertTempoPoint: vi.fn().mockReturnValueOnce(false) };
+  const props = {
+    ...scoreProps(),
+    onUpsertTempoPoint: vi.fn().mockImplementationOnce((_, report: (message: string) => void) => {
+      report('That frame already has a tempo point.');
+      return false;
+    }),
+  };
   const { rerender } = render(<StudioScore {...props} playheadFrame={10} previewFrame={14} />);
   const lane = screen.getByRole('group', { name: 'Score tempo' });
-  const add = screen.getByRole('button', { name: 'Add tempo point' });
+  const add = within(lane).getByRole('button', { name: 'Add tempo point at playhead' });
   expect(lane).toBeVisible();
   fireEvent.click(add);
-  const form = screen.getByRole('form', { name: 'Tempo point' });
+  const dialog = screen.getByRole('dialog', { name: 'Add tempo point' });
+  const form = within(dialog).getByRole('form', { name: 'Tempo point' });
   const frame = within(form).getByRole('spinbutton', { name: 'Tempo frame' });
   const rate = within(form).getByRole('combobox', { name: 'Tempo rate' });
   const save = within(form).getByRole('button', { name: 'Save tempo point' });
@@ -684,13 +691,16 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
   fireEvent.change(frame, { target: { value: '16' } });
   fireEvent.click(save);
   expect(form).toBeVisible();
+  expect(within(dialog).getByRole('alert')).toHaveTextContent(
+    'That frame already has a tempo point.',
+  );
   expect(frame).toHaveValue(16);
   expect(rate).toHaveValue('1.25');
   const [submitted] = props.onUpsertTempoPoint.mock.calls[0];
   expect(submitted).toEqual({ id: expect.any(String), sceneId, frame: 16, rate: 1.25 });
   fireEvent.click(save);
-  expect(props.onUpsertTempoPoint).toHaveBeenNthCalledWith(2, submitted);
-  expect(form).not.toBeInTheDocument();
+  expect(props.onUpsertTempoPoint).toHaveBeenNthCalledWith(2, submitted, expect.any(Function));
+  expect(dialog).not.toBeInTheDocument();
   expect(add).toHaveFocus();
 });
 
@@ -704,11 +714,15 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   const lane = within(screen.getByRole('group', { name: 'Score tempo' }));
   const mark = lane.getByRole('button', { name: 'Tempo 2× at frame 6' });
   expect(mark).toHaveStyle({ left: '108px' });
-  expect(lane.getAllByRole('button')).toEqual([mark]);
+  expect(lane.getAllByRole('button')).toEqual([
+    lane.getByRole('button', { name: 'Add tempo point at playhead' }),
+    lane.getByRole('button', { name: 'Add tempo point on timeline' }),
+    mark,
+  ]);
   fireEvent.click(mark);
   expect(props.onPreviewFrame).toHaveBeenCalledExactlyOnceWith(6);
   expect(mark).toHaveAttribute('aria-pressed', 'true');
-  const form = within(screen.getByRole('form', { name: 'Tempo point' }));
+  const form = within(screen.getByRole('dialog', { name: 'Edit tempo point' }));
   const frame = form.getByRole('spinbutton', { name: 'Tempo frame' });
   const rate = form.getByRole('combobox', { name: 'Tempo rate' });
   expect(frame).toHaveValue(6);
@@ -716,17 +730,15 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   fireEvent.change(frame, { target: { value: '8' } });
   fireEvent.change(rate, { target: { value: '0.5' } });
   fireEvent.click(form.getByRole('button', { name: 'Save tempo point' }));
-  expect(props.onUpsertTempoPoint).toHaveBeenCalledExactlyOnceWith({
-    id: 'faster',
-    sceneId,
-    frame: 8,
-    rate: 0.5,
-  });
+  expect(props.onUpsertTempoPoint).toHaveBeenCalledExactlyOnceWith(
+    { id: 'faster', sceneId, frame: 8, rate: 0.5 },
+    expect.any(Function),
+  );
 
   fireEvent.click(mark);
   fireEvent.click(screen.getByRole('button', { name: 'Remove tempo point' }));
-  expect(props.onRemoveTempoPoint).toHaveBeenCalledExactlyOnceWith('faster');
-  expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
+  expect(props.onRemoveTempoPoint).toHaveBeenCalledExactlyOnceWith('faster', expect.any(Function));
+  expect(screen.queryByRole('dialog', { name: 'Edit tempo point' })).not.toBeInTheDocument();
 });
 
 it('opens a transition dialog at the bounded playhead and validates the end frame', () => {
@@ -818,11 +830,16 @@ it('aligns a transition to its start and edits or removes it without changing it
   expect(buttons).toHaveLength(2);
   expect(buttons).toEqual(expect.arrayContaining([add, mark]));
   expect(mark).toHaveStyle({ left: '108px' });
-  fireEvent.click(screen.getByRole('button', { name: 'Tempo 2× at frame 5' }));
-  expect(screen.getByRole('form', { name: 'Tempo point' })).toBeVisible();
+  const tempo = screen.getByRole('button', { name: 'Tempo 2× at frame 5' });
+  fireEvent.click(tempo);
+  const tempoDialog = within(screen.getByRole('dialog', { name: 'Edit tempo point' }));
+  fireEvent.keyDown(tempoDialog.getByRole('spinbutton', { name: 'Tempo frame' }), {
+    key: 'Escape',
+  });
+  expect(screen.queryByRole('dialog', { name: 'Edit tempo point' })).not.toBeInTheDocument();
+  expect(tempo).toHaveFocus();
   mark.focus();
   fireEvent.click(mark);
-  expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
   expect(mark).toHaveAttribute('aria-pressed', 'true');
   expect(props.onPreviewFrame).toHaveBeenLastCalledWith(6);
   const dialog = screen.getByRole('dialog', { name: 'Edit transition' });
