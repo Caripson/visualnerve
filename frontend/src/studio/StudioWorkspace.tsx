@@ -252,7 +252,7 @@ import {
   studioSpriteCastMemberChoices,
   updateStudioSpriteGroup,
   withStudioProject,
-  type StudioSpriteChanges,
+  type StudioSpritePropertyValues,
   type StudioSpriteOrder,
   type StudioStageScoreTarget,
 } from './authoring';
@@ -2299,14 +2299,25 @@ function StudioWorkspaceView({
     });
   }
 
-  function changeSprite(id: string, changes: StudioSpriteChanges) {
-    editAndReport(
-      changes.castId === undefined ? 'Edit sprite' : 'Change sprite Cast member',
-      (current) => ({
-        graph: updateStudioSpriteWithBody(current, id, changes),
-        castId: changes.castId,
-      }),
+  async function changeSpriteProperty<Property extends keyof StudioSpritePropertyValues>(
+    sprite: SpriteInstance,
+    property: Property,
+    value: StudioSpritePropertyValues[Property],
+    original: StudioSpritePropertyValues[Property],
+  ) {
+    await workspace.saveStudioSpriteProperty(
+      { diagramId, documentSession },
+      sprite.id,
+      property,
+      value,
+      original,
+      sprite.castId,
     );
+    if (property === 'castId' && typeof value === 'string') {
+      const editor = useEditor.getState();
+      if (editor.documentSession === documentSession && editor.graph?.diagram.id === diagramId)
+        setCastId((current) => (current === original ? value : current));
+    }
   }
 
   function resizeSprite(id: string, transform: SpriteInstance['transform']) {
@@ -4194,7 +4205,7 @@ function StudioWorkspaceView({
           sprite={selected}
           member={selectedMember}
           alternateCastMembers={alternateCastMembers}
-          colorDisabled={!editable}
+          disabled={!editable}
           renderedProperties={renderedProperties ?? null}
           propertyBindings={
             (selectedBindings.length > 0 || bindingSources.length > 0 || pendingBindingEdits) && (
@@ -4333,7 +4344,9 @@ function StudioWorkspaceView({
               />
             </>
           }
-          onUpdate={(changes) => changeSprite(selected.id, changes)}
+          onUpdate={(property, value, original) =>
+            changeSpriteProperty(selected, property, value, original)
+          }
           onRevealNode={revealChartNode}
           onRemove={
             editable

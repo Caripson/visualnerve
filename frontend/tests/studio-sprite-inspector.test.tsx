@@ -122,6 +122,8 @@ it('edits one sprite fill by keyboard and clears it back to Cast independently o
   expect(fill()).toHaveAttribute('placeholder', '#e8e4d7');
   expect(swatch).toHaveValue('#e8e4d7');
   expect(reset).toHaveAttribute('aria-disabled', 'true');
+  expect(reset.textContent).toBe('');
+  expect(reset.querySelector('svg[aria-hidden="true"]')).toBeVisible();
 
   fireEvent.change(fill(), { target: { value: '#abc' } });
   fireEvent.keyDown(fill(), { key: 'Enter' });
@@ -130,7 +132,7 @@ it('edits one sprite fill by keyboard and clears it back to Cast independently o
   fireEvent.change(fill(), { target: { value: ' #A21437 ' } });
   fireEvent.keyDown(fill(), { key: 'Enter' });
   fireEvent.blur(fill());
-  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith({ color: '#a21437' });
+  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith('color', '#a21437', null);
 
   rerender(
     <StudioSpriteInspector
@@ -151,7 +153,7 @@ it('edits one sprite fill by keyboard and clears it back to Cast independently o
 
   reset.focus();
   fireEvent.click(reset);
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ color: null });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('color', null, '#a21437');
   rerender(
     <StudioSpriteInspector {...props} member={member} renderedProperties={renderedProperties} />,
   );
@@ -176,13 +178,13 @@ it.each(['asset', 'media'] as const)(
     fireEvent.input(swatch, { target: { value: '#304090' } });
     expect(props.onUpdate).not.toHaveBeenCalled();
     fireEvent.change(swatch, { target: { value: '#304090' } });
-    expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith({ color: '#304090' });
+    expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith('color', '#304090', null);
 
     rerender(
       <StudioSpriteInspector
         {...props}
         member={member}
-        colorDisabled
+        disabled
         sprite={{ ...props.sprite, color: '#304090' }}
       />,
     );
@@ -238,23 +240,21 @@ it('shows shared Chart details and the selected sprite’s read-only saved Behav
   expect(props.onUpdate).not.toHaveBeenCalled();
 });
 
-it('commits typed geometry once with the complete current transform', () => {
+it('commits only the edited geometry field with its value from when the draft started', () => {
   const props = fixture();
   const { rerender } = render(<StudioSpriteInspector {...props} />);
   const x = numberField('X (px)');
   fireEvent.change(x, { target: { value: '-14.25' } });
   expect(props.onUpdate).not.toHaveBeenCalled();
-  const transform = { ...props.sprite.transform, yPx: -33 };
+  const transform = { ...props.sprite.transform, xPx: -33, yPx: -77 };
   rerender(<StudioSpriteInspector {...props} sprite={{ ...props.sprite, transform }} />);
   fireEvent.keyDown(x, { key: 'Enter' });
   fireEvent.blur(x);
-  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith({
-    transform: { ...transform, xPx: -14.25 },
-  });
+  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith('xPx', -14.25, props.sprite.transform.xPx);
   const width = numberField('Width (px)');
   fireEvent.change(width, { target: { value: '207.75' } });
   fireEvent.blur(width);
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ transform: { ...transform, widthPx: 207.75 } });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('widthPx', 207.75, transform.widthPx);
   expect(props.onUpdate).toHaveBeenCalledTimes(2);
 });
 
@@ -285,7 +285,7 @@ it('locks only geometry and still permits name, opacity and Score actions', () =
   const props = fixture();
   const { rerender } = render(<StudioSpriteInspector {...props} />);
   fireEvent.click(lockField());
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ locked: true });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('locked', true, false);
   rerender(<StudioSpriteInspector {...props} sprite={{ ...props.sprite, locked: true }} />);
   expect(lockField()).toBeChecked();
   for (const label of geometry) expect(numberField(label)).toBeDisabled();
@@ -293,15 +293,15 @@ it('locks only geometry and still permits name, opacity and Score actions', () =
   expect(name).toBeEnabled();
   fireEvent.change(name, { target: { value: 'A new label' } });
   fireEvent.blur(name);
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ name: 'A new label' });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('name', 'A new label', props.sprite.name);
   const opacity = numberField('Opacity');
   expect(opacity).toBeEnabled();
   fireEvent.change(opacity, { target: { value: '0' } });
   fireEvent.keyDown(opacity, { key: 'Enter' });
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ opacity: 0 });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('opacity', 0, props.sprite.opacity);
   expect(screen.getByRole('button', { name: 'Add to Score' })).toBeEnabled();
   fireEvent.click(lockField());
-  expect(props.onUpdate).toHaveBeenLastCalledWith({ locked: false });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('locked', false, true);
 });
 
 it('uses the new sprite values on selection change and omits unavailable actions', () => {

@@ -53,7 +53,11 @@ import {
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
 import type { addStudioStageMember } from '../studio/cast-authoring';
-import type { StudioStageScoreTarget } from '../studio/authoring';
+import type {
+  StudioSpriteChanges,
+  StudioSpritePropertyValues,
+  StudioStageScoreTarget,
+} from '../studio/authoring';
 import type {
   StudioBehaviorRemovalReview,
   StudioBehaviorTarget,
@@ -1793,6 +1797,46 @@ export class Workspace {
           target,
         );
         return { graph: scheduled, result: placement };
+      },
+    );
+  }
+  async saveStudioSpriteProperty<Property extends keyof StudioSpritePropertyValues>(
+    destination: StudioEditDestination,
+    spriteId: string,
+    property: Property,
+    value: StudioSpritePropertyValues[Property],
+    expected: StudioSpritePropertyValues[Property],
+    expectedCastId: string,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { updateStudioSpriteWithBody } = await import('../studio/physics-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: property === 'castId' ? 'Change sprite Cast member' : 'Edit sprite',
+        recovery: 'Select the sprite again before editing.',
+        action: 'editing a sprite property',
+        conflict:
+          'The sprite was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const sprite = getStudioProject(graph)?.sprites.find(({ id }) => id === spriteId);
+        if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
+        const { transform, color, locked, ...fields } = sprite;
+        const values = { ...fields, ...transform, color: color ?? null, locked: !!locked };
+        if (
+          values[property] !== expected ||
+          (property === 'color' && sprite.castId !== expectedCastId)
+        )
+          throw new StorageError(
+            409,
+            'The saved sprite property changed. Discard this draft before editing the saved value.',
+          );
+        const changes: StudioSpriteChanges = Object.hasOwn(transform, property)
+          ? { transform: { ...transform, [property]: value } }
+          : { [property]: value };
+        return { graph: updateStudioSpriteWithBody(graph, spriteId, changes), result: undefined };
       },
     );
   }

@@ -85,6 +85,7 @@ const compiledAlphaCases = new RegExp(
     'draws a timed Stage button without automatically linking an existing marker',
     'preserves authored caption contrast across themes, Player and Stage export',
     'preserves individual sprite fill and tint through Preview, Player and Stage export',
+    'preserves Inspector sprite drafts and newer saved properties after encrypted write failures',
     'reports the active rendered property sources across animation, Behaviors, preview and physics',
     'a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',

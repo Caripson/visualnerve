@@ -215,6 +215,19 @@
   line-height: 1.4;
 }
 
+.studio-inspector-save-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.studio-inspector-save-error p {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 .studio-inspector-behaviors {
   display: grid;
   gap: 0.375rem;

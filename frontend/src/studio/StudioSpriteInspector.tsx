@@ -1,4 +1,4 @@
-import { LocateFixed, Plus, Trash2 } from 'lucide-react';
+import { Eraser, LocateFixed, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import {
   useEffect,
   useId,
@@ -15,7 +15,7 @@ import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
 import type { GraphNode } from '../model/types';
 import { statusLabel } from '../ui/editor-labels';
-import type { StudioSpriteChanges, StudioSpriteGroupChanges } from './authoring';
+import type { StudioSpriteGroupChanges, StudioSpritePropertyValues } from './authoring';
 import type {
   CastMember,
   SpriteInstance,
@@ -31,7 +31,11 @@ export interface StudioSpriteInspectorProps {
   member: CastMember;
   alternateCastMembers?: readonly CastMember[];
   node?: GraphNode;
-  onUpdate: (changes: StudioSpriteChanges) => void;
+  onUpdate: <Property extends keyof StudioSpritePropertyValues>(
+    property: Property,
+    value: StudioSpritePropertyValues[Property],
+    original: StudioSpritePropertyValues[Property],
+  ) => void | Promise<void>;
   onRevealNode: (id: string) => void;
   onAddToScore?: () => void;
   scorePlacementPending?: boolean;
@@ -42,8 +46,16 @@ export interface StudioSpriteInspectorProps {
   behaviorEditor?: ReactNode;
   propertyBindings?: ReactNode;
   renderedProperties?: StudioRenderedSpriteProperties | null;
-  colorDisabled?: boolean;
+  disabled?: boolean;
 }
+
+type SpriteProperty = keyof StudioSpritePropertyValues;
+type SpritePropertySave = {
+  label: string;
+  value: string;
+  write: () => void | Promise<void>;
+  error?: string;
+};
 
 const renderedPropertyLabels: readonly [StudioTrackProperty, string][] = [
   ['position', 'Position'],
@@ -164,6 +176,7 @@ function EditField<T extends string | number>({
   parse,
   onCommit,
   disabled,
+  saving,
   min,
   max,
   step,
@@ -174,17 +187,18 @@ function EditField<T extends string | number>({
   placeholder?: string;
   invalid: string;
   parse: (input: HTMLInputElement) => T | undefined;
-  onCommit: (value: T) => void;
+  onCommit: (value: T, original: T | undefined) => void;
   disabled?: boolean;
+  saving?: boolean;
   min?: number;
   max?: number;
   step?: number;
 }) {
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<{ text: string; original: T | undefined }>();
   const [error, setError] = useState(false);
   const errorId = useId();
   const commit = (input: HTMLInputElement) => {
-    if (draft === undefined || disabled) return;
+    if (!draft || disabled || saving) return;
     const next = parse(input);
     if (next === undefined) {
       setError(true);
@@ -192,7 +206,7 @@ function EditField<T extends string | number>({
     }
     setDraft(undefined);
     setError(false);
-    if (next !== value) onCommit(next);
+    if (next !== draft.original) onCommit(next, draft.original);
   };
 
   return (
@@ -200,16 +214,18 @@ function EditField<T extends string | number>({
       <Field title={label}>
         <input
           type={type}
-          value={draft ?? value ?? ''}
+          value={draft?.text ?? value ?? ''}
           placeholder={placeholder}
           disabled={disabled}
+          readOnly={saving}
           min={min}
           max={max}
           step={step}
           aria-invalid={error || undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(event) => {
-            setDraft(event.currentTarget.value);
+            const text = event.currentTarget.value;
+            setDraft(draft ? { ...draft, text } : { text, original: value });
             setError(false);
           }}
           onBlur={(event) => commit(event.currentTarget)}
@@ -241,20 +257,23 @@ function SpriteColorField({
   content,
   color,
   disabled,
+  saving,
   onUpdate,
 }: {
   content: CastMember['content'];
   color?: string;
   disabled: boolean;
-  onUpdate: StudioSpriteInspectorProps['onUpdate'];
+  saving: boolean;
+  onUpdate: (value: string | null, original: string | null, label: string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  const pickerOriginal = useRef<{ color: string | undefined }>(undefined);
   const [fieldRevision, setFieldRevision] = useState(0);
   const shape = content.kind === 'shape';
   const label = shape ? 'Sprite fill' : 'Sprite tint';
   const inherited = shape ? (content.style?.fill ?? 'Theme default') : 'Original colors';
   const swatch = (color ?? (isHexColor(inherited) ? inherited : '#ffffff')).toLowerCase();
-  const canReset = color !== undefined && !disabled;
+  const canReset = color !== undefined && !disabled && !saving;
 
   useLayoutEffect(() => {
     if (picker.current) picker.current.value = swatch;
@@ -266,13 +285,16 @@ function SpriteColorField({
     // Native color panels emit input events while sampling. Save only their final change.
     const commit = () => {
       const next = input.value;
-      if (disabled || next === color?.toLowerCase() || !isHexColor(next)) return;
+      const original = pickerOriginal.current ? pickerOriginal.current.color : color;
+      pickerOriginal.current = undefined;
+      input.value = swatch;
+      if (disabled || saving || next === original?.toLowerCase() || !isHexColor(next)) return;
       setFieldRevision((revision) => revision + 1);
-      onUpdate({ color: next });
+      onUpdate(next, original ?? null, label);
     };
     input.addEventListener('change', commit);
     return () => input.removeEventListener('change', commit);
-  }, [color, disabled, onUpdate]);
+  }, [color, disabled, label, onUpdate, saving, swatch]);
 
   return (
     <div className="studio-inspector-sprite-color">
@@ -284,32 +306,39 @@ function SpriteColorField({
           value={color}
           placeholder={inherited}
           disabled={disabled}
+          saving={saving}
           invalid="Enter a six-digit hexadecimal color, for example #286a50."
           parse={(input) => {
             const value = input.value.trim().toLowerCase();
             return isHexColor(value) ? value : undefined;
           }}
-          onCommit={(value) => onUpdate({ color: value })}
+          onCommit={(value, original) => onUpdate(value, original ?? null, label)}
         />
         <input
           ref={picker}
           type="color"
           defaultValue={swatch}
           aria-label={shape ? 'Choose sprite fill' : 'Choose sprite tint'}
-          disabled={disabled}
+          disabled={disabled || saving}
+          onClick={() => {
+            pickerOriginal.current = { color };
+          }}
         />
       </div>
       <p>{color === undefined ? 'From Cast' : 'Sprite override'}</p>
       <button
         type="button"
+        className="studio-action-icon"
+        aria-label="Use Cast color"
+        title="Use Cast color"
         aria-disabled={!canReset}
         onClick={() => {
           if (!canReset) return;
           setFieldRevision((revision) => revision + 1);
-          onUpdate({ color: null });
+          onUpdate(null, color ?? null, label);
         }}
       >
-        Use Cast color
+        <Eraser size={16} aria-hidden="true" />
       </button>
     </div>
   );
@@ -399,11 +428,13 @@ export function StudioSpriteInspector({
   behaviorEditor,
   propertyBindings,
   renderedProperties,
-  colorDisabled = false,
+  disabled = false,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
   const heading = useId();
   const locked = sprite.locked === true;
+  const [propertySaves, setPropertySaves] = useState(new Map<SpriteProperty, SpritePropertySave>());
+  const saving = useRef(new Set<SpriteProperty>());
   const linkedId = sprite.nodeId;
   const linked = node?.id === linkedId ? node : undefined;
   const attachments = instances?.filter(({ spriteId }) => spriteId === sprite.id) ?? [];
@@ -414,6 +445,89 @@ export function StudioSpriteInspector({
         : undefined,
     [alternateCastMembers, member],
   );
+
+  function showSave(property: SpriteProperty, edit?: SpritePropertySave) {
+    setPropertySaves((current) => {
+      if (!edit && !current.has(property)) return current;
+      const next = new Map(current);
+      if (edit) next.set(property, edit);
+      else next.delete(property);
+      return next;
+    });
+  }
+
+  function isSaving(property: SpriteProperty) {
+    const edit = propertySaves.get(property);
+    return !!edit && edit.error === undefined;
+  }
+
+  async function saveProperty(property: SpriteProperty, edit: SpritePropertySave) {
+    if (disabled || saving.current.has(property)) return;
+    saving.current.add(property);
+    try {
+      const write = edit.write();
+      if (write) {
+        showSave(property, { ...edit, error: undefined });
+        await write;
+      }
+      showSave(property);
+    } catch (issue) {
+      showSave(property, {
+        ...edit,
+        error: issue instanceof Error ? issue.message : 'The sprite property could not be saved.',
+      });
+    } finally {
+      saving.current.delete(property);
+    }
+  }
+
+  function changeProperty<Property extends SpriteProperty>(
+    property: Property,
+    label: string,
+    value: StudioSpritePropertyValues[Property],
+    original: StudioSpritePropertyValues[Property],
+    displayValue: string = String(value),
+  ) {
+    void saveProperty(property, {
+      label,
+      value: displayValue,
+      write: () => onUpdate(property, value, original),
+    });
+  }
+
+  function propertySaveError(property: SpriteProperty) {
+    const edit = propertySaves.get(property);
+    if (!edit?.error) return null;
+    return (
+      <div className="studio-inspector-save-error" key={property}>
+        <p role="alert">
+          <strong>
+            {edit.label} ({edit.value}).
+          </strong>{' '}
+          {edit.error}
+        </p>
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label={`Retry ${edit.label} save`}
+          title={`Retry ${edit.label} save`}
+          disabled={disabled}
+          onClick={() => void saveProperty(property, edit)}
+        >
+          <RotateCw size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label={`Discard ${edit.label} draft`}
+          title={`Discard ${edit.label} draft`}
+          onClick={() => showSave(property)}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <aside key={sprite.id} className="studio-sprite-inspector" aria-labelledby={heading}>
@@ -463,7 +577,11 @@ export function StudioSpriteInspector({
           <Field title="Cast member">
             <select
               value={member.id}
-              onChange={(event) => onUpdate({ castId: event.currentTarget.value })}
+              disabled={disabled || isSaving('castId')}
+              onChange={(event) => {
+                const { value, selectedOptions } = event.currentTarget;
+                changeProperty('castId', 'Cast member', value, member.id, selectedOptions[0]?.text);
+              }}
             >
               {castChoices.map(({ id, name }) => (
                 <option key={id} value={id}>
@@ -478,36 +596,53 @@ export function StudioSpriteInspector({
             <dd>{member.name}</dd>
           </dl>
         )}
+        {propertySaveError('castId')}
         {isStudioSpriteColorEditable(member.content) && (
           <SpriteColorField
+            key={member.id}
             content={member.content}
             color={sprite.color}
-            disabled={colorDisabled}
-            onUpdate={onUpdate}
+            disabled={disabled}
+            saving={isSaving('color')}
+            onUpdate={(value, original, label) =>
+              changeProperty('color', label, value, original, value ?? 'Use Cast color')
+            }
           />
         )}
+        {propertySaveError('color')}
         <EditField
           label="Sprite name"
           value={sprite.name}
+          disabled={disabled}
+          saving={isSaving('name')}
           invalid="Enter a sprite name."
           parse={(input) => (input.value.trim() ? input.value : undefined)}
-          onCommit={(name) => onUpdate({ name })}
+          onCommit={(name, original) =>
+            changeProperty('name', 'Sprite name', name, original ?? sprite.name)
+          }
         />
+        {propertySaveError('name')}
         <label className="check-field">
           <input
             type="checkbox"
             checked={locked}
-            onChange={(event) => onUpdate({ locked: event.currentTarget.checked })}
+            disabled={disabled || isSaving('locked')}
+            onChange={(event) => {
+              const { checked } = event.currentTarget;
+              changeProperty('locked', 'Lock geometry', checked, locked, checked ? 'On' : 'Off');
+            }}
           />
           Lock geometry
         </label>
+        {propertySaveError('locked')}
         <div className="studio-inspector-geometry">
           {geometry.map(({ field, label, step, positive }) => (
             <EditField
               key={`${field}:${locked}`}
               label={label}
               value={sprite.transform[field]}
-              disabled={locked}
+              disabled={disabled || locked}
+              saving={isSaving(field)}
               min={positive ? 0 : undefined}
               step={step}
               invalid={positive ? 'Enter a size greater than zero.' : 'Enter a finite number.'}
@@ -515,13 +650,18 @@ export function StudioSpriteInspector({
                 const value = input.valueAsNumber;
                 return Number.isFinite(value) && (!positive || value > 0) ? value : undefined;
               }}
-              onCommit={(value) => onUpdate({ transform: { ...sprite.transform, [field]: value } })}
+              onCommit={(value, original) =>
+                changeProperty(field, label, value, original ?? sprite.transform[field])
+              }
             />
           ))}
         </div>
+        {geometry.map(({ field }) => propertySaveError(field))}
         <EditField
           label="Opacity"
           value={sprite.opacity}
+          disabled={disabled}
+          saving={isSaving('opacity')}
           min={0}
           max={1}
           step={0.01}
@@ -530,8 +670,11 @@ export function StudioSpriteInspector({
             const value = input.valueAsNumber;
             return value >= 0 && value <= 1 ? value : undefined;
           }}
-          onCommit={(opacity) => onUpdate({ opacity })}
+          onCommit={(opacity, original) =>
+            changeProperty('opacity', 'Opacity', opacity, original ?? sprite.opacity)
+          }
         />
+        {propertySaveError('opacity')}
       </section>
       {stageLayers}
       {(!behaviorEditor || attachments.length > 0) && (

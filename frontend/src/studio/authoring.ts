@@ -97,6 +97,9 @@ export type StudioSpriteChanges = Partial<
   Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity'>
 > & { color?: string | null };
 
+export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
+  SpriteInstance['transform'] & { locked: boolean; color: string | null };
+
 export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
   const videoIds = new Set(
     project.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),

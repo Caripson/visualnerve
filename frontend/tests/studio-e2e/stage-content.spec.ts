@@ -1415,6 +1415,87 @@ test('preserves authored caption contrast across themes, Player and Stage export
   }
 });
 
+test('preserves Inspector sprite drafts and newer saved properties after encrypted write failures', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const initial = await exportStudio(page);
+  const original = authored(initial).sprites.find(({ name }) => name === 'Intake front')!;
+  const selector = (tab: Page) =>
+    tab.locator('.studio-dock-stage').getByRole('button', { name: 'Select sprite Intake front' });
+  const field = (tab: Page, name: string) => tab.getByRole('spinbutton', { name, exact: true });
+  const edit = async (control: Locator, value: string) => {
+    await control.fill(value);
+    await control.press('Enter');
+  };
+  const savedSprite = async (tab: Page) =>
+    authored(await exportStudio(tab)).sprites.find(({ id }) => id === original.id)!;
+  const stageSprite = page.locator(`.studio-dock-stage [data-sprite-id="${original.id}"]`);
+  const retryOpacity = page.getByRole('button', { name: 'Retry Opacity save', exact: true });
+  const retryWidth = page.getByRole('button', { name: 'Retry Width (px) save', exact: true });
+  const discardWidth = page.getByRole('button', {
+    name: 'Discard Width (px) draft',
+    exact: true,
+  });
+  await selector(page).click();
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await edit(field(page, 'Opacity'), '0.42');
+  await expect(retryOpacity).toBeVisible();
+  await expect(retryOpacity).toHaveText('');
+  await expect(retryOpacity.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Opacity (0.42).');
+  expect(
+    await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe),
+  ).toMatchObject({ recordSucceeded: true, aborted: true, committed: false });
+  await expect(stageSprite).toHaveCSS('opacity', String(original.opacity));
+  expect((await exportStudio(page)).graph.diagram.version).toBe(initial.graph.diagram.version);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await selector(sibling).click();
+    const newWidth = original.transform.widthPx + 30;
+    await edit(field(sibling, 'Width (px)'), String(newWidth));
+    await expect(field(page, 'Width (px)')).toHaveValue(String(newWidth));
+
+    await retryOpacity.press('Enter');
+    await expect(retryOpacity).toBeHidden();
+    await expect(stageSprite).toHaveCSS('opacity', '0.42');
+    expect(await savedSprite(page)).toEqual({
+      ...original,
+      opacity: 0.42,
+      transform: { ...original.transform, widthPx: newWidth },
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await savedSprite(page)).toMatchObject({
+      opacity: original.opacity,
+      transform: { widthPx: newWidth },
+    });
+
+    await injectStudioWriteFault(page, 'quota', 'diagrams');
+    await edit(field(page, 'Width (px)'), String(newWidth + 18));
+    await expect(retryWidth).toBeVisible();
+    await edit(field(sibling, 'Width (px)'), String(newWidth + 9));
+    await expect(field(page, 'Width (px)')).toHaveValue(String(newWidth + 9));
+    await retryWidth.click();
+    await expect(page.getByRole('alert')).toContainText('The saved sprite property changed');
+    await discardWidth.press('Enter');
+    await expect(retryWidth).toBeHidden();
+    expect((await savedSprite(page)).transform.widthPx).toBe(newWidth + 9);
+
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    expect((await savedSprite(page)).transform.widthPx).toBe(newWidth + 9);
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
   page,
 }) => {
