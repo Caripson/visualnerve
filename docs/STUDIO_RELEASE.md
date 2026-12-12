@@ -256,6 +256,10 @@ Revision `d51bd5dcaa909663f807fd0c5732c04332d080b7` öppnar ljudklippets rediger
 
 Fem prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även ljuddrag från Cast, dolda effektspår, markörer och cues samt Score-ikoner med touch och tangentbord. Fyra medieprov i källbyggets Chromium, 63 riktade frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge.
 
+Revision `ce191ab06b81d13abf6fdc850adc1f13b83db8ea` visar CPU-pooler, minnesreservationer, nätkapacitet och energivillkor för de scenarier som ingår i Player-paketet. Vid 390 × 844 bläddrade provet till det sista av 101 produktionsfönster och växlade till scenariot som tog bort både schemat och batteriet. Samma förhandsvisade och nedladdade ZIP levererade en försändelse med nätimport och noll i basscenariot efter fyra sekunder. Granskningen gjorde inga skrivande nätverksanrop. [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
+Fem prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även scenariostyrd routing, ankomster och kapacitet, en dold kolliderare samt manuell publicering, ersättning och borttagning på den separata lokala HTTPS-värden. Alla 20 Player-granskningar i källbyggets Chromium, 65 riktade frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
