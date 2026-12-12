@@ -48,7 +48,11 @@ import { presentation, usePresentation } from '../presentation/service';
 import { getSpatialView } from '../spatial/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
-import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
+import {
+  studioLayoutSetsPreference,
+  workspace,
+  type StudioCastPlacement,
+} from '../storage/workspace';
 import {
   matchesStudioPreviewContent,
   simulationService,
@@ -247,8 +251,6 @@ import {
   studioStillSpanDurationPreference,
 } from './placement-preferences';
 import {
-  addStudioSpan,
-  placeStudioMember,
   placeStudioSpriteAtPlayhead,
   reorderStudioSprite,
   studioSpriteCastMemberChoices,
@@ -303,6 +305,14 @@ type StudioAudioPlacementDraft = {
   name: string;
   sceneId?: string;
   firstFrame: number;
+  error?: string;
+};
+type StudioCastPlacementOrigin = 'cast' | 'stage' | 'score';
+type StudioCastPlacementDraft = StudioCastPlacement & {
+  documentSession: number;
+  origin: StudioCastPlacementOrigin;
+  name: string;
+  viewSceneId?: string;
   error?: string;
 };
 type StudioScoreSequenceDraft = { documentSession: number; error?: string } & (
@@ -698,6 +708,8 @@ function StudioWorkspaceView({
   const [stageShapeDraft, setStageShapeDraft] = useState<StageShapeDraft>();
   const [audioPlacementDraft, setAudioPlacementDraft] = useState<StudioAudioPlacementDraft>();
   const audioPlacementWrite = useRef<StudioAudioPlacementDraft>(undefined);
+  const [castPlacementDraft, setCastPlacementDraft] = useState<StudioCastPlacementDraft>();
+  const castPlacementWrite = useRef<StudioCastPlacementDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
   const scoreSceneId = useRef<string>(undefined);
   const stageMemberWrite = useRef<{ shape: boolean; leaveTool: boolean } | undefined>(undefined);
@@ -807,6 +819,7 @@ function StudioWorkspaceView({
     needsReview?: boolean;
   }>();
   useLayoutEffect(() => {
+    setCastPlacementDraft(undefined);
     setScoreClipboard(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
@@ -1059,6 +1072,10 @@ function StudioWorkspaceView({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const activeCastPlacement =
+    editable && castPlacementDraft?.documentSession === documentSession
+      ? castPlacementDraft
+      : undefined;
   const activeScoreSequence =
     editable && scoreSequenceDraft?.documentSession === documentSession
       ? scoreSequenceDraft
@@ -1781,28 +1798,113 @@ function StudioWorkspaceView({
     }
   }
 
-  function placeCastMember(current: Graph, castId: string, position: StudioImagePosition) {
-    const nodeId = chartPlacementNodes?.[castId];
-    const member = nodeId && getStudioProject(current)?.cast.find(({ id }) => id === castId);
-    const chosenNode =
-      nodeId &&
-      member &&
-      member.content.kind === 'chartNode' &&
-      current.nodes.some(({ id }) => id === nodeId);
-    return placeStudioMember(current, castId, position, chosenNode ? { nodeId } : undefined);
+  function reportCastPlacementError(origin: StudioCastPlacementOrigin, message: string) {
+    const report = { cast: setError, stage: reportStageDropError, score: setScoreEditError }[
+      origin
+    ];
+    report(message);
   }
 
-  function placeCenteredCastMember(current: Graph, castId: string) {
-    const frame = getStudioProject(current)?.stageFrame;
+  function startCastPlacement(
+    castId: string,
+    target: StudioCastPlacement['target'],
+    origin: StudioCastPlacementOrigin,
+    position?: StudioImagePosition,
+  ) {
+    const editor = useEditor.getState();
+    if (
+      !editable ||
+      activeCastPlacement ||
+      editor.documentSession !== documentSession ||
+      editor.graph?.diagram.id !== diagramId
+    )
+      return;
+    const studio = getStudioProject(editor.graph);
+    const member = studio?.cast.find(({ id }) => id === castId);
+    if (!studio || !member) {
+      reportCastPlacementError(origin, 'Choose a member from this project’s Cast.');
+      return;
+    }
+    const frame = studio.stageFrame;
     const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
-    return placeCastMember(current, castId, { ...center, anchor: 'center' });
+    const preferred = chartPlacementNodes?.[castId];
+    const nodeId =
+      member.content.kind === 'chartNode'
+        ? (editor.graph.nodes.find(({ id }) => id === preferred)?.id ??
+          studio.sprites.find((sprite) => sprite.castId === castId)?.nodeId)
+        : undefined;
+    if (member.content.kind === 'chartNode' && !nodeId) {
+      reportCastPlacementError(origin, 'Choose a Cast member with a Chart node to show.');
+      return;
+    }
+    void saveCastPlacement({
+      documentSession,
+      castId,
+      content: member.content,
+      name: member.name,
+      origin,
+      target:
+        target.kind === 'playhead'
+          ? { ...target, visibility: stagePlacementVisibility(target.sceneId) }
+          : target,
+      viewSceneId: scene?.id,
+      nodeId,
+      position: position ?? { ...center, anchor: 'center' },
+    });
   }
 
-  function placeUntimedCastMember(id: string) {
-    editAndReport('Place Cast member', (current) => ({
-      ...placeCenteredCastMember(current, id),
-      openStage: true,
-    }));
+  async function saveCastPlacement(draft: StudioCastPlacementDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (!isCurrent() || castPlacementWrite.current?.documentSession === draft.documentSession)
+      return;
+    castPlacementWrite.current = draft;
+    setCastPlacementDraft({ ...draft, error: undefined });
+    reportCastPlacementError(draft.origin, '');
+    try {
+      const placed = await workspace.placeStudioCastSprite(
+        { diagramId, documentSession: draft.documentSession },
+        draft,
+      );
+      if (!isCurrent()) return;
+      setCastPlacementDraft(undefined);
+      const { target } = draft;
+      const currentScene = scoreSceneId.current;
+      const sameScene =
+        currentScene === draft.viewSceneId ||
+        (draft.viewSceneId === undefined && currentScene === placed.sceneId);
+      if (target.kind !== 'untimed' && !sameScene) return;
+      applyStudioEditSelection({
+        ...placed,
+        castId: draft.castId,
+        openStage: draft.origin === 'cast',
+        behaviorScope: target.kind === 'playhead' ? 'sprite' : undefined,
+      });
+      if (target.kind !== 'untimed') {
+        if (target.kind === 'playhead')
+          revealStagePlacement(
+            { ...placed, castId: draft.castId },
+            target.sceneId,
+            target.visibility?.soloChannelId,
+          );
+        if (placed.sceneId && !simulationService.studioView(diagramId))
+          changeEditorPreview({ sceneId: placed.sceneId, frame: target.frame });
+      }
+    } catch (issue) {
+      if (!isCurrent()) return;
+      const message =
+        issue instanceof Error ? issue.message : 'The Cast placement could not be saved.';
+      if (issue instanceof StorageError && issue.status >= 400 && issue.status < 500) {
+        setCastPlacementDraft(undefined);
+        reportCastPlacementError(draft.origin, message);
+      } else setCastPlacementDraft({ ...draft, error: message });
+    } finally {
+      if (castPlacementWrite.current === draft) castPlacementWrite.current = undefined;
+    }
   }
 
   function stageScoreTarget(): StudioStageScoreTarget {
@@ -1936,31 +2038,20 @@ function StudioWorkspaceView({
     target: { channelId: string; firstFrame: number },
     fromCast = false,
   ) {
-    let sceneId: string | undefined;
-    const saved = editAndReport(
-      'Place Cast member in Score',
-      (current) => {
-        const { graph: placed, spriteId } = placeCenteredCastMember(current, id);
-        const placement = addStudioSpan(
-          placed,
-          spriteId,
-          target.channelId,
-          target.firstFrame,
-          stillDurationFrames,
-        );
-        sceneId = getStudioProject(placement.graph)?.channels.find(
-          ({ id }) => id === target.channelId,
-        )?.sceneId;
-        return {
-          ...placement,
-          spriteId,
-          openStage: fromCast,
-        };
+    const origin = fromCast ? 'cast' : 'score';
+    const sceneId = project?.channels.find(({ id }) => id === target.channelId)?.sceneId;
+    if (!sceneId) return reportCastPlacementError(origin, 'Choose a Score channel.');
+    startCastPlacement(
+      id,
+      {
+        kind: 'channel',
+        sceneId,
+        channelId: target.channelId,
+        frame: target.firstFrame,
+        stillDurationFrames,
       },
-      fromCast ? setError : setScoreEditError,
+      origin,
     );
-    if (saved && sceneId && !simulationService.studioView(diagramId))
-      changeEditorPreview({ sceneId, frame: target.firstFrame });
   }
 
   function copyScoreSprites(spanIds: readonly string[]) {
@@ -3557,12 +3648,7 @@ function StudioWorkspaceView({
     const position = stagePosition(event.clientX, event.clientY);
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
-      editAtStagePlayhead(
-        'Place Cast member at Stage playhead',
-        (current) => placeCastMember(current, id, position),
-        stageScoreTarget(),
-        reportStageDropError,
-      );
+      startCastPlacement(id, { kind: 'playhead', ...stageScoreTarget() }, 'stage', position);
     } else if (dataTransfer.files.length === 1)
       void importAsset(dataTransfer.files[0], { stage: { position, target: stageScoreTarget() } });
     else reportStageDropError('Drop one image at a time.');
@@ -3642,10 +3728,12 @@ function StudioWorkspaceView({
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
-        if (stageDropKind(event.dataTransfer)) {
+        const kind = stageDropKind(event.dataTransfer);
+        if (kind) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = canDropOnStage ? 'copy' : 'none';
+          event.dataTransfer.dropEffect =
+            canDropOnStage && (kind !== 'cast' || !activeCastPlacement) ? 'copy' : 'none';
         }
       }}
       onDrop={stageDrop}
@@ -3893,7 +3981,8 @@ function StudioWorkspaceView({
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
-      onPlace={placeUntimedCastMember}
+      onPlace={(id) => startCastPlacement(id, { kind: 'untimed' }, 'cast')}
+      spritePlacementPending={!!activeCastPlacement}
       chartPlacementNodes={chartPlacementNodes}
       onChartNodeChange={(id, nodeId) =>
         setCastChartTargets({
@@ -3914,15 +4003,7 @@ function StudioWorkspaceView({
               onPlace: (id, channelId) => {
                 if (channelId)
                   placeInScore(id, { channelId, firstFrame: scorePlacementFrame }, true);
-                else
-                  editAtStagePlayhead(
-                    'Place Cast member in Score',
-                    (current) => ({
-                      ...placeCenteredCastMember(current, id),
-                      openStage: true,
-                    }),
-                    { ...stageScoreTarget(), sceneId: scene?.id, frame: scorePlacementFrame },
-                  );
+                else startCastPlacement(id, { kind: 'playhead', ...stageScoreTarget() }, 'cast');
               },
             }
           : undefined
@@ -5164,6 +5245,30 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {workspaceError}
         </p>
+      )}
+      {activeCastPlacement?.error && (
+        <div className="notice studio-cast-placement-notice">
+          <span role="alert">
+            {activeCastPlacement.name}{' '}
+            {activeCastPlacement.target.kind === 'untimed'
+              ? 'on Stage. '
+              : `at frame ${activeCastPlacement.target.frame}. `}
+            {activeCastPlacement.error}
+          </span>
+          <button type="button" onClick={() => void saveCastPlacement(activeCastPlacement)}>
+            <RotateCcw size={14} aria-hidden="true" />
+            Retry Cast placement
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Cancel Cast placement"
+            title="Cancel Cast placement"
+            onClick={() => setCastPlacementDraft(undefined)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
       )}
       {activeAudioPlacement && (
         <div

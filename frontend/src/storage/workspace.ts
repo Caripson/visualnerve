@@ -69,6 +69,7 @@ import {
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
+import type { StudioImagePosition } from '../studio/images';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { StudioSavedObject } from '../studio/saved-removal';
@@ -180,6 +181,30 @@ interface StudioEditDestination {
   diagramId: string;
   documentSession: number;
 }
+
+export interface StudioCastPlacement {
+  castId: string;
+  content: CastContent;
+  position: StudioImagePosition;
+  nodeId?: string;
+  target:
+    | { kind: 'untimed' }
+    | ({ kind: 'playhead' } & StudioStageScoreTarget)
+    | {
+        kind: 'channel';
+        sceneId: string;
+        channelId: string;
+        frame: number;
+        stillDurationFrames?: number;
+      };
+}
+
+type StudioCastPlacementResult = {
+  spriteId: string;
+  spanId?: string;
+  channelId?: string;
+  sceneId?: string;
+};
 
 interface StudioGraphEditWorkflow {
   label: string;
@@ -1619,6 +1644,58 @@ export class Workspace {
           graph: placeStudioAudioClip(prepared, castId, target, firstFrame),
           result: undefined,
         };
+      },
+    );
+  }
+  async placeStudioCastSprite(
+    destination: StudioEditDestination,
+    { castId, content, position, nodeId, target }: StudioCastPlacement,
+  ): Promise<StudioCastPlacementResult> {
+    const workspaceIdentity = this.incarnation;
+    const { addStudioSpan, placeStudioMember, placeStudioSpriteAtPlayhead } =
+      await import('../studio/authoring');
+    return this.commitStudioGraphEdit<StudioCastPlacementResult>(
+      { ...destination, workspaceIdentity },
+      {
+        label: target.kind === 'untimed' ? 'Place Cast member' : 'Place Cast member in Score',
+        recovery: 'Select the Cast member and destination again.',
+        action: 'placing a Cast member',
+        conflict: 'The project changed during placement. Review the saved Stage and Score.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const studio = getStudioProject(graph);
+        const member = studio?.cast.find(({ id }) => id === castId);
+        if (!member || stableJson(member.content) !== stableJson(content))
+          throw new StorageError(409, 'This Cast original changed. Select the member again.');
+        if (nodeId && !graph.nodes.some(({ id }) => id === nodeId))
+          throw new StorageError(409, 'The selected Chart node changed. Choose a node again.');
+        const { graph: placed, spriteId } = placeStudioMember(graph, castId, position, { nodeId });
+        if (target.kind === 'untimed') return { graph: placed, result: { spriteId } };
+        if (target.kind === 'channel') {
+          const { channelId, sceneId, frame, stillDurationFrames } = target;
+          if (
+            !studio?.channels.some(
+              (channel) => channel.id === channelId && channel.sceneId === sceneId,
+            )
+          )
+            throw new StorageError(409, 'The destination Score channel changed. Choose it again.');
+          const { graph: updated, spanId } = addStudioSpan(
+            placed,
+            spriteId,
+            channelId,
+            frame,
+            stillDurationFrames,
+          );
+          return { graph: updated, result: { spriteId, spanId, channelId, sceneId } };
+        }
+        const {
+          graph: updated,
+          spanId,
+          channelId,
+        } = placeStudioSpriteAtPlayhead(placed, spriteId, target);
+        const sceneId = target.sceneId ?? getStudioProject(updated)?.scenes[0]?.id;
+        return { graph: updated, result: { spriteId, spanId, channelId, sceneId } };
       },
     );
   }

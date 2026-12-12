@@ -1442,11 +1442,21 @@ test('dragging a Cast member onto Stage uses the selected Score cell', async ({ 
   const member = page
     .getByRole('complementary', { name: 'Cast', exact: true })
     .getByRole('button', { name: castName, exact: true });
-  await dragCastMemberToStage(page, member);
   const spanButton = score.getByRole('button', {
     name: `${castName}, ${editing}, frames ${targetFrame} through ${nextOccupiedFrame - 1}`,
     exact: true,
   });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await dragCastMemberToStage(page, member);
+  await expectChannelWriteAborted(page);
+  const retry = page.getByRole('button', { name: 'Retry Cast placement', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(spanButton).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await ruler.press('End');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(targetFrame));
   await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
   const placed = authored(await exportStudio(page));
   const sprite = placed.sprites.find(({ castId }) => castId === newCastId)!;
@@ -1479,7 +1489,21 @@ test('places a Cast member at a scrubbed Score frame by keyboard and touch', asy
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const member = cast.getByRole('button', { name: castName, exact: true });
   await member.press('Enter');
-  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).press('Enter');
+  const placeUntimed = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  const retry = page.getByRole('button', { name: 'Retry Cast placement', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await placeUntimed.press('Enter');
+  await expectChannelWriteAborted(page);
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(placeUntimed).toBeDisabled();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Cancel Cast placement', exact: true }).press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(placeUntimed).toBeEnabled();
+  await placeUntimed.press('Enter');
+  await expect(
+    page.getByRole('button', { name: `Select sprite ${castName}`, exact: true }),
+  ).toBeVisible();
   const plain = authored(await exportStudio(page));
   const [untimed] = plain.sprites.filter(({ castId }) => castId === newCastId);
   expect(plain.sprites).toHaveLength(initial.sprites.length + 1);
@@ -1529,7 +1553,17 @@ test('places a Cast member at a scrubbed Score frame by keyboard and touch', asy
 
   await member.tap();
   await channel.selectOption(channelId);
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
   await place.tap();
+  await expectChannelWriteAborted(page);
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(spanButton).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(plain);
+  await ruler.press('End');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(targetFrame));
   await expect(spanButton).toBeVisible();
   const touched = authored(await exportStudio(page));
   const [touchSpan] = touched.spans.filter(({ id }) => !plain.spans.some((span) => span.id === id));
@@ -1575,6 +1609,63 @@ test('creates the first Score layer from Cast by keyboard', async ({ page }) => 
       endFrame: saved.scenes[0].frameCount,
     },
   ]);
+});
+
+test('requires a new Cast placement after another tab changes its original', async ({
+  context,
+  page,
+}) => {
+  const { envelope, newCastId } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: castName, exact: true }).press('Enter');
+  const place = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await place.press('Enter');
+  await expectChannelWriteAborted(page);
+  const retry = page.getByRole('button', { name: 'Retry Cast placement', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const otherCast = sibling.getByRole('complementary', { name: 'Cast', exact: true });
+    await otherCast.getByRole('button', { name: castName, exact: true }).press('Enter');
+    await otherCast.getByRole('button', { name: 'Edit content', exact: true }).press('Enter');
+    const editor = sibling.getByRole('form', { name: 'Cast content', exact: true });
+    await editor.getByRole('combobox', { name: 'Fill', exact: true }).selectOption('solid');
+    await editor.getByLabel('Fill value', { exact: true }).fill('#336699');
+    const save = editor.getByRole('button', { name: 'Save content', exact: true });
+    await save.press('Enter');
+    await expect(save).toBeDisabled();
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+    const updated = authored(await exportStudio(sibling));
+    expect(updated.cast.find(({ id }) => id === newCastId)?.content).toMatchObject({
+      style: { fill: '#336699' },
+    });
+    expect(updated.sprites).toEqual(initial.sprites);
+
+    await page.bringToFront();
+    await retry.press('Enter');
+    await expect(retry).toBeHidden();
+    await expect(cast.getByRole('alert')).toContainText('This Cast original changed');
+    expect(authored(await exportStudio(page))).toEqual(updated);
+    await place.press('Enter');
+    await expect(
+      page.getByRole('button', { name: `Select sprite ${castName}`, exact: true }),
+    ).toBeVisible();
+    const placed = authored(await exportStudio(page));
+    expect(placed.cast).toEqual(updated.cast);
+    expect(placed.sprites).toEqual([
+      ...updated.sprites,
+      expect.objectContaining({ castId: newCastId }),
+    ]);
+    expect(placed.spans).toEqual(updated.spans);
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('copies animated Score sprites as one undoable paste while retaining shared Cast', async ({

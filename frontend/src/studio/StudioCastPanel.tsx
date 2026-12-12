@@ -169,6 +169,7 @@ interface StudioCastPanelProps {
   onImport: (file: File, media?: boolean) => void;
   onReplace: (id: string, file: File, media?: boolean) => void;
   onPlace: (id: string) => void;
+  spritePlacementPending?: boolean;
   chartPlacementNodes?: Readonly<Record<string, string>>;
   onChartNodeChange: (castId: string, nodeId: string) => void;
   onPlaceAudio?: (id: string) => void;
@@ -239,6 +240,7 @@ export function StudioCastPanel({
   onPlace,
   chartPlacementNodes,
   onChartNodeChange,
+  spritePlacementPending,
   onPlaceAudio,
   audioPlacementPending,
   canDragAudio,
@@ -648,7 +650,8 @@ export function StudioCastPanel({
             const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
             const audio = original?.kind === 'audio';
             const needsNode = content.kind === 'chartNode' && !chartPlacementNode(member.id);
-            const draggable = !busy && !needsNode && (!audio || !!canDragAudio);
+            const draggable =
+              !busy && !needsNode && (audio ? !!canDragAudio : !spritePlacementPending);
             const { icon: ThumbnailIcon, type } = audio
               ? { icon: Music2, type: 'Audio' }
               : original?.kind === 'video'
@@ -1063,6 +1066,7 @@ export function StudioCastPanel({
               frame={scorePlacement.frame}
               channels={scorePlacement.channels}
               busy={placementDisabled}
+              pending={spritePlacementPending}
               onPlace={(channelId) => {
                 setDropError('');
                 scorePlacement.onPlace(selected.id, channelId);
@@ -1074,8 +1078,9 @@ export function StudioCastPanel({
               type="button"
               className={scorePlacement && selected ? undefined : 'primary'}
               disabled={placementDisabled || !selected}
+              aria-disabled={spritePlacementPending || undefined}
               onClick={() => {
-                if (!selected) return;
+                if (!selected || spritePlacementPending) return;
                 setDropError('');
                 onPlace(selected.id);
               }}
@@ -1191,9 +1196,11 @@ function CastScorePlacementControl({
   frame,
   channels,
   busy,
+  pending,
   onPlace,
 }: Pick<CastScorePlacement, 'sceneId' | 'sceneName' | 'frame' | 'channels'> & {
   busy: boolean;
+  pending?: boolean;
   onPlace: (channelId?: string) => void;
 }) {
   const positionId = useId();
@@ -1229,7 +1236,10 @@ function CastScorePlacementControl({
         className="primary"
         aria-describedby={positionId}
         disabled={busy}
-        onClick={() => onPlace(channel?.id)}
+        aria-disabled={pending || undefined}
+        onClick={() => {
+          if (!pending) onPlace(channel?.id);
+        }}
       >
         <Plus size={15} aria-hidden="true" />
         Place at Score frame
