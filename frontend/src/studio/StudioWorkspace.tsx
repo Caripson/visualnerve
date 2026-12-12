@@ -52,6 +52,8 @@ import {
   studioLayoutSetsPreference,
   workspace,
   type StudioCastPlacement,
+  type StudioCastReplacement,
+  type StudioPreparedCastAsset,
 } from '../storage/workspace';
 import {
   matchesStudioPreviewContent,
@@ -84,13 +86,7 @@ import {
   type StudioProjectV1,
   type StudioStageFrame,
 } from './document';
-import {
-  importStudioImage,
-  prepareStudioImage,
-  replaceStudioCastImage,
-  type PreparedStudioImage,
-  type StudioImagePosition,
-} from './images';
+import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -328,6 +324,13 @@ type StudioStageImageDraft = {
   image: PreparedStudioImage;
   position: StagePosition;
   target: StudioStageScoreTarget;
+  error?: string;
+};
+type StudioCastAssetDraft = {
+  documentSession: number;
+  workspaceIdentity: string | undefined;
+  asset: StudioPreparedCastAsset;
+  replacement?: StudioCastReplacement;
   error?: string;
 };
 type StudioScoreSequenceDraft = { documentSession: number; error?: string } & (
@@ -729,6 +732,8 @@ function StudioWorkspaceView({
   const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
   const [stageImageDraft, setStageImageDraft] = useState<StudioStageImageDraft>();
   const stageImageWrite = useRef<StudioStageImageDraft>(undefined);
+  const [castAssetDraft, setCastAssetDraft] = useState<StudioCastAssetDraft>();
+  const castAssetWrite = useRef<StudioCastAssetDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
   const scoreSceneId = useRef<string>(undefined);
   const stageMemberWrite = useRef<{ shape: boolean; leaveTool: boolean } | undefined>(undefined);
@@ -838,6 +843,7 @@ function StudioWorkspaceView({
     needsReview?: boolean;
   }>();
   useLayoutEffect(() => {
+    setCastAssetDraft(undefined);
     setCastPlacementDraft(undefined);
     setSpriteScheduleDraft(undefined);
     setStageImageDraft(undefined);
@@ -858,11 +864,6 @@ function StudioWorkspaceView({
   const [error, setError] = useState('');
   const [stageDropError, setStageDropError] = useState<{
     documentSession: number;
-    message: string;
-  }>();
-  const [assetSaveError, setAssetSaveError] = useState<{
-    documentSession: number;
-    diagramVersion: number;
     message: string;
   }>();
   const surface = useRef<HTMLDivElement>(null);
@@ -1092,6 +1093,8 @@ function StudioWorkspaceView({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const activeCastAsset =
+    editable && castAssetDraft?.documentSession === documentSession ? castAssetDraft : undefined;
   const activeStageImage =
     editable && stageImageDraft?.documentSession === documentSession ? stageImageDraft : undefined;
   const activeCastPlacement =
@@ -1161,15 +1164,9 @@ function StudioWorkspaceView({
   const stageOnly = fullscreen.mode === 'stage';
   const spatialExplainStage = spatial && editable && audienceSurface === 'stage';
   const panelOpen = layout.panels.cast.open && editable && !stageOnly;
-  const activeAssetSaveError =
-    assetSaveError?.documentSession === documentSession &&
-    assetSaveError.diagramVersion === graph.diagram.version
-      ? assetSaveError
-      : undefined;
-  const castError = error || activeAssetSaveError?.message || '';
   const workspaceError =
     (stageDropError?.documentSession === documentSession && stageDropError.message) ||
-    (!panelOpen ? castError : '');
+    (!panelOpen ? error : '');
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
@@ -1739,70 +1736,83 @@ function StudioWorkspaceView({
   }
 
   async function importAsset(file: File, action: { replaceCastId?: string; media?: boolean } = {}) {
-    if (pending.current) return;
+    if (pending.current || activeCastAsset) return;
     const cancel = new AbortController();
     pending.current = cancel;
     let operation: WorkspaceOperation | undefined;
-    let waitingForSave = false;
     setBusy(true);
     setError('');
     setStageDropError(undefined);
-    setAssetSaveError(undefined);
     try {
       const replaceCastId = action.replaceCastId;
       const originalKey = replaceCastId && studioCastOriginalKey(project, replaceCastId);
       if (replaceCastId && !originalKey) throw new Error(studioCastOriginalChangedMessage);
-      const assetOperation = await workspace.captureStudioAssetAuthoringOperation(
-        diagramId,
-        replaceCastId && originalKey ? { castId: replaceCastId, originalKey } : undefined,
-      );
-      operation = assetOperation.operation;
+      const replacement =
+        replaceCastId && originalKey ? { castId: replaceCastId, originalKey } : undefined;
+      const capture = await workspace.captureStudioAssetAuthoringOperation(diagramId, replacement);
+      operation = capture.operation;
       const signal = AbortSignal.any([operation.signal, cancel.signal]);
-      const apply = (change: () => void) =>
-        assetOperation.apply(() => {
-          signal.throwIfAborted();
-          change();
-        });
+      let asset: StudioPreparedCastAsset;
       if (action.media) {
-        const { importStudioMedia, prepareStudioMedia, replaceStudioCastMedia } =
-          await import('./media-assets');
-        const original = await prepareStudioMedia(file, signal);
-        await apply(() =>
-          edit(replaceCastId ? 'Replace Cast media' : 'Import media to Cast', (current) =>
-            replaceCastId
-              ? replaceStudioCastMedia(current, replaceCastId, original)
-              : importStudioMedia(current, original),
-          ),
-        );
-      } else {
-        const image = await prepareStudioImage(file, signal);
-        await apply(() =>
-          edit(replaceCastId ? 'Replace Cast image' : 'Import image to Cast', (current) =>
-            replaceCastId
-              ? replaceStudioCastImage(current, replaceCastId, image)
-              : importStudioImage(current, image),
-          ),
-        );
-      }
-      waitingForSave = true;
-      await workspace.settled();
-      waitingForSave = false;
-      await operation.check();
-    } catch (cause) {
-      if (!cancel.signal.aborted && !operation?.signal.aborted) {
-        const message = cause instanceof Error ? cause.message : String(cause);
-        if (waitingForSave) {
-          setAssetSaveError({
-            documentSession,
-            diagramVersion: useEditor.getState().graph?.diagram.version ?? graph.diagram.version,
-            message,
-          });
-        } else setError(message);
-      }
+        const { prepareStudioMedia } = await import('./media-assets');
+        asset = { kind: 'media', original: await prepareStudioMedia(file, signal) };
+      } else asset = { kind: 'image', original: await prepareStudioImage(file, signal) };
+      const savedVersion = await capture.check();
+      if (
+        savedVersion !== undefined &&
+        savedVersion !== useEditor.getState().graph?.diagram.version
+      )
+        await workspace.refresh();
+      signal.throwIfAborted();
+      await saveCastAsset({
+        documentSession,
+        workspaceIdentity: capture.workspaceIdentity,
+        asset,
+        replacement,
+      });
+    } catch (issue) {
+      if (!cancel.signal.aborted && !operation?.signal.aborted)
+        setError(issue instanceof Error ? issue.message : 'The Cast asset could not be read.');
     } finally {
       operation?.dispose();
       if (pending.current === cancel) pending.current = undefined;
       if (!cancel.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function saveCastAsset(draft: StudioCastAssetDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (!isCurrent() || castAssetWrite.current?.documentSession === draft.documentSession) return;
+    castAssetWrite.current = draft;
+    setCastAssetDraft({ ...draft, error: undefined });
+    setError('');
+    try {
+      const castId = await workspace.saveStudioCastAsset(
+        {
+          diagramId,
+          documentSession: draft.documentSession,
+          workspaceIdentity: draft.workspaceIdentity,
+        },
+        draft.asset,
+        draft.replacement,
+      );
+      if (!isCurrent()) return;
+      setCastAssetDraft(undefined);
+      setCastId(castId);
+    } catch (issue) {
+      if (!isCurrent()) return;
+      const message = issue instanceof Error ? issue.message : 'The Cast asset could not be saved.';
+      if (issue instanceof StorageError && issue.status >= 400 && issue.status < 500) {
+        setCastAssetDraft(undefined);
+        setError(message);
+      } else setCastAssetDraft({ ...draft, error: message });
+    } finally {
+      if (castAssetWrite.current === draft) castAssetWrite.current = undefined;
     }
   }
 
@@ -4079,6 +4089,7 @@ function StudioWorkspaceView({
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
+      assetSavePending={!!activeCastAsset}
       onPlace={(id) => startCastPlacement(id, { kind: 'untimed' }, 'cast')}
       spritePlacementPending={!!activeCastPlacement}
       chartPlacementNodes={chartPlacementNodes}
@@ -4129,7 +4140,7 @@ function StudioWorkspaceView({
         workspace.removeStudioCastMember({ diagramId, documentSession }, member)
       }
       busy={busy}
-      error={castError}
+      error={error}
     />
   );
 
@@ -5345,6 +5356,26 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {workspaceError}
         </p>
+      )}
+      {activeCastAsset?.error && (
+        <div className="notice studio-placement-notice">
+          <span role="alert">
+            {activeCastAsset.asset.original.name}. {activeCastAsset.error}
+          </span>
+          <button type="button" onClick={() => void saveCastAsset(activeCastAsset)}>
+            <RotateCcw size={14} aria-hidden="true" />
+            Retry Cast asset save
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Cancel Cast asset save"
+            title="Cancel Cast asset save"
+            onClick={() => setCastAssetDraft(undefined)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
       )}
       {activeStageImage?.error && (
         <div className="notice studio-placement-notice">

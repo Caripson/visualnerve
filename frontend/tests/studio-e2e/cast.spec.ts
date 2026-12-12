@@ -15,7 +15,7 @@ import {
   unlockStudioWorkspace,
   whiteboard,
 } from './fixtures';
-import { toneWav } from './media-clip-fixtures';
+import { swatchVideo, toneWav } from './media-clip-fixtures';
 import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 test('opens the exact timed, untimed and audio Cast uses from the compact workspace', async ({
@@ -1544,6 +1544,72 @@ test('preserves a newer saved Cast name when another tab submits an old draft', 
   }
 });
 
+test('retries a Cast video import and cancels an audio replacement after encrypted save failures', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const picker = cast.getByLabel('Import audio or video to Cast', { exact: true });
+  const retryAsset = page.getByRole('button', { name: 'Retry Cast asset save', exact: true });
+  const original = authored(await exportStudio(page));
+  const video = await swatchVideo(page);
+  const videoMember = cast.getByRole('button', { name: video.name, exact: true });
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await picker.setInputFiles(video);
+  await expect(retryAsset).toBeVisible({ timeout: 3500 });
+  expect(
+    await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe),
+  ).toMatchObject({ aborted: true, committed: false, recordSucceeded: true });
+  await expect(videoMember).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(original);
+  await retryAsset.press('Enter');
+  await expect(videoMember).toBeVisible();
+  await expect(retryAsset).toBeHidden();
+  const withVideo = authored(await exportStudio(page));
+  expect(withVideo.mediaAssets).toMatchObject([
+    { kind: 'video', data: video.buffer.toString('base64') },
+  ]);
+  expect(withVideo.sprites).toEqual(original.sprites);
+  expect(withVideo.spans).toEqual(original.spans);
+
+  const audio = toneWav();
+  await picker.setInputFiles(audio);
+  await cast.getByRole('button', { name: audio.name, exact: true }).click();
+  await cast
+    .getByRole('button', { name: 'Place audio at Score frame', exact: true })
+    .press('Enter');
+  await expect(
+    page.getByRole('button', { name: /^Audio clip Checkout tone.wav, frames / }),
+  ).toBeVisible();
+  const beforeReplacement = authored(await exportStudio(page));
+  const updatedAudio = { ...toneWav(200), name: 'Revision.wav' };
+  const replace = cast.getByRole('button', { name: 'Replace', exact: true });
+  const replacementPicker = cast.getByLabel('Replacement Cast media', { exact: true });
+  await replace.click();
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await replacementPicker.setInputFiles(updatedAudio);
+  await expect(retryAsset).toBeVisible({ timeout: 3500 });
+  expect(
+    await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe),
+  ).toMatchObject({
+    aborted: true,
+    committed: false,
+    recordSucceeded: false,
+  });
+  expect(authored(await exportStudio(page))).toEqual(beforeReplacement);
+  await page.getByRole('button', { name: 'Cancel Cast asset save', exact: true }).press('Enter');
+  await expect(retryAsset).toBeHidden();
+  await expect(replace).toBeEnabled();
+  expect(authored(await exportStudio(page))).toEqual(beforeReplacement);
+});
+
 test('keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage', async ({
   baseURL,
   browserName,
@@ -1589,6 +1655,7 @@ test('keeps the encrypted shared Cast original after a replacement write aborts 
   const replace = cast.getByRole('button', { name: 'Replace', exact: true });
   const picker = page.getByLabel('Replacement Cast image', { exact: true });
   const preview = cast.locator('.studio-cast-image');
+  const retryAsset = page.getByRole('button', { name: 'Retry Cast asset save', exact: true });
   const originalSrc = `data:image/png;base64,${asset.data}`;
   await chooseOriginal.click();
   await expect(preview).toHaveAttribute('src', originalSrc);
@@ -1626,7 +1693,7 @@ test('keeps the encrypted shared Cast original after a replacement write aborts 
       const savedRecords = await ciphertext();
       await injectStudioWriteFault(page, fault);
       await picker.setInputFiles(replacement);
-      await expect(cast.getByRole('alert')).toHaveText(diagnostic);
+      await expect(page.getByRole('alert').filter({ hasText: diagnostic })).toBeVisible();
       const probe = await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe);
       expect(probe).toMatchObject({
         aborted: true,
@@ -1635,6 +1702,10 @@ test('keeps the encrypted shared Cast original after a replacement write aborts 
       });
       expect(probe?.queuedRecords).toBeGreaterThan(0);
       expect(await ciphertext()).toEqual(savedRecords);
+      await expect(preview).toHaveAttribute('src', originalSrc, { timeout: 3500 });
+      await expect(retryAsset).toBeVisible();
+      await expect(replace).toBeDisabled();
+      expect(authored(await exportStudio(page))).toEqual(before);
 
       await page.reload();
       await page.getByLabel('Workspace password', { exact: true }).fill(password);
@@ -1672,16 +1743,24 @@ test('keeps the encrypted shared Cast original after a replacement write aborts 
       const savedRecords = await ciphertext();
       try {
         await picker.setInputFiles(replacement);
-        await expect(cast.getByRole('alert')).toHaveText(
-          'Browser storage is full. Free up space and try again.',
-        );
+        await expect(
+          page.getByRole('alert').filter({
+            hasText: 'Browser storage is full. Free up space and try again.',
+          }),
+        ).toBeVisible();
+        await expect(preview).toHaveAttribute('src', originalSrc);
         expect(await ciphertext()).toEqual(savedRecords);
       } finally {
         await cdp.send('Storage.overrideQuotaForOrigin', { origin });
         await cdp.detach();
       }
 
-      await page.getByRole('button', { name: 'Retry save', exact: true }).click();
+      await retryAsset.click();
+      await expect(preview).toHaveAttribute(
+        'src',
+        `data:image/png;base64,${replacement.buffer.toString('base64')}`,
+      );
+      await expect(retryAsset).toBeHidden();
       await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
       await expect(cast.getByRole('alert')).toHaveCount(0);
       await page.reload();

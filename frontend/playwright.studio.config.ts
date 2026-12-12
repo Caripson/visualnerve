@@ -180,6 +180,7 @@ const compiledAlphaCases = new RegExp(
     'imports, places, replaces, locks and reopens a shared Cast original',
     'preserves the saved project when a valid Studio file import aborts or runs out of storage',
     'keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage',
+    'retries a Cast video import and cancels an audio replacement after encrypted save failures',
     'shows rejected image drops on compact Stage and recovers on the next import',
     'discards a failed Stage image import after another tab restores the same project',
     'places a drawn circle at its original Cast size',

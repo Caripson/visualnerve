@@ -110,7 +110,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline and keyframe dialogs and shows the restored span ranges at your current zoom. Stage ends position recording. Reopen **Markers and cues**, **Scene settings** or a keyframe to edit the restored values.
 
-If the browser runs out of storage while saving a Cast replacement, your last saved original and its placements remain available. Free up storage and choose **Retry save**, or reopen the workspace to return to the last saved version.
+A new image, audio clip or video appears in Cast after its encrypted save. During replacement, Cast and Stage continue to show the last saved original. If the save fails, choose **Retry Cast asset save** to try the same file again, or use the **Cancel Cast asset save** icon. If another tab has replaced the same original, select the replacement file again.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Edit Score → Show Effects Lanes**.

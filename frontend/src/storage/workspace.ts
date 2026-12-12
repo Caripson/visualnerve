@@ -72,6 +72,7 @@ import { studioDevEnabled } from '../studio/feature';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
+import type { PreparedStudioMedia } from '../studio/media-assets';
 import type { StudioSavedObject } from '../studio/saved-removal';
 import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
@@ -158,11 +159,13 @@ interface QueuedSave {
   sourcesChanged: boolean;
   cancelled?: boolean;
   operation?: Promise<WorkspaceOperation>;
-  castReplacement?: StudioCastReplacement;
   viewport?: { preceding?: QueuedSave; committed?: boolean };
 }
 
-type StudioCastReplacement = { castId: string; originalKey: string };
+export type StudioCastReplacement = { castId: string; originalKey: string };
+export type StudioPreparedCastAsset =
+  | { kind: 'image'; original: PreparedStudioImage }
+  | { kind: 'media'; original: PreparedStudioMedia };
 
 function assertCastOriginal(
   studio: StudioProjectExtension | undefined,
@@ -654,24 +657,18 @@ export class Workspace {
       const { dataset: _dataset, datasets: _datasets, ...drawing } = graph;
       const expectedVersion = this.versions.get(id) ?? graph.diagram.version;
       const beforeWrite =
-        save.incarnation !== undefined || save.castReplacement
+        save.incarnation !== undefined
           ? async (scope: WorkspaceStorage) => {
-              if (save.incarnation !== undefined) {
-                const { incarnation } = await readWorkspaceIdentity(scope);
-                if (incarnation !== save.incarnation)
-                  throw new StorageError(
-                    409,
-                    'This workspace was replaced. Your unsaved edits are still available here.',
-                  );
-              }
-              if (save.castReplacement) {
-                const diagram = await scope.diagrams.get(id);
-                assertCastOriginal(diagram?.settings.studio, save.castReplacement);
-              }
+              const { incarnation } = await readWorkspaceIdentity(scope);
+              if (incarnation !== save.incarnation)
+                throw new StorageError(
+                  409,
+                  'This workspace was replaced. Your unsaved edits are still available here.',
+                );
             }
           : undefined;
       const viewportDiagram =
-        save.viewport && !sourcesChanged && !save.castReplacement
+        save.viewport && !sourcesChanged
           ? await repo.saveCanvasViewport(graph, expectedVersion, beforeWrite)
           : undefined;
       const stored = viewportDiagram
@@ -1401,6 +1398,48 @@ export class Workspace {
       return { graph: imported.graph, result: imported.memberIds };
     });
   }
+  async saveStudioCastAsset(
+    destination: StudioEditDestination & { workspaceIdentity: string | undefined },
+    asset: StudioPreparedCastAsset,
+    replacement?: StudioCastReplacement,
+  ): Promise<string> {
+    const [images, media, { withStudioProject }] = await Promise.all([
+      import('../studio/images'),
+      import('../studio/media-assets'),
+      import('../studio/authoring'),
+    ]);
+    return this.commitStudioGraphEdit(
+      destination,
+      {
+        label: replacement ? `Replace Cast ${asset.kind}` : `Import ${asset.kind} to Cast`,
+        recovery: 'Select the asset file again.',
+        action: 'saving a Cast asset',
+        conflict:
+          'The project changed while the Cast asset was being saved. Review the saved Cast.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (replacement) {
+          assertCastOriginal(graph.diagram.settings.studio, replacement);
+          const { castId } = replacement;
+          const changed =
+            asset.kind === 'image'
+              ? images.replaceStudioCastImage(graph, castId, asset.original)
+              : media.replaceStudioCastMedia(graph, castId, asset.original);
+          return { graph: changed.graph, result: castId };
+        }
+        const project =
+          graph.diagram.settings.studio === undefined
+            ? withStudioProject(graph, emptyStudioProject())
+            : graph;
+        const imported =
+          asset.kind === 'image'
+            ? images.importStudioImage(project, asset.original)
+            : media.importStudioMedia(project, asset.original);
+        return { graph: imported.graph, result: imported.castId };
+      },
+    );
+  }
   async createStudioStageContent(
     destination: StudioEditDestination,
     label: string,
@@ -1955,7 +1994,7 @@ export class Workspace {
     const lifecycle = this.lifecycle;
     const original = this.incarnation;
     const operation = await this.repo.db.captureOperation();
-    const apply = (change: () => void) =>
+    const check = () =>
       operation.storage.atomic(
         'r',
         replacement ? ['settings', 'diagrams'] : ['settings'],
@@ -1982,18 +2021,13 @@ export class Workspace {
             assertCastOriginal(savedDiagram?.settings.studio, replacement);
             assertCastOriginal(editor.graph.diagram.settings.studio, replacement);
           }
-          change();
-          // The editor subscription synchronously queues this revision. Check the original
-          // again inside its write transaction in case another tab saves before it runs.
-          const queued = this.pending.get(diagramId);
-          if (replacement && queued && queued.revision > editor.editRevision)
-            queued.castReplacement = replacement;
+          return savedDiagram?.version;
         },
       );
     try {
       if (replacement) await this.settled();
-      await apply(() => {});
-      return { operation, apply, workspaceIdentity: original };
+      await check();
+      return { operation, check, workspaceIdentity: original };
     } catch (error) {
       operation.dispose();
       throw error;

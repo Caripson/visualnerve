@@ -168,6 +168,7 @@ interface StudioCastPanelProps {
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
   onReplace: (id: string, file: File, media?: boolean) => void;
+  assetSavePending?: boolean;
   onPlace: (id: string) => void;
   spritePlacementPending?: boolean;
   chartPlacementNodes?: Readonly<Record<string, string>>;
@@ -237,6 +238,7 @@ export function StudioCastPanel({
   onSelect,
   onImport,
   onReplace,
+  assetSavePending,
   onPlace,
   chartPlacementNodes,
   onChartNodeChange,
@@ -277,6 +279,7 @@ export function StudioCastPanel({
   const [savingMember, setSavingMember] = useState(false);
   const [deleteError, setDeleteError] = useState<{ documentSession: number; message: string }>();
   const busy = importing || savingMember;
+  const fileControlsDisabled = busy || assetSavePending;
   const [renameDraft, setRename] = useState<{
     documentSession: number;
     id: string;
@@ -483,7 +486,7 @@ export function StudioCastPanel({
       className="studio-cast-panel"
       data-compact={compact || undefined}
       data-compact-rows={compactRows || undefined}
-      data-dropping={draggingFiles && !busy}
+      data-dropping={draggingFiles && !fileControlsDisabled}
       onDragEnter={(event) => {
         if (!acceptsDrop(event)) return;
         claimDrop(event);
@@ -493,7 +496,7 @@ export function StudioCastPanel({
       onDragOver={(event) => {
         if (!acceptsDrop(event)) return;
         claimDrop(event);
-        event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+        event.dataTransfer.dropEffect = fileControlsDisabled ? 'none' : 'copy';
       }}
       onDragLeave={(event) => {
         if (dragDepth.current === 0) return;
@@ -508,7 +511,7 @@ export function StudioCastPanel({
         setDraggingFiles(false);
         if (isWorkspaceFileDrag(event.dataTransfer)) return;
         claimDrop(event);
-        if (busy) return;
+        if (fileControlsDisabled) return;
         if (files.length !== 1) {
           setDropError('Drop one file at a time.');
           return;
@@ -542,7 +545,7 @@ export function StudioCastPanel({
             className="studio-action-icon"
             aria-label="Add image"
             title="Add image"
-            disabled={busy}
+            disabled={fileControlsDisabled}
             onClick={() => openFilePicker('image', importInput.current)}
           >
             <ImagePlus size={16} aria-hidden="true" />
@@ -552,7 +555,7 @@ export function StudioCastPanel({
             accept={rasterImages}
             ref={importInput}
             type="file"
-            disabled={busy}
+            disabled={fileControlsDisabled}
             hidden
             onChange={(event) => {
               const selection = takeFileSelection('image', event.currentTarget);
@@ -564,7 +567,7 @@ export function StudioCastPanel({
             className="studio-action-icon"
             aria-label="Add media"
             title="Add media"
-            disabled={busy}
+            disabled={fileControlsDisabled}
             onClick={() => openFilePicker('media', mediaInput.current)}
           >
             <Video size={16} aria-hidden="true" />
@@ -574,7 +577,7 @@ export function StudioCastPanel({
             accept={mediaFiles}
             ref={mediaInput}
             type="file"
-            disabled={busy}
+            disabled={fileControlsDisabled}
             hidden
             onChange={(event) => {
               const selection = takeFileSelection('media', event.currentTarget);
@@ -976,7 +979,9 @@ export function StudioCastPanel({
             className="studio-action-icon"
             aria-label="Replace"
             title="Replace"
-            disabled={busy || (selected?.content.kind !== 'asset' && !selectedMedia)}
+            disabled={
+              fileControlsDisabled || (selected?.content.kind !== 'asset' && !selectedMedia)
+            }
             onClick={() => openFilePicker('replace', replaceInput.current, selected?.id)}
           >
             <Replace size={16} aria-hidden="true" />
@@ -992,7 +997,7 @@ export function StudioCastPanel({
             }
             ref={replaceInput}
             type="file"
-            disabled={busy}
+            disabled={fileControlsDisabled}
             hidden
             onChange={(event) => {
               const selection = takeFileSelection('replace', event.currentTarget);
