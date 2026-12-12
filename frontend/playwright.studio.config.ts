@@ -198,6 +198,7 @@ const compiledAlphaCases = new RegExp(
     'discloses published property bindings and their static fallback before sharing',
     'discloses packaged particle attributes that drive audience routing',
     'reviews the exact routing of published scenarios and follows it in the audience Player',
+    'reviews published arrivals and capacity and plays the matching model scenario',
     'discloses a hidden collider that changes the packaged physics outcome',
     'shows the packaged budget and cost rates that limit the same audience run',
     'discloses off-frame and later Stage artwork in a reviewed Player package',

@@ -2231,6 +2231,151 @@ test('reviews the exact routing of published scenarios and follows it in the aud
   expect(writes).toEqual([]);
 });
 
+test('reviews published arrivals and capacity and plays the matching model scenario', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await auditAudienceTraffic(context, page);
+  const graph = createStudioExploreExample('queue');
+  const model = graph.simulation!;
+  const source = model.nodes.find((node) => node.type === 'source')!;
+  const desk = model.nodes.find((node) => node.type === 'work')!;
+  const staff = {
+    id: 'checkout-staff',
+    name: 'Checkout staff',
+    capacity: 2,
+    unit: 'staff',
+    scaling: { maxCapacity: 4, utilizationAbove: 0.65, startupSeconds: 2 },
+  };
+  model.resources = [staff];
+  Object.assign(source.source, {
+    ratePerHour: 1200,
+    burst: 1,
+    maxCount: 8,
+    startSeconds: 1,
+    schedule: [{ startSeconds: 0, endSeconds: 10, repeatSeconds: 30 }],
+  });
+  desk.work.queueLimit = 6;
+  desk.work.resourceRequirements = [{ resourceId: staff.id, units: 1 }];
+  const published = {
+    id: 'evening-shift',
+    name: 'Evening shift',
+    demandMultiplier: 2,
+    overrides: {
+      nodes: {
+        [source.id]: { source: { ratePerHour: 5400 } },
+        [desk.id]: {
+          work: {
+            capacity: 3,
+            processingSeconds: 0.6,
+            queueLimit: null,
+            queueDiscipline: 'priority' as const,
+            resourceRequirements: [{ resourceId: staff.id, units: 2 }],
+          },
+        },
+      },
+      resources: { [staff.id]: { name: 'Evening staff', capacity: 3 } },
+    },
+  };
+  model.scenarios = [published, { id: 'private-shift', name: 'Private shift', overrides: {} }];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'published-capacity.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  // The unselected Offered load control still initializes the captured model.
+  await dialog.getByRole('checkbox', { name: 'Staffing', exact: true }).check();
+  await dialog.getByRole('spinbutton', { name: 'Duration (seconds)', exact: true }).fill('3');
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(published.id);
+  const reviewRegion = await review(dialog);
+  const summary = reviewRegion.getByText('Included arrivals and capacity', { exact: true });
+  await expect(summary).toBeVisible();
+  await summary.press('Enter');
+  const capacityReview = summary.locator('..');
+  const scenario = capacityReview.getByRole('combobox', { name: 'Capacity scenario', exact: true });
+  await expect(scenario.getByRole('option')).toHaveText(['Base scenario', published.name]);
+
+  async function settings(label: string) {
+    const heading = capacityReview.getByText(label, { exact: true });
+    await heading.press('Enter');
+    return heading.locator('..');
+  }
+  const arrivals = await settings(`Arrivals · ${source.name}`);
+  const work = await settings(`Work · ${desk.name}`);
+  const resource = await settings(`Resource · ${staff.name}`);
+  const value = (section: typeof capacityReview, label: string) =>
+    section.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+  await expect(value(arrivals, 'Arrival rate')).toHaveText('1200 items/hour');
+  await expect(value(arrivals, 'Explore starting rate')).toHaveText(
+    'Offered load · 3600 items/hour',
+  );
+  await expect(value(arrivals, 'Opening hours')).toHaveText('0–10 s · Repeats every 30 s');
+  await expect(value(work, 'Work capacity')).toHaveText('1');
+  await expect(value(work, 'Explore starting capacity')).toHaveText('Staffing · 1 worker (1)');
+  await expect(value(work, 'Queue limit')).toHaveText('6');
+  await expect(value(work, 'Required resources')).toHaveText('Checkout staff · 1 staff');
+  await expect(value(resource, 'Resource capacity')).toHaveText('2 staff');
+  await expect(value(resource, 'Automatic scaling').getByRole('listitem')).toHaveText([
+    'Maximum capacity · 4',
+    'Scale up above 65% utilization',
+    'Startup delay · 2 s',
+  ]);
+
+  await scenario.selectOption(published.id);
+  await expect(capacityReview.getByText('Demand multiplier · 2×', { exact: true })).toBeVisible();
+  await expect(value(arrivals, 'Arrival rate')).toHaveText('10800 items/hour');
+  await expect(value(arrivals, 'Initial burst')).toHaveText('2');
+  await expect(value(arrivals, 'Maximum arrivals')).toHaveText('16');
+  await expect(value(work, 'Work capacity')).toHaveText('3');
+  await expect(value(work, 'Base processing time')).toHaveText('0.6 s');
+  await expect(value(work, 'Queue order')).toHaveText('Priority');
+  await expect(value(work, 'Queue limit')).toHaveText('Unlimited');
+  await expect(value(work, 'Required resources')).toHaveText('Evening staff · 2 staff');
+  const eveningResource = capacityReview
+    .getByText('Resource · Evening staff', { exact: true })
+    .locator('..');
+  await expect(value(eveningResource, 'Resource capacity')).toBeVisible();
+  await expect(value(eveningResource, 'Resource capacity')).toHaveText('3 staff');
+  expect(
+    await capacityReview.evaluate((section) => section.scrollWidth - section.clientWidth),
+  ).toBe(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const viewerScenario = player.getByRole('combobox', { name: 'Scenario', exact: true });
+  const status = player.getByLabel('Playback status', { exact: true });
+  const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(viewerScenario).toHaveValue(published.id);
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 2');
+  await button(player, 'Stop run').click();
+  await viewerScenario.selectOption('');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 0');
+  const audience = await reviewedDigest(page);
+  await tab.close();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(audience.hash);
+  const files = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(content.graph.simulation?.scenarios).toEqual([published]);
+  expect(content.graph.simulation?.resources).toEqual([staff]);
+  expect(writes).toEqual([]);
+});
+
 test('previews the complete included recordings before downloading the same original bytes', async ({
   context,
   page,

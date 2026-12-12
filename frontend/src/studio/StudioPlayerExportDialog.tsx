@@ -32,6 +32,7 @@ import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
+import { StudioPlayerCapacityReview } from './StudioPlayerCapacityReview';
 import { StudioPlayerEconomicsReview } from './StudioPlayerEconomicsReview';
 import { StudioPlayerImageReview } from './StudioPlayerImageReview';
 import { StudioPlayerMediaReview } from './StudioPlayerMediaReview';
@@ -781,6 +782,9 @@ export function StudioPlayerExportDialog({
               </details>
             )}
             <PackageModelScenarios content={reviewed.content} />
+            {model && (
+              <StudioPlayerCapacityReview model={model} controls={prepared.exploreControls} />
+            )}
             {model && <StudioPlayerRoutingReview model={model} />}
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             {model && <StudioPlayerEconomicsReview model={model} />}
