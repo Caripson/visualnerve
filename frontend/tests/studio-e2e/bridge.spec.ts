@@ -5939,7 +5939,7 @@ test('Score, REST and MCP scale animation and preserve keyframes through Undo an
   }
 });
 
-test('Score channel rename shares validation and saved results with REST and MCP', async ({
+test('Score channel edits share validation and saved results with REST and MCP', async ({
   page,
   playwright,
 }) => {
@@ -5953,6 +5953,7 @@ test('Score channel rename shares validation and saved results with REST and MCP
   ).toBeVisible();
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -6022,6 +6023,31 @@ test('Score channel rename shares validation and saved results with REST and MCP
     await expect(
       score.getByRole('button', { name: `Select channel ${targetName}`, exact: true }),
     ).toBeVisible();
+
+    await score.getByRole('button', { name: 'Add channel', exact: true }).press('Enter');
+    const newChannel = score.getByRole('button', { name: 'Select channel Channel 2', exact: true });
+    await expect(newChannel).toBeVisible();
+    const added = await rest<StudioDocument>(studio);
+    const extra = added.project!.channels.find(({ id }) => id !== channel.id)!;
+    expect(added.project).toEqual({ ...renamed, channels: [...renamed.channels, extra] });
+    await newChannel.press('Enter');
+    await score.getByRole('button', { name: 'Edit Score', exact: true }).press('Enter');
+    await page.getByRole('menuitem', { name: 'Move Channel Up', exact: true }).press('Enter');
+    await expect(score.getByRole('button', { name: /^Select channel / })).toHaveText([
+      extra.name,
+      targetName,
+    ]);
+    expect((await mcp<StudioDocument>(studio)).project!.channels).toEqual([
+      extra,
+      renamed.channels[0],
+    ]);
+    await score.getByRole('button', { name: 'Remove channel', exact: true }).press('Enter');
+    const removal = page.getByRole('dialog', { name: 'Remove channel', exact: true });
+    await removal
+      .getByRole('button', { name: 'Confirm channel removal', exact: true })
+      .press('Enter');
+    await expect(removal).toBeHidden();
+    expect((await rest<StudioDocument>(studio)).project).toEqual(renamed);
   } finally {
     await request.dispose();
   }

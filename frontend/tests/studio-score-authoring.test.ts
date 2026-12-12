@@ -19,6 +19,7 @@ import {
   type StudioTrack,
 } from '../src/studio/document';
 import {
+  applyStudioScoreChannelEdit,
   applyStudioScoreSceneEdit,
   applyStudioScoreSpanEdit,
   moveStudioChannel,
@@ -35,6 +36,24 @@ import {
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
 
 const id = () => crypto.randomUUID();
+
+it('reuses the requested channel ID and prevents default-name collisions after removal', () => {
+  const graph = blankGraph('Storyboard');
+  const sceneId = id();
+  const saved = withStudioProject(graph, {
+    ...emptyStudioProject(),
+    scenes: [{ id: sceneId, name: 'Opening', frameCount: 30 }],
+    channels: [{ id: id(), sceneId, name: 'Channel 2' }],
+  });
+  const change = { kind: 'add', id: id(), sceneId } as const;
+  const added = applyStudioScoreChannelEdit(saved, change);
+  expect(getStudioProject(added)?.channels[1]).toEqual({
+    id: change.id,
+    sceneId,
+    name: 'Channel 3',
+  });
+  expect(applyStudioScoreChannelEdit(added, change)).toBe(added);
+});
 
 it('retries a scene move only while its reviewed neighbor is still adjacent', () => {
   const graph = blankGraph('Storyboard');

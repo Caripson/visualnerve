@@ -112,6 +112,7 @@ import {
   type StudioScoreUsageRequest,
 } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
+import { useScoreDraftSave } from './StudioScoreEventForms';
 import {
   StudioPreviewStartDialog,
   type StudioPreviewScenarioSelection,
@@ -236,11 +237,11 @@ import {
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
-  moveStudioChannel,
+  changedStudioChannelRemoval,
   removeStudioChannel,
   removeStudioScene,
   removeStudioSpan,
-  renameStudioChannel,
+  reviewStudioChannelRemoval,
   type StudioScoreEntryChange,
   type StudioScoreSceneChange,
 } from './score-authoring';
@@ -249,7 +250,6 @@ import {
   studioStillSpanDurationPreference,
 } from './placement-preferences';
 import {
-  addStudioChannel,
   addStudioSpan,
   placeStudioMember,
   placeStudioSpriteAtPlayhead,
@@ -523,6 +523,56 @@ function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemov
   return counts.length ? [`This also removes ${new Intl.ListFormat('en').format(counts)}.`] : [];
 }
 
+function StudioRemovalDialog({
+  noun,
+  label,
+  details,
+  description,
+  blocker,
+  confirm,
+  close,
+}: {
+  noun: string;
+  label: string;
+  details: readonly string[];
+  description: string;
+  blocker: string;
+  confirm: () => Promise<void>;
+  close: () => void;
+}) {
+  const { alert, error, save, saving } = useScoreDraftSave();
+  const issue = blocker || error;
+  return (
+    <Modal title={`Remove ${noun}`} close={close} dismissible={!saving}>
+      <p>
+        <strong>{label}</strong>
+      </p>
+      {details.map((detail) => (
+        <p key={detail}>{detail}</p>
+      ))}
+      <p>{description}</p>
+      {issue && (
+        <p className="notice" role="alert" tabIndex={-1} ref={alert}>
+          {issue}
+        </p>
+      )}
+      <div className="modal-actions" aria-busy={saving || undefined}>
+        <button type="button" disabled={saving} onClick={close}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="danger"
+          disabled={saving || !!blocker}
+          onClick={() => void save(confirm, close)}
+        >
+          Confirm {noun} removal
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function reusableRun(run?: StudioSimulationView) {
   return run && !run.error && run.state?.status !== 'completed' && run.state?.status !== 'failed'
     ? run
@@ -788,10 +838,10 @@ function StudioWorkspaceView({
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
     documentSession: number;
+    channelReview?: string;
   }>();
   const removalTarget =
     removalRequest?.documentSession === documentSession ? removalRequest.target : undefined;
-  const [removalError, setRemovalError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stageDropError, setStageDropError] = useState<{
@@ -1060,13 +1110,19 @@ function StudioWorkspaceView({
       : [];
   const removalBlocker = useMemo(() => {
     if (
+      removalTarget?.kind === 'channel' &&
+      project &&
+      reviewStudioChannelRemoval(project, removalTarget.id) !== removalRequest?.channelReview
+    )
+      return changedStudioChannelRemoval;
+    if (
       removalTarget?.kind === 'channel' ||
       removalTarget?.kind === 'span' ||
       removalTarget?.kind === 'sprite'
     )
       return savedRemovalBlocker(graph, removalTarget.kind, removalTarget.id);
     return '';
-  }, [graph, removalTarget]);
+  }, [graph, project, removalRequest?.channelReview, removalTarget]);
   const sceneRemovalBlocker = useCallback(
     (id: string) => savedRemovalBlocker(graph, 'scene', id),
     [graph],
@@ -1624,29 +1680,37 @@ function StudioWorkspaceView({
 
   function requestRemoval(target: StudioRemoval) {
     if (!editable) return;
-    setRemovalError('');
-    setRemovalRequest({ target, documentSession });
+    const channelReview =
+      target.kind === 'channel' && project
+        ? reviewStudioChannelRemoval(project, target.id)
+        : undefined;
+    setRemovalRequest({ target, documentSession, channelReview });
   }
 
-  function confirmRemoval(target: StudioRemoval) {
+  async function confirmRemoval(target: StudioRemoval) {
     const { kind, id, origin } = target;
-    if (
-      !editAndReport(
-        `Remove ${removalNouns[kind]}`,
-        (current) => ({ graph: removalChanges[kind](current, id) }),
-        setRemovalError,
-      )
-    )
-      return;
-    const saved = useEditor.getState().graph;
+    if (kind === 'channel') {
+      const review = removalRequest?.channelReview;
+      if (review === undefined) throw new Error(changedStudioChannelRemoval);
+      await workspace.editStudioScoreChannel(
+        { diagramId, documentSession },
+        { kind: 'remove', id, review },
+      );
+    } else {
+      edit(`Remove ${removalNouns[kind]}`, (current) => ({
+        graph: removalChanges[kind](current, id),
+      }));
+    }
+    const { graph: saved, documentSession: currentSession } = useEditor.getState();
+    if (currentSession !== documentSession || saved?.diagram.id !== diagramId) return;
     const next = saved && getStudioProject(saved);
     if (selection.spriteId && !next?.sprites.some(({ id }) => id === selection.spriteId))
       rememberSelection({ spriteId: '' });
     else if (selection.spanId && !next?.spans.some(({ id }) => id === selection.spanId))
       rememberSelection({ spriteId: selection.spriteId });
     if (kind === 'body') setPhysicsBodyId(id);
-    setRemovalRequest(undefined);
     requestAnimationFrame(() => {
+      if (useEditor.getState().documentSession !== documentSession) return;
       if (origin === 'physics') {
         const picker = kind === 'body' ? physicsBodyPicker : physicsScenarioPicker;
         (picker.current ?? physicsTab.current)?.focus({ preventScroll: true });
@@ -4652,10 +4716,13 @@ function StudioWorkspaceView({
           onToggleChannelHidden={(channelId) => toggleScoreChannel(channelId, 'hide')}
           onToggleChannelSolo={(channelId) => toggleScoreChannel(channelId, 'solo')}
           onSelect={chooseSprite}
-          onAddChannel={() =>
-            editAndReport('Add Score channel', (current) => ({
-              graph: addStudioChannel(current, scene.id),
-            }))
+          onEditChannel={
+            editable
+              ? (change) => {
+                  setScoreEditError('');
+                  return workspace.editStudioScoreChannel({ diagramId, documentSession }, change);
+                }
+              : undefined
           }
           onEditSpans={
             editable
@@ -4682,16 +4749,6 @@ function StudioWorkspaceView({
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
           }
-          onMoveChannel={
-            editable
-              ? (id, index) =>
-                  editAndReport(
-                    'Move Score channel',
-                    (current) => ({ graph: moveStudioChannel(current, id, index) }),
-                    setScoreEditError,
-                  )
-              : undefined
-          }
           effectsLanesHidden={scoreEffectsLanesHidden}
           onSetEffectsLanesHidden={(hidden) => {
             void workspace
@@ -4710,16 +4767,6 @@ function StudioWorkspaceView({
                     );
                     setStillDurationFrames(frames);
                   },
-                }
-              : undefined
-          }
-          onRenameChannel={
-            editable
-              ? (id, name) => {
-                  setScoreEditError('');
-                  edit('Rename Score channel', (current) => ({
-                    graph: renameStudioChannel(current, id, name),
-                  }));
                 }
               : undefined
           }
@@ -5143,36 +5190,16 @@ function StudioWorkspaceView({
         </p>
       )}
       {removalTarget && removalLabel !== undefined && (
-        <Modal
-          title={`Remove ${removalNouns[removalTarget.kind]}`}
+        <StudioRemovalDialog
+          key={`${documentSession}/${removalTarget.kind}/${removalTarget.id}`}
+          noun={removalNouns[removalTarget.kind]}
+          label={removalLabel}
+          details={removalDetails}
+          description={removalDescriptions[removalTarget.kind]}
+          blocker={removalBlocker}
+          confirm={() => confirmRemoval(removalTarget)}
           close={() => setRemovalRequest(undefined)}
-        >
-          <p>
-            <strong>{removalLabel}</strong>
-          </p>
-          {removalDetails.map((detail) => (
-            <p key={detail}>{detail}</p>
-          ))}
-          <p>{removalDescriptions[removalTarget.kind]}</p>
-          {(removalBlocker || removalError) && (
-            <p className="notice" role="alert">
-              {removalBlocker || removalError}
-            </p>
-          )}
-          <div className="modal-actions">
-            <button type="button" onClick={() => setRemovalRequest(undefined)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={!!removalBlocker}
-              onClick={() => confirmRemoval(removalTarget)}
-            >
-              Confirm {removalNouns[removalTarget.kind]} removal
-            </button>
-          </div>
-        </Modal>
+        />
       )}
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />

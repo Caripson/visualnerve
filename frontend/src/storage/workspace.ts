@@ -72,6 +72,7 @@ import { studioDevEnabled } from '../studio/feature';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type {
+  StudioScoreChannelChange,
   StudioScoreEntryChange,
   StudioScoreSceneChange,
   StudioScoreSpanChange,
@@ -1421,6 +1422,26 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioScoreSceneEdit(graph, change), result: undefined }),
+    );
+  }
+  async editStudioScoreChannel(
+    destination: StudioEditDestination,
+    change: StudioScoreChannelChange,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioScoreChannelEdit } = await import('../studio/score-authoring');
+    const action = { add: 'Add', rename: 'Rename', move: 'Move', remove: 'Remove' }[change.kind];
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: `${action} Score channel`,
+        recovery: 'Reopen the Score editor before editing again.',
+        action: 'editing Score channels',
+        conflict:
+          'The Score was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyStudioScoreChannelEdit(graph, change), result: undefined }),
     );
   }
   async editStudioScoreSpans(

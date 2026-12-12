@@ -77,12 +77,19 @@ export function addStudioScene(graph: Graph, sceneId: string): Graph {
   });
 }
 
-export function addStudioChannel(graph: Graph, sceneId: string): Graph {
+export function addStudioChannel(
+  graph: Graph,
+  sceneId: string,
+  id: string = crypto.randomUUID(),
+): Graph {
   const studio = editableProject(graph);
   const scene = studio.scenes.find(({ id }) => id === sceneId);
   if (!scene) throw new StorageError(422, 'Choose a Studio scene.');
-  const count = studio.channels.filter((channel) => channel.sceneId === sceneId).length;
-  const channel = { id: crypto.randomUUID(), sceneId, name: `Channel ${count + 1}` };
+  const sceneChannels = studio.channels.filter((channel) => channel.sceneId === sceneId);
+  const names = new Set(sceneChannels.map(({ name }) => name));
+  let ordinal = sceneChannels.length + 1;
+  while (names.has(`Channel ${ordinal}`)) ordinal++;
+  const channel = { id, sceneId, name: `Channel ${ordinal}` };
   return withStudioProject(graph, { ...studio, channels: [...studio.channels, channel] });
 }
 

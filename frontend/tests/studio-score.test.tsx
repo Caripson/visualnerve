@@ -38,7 +38,7 @@ function scoreProps() {
     project,
     sceneId,
     onSelect: vi.fn(),
-    onAddChannel: vi.fn(),
+    onEditChannel: vi.fn().mockResolvedValue(undefined),
     onEditSpans: vi.fn().mockResolvedValue(undefined),
     onDropCast: vi.fn(),
     onPreviewFrame: vi.fn(),
@@ -62,7 +62,7 @@ function mockTrackBounds(container: HTMLElement, channel: string, top: number) {
   return track;
 }
 
-it('renders adjacent half-open spans and selects the same sprite as Stage', () => {
+it('renders adjacent half-open spans and selects the same sprite as Stage', async () => {
   const props = scoreProps();
   const { rerender } = render(<StudioScore {...props} />);
   const first = screen.getByRole('button', {
@@ -80,8 +80,14 @@ it('renders adjacent half-open spans and selects the same sprite as Stage', () =
   expect(later).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('spinbutton', { name: 'First frame' })).toHaveValue(12);
   expect(screen.getByRole('spinbutton', { name: 'End frame (exclusive)' })).toHaveValue(14);
-  fireEvent.click(screen.getByRole('button', { name: 'Add channel' }));
-  expect(props.onAddChannel).toHaveBeenCalledOnce();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add channel' }));
+  });
+  expect(props.onEditChannel).toHaveBeenCalledExactlyOnceWith({
+    kind: 'add',
+    id: expect.any(String),
+    sceneId,
+  });
 });
 
 it('opens editing from a keyframe marker or the current playhead in the selected span', () => {

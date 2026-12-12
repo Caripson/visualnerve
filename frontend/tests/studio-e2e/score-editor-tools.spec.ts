@@ -9,7 +9,9 @@ import {
   dragStudioItem,
   exportStudio,
   openWorkspace,
+  unlockStudioWorkspace,
 } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const title = 'Score editor artwork';
 const sceneName = 'Opening';
@@ -99,6 +101,210 @@ async function openScore(page: Page, envelope: StudioEnvelope) {
 function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
+
+async function expectChannelWriteAborted(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+}
+
+test('keeps the Score channel name and rename draft after an encrypted save fails', async ({
+  page,
+}) => {
+  const { envelope, channelId } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const old = score.getByRole('button', { name: `Select channel ${editing}`, exact: true });
+  const updated = score.getByRole('button', { name: 'Select channel Saved layer', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  await old.press('Enter');
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: 'Rename Channel', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Rename Score channel', exact: true });
+  const name = dialog.getByLabel('Channel name', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Save name', exact: true });
+  await name.fill('Saved layer');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expectChannelWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(name).toHaveValue('Saved layer');
+  await expect(old).toHaveAttribute('aria-pressed', 'true');
+  await expect(updated).toHaveCount(0);
+
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(updated).toHaveAttribute('aria-pressed', 'true');
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...initial,
+    channels: initial.channels.map((channel) =>
+      channel.id === channelId ? { ...channel, name: 'Saved layer' } : channel,
+    ),
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('retries Score channel creation, ordering and removal without losing its spans', async ({
+  page,
+}) => {
+  const { envelope, channelId } = scoreFixture();
+  const project = authored(envelope);
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: project.spans[0].id,
+      property: 'opacity',
+      keyframes: [
+        {
+          id: randomUUID(),
+          frame: 2,
+          value: 0.6,
+        },
+      ],
+    },
+  ];
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const channels = score.getByRole('button', { name: /^Select channel / });
+  const add = score.getByRole('button', { name: 'Add channel', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await add.press('Enter');
+  await expectChannelWriteAborted(page);
+  await expect(score.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(channels).toHaveText([parallel, editing]);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await add.press('Enter');
+  await expect(channels).toHaveText([parallel, editing, 'Channel 3']);
+  const withThird = authored(await exportStudio(page));
+  expect(withThird.channels.slice(0, 2)).toEqual(initial.channels);
+  expect(withThird.spans).toEqual(initial.spans);
+
+  const selected = score.getByRole('button', { name: `Select channel ${editing}`, exact: true });
+  await selected.press('Enter');
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  await edit.press('Enter');
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await page.getByRole('menuitem', { name: 'Move Channel Up', exact: true }).press('Enter');
+  await expectChannelWriteAborted(page);
+  const retry = score.getByRole('button', { name: 'Retry channel move', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(channels).toHaveText([parallel, editing, 'Channel 3']);
+  expect(authored(await exportStudio(page))).toEqual(withThird);
+  await retry.press('Enter');
+  await expect(channels).toHaveText([editing, parallel, 'Channel 3']);
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  const reordered = authored(await exportStudio(page));
+  expect(reordered.spans).toEqual(initial.spans);
+  expect(reordered.tracks).toEqual(initial.tracks);
+
+  await score.getByRole('button', { name: 'Remove channel', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Remove channel', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Confirm channel removal', exact: true });
+  await expect(
+    dialog.getByText('This also removes 2 Score spans and 1 keyframe.', { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await confirm.press('Enter');
+  await expectChannelWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(selected).toHaveCount(1);
+  await confirm.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(channels).toHaveText([parallel, 'Channel 3']);
+  const removed = authored(await exportStudio(page));
+  expect(removed.spans).toEqual(reordered.spans.filter((span) => span.channelId !== channelId));
+  expect(removed.tracks).toEqual([]);
+  expect(removed.sprites).toEqual(reordered.sprites);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(reordered);
+});
+
+test('requires a new Score channel draft or removal review after another tab edits it', async ({
+  context,
+  page,
+}) => {
+  const { envelope, channelId } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const original = score.getByRole('button', { name: `Select channel ${editing}`, exact: true });
+  async function renameDialog(tab: Page) {
+    await tab.getByRole('button', { name: 'Edit Score', exact: true }).press('Enter');
+    await tab.getByRole('menuitem', { name: 'Rename Channel', exact: true }).press('Enter');
+    return tab.getByRole('dialog', { name: 'Rename Score channel', exact: true });
+  }
+  await original.press('Enter');
+  const draft = await renameDialog(page);
+  const name = draft.getByLabel('Channel name', { exact: true });
+  await name.fill('Older draft');
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling
+      .getByRole('button', { name: `Select channel ${editing}`, exact: true })
+      .press('Enter');
+    const newer = await renameDialog(sibling);
+    await newer.getByLabel('Channel name', { exact: true }).fill('Renamed elsewhere');
+    await newer.getByRole('button', { name: 'Save name', exact: true }).press('Enter');
+    await expect(newer).toBeHidden();
+
+    await page.bringToFront();
+    const savedChannel = score.getByRole('button', {
+      name: 'Select channel Renamed elsewhere',
+      exact: true,
+    });
+    await expect(savedChannel).toHaveAttribute('aria-pressed', 'true');
+    await draft.getByRole('button', { name: 'Save name', exact: true }).press('Enter');
+    await expect(draft.getByRole('alert')).toContainText('This Score channel changed');
+    await expect(name).toHaveValue('Older draft');
+    await draft.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    const trash = score.getByRole('button', { name: 'Remove channel', exact: true });
+    await trash.press('Enter');
+    const review = page.getByRole('dialog', { name: 'Remove channel', exact: true });
+    const confirm = review.getByRole('button', { name: 'Confirm channel removal', exact: true });
+    await expect(confirm).toBeEnabled();
+
+    await sibling.bringToFront();
+    const selector = `[data-span-id="${initial.spans[0].id}"] > button`;
+    await sibling.locator(selector).press('Enter');
+    const range = sibling.getByRole('form', { name: 'Selected Score span', exact: true });
+    await range.getByLabel('End frame (exclusive)', { exact: true }).fill('5');
+    await range.getByRole('button', { name: 'Apply range', exact: true }).press('Enter');
+    await expect(sibling.locator(selector)).toHaveAccessibleName(/frames 0 through 4$/);
+    const updated = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    await expect(review.getByRole('alert')).toContainText(
+      'This channel or its Score spans changed',
+    );
+    await expect(confirm).toBeDisabled();
+    await expect(page.locator(selector)).toHaveAccessibleName(/frames 0 through 4$/);
+    await review.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    expect(authored(await exportStudio(page))).toEqual(updated);
+    await trash.press('Enter');
+    await confirm.press('Enter');
+    await expect(review).toBeHidden();
+    await expect(savedChannel).toHaveCount(0);
+    const removed = authored(await exportStudio(page));
+    expect(removed.spans).toEqual(updated.spans.filter((span) => span.channelId !== channelId));
+    expect(removed.sprites).toEqual(updated.sprites);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   const { envelope } = scoreFixture();
