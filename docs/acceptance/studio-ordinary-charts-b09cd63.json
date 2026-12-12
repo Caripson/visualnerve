@@ -1,0 +1,1143 @@
+{
+  "formatVersion": 1,
+  "title": "Studio performance · Large",
+  "fixtures": {
+    "nodes": 500,
+    "edges": 750,
+    "studioEnabled": false,
+    "sha256": "8c53ae672a7d0761122fe4366295492c7ca30c22787f7a68d0b1af280c91222f"
+  },
+  "environment": {
+    "os": "darwin 27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.109",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuEmulation": false,
+    "origin": "https://visualnerve.caripson.com",
+    "flags": []
+  },
+  "baseline": {
+    "revision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+    "editorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+    "appShellSha256": "196198be3d433e93e4ff03b6f03d469f867a553aadae44ff9a984e1d51839307"
+  },
+  "candidate": {
+    "revision": "b09cd6384d468ec1c4e3c5ce85623dcdf453eddc",
+    "sourceDirty": false,
+    "editorSha256": "1d935f3c35bcfe3d81d50dd36ef15d77ddc8b9d452c4fefbd0400f88098634a6",
+    "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14"
+  },
+  "series": [
+    {
+      "label": "original",
+      "importSettleDelayMs": 0,
+      "traceFit": false,
+      "capturedAt": "2026-12-12T12:02:38.251Z",
+      "comparison": {
+        "importMs": {
+          "baselineMedian": 156.8999999910593,
+          "candidateMedian": 155.70000000298023,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "fitMs": {
+          "baselineMedian": 150.79999999701977,
+          "candidateMedian": 220.79999999701977,
+          "pairsOver20Percent": [
+            1,
+            2,
+            4
+          ],
+          "flagged": true
+        },
+        "keyboardSelectP95Ms": {
+          "baselineMedian": 64.1000000089407,
+          "candidateMedian": 68.20000000298023,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "heapAfterGcBytes": {
+          "baselineMedian": 48395256,
+          "candidateMedian": 48821460,
+          "pairsOver20Percent": [],
+          "flagged": false
+        }
+      },
+      "samples": [
+        {
+          "lane": "baseline",
+          "attempt": 1,
+          "importMs": 164.70000000298023,
+          "fitMs": 104.3999999910593,
+          "keyboardSelectMs": [
+            66.29999999701977,
+            49.8999999910593,
+            52.79999999701977,
+            44.30000001192093,
+            50.20000000298023,
+            49.20000000298023,
+            49.900000005960464,
+            50.400000005960464
+          ],
+          "heapAfterGcBytes": 48395256
+        },
+        {
+          "lane": "candidate",
+          "attempt": 1,
+          "importMs": 155.70000000298023,
+          "fitMs": 286.19999998807907,
+          "keyboardSelectMs": [
+            65.3999999910593,
+            47.8999999910593,
+            52.599999994039536,
+            52,
+            49.79999999701977,
+            53.8999999910593,
+            53.79999999701977,
+            52.30000001192093
+          ],
+          "heapAfterGcBytes": 48854688
+        },
+        {
+          "lane": "candidate",
+          "attempt": 2,
+          "importMs": 154.5,
+          "fitMs": 231.70000000298023,
+          "keyboardSelectMs": [
+            76.29999999701977,
+            53,
+            54.900000005960464,
+            54.70000000298023,
+            51.79999999701977,
+            51.29999999701977,
+            59.20000000298023,
+            55.400000005960464
+          ],
+          "heapAfterGcBytes": 48681224
+        },
+        {
+          "lane": "baseline",
+          "attempt": 2,
+          "importMs": 156.69999998807907,
+          "fitMs": 166.5,
+          "keyboardSelectMs": [
+            64.1000000089407,
+            49.1000000089407,
+            48.900000005960464,
+            50.1000000089407,
+            51,
+            48.29999999701977,
+            48.79999999701977,
+            46.69999998807907
+          ],
+          "heapAfterGcBytes": 48394860
+        },
+        {
+          "lane": "baseline",
+          "attempt": 3,
+          "importMs": 153.3999999910593,
+          "fitMs": 100.8999999910593,
+          "keyboardSelectMs": [
+            69.59999999403954,
+            52,
+            46.5,
+            51.20000000298023,
+            54.19999998807907,
+            51.79999999701977,
+            52.099999994039536,
+            46.5
+          ],
+          "heapAfterGcBytes": 48418696
+        },
+        {
+          "lane": "candidate",
+          "attempt": 3,
+          "importMs": 155.59999999403954,
+          "fitMs": 100.5,
+          "keyboardSelectMs": [
+            81.29999999701977,
+            52.400000005960464,
+            56.70000000298023,
+            56.6000000089407,
+            56.400000005960464,
+            52.5,
+            51.3999999910593,
+            54.599999994039536
+          ],
+          "heapAfterGcBytes": 48872596
+        },
+        {
+          "lane": "candidate",
+          "attempt": 4,
+          "importMs": 155.79999999701977,
+          "fitMs": 220.79999999701977,
+          "keyboardSelectMs": [
+            63.900000005960464,
+            49.099999994039536,
+            52.20000000298023,
+            53.900000005960464,
+            52.20000000298023,
+            55.29999999701977,
+            52.599999994039536,
+            48.69999998807907
+          ],
+          "heapAfterGcBytes": 48569904
+        },
+        {
+          "lane": "baseline",
+          "attempt": 4,
+          "importMs": 156.8999999910593,
+          "fitMs": 150.79999999701977,
+          "keyboardSelectMs": [
+            61.69999998807907,
+            45.6000000089407,
+            48.70000000298023,
+            48.79999999701977,
+            49.19999998807907,
+            46.3999999910593,
+            49.29999999701977,
+            46
+          ],
+          "heapAfterGcBytes": 48395568
+        },
+        {
+          "lane": "baseline",
+          "attempt": 5,
+          "importMs": 158.79999999701977,
+          "fitMs": 171.40000000596046,
+          "keyboardSelectMs": [
+            64.09999999403954,
+            46.599999994039536,
+            48,
+            51.6000000089407,
+            57.8999999910593,
+            54.5,
+            49,
+            46.5
+          ],
+          "heapAfterGcBytes": 48395192
+        },
+        {
+          "lane": "candidate",
+          "attempt": 5,
+          "importMs": 157,
+          "fitMs": 131.29999999701977,
+          "keyboardSelectMs": [
+            68.20000000298023,
+            66.70000000298023,
+            53.29999999701977,
+            53.5,
+            52.5,
+            52.400000005960464,
+            55.900000005960464,
+            58.5
+          ],
+          "heapAfterGcBytes": 48821460
+        }
+      ]
+    },
+    {
+      "label": "repeat",
+      "importSettleDelayMs": 0,
+      "traceFit": false,
+      "capturedAt": "2026-12-12T12:03:26.202Z",
+      "comparison": {
+        "importMs": {
+          "baselineMedian": 153.40000000596046,
+          "candidateMedian": 156.79999999701977,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "fitMs": {
+          "baselineMedian": 165.1000000089407,
+          "candidateMedian": 103.40000000596046,
+          "pairsOver20Percent": [
+            5
+          ],
+          "flagged": false
+        },
+        "keyboardSelectP95Ms": {
+          "baselineMedian": 64.19999998807907,
+          "candidateMedian": 67.5,
+          "pairsOver20Percent": [
+            1
+          ],
+          "flagged": false
+        },
+        "heapAfterGcBytes": {
+          "baselineMedian": 48395432,
+          "candidateMedian": 48758836,
+          "pairsOver20Percent": [],
+          "flagged": false
+        }
+      },
+      "samples": [
+        {
+          "lane": "baseline",
+          "attempt": 1,
+          "importMs": 150.59999999403954,
+          "fitMs": 144.19999998807907,
+          "keyboardSelectMs": [
+            59.69999998807907,
+            52.70000000298023,
+            51.79999999701977,
+            49.29999999701977,
+            48.70000000298023,
+            51.70000000298023,
+            54.79999999701977,
+            48.900000005960464
+          ],
+          "heapAfterGcBytes": 48554284
+        },
+        {
+          "lane": "candidate",
+          "attempt": 1,
+          "importMs": 154.79999999701977,
+          "fitMs": 93.09999999403954,
+          "keyboardSelectMs": [
+            71.70000000298023,
+            46.20000000298023,
+            50.79999999701977,
+            50.29999999701977,
+            54.30000001192093,
+            53.5,
+            50.900000005960464,
+            47
+          ],
+          "heapAfterGcBytes": 48876292
+        },
+        {
+          "lane": "candidate",
+          "attempt": 2,
+          "importMs": 156.79999999701977,
+          "fitMs": 92.8999999910593,
+          "keyboardSelectMs": [
+            67.5,
+            57.29999999701977,
+            51.69999998807907,
+            54,
+            53.099999994039536,
+            55.29999999701977,
+            64.90000000596046,
+            53
+          ],
+          "heapAfterGcBytes": 48758836
+        },
+        {
+          "lane": "baseline",
+          "attempt": 2,
+          "importMs": 157.40000000596046,
+          "fitMs": 165.1000000089407,
+          "keyboardSelectMs": [
+            62.8999999910593,
+            44.70000000298023,
+            47.69999998807907,
+            48.19999998807907,
+            47.900000005960464,
+            46.70000000298023,
+            49.29999999701977,
+            44.6000000089407
+          ],
+          "heapAfterGcBytes": 48395432
+        },
+        {
+          "lane": "baseline",
+          "attempt": 3,
+          "importMs": 151.8999999910593,
+          "fitMs": 195.5,
+          "keyboardSelectMs": [
+            64.19999998807907,
+            49,
+            43.099999994039536,
+            47.400000005960464,
+            47.3999999910593,
+            49.79999999701977,
+            46.8999999910593,
+            48.79999999701977
+          ],
+          "heapAfterGcBytes": 48323256
+        },
+        {
+          "lane": "candidate",
+          "attempt": 3,
+          "importMs": 153.09999999403954,
+          "fitMs": 103.40000000596046,
+          "keyboardSelectMs": [
+            70.90000000596046,
+            48.79999999701977,
+            54.29999999701977,
+            52.6000000089407,
+            52.599999994039536,
+            54.20000000298023,
+            49.599999994039536,
+            48.30000001192093
+          ],
+          "heapAfterGcBytes": 48872660
+        },
+        {
+          "lane": "candidate",
+          "attempt": 4,
+          "importMs": 157.90000000596046,
+          "fitMs": 152.6000000089407,
+          "keyboardSelectMs": [
+            61.79999999701977,
+            44.79999999701977,
+            48.5,
+            50.20000000298023,
+            48.80000001192093,
+            47.6000000089407,
+            49.1000000089407,
+            48
+          ],
+          "heapAfterGcBytes": 48635096
+        },
+        {
+          "lane": "baseline",
+          "attempt": 4,
+          "importMs": 153.40000000596046,
+          "fitMs": 168.59999999403954,
+          "keyboardSelectMs": [
+            65,
+            48.70000000298023,
+            46.900000005960464,
+            47.8999999910593,
+            50.8999999910593,
+            47.099999994039536,
+            47.70000000298023,
+            45.900000005960464
+          ],
+          "heapAfterGcBytes": 48316780
+        },
+        {
+          "lane": "baseline",
+          "attempt": 5,
+          "importMs": 156.29999999701977,
+          "fitMs": 101,
+          "keyboardSelectMs": [
+            66.19999998807907,
+            64.29999999701977,
+            49.900000005960464,
+            49.80000001192093,
+            51.79999999701977,
+            49.900000005960464,
+            50.900000005960464,
+            58.3999999910593
+          ],
+          "heapAfterGcBytes": 48474488
+        },
+        {
+          "lane": "candidate",
+          "attempt": 5,
+          "importMs": 156.79999999701977,
+          "fitMs": 171.09999999403954,
+          "keyboardSelectMs": [
+            61.6000000089407,
+            48.900000005960464,
+            51.5,
+            52.30000001192093,
+            57.099999994039536,
+            52.599999994039536,
+            51.8999999910593,
+            55.20000000298023
+          ],
+          "heapAfterGcBytes": 48747504
+        }
+      ]
+    },
+    {
+      "label": "diagnostic-immediate",
+      "importSettleDelayMs": 0,
+      "traceFit": true,
+      "capturedAt": "2026-12-12T12:04:55.644Z",
+      "comparison": {
+        "importMs": {
+          "baselineMedian": 152.1000000089407,
+          "candidateMedian": 148.70000000298023,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "fitMs": {
+          "baselineMedian": 147.70000000298023,
+          "candidateMedian": 134.29999999701977,
+          "pairsOver20Percent": [
+            4
+          ],
+          "flagged": false
+        },
+        "keyboardSelectP95Ms": {
+          "baselineMedian": 60.29999999701977,
+          "candidateMedian": 69,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "heapAfterGcBytes": {
+          "baselineMedian": 48396368,
+          "candidateMedian": 48743672,
+          "pairsOver20Percent": [],
+          "flagged": false
+        }
+      },
+      "samples": [
+        {
+          "lane": "baseline",
+          "attempt": 1,
+          "importMs": 150.70000000298023,
+          "fitMs": 156.59999999403954,
+          "keyboardSelectMs": [
+            60,
+            50.5,
+            48.900000005960464,
+            47.30000001192093,
+            48.900000005960464,
+            45.29999999701977,
+            45.80000001192093,
+            44.80000001192093
+          ],
+          "heapAfterGcBytes": 48316292,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 57.8999999910593,
+            "frameTimes": [
+              4.0999999940395355,
+              57.8999999910593,
+              99.29999999701977,
+              105.20000000298023,
+              156.5
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 4.0999999940395355
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 1,
+          "importMs": 148.1000000089407,
+          "fitMs": 94.6000000089407,
+          "keyboardSelectMs": [
+            69,
+            65.90000000596046,
+            53.1000000089407,
+            51.20000000298023,
+            51,
+            53.80000001192093,
+            55,
+            57.20000000298023
+          ],
+          "heapAfterGcBytes": 48674096,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 38.79999999701977,
+            "frameTimes": [
+              38.79999999701977,
+              48.1000000089407,
+              87.90000000596046,
+              94.29999999701977
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 38.79999999701977
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 2,
+          "importMs": 156.59999999403954,
+          "fitMs": 95.30000001192093,
+          "keyboardSelectMs": [
+            70.79999999701977,
+            49.30000001192093,
+            49,
+            52,
+            51.599999994039536,
+            54.79999999701977,
+            50.19999998807907,
+            47.5
+          ],
+          "heapAfterGcBytes": 48931540,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 36.400000005960464,
+            "frameTimes": [
+              2.9000000059604645,
+              36.400000005960464,
+              45.20000000298023,
+              85.70000000298023,
+              95.1000000089407
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 2.9000000059604645
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 2,
+          "importMs": 152.1000000089407,
+          "fitMs": 145,
+          "keyboardSelectMs": [
+            60.29999999701977,
+            44.29999999701977,
+            46.5,
+            47.29999999701977,
+            47.900000005960464,
+            46.400000005960464,
+            46.69999998807907,
+            45.69999998807907
+          ],
+          "heapAfterGcBytes": 48396368,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 92.90000000596046,
+            "frameTimes": [
+              39.70000000298023,
+              92.90000000596046,
+              98.1000000089407,
+              135.6000000089407,
+              144.70000000298023
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 39.70000000298023
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 3,
+          "importMs": 149,
+          "fitMs": 136.8999999910593,
+          "keyboardSelectMs": [
+            64,
+            46.099999994039536,
+            49.400000005960464,
+            50.70000000298023,
+            52.29999999701977,
+            49.29999999701977,
+            50.3999999910593,
+            48.099999994039536
+          ],
+          "heapAfterGcBytes": 48399668,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 88.59999999403954,
+            "frameTimes": [
+              30.899999991059303,
+              88.59999999403954,
+              94.3999999910593,
+              127.5,
+              136.59999999403954
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 30.899999991059303
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 3,
+          "importMs": 148.70000000298023,
+          "fitMs": 134.29999999701977,
+          "keyboardSelectMs": [
+            64.5,
+            48.099999994039536,
+            51.20000000298023,
+            50.20000000298023,
+            50.1000000089407,
+            48.79999999701977,
+            46.900000005960464,
+            47.6000000089407
+          ],
+          "heapAfterGcBytes": 48871996,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 83.59999999403954,
+            "frameTimes": [
+              29.299999997019768,
+              83.59999999403954,
+              89.29999999701977,
+              125.09999999403954,
+              134.09999999403954
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 29.299999997019768
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 4,
+          "importMs": 147.29999999701977,
+          "fitMs": 220.40000000596046,
+          "keyboardSelectMs": [
+            71.90000000596046,
+            54.70000000298023,
+            48.29999999701977,
+            52.70000000298023,
+            53.099999994039536,
+            53,
+            51.70000000298023,
+            49
+          ],
+          "heapAfterGcBytes": 48664120,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 97.29999999701977,
+            "frameTimes": [
+              30.400000005960464,
+              97.29999999701977,
+              130.70000000298023,
+              187.90000000596046,
+              220.1000000089407
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 30.400000005960464
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 4,
+          "importMs": 153.90000000596046,
+          "fitMs": 159.6000000089407,
+          "keyboardSelectMs": [
+            60.29999999701977,
+            45.099999994039536,
+            47.099999994039536,
+            47.8999999910593,
+            47.5,
+            47.29999999701977,
+            48,
+            43.900000005960464
+          ],
+          "heapAfterGcBytes": 48401048,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 52.900000005960464,
+            "frameTimes": [
+              2,
+              52.900000005960464,
+              87.29999999701977,
+              153.40000000596046,
+              159.5
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 2
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 5,
+          "importMs": 153.79999999701977,
+          "fitMs": 147.70000000298023,
+          "keyboardSelectMs": [
+            60.900000005960464,
+            46.20000000298023,
+            50.6000000089407,
+            51,
+            52.400000005960464,
+            50.29999999701977,
+            50.8999999910593,
+            49.099999994039536
+          ],
+          "heapAfterGcBytes": 48380652,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 89,
+            "frameTimes": [
+              32.70000000298023,
+              89,
+              102.5,
+              131.70000000298023,
+              147.40000000596046
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 32.70000000298023
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 5,
+          "importMs": 152.5,
+          "fitMs": 146.6000000089407,
+          "keyboardSelectMs": [
+            59.79999999701977,
+            47,
+            50.599999994039536,
+            52.099999994039536,
+            57.20000000298023,
+            47.3999999910593,
+            47.900000005960464,
+            53.5
+          ],
+          "heapAfterGcBytes": 48743672,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 86.5,
+            "frameTimes": [
+              31.400000005960464,
+              86.5,
+              102.90000000596046,
+              127.29999999701977,
+              146.29999999701977
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 31.400000005960464
+          }
+        }
+      ]
+    },
+    {
+      "label": "diagnostic-settled",
+      "importSettleDelayMs": 650,
+      "traceFit": true,
+      "capturedAt": "2026-12-12T12:05:15.976Z",
+      "comparison": {
+        "importMs": {
+          "baselineMedian": 154,
+          "candidateMedian": 152.29999999701977,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "fitMs": {
+          "baselineMedian": 94.70000000298023,
+          "candidateMedian": 94.40000000596046,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "keyboardSelectP95Ms": {
+          "baselineMedian": 61.70000000298023,
+          "candidateMedian": 64.70000000298023,
+          "pairsOver20Percent": [],
+          "flagged": false
+        },
+        "heapAfterGcBytes": {
+          "baselineMedian": 48486800,
+          "candidateMedian": 48835852,
+          "pairsOver20Percent": [],
+          "flagged": false
+        }
+      },
+      "samples": [
+        {
+          "lane": "baseline",
+          "attempt": 1,
+          "importMs": 154.5,
+          "fitMs": 95.70000000298023,
+          "keyboardSelectMs": [
+            58.3999999910593,
+            64.5,
+            44.6000000089407,
+            44.70000000298023,
+            44.400000005960464,
+            43.6000000089407,
+            44.19999998807907,
+            44.900000005960464
+          ],
+          "heapAfterGcBytes": 48484784,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 42.80000001192093,
+            "frameTimes": [
+              12.300000011920929,
+              42.80000001192093,
+              62.1000000089407,
+              85.70000000298023,
+              95.40000000596046
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 12.300000011920929
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 1,
+          "importMs": 147.70000000298023,
+          "fitMs": 94.40000000596046,
+          "keyboardSelectMs": [
+            63.900000005960464,
+            49.20000000298023,
+            53.5,
+            51.70000000298023,
+            52.099999994039536,
+            52.70000000298023,
+            48.400000005960464,
+            48.70000000298023
+          ],
+          "heapAfterGcBytes": 48877024,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 45.099999994039536,
+            "frameTimes": [
+              10.900000005960464,
+              45.099999994039536,
+              65.70000000298023,
+              81.70000000298023,
+              94.09999999403954
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 10.900000005960464
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 2,
+          "importMs": 152.29999999701977,
+          "fitMs": 94.29999999701977,
+          "keyboardSelectMs": [
+            62.599999994039536,
+            67.70000000298023,
+            48.5,
+            48.5,
+            49.1000000089407,
+            48.3999999910593,
+            50.8999999910593,
+            57
+          ],
+          "heapAfterGcBytes": 48826416,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 44.20000000298023,
+            "frameTimes": [
+              10.900000005960464,
+              44.20000000298023,
+              63.20000000298023,
+              79,
+              94.20000000298023
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 10.900000005960464
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 2,
+          "importMs": 153.40000000596046,
+          "fitMs": 94.6000000089407,
+          "keyboardSelectMs": [
+            61.29999999701977,
+            50.3999999910593,
+            48.29999999701977,
+            48.400000005960464,
+            48.900000005960464,
+            53.8999999910593,
+            48.1000000089407,
+            46
+          ],
+          "heapAfterGcBytes": 48486800,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 44.30000001192093,
+            "frameTimes": [
+              11.100000008940697,
+              44.30000001192093,
+              65.1000000089407,
+              79.1000000089407,
+              94.30000001192093
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 11.100000008940697
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 3,
+          "importMs": 153,
+          "fitMs": 94.8999999910593,
+          "keyboardSelectMs": [
+            62.29999999701977,
+            44,
+            47.3999999910593,
+            46.30000001192093,
+            45.6000000089407,
+            47.70000000298023,
+            49.5,
+            48.400000005960464
+          ],
+          "heapAfterGcBytes": 48491756,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 44.5,
+            "frameTimes": [
+              11.5,
+              44.5,
+              65.8999999910593,
+              80.09999999403954,
+              94.70000000298023
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 11.5
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 3,
+          "importMs": 153.20000000298023,
+          "fitMs": 94.09999999403954,
+          "keyboardSelectMs": [
+            63.30000001192093,
+            64.70000000298023,
+            49.70000000298023,
+            49.20000000298023,
+            50.20000000298023,
+            47.599999994039536,
+            51.19999998807907,
+            59.400000005960464
+          ],
+          "heapAfterGcBytes": 48835852,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 46.20000000298023,
+            "frameTimes": [
+              10.700000002980232,
+              46.20000000298023,
+              65.40000000596046,
+              81.79999999701977,
+              93.79999999701977
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 10.700000002980232
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 4,
+          "importMs": 144.5,
+          "fitMs": 95.70000000298023,
+          "keyboardSelectMs": [
+            63.099999994039536,
+            52.19999998807907,
+            55,
+            60.30000001192093,
+            53,
+            51.70000000298023,
+            48.20000000298023,
+            50.19999998807907
+          ],
+          "heapAfterGcBytes": 48882124,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 45.6000000089407,
+            "frameTimes": [
+              12.200000002980232,
+              45.6000000089407,
+              65.40000000596046,
+              79.5,
+              95.5
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 12.200000002980232
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 4,
+          "importMs": 154.6000000089407,
+          "fitMs": 94.59999999403954,
+          "keyboardSelectMs": [
+            61.29999999701977,
+            44.70000000298023,
+            48.20000000298023,
+            49.5,
+            49,
+            52.099999994039536,
+            47.8999999910593,
+            46.099999994039536
+          ],
+          "heapAfterGcBytes": 48488348,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 43.900000005960464,
+            "frameTimes": [
+              11.099999994039536,
+              43.900000005960464,
+              64.59999999403954,
+              78.29999999701977,
+              94.40000000596046
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 11.099999994039536
+          }
+        },
+        {
+          "lane": "baseline",
+          "attempt": 5,
+          "importMs": 154,
+          "fitMs": 94.70000000298023,
+          "keyboardSelectMs": [
+            61.70000000298023,
+            45.3999999910593,
+            48.599999994039536,
+            49.29999999701977,
+            49.29999999701977,
+            52.599999994039536,
+            48.8999999910593,
+            46.099999994039536
+          ],
+          "heapAfterGcBytes": 48480088,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 44.400000005960464,
+            "frameTimes": [
+              11.100000008940697,
+              44.400000005960464,
+              66.1000000089407,
+              80.30000001192093,
+              94.30000001192093
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 11.100000008940697
+          }
+        },
+        {
+          "lane": "candidate",
+          "attempt": 5,
+          "importMs": 152.79999999701977,
+          "fitMs": 94.6000000089407,
+          "keyboardSelectMs": [
+            62.599999994039536,
+            65.79999999701977,
+            49.5,
+            48.29999999701977,
+            50.099999994039536,
+            47.400000005960464,
+            49.70000000298023,
+            57.6000000089407
+          ],
+          "heapAfterGcBytes": 48829068,
+          "diagnostic": {
+            "nodeCountAtClick": 500,
+            "edgeCountAtClick": 750,
+            "lastViewportChangeMs": 45.6000000089407,
+            "frameTimes": [
+              11.100000008940697,
+              45.6000000089407,
+              65,
+              81.20000000298023,
+              94.29999999701977
+            ],
+            "longTasks": [],
+            "allObjectsInDomMs": 11.100000008940697
+          }
+        }
+      ]
+    }
+  ]
+}

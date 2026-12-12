@@ -204,6 +204,21 @@ Alla försök verifierade samtliga noder, kopplingar och sprites i webbläsaren 
 
 Fem alternerande par jämförde `5dfb05f` och `734da4c` i installerad Chrome 158.0.8127.108 på samma M5 Pro. Det kompilerade provet använde 500 noder, 750 kopplingar och 250 sprites vid 1 440 × 900. Varje försök spelade i tre sekunder och körde tre Play/Pause/Reset-cykler med seed 42. Bildrutetidens median av p95 var 16,7 ms i båda byggena och redigeraren visade omkring 30 Score-uppdateringar per sekund. Medianen för Paus gick från 36,9 till 36,0 ms p95 och Reset från 37,1 till 37,2 ms. Heap efter tre cykler gick från 59,14 till 59,11 MB. Jämförelsen gav noll flaggor vid gränsen 20 procent i minst tre par. [Mätserie från `734da4c`](acceptance/studio-browser-compiled-734da4c.json)
 
+### Kompilerad Studio och Player på `b09cd63`
+
+Det gemensamma mätverktyget jämförde de rena byggena `734da4c` och `b09cd63` i Chrome 158.0.8127.109 på Apple M5 Pro med 24 GiB minne. Fem försök per profil och yta slutfördes för respektive bygge. Varje försök använde 1 440 × 900 utan CPU-emulering, tre sekunders uppspelning och tre Play/Pause/Reset-cykler. Den syntetiska projektfilens och det paketerade innehållets SHA-256 var desamma mellan byggena per profil. Tabellen visar medianen över fem försök. Varje försöks p95 för Play, Pause och Reset beräknas över tre cykler.
+
+| Profil och yta | Redo, ms | Play p95, ms | Pause / Reset p95, ms | Bildrutetid p95, ms | Synliga Score-uppdateringar/s | Heap efter GC, MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Referens, editor | 285 → 292 | 87 → 91 | 30 / 34 → 30 / 33 | 16,7 → 16,7 | 29,57 → 29,57 | 19,52 → 19,56 |
+| Referens, Player | 73 → 76 | 48 → 48 | 32 / 32 → 32 / 32 | 16,7 → 16,7 | 29,87 → 29,86 | 6,62 → 6,66 |
+| Stor, editor | 943 → 1 015 | 919 → 1 083 | 36 / 37 → 36 / 36 | 16,7 → 16,7 | 29,92 → 29,88 | 59,07 → 59,15 |
+| Stor, Player | 104 → 113 | 48 → 48 | 32 / 32 → 32 / 32 | 16,7 → 16,8 | 29,88 → 29,88 | 9,81 → 9,87 |
+
+Ingen av jämförelsens åtta tids- och frekvensmått passerade försämringsgränsen i minst tre av fem par. I det stora projektet steg **Redo** för Player över gränsen i två par och **Play** för editorn i två par. Starttiden för ett stort projekt och prov på en svagare fysisk enhet återstår inför release. Underlaget behåller mått per försök och heap per mätpunkt. [Kompilerad jämförelse från `b09cd63`](acceptance/studio-browser-compiled-b09cd63.json)
+
+Ett separat prov i installerad Chrome med ett faktiskt flikbyte jämförde förgrund och bakgrund, med och utan nyckelbildsanimation. Kandidatens första prov avbröts när bakgrundsfliken blev synlig före slutavläsningen. Baslinjen och kandidatens omkörning passerade alla fyra körningar. Inom varje bygge stämde hela sluttillståndet vid tick 9 000 och Replay passerade. Vid de godkända bakgrundskörningarna blev fliken dold före tick 320. [Bakgrundsprov på `b09cd63`](acceptance/studio-native-background-b09cd63.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
@@ -231,6 +246,17 @@ I fem parade försök på Apple M5 Pro med Chrome 158.0.8127.108 vid 1 440 × 90
 **Fit view** överskred gränsen på 20 procent i två av fem par. Inget mått flaggades. Prov på en svagare fysisk enhet återstår. [Mätserie från `16fa58c`](acceptance/studio-ordinary-charts-16fa58c.json)
 
 Fem nya par med `b1b1c21` och `734da4c` använde samma stora vanliga diagram. Medianen gick från 152,0 till 151,7 ms för import, från 152,1 till 160,2 ms för **Fit view** och från 58,0 till 63,4 ms för tangentbordsvalets p95. Heap efter GC gick från 48,39 till 48,84 MB. Alla tio försök verifierade 500 noder, 750 kopplingar och valt nodfokus. Jämförelsen gav noll flaggor. [Mätserie från `734da4c`](acceptance/studio-ordinary-charts-734da4c.json)
+
+Den 12 december jämfördes arkiverade `b1b1c21` med kompilerade `b09cd63` i fyra serier om fem alternerande par på Apple M5 Pro, Chrome 158.0.8127.109 och 1 440 × 900. Samtliga 40 försök verifierade 500 noder, 750 kopplingar och tangentbordsval med bibehållet fokus. Ingen serie flaggade import, tangentbordsval eller rendererheap.
+
+| Serie | Median för **Fit view**, baslinje → kandidat | Par över 20 procent |
+| --- | ---: | ---: |
+| Ordinarie prov | 150,8 → 220,8 ms | 3 av 5 |
+| Ordinarie omkörning | 165,1 → 103,4 ms | 1 av 5 |
+| Diagnos direkt efter import | 147,7 → 134,3 ms | 1 av 5 |
+| Diagnos med 650 ms mellan importmätning och Fit | 94,7 → 94,4 ms | 0 av 5 |
+
+Det första utfallet klassas som en regressionsflagga. Omkörningen bekräftade inte flaggan. I diagnosen efter väntan ändrades vyn senast 42,8–46,2 ms efter klicket i båda byggena. Alla objekt fanns i DOM redan vid klicket även i den omedelbara diagnosen. Skillnaderna mellan serierna lämnar tidpunkten direkt efter import öppen för kontroll i releasebygget och på den utsedda svagare enheten. [Mätserie från `b09cd63`](acceptance/studio-ordinary-charts-b09cd63.json)
 
 ## Körningscykler och fysik
 

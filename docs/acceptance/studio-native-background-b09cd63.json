@@ -1,0 +1,106 @@
+{
+  "formatVersion": 1,
+  "os": "macOS (Darwin 27.2.0)",
+  "cpu": "Apple M5 Pro",
+  "memoryBytes": 25769803776,
+  "initialCandidateRun": {
+    "revision": "b09cd6384d468ec1c4e3c5ce85623dcdf453eddc",
+    "capturedAt": "2026-12-12T12:12:43.513Z",
+    "result": "failed",
+    "expectedVisibility": "hidden",
+    "observedVisibility": "visible",
+    "phase": "completion of the background run with keyframe animation disabled"
+  },
+  "baseline": {
+    "revision": "734da4c63ab2f51b53de001bd7aa074efc4a3f86",
+    "chrome": "158.0.8127.109",
+    "runs": [
+      {
+        "animated": true,
+        "background": false,
+        "transitions": [],
+        "tick": 9000,
+        "stateSha256": "7c8bb1ff0d253a5cee386deb84300f8f358f6a8bd94fd9b708a6e6c2a86c4a38"
+      },
+      {
+        "animated": true,
+        "background": true,
+        "transitions": [
+          {
+            "visibility": "hidden",
+            "tick": 317
+          }
+        ],
+        "tick": 9000,
+        "stateSha256": "7c8bb1ff0d253a5cee386deb84300f8f358f6a8bd94fd9b708a6e6c2a86c4a38"
+      },
+      {
+        "animated": false,
+        "background": false,
+        "transitions": [],
+        "tick": 9000,
+        "stateSha256": "7c8bb1ff0d253a5cee386deb84300f8f358f6a8bd94fd9b708a6e6c2a86c4a38"
+      },
+      {
+        "animated": false,
+        "background": true,
+        "transitions": [
+          {
+            "visibility": "hidden",
+            "tick": 317
+          }
+        ],
+        "tick": 9000,
+        "stateSha256": "7c8bb1ff0d253a5cee386deb84300f8f358f6a8bd94fd9b708a6e6c2a86c4a38"
+      }
+    ]
+  },
+  "candidateRepeat": {
+    "revision": "b09cd6384d468ec1c4e3c5ce85623dcdf453eddc",
+    "chrome": "158.0.8127.109",
+    "runs": [
+      {
+        "animated": true,
+        "background": false,
+        "transitions": [],
+        "tick": 9000,
+        "stateSha256": "c2c0b127e41cb60f0e166744bebb0da90b348b064269f43fb667446265f39b9a"
+      },
+      {
+        "animated": true,
+        "background": true,
+        "transitions": [
+          {
+            "visibility": "hidden",
+            "tick": 307
+          }
+        ],
+        "tick": 9000,
+        "stateSha256": "c2c0b127e41cb60f0e166744bebb0da90b348b064269f43fb667446265f39b9a"
+      },
+      {
+        "animated": false,
+        "background": false,
+        "transitions": [],
+        "tick": 9000,
+        "stateSha256": "c2c0b127e41cb60f0e166744bebb0da90b348b064269f43fb667446265f39b9a"
+      },
+      {
+        "animated": false,
+        "background": true,
+        "transitions": [
+          {
+            "visibility": "hidden",
+            "tick": 316
+          }
+        ],
+        "tick": 9000,
+        "stateSha256": "c2c0b127e41cb60f0e166744bebb0da90b348b064269f43fb667446265f39b9a"
+      }
+    ]
+  },
+  "windowSize": {
+    "width": 1440,
+    "height": 900
+  }
+}
