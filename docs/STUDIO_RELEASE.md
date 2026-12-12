@@ -214,6 +214,10 @@ Sex riktade prov vardera passerade på det rena kompilerade bygget i Chromium, F
 
 Revision `493930b128525f387cc9375590c7e2eb714f732d` fyller arbetsytan när en hopfälld panel maximeras. På `5fec0be` öppnades innehållet men Code lämnade 343 pixlar under panelen i provet. Den nya revisionen fyllde både skrivbordsvyn och 390 × 844. Utkastet och Window-menyns fokus följde med vid storleksbytet. Escape återställde den hopfällda dockningen och fokus på maximeringsknappen. 24 prov på det kompilerade bygget passerade i Chromium, Firefox och WebKit. De 48 dockningsproven i Chromiums källbygge, 39 riktade frontendtester och typkontrollen passerade också. [Panelprov](../frontend/tests/studio-e2e/dock-tabs.spec.ts)
 
+Revision `518b2b01e79572c5d5a26e7caf40332cf0a8c4f8` spärrar nya Explore-värden, Charts- och Stage-aktiveringar samt Explain-hopp medan Reset väntar på att visa den återställda körningen. Före rättningen svarade REST 200 på ett Explore-kommando medan det återställda läget väntade på publicering. Ett separat prov visade att Explain fortsatte vänta på en gammal Explore-publicering efter bekräftad Reset. Nu släpps reglaget när Reset avbryter ändringen. Efter en sen uppdatering från tiden före Reset innehöll journalen bara den nya Explore-ändringen. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Åtta riktade prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Chromium körde också 100 Play-, Pause- och Reset-cykler med en Worker och en Stage-aktivering per cykel. Projektet och modellen behöll sina sparade värden. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
