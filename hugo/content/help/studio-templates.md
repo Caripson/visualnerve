@@ -114,7 +114,7 @@ If the browser runs out of storage while saving a Cast replacement, your last sa
 
 Review the exact saved source and allow it before enabling a new attachment. [Studio events in the Language Reference](/help/visual-nerve-script/#studio-events)
 
-When **Remove sprite** reports a Behavior that still uses the sprite or an attachment removed with it, open the named Behavior and retarget the saved reference. You can also detach the Behavior before retrying the removal.
+Use the trash icon in Sprite Inspector to open **Remove sprite**. If it reports a Behavior that still uses the sprite or an attachment removed with it, open the named Behavior and retarget the saved reference. You can also detach the Behavior before retrying the removal.
 
 If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
 

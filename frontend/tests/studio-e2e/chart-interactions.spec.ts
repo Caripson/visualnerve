@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+const intakeNodeId = 'dad00001-0000-4000-8000-000000000001';
 const reviewNodeId = 'dad00001-0000-4000-8000-000000000002';
 const secondSpriteId = 'dad10000-0000-4000-8000-000000000003';
 
@@ -61,7 +62,11 @@ test('a saved Chart click action selects in Build and activates Studio Score by 
 
   const preview = page.getByRole('button', { name: 'Preview interactions', exact: true });
   const presented = page.locator(`.studio-stage [data-sprite-id="${secondSpriteId}"]`);
-  await preview.click();
+  await expect(preview).toHaveAttribute('title', 'Preview interactions');
+  await expect(preview).toHaveText('');
+  await expect(preview.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await preview.press('Enter');
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
   await expect(review).toHaveAttribute('role', 'button');
   for (const activate of [() => review.click(), () => review.tap(), () => review.press('Enter')]) {
     await activate();
@@ -75,5 +80,23 @@ test('a saved Chart click action selects in Build and activates Studio Score by 
   await review.click();
   await expect(review).toHaveClass(/selected/);
   await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+
+  const stageSprite = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  await stageSprite.selectOption(secondSpriteId);
+  const locate = page.getByRole('button', { name: 'Locate node', exact: true });
+  await expect(locate).toHaveAttribute('title', 'Locate node');
+  await expect(locate).toHaveText('');
+  await expect(locate.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await locate.tap();
+  await expect(charts.locator(`.react-flow__node[data-id="${intakeNodeId}"]`)).toHaveClass(
+    /selected/,
+  );
+
+  const find = page.getByRole('button', { name: 'Find sprite for node', exact: true });
+  await expect(find).toHaveAttribute('title', 'Find sprite for node');
+  await expect(find).toHaveText('');
+  await expect(find.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await find.press('Enter');
+  await expect(stageSprite.locator('option:checked')).toHaveText('Intake front');
   expect(authored(await exportStudio(page))).toEqual(saved);
 });

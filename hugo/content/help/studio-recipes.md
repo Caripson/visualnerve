@@ -8,6 +8,8 @@ These recipes use the local Studio development preview and Studio project format
 
 Play, Pause and Reset use the triangle, pause bars and circular arrow in Stage, Score and Explore. Hover over an icon for its label. Use Tab to move to a control and Enter to activate it.
 
+In Studio's mode controls, the eye opens **Preview interactions** for Charts. In Score, the flag goes to the selected marker and the back arrow returns to the live playhead after previewing a frame.
+
 ## Count down on Stage
 
 1. Open a copy of **Countdown** and show **Stage** and **Score** from the **Window** menu.

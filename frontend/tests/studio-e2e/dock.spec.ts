@@ -870,11 +870,21 @@ test.describe('Score transport with touch', () => {
         await score.getByRole('combobox', { name: 'Score marker', exact: true }).selectOption({
           label: 'Rush · frame 30',
         });
+        const markerName = 'Go to marker on Play';
+        const marker = score.getByRole('button', { name: markerName, exact: true });
+        await expect(marker).toHaveAttribute('title', markerName);
+        await expect(marker).toHaveText('');
+        await expect(marker.locator('svg[aria-hidden="true"]')).toBeVisible();
+        if (await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)) {
+          const box = (await marker.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+        }
         for (const name of [
           'Hold Score on Play',
           'Resume Score on Play',
           'Next frame on Play',
-          'Go to marker on Play',
+          markerName,
         ]) {
           await tapWithoutScrolling(score.getByRole('button', { name, exact: true }));
         }

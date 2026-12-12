@@ -211,9 +211,14 @@ export function StudioKeyframeEditor({
           )}
         </button>
         {onRemove && (
-          <button type="button" className="danger" onClick={onRemove}>
-            <Trash2 size={14} aria-hidden="true" />
-            Remove keyframe
+          <button
+            type="button"
+            className="studio-action-icon danger"
+            aria-label="Remove keyframe"
+            title="Remove keyframe"
+            onClick={onRemove}
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         )}
       </div>

@@ -120,7 +120,11 @@ test('requires a new sprite removal confirmation after restoring the same projec
   const sprite = stage.getByRole('button', { name: 'Select sprite Rectangle', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Remove sprite', exact: true });
   const confirm = dialog.getByRole('button', { name: 'Confirm sprite removal', exact: true });
-  await sprite.press('Delete');
+  const remove = page.getByRole('button', { name: 'Remove sprite', exact: true });
+  await expect(remove).toHaveAttribute('title', 'Remove sprite');
+  await expect(remove).toHaveText('');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await remove.press('Enter');
   await expect(confirm).toBeEnabled();
 
   const sibling = await context.newPage();

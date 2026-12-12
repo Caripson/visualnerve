@@ -418,9 +418,14 @@ export function StudioSpriteInspector({
       <header className="studio-inspector-heading">
         <h2 id={heading}>Sprite Inspector</h2>
         {onRemove && (
-          <button type="button" onClick={onRemove}>
-            <Trash2 size={15} aria-hidden="true" />
-            Remove sprite
+          <button
+            type="button"
+            className="studio-action-icon danger"
+            aria-label="Remove sprite"
+            title="Remove sprite"
+            onClick={onRemove}
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         )}
       </header>
@@ -439,9 +444,14 @@ export function StudioSpriteInspector({
           <p>{linkedId ? 'Linked node unavailable.' : 'No linked Chart node.'}</p>
         )}
         {linkedId && (
-          <button type="button" onClick={() => onRevealNode(linkedId)}>
-            <LocateFixed size={15} aria-hidden="true" />
-            Locate node
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Locate node"
+            title="Locate node"
+            onClick={() => onRevealNode(linkedId)}
+          >
+            <LocateFixed size={16} aria-hidden="true" />
           </button>
         )}
       </section>

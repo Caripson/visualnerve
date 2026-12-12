@@ -1,4 +1,14 @@
-import { Pause, Pencil, Play, RotateCcw, SkipForward, Square, Trash2 } from 'lucide-react';
+import {
+  CornerUpLeft,
+  Flag,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
@@ -333,6 +343,7 @@ export function StudioScoreControls({
   const resumeScore = snapshot?.held && !pausedScore;
   const holdLabel = resumeScore ? 'Resume Score' : 'Hold Score';
   const nextFrameLabel = pausedScore ? 'Next frame on Play' : 'Next frame';
+  const gotoMarkerLabel = pausedScore ? 'Go to marker on Play' : 'Go to marker';
 
   return (
     <section className="studio-score-controls" aria-label="Score controls">
@@ -478,10 +489,13 @@ export function StudioScoreControls({
           </select>
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label={gotoMarkerLabel}
+            title={gotoMarkerLabel}
             disabled={!canControl || !markerId}
             onClick={() => onIntent({ kind: 'goto', markerId })}
           >
-            {pausedScore ? 'Go to marker on Play' : 'Go to marker'}
+            <Flag size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -566,12 +580,15 @@ export function StudioScoreControls({
             {preview && (
               <button
                 type="button"
+                className="studio-action-icon"
+                aria-label="Return to live Score"
+                title="Return to live Score"
                 onClick={() => {
                   setDraft(undefined);
                   onLeavePreview();
                 }}
               >
-                Return to live Score
+                <CornerUpLeft size={16} aria-hidden="true" />
               </button>
             )}
           </form>

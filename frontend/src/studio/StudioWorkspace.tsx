@@ -3,6 +3,8 @@ import {
   BookOpen,
   Diamond,
   Download,
+  Eye,
+  LocateFixed,
   Maximize,
   Minimize,
   Pause,
@@ -4918,11 +4920,13 @@ function StudioWorkspaceView({
           {hasScene && (
             <button
               type="button"
+              className="studio-action-icon"
               aria-label="Preview interactions"
+              title="Preview interactions"
               aria-pressed={chartPreview}
               onClick={() => chooseChartPreview(true)}
             >
-              Preview
+              <Eye size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -4948,8 +4952,14 @@ function StudioWorkspaceView({
         </select>
       )}
       {studioToolsOpen && linkedSprite && (
-        <button type="button" onClick={() => chooseSprite(linkedSprite.id)}>
-          Find sprite for node
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label="Find sprite for node"
+          title="Find sprite for node"
+          onClick={() => chooseSprite(linkedSprite.id)}
+        >
+          <LocateFixed size={16} aria-hidden="true" />
         </button>
       )}
       {!!project?.tracks?.length && (

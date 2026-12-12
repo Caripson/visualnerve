@@ -54,7 +54,10 @@ test('previews and plays the countdown, including the animated card in Stage ful
   await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
   await expect(fullscreen).toBeFocused();
   await expect(control.getByText('Previewing Countdown, frame 60')).toBeVisible();
-  await leave.click();
+  await expect(leave).toHaveAttribute('title', 'Return to live Score');
+  await expect(leave).toHaveText('');
+  await expect(leave.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await leave.press('Enter');
   await expect(control.getByText('Ready', { exact: true })).toBeVisible();
 
   await play.click();
@@ -108,7 +111,11 @@ test('adds, edits, removes, undoes and reopens keyframes with stable IDs', async
     frame: 14,
     value: { xPx: -24, yPx: 108 },
   });
-  await editor.getByRole('button', { name: 'Remove keyframe', exact: true }).click();
+  const remove = editor.getByRole('button', { name: 'Remove keyframe', exact: true });
+  await expect(remove).toHaveAttribute('title', 'Remove keyframe');
+  await expect(remove).toHaveText('');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await remove.press('Enter');
   await expect(choices.getByRole('option', { name: 'Offset 14', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(choices.getByRole('option', { name: 'Offset 14', exact: true })).toHaveCount(1);

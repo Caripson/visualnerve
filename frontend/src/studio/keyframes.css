@@ -100,7 +100,7 @@
   padding: 0.125rem;
 }
 
-.studio-keyframe-actions button {
+.studio-keyframe-actions button:not(.studio-action-icon) {
   gap: 0.25rem;
   min-height: 1.75rem;
   padding: 0.25rem 0.5rem;
