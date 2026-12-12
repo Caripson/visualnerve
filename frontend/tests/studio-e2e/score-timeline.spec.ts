@@ -193,6 +193,7 @@ test('keeps grouped trim and animation scaling distinct after an encrypted save 
   expect(authored(await exportStudio(page))).toEqual({ ...initial, spans: shortened });
   await undo.click();
   await expect(first).toHaveAccessibleName(/frames 0 through 29$/);
+  expect(authored(await exportStudio(page))).toEqual(initial);
 
   const scaleFrames = group.getByLabel('Scale by frames', { exact: true });
   const scale = group.getByRole('button', { name: 'Apply scale', exact: true });
