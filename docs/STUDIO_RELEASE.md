@@ -316,6 +316,14 @@ Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox o
 
 Typkontrollen, Go-sviten och byggkontrollerna passerade. Frontendsviten gav 5 730 godkända prov och ett väntetidsfel i SVG-exportprovet vid parallell körning. Vid separat omkörning passerade alla 25 prov i den filen.
 
+Revision `4722ea4a51c501f2d94b95f03f10be66e281c079` väntar på att ljudklipp ska sparas i det krypterade projektet. Ett kvotfel vid drag från Cast bevarade bildrutan även när spelhuvudet flyttades före nästa försök. Avbrott från Cast-knappen gick att kassera innan nästa placering. Ett skrivfel vid redigering behöll namn, bildruteintervall och volym, och ett misslyckat borttagande behöll klippet. Ett äldre utkast avvisades efter att en annan flik sparat om samma klipp. Undo, Redo och krypterad återöppning verifierade en lyckad sparning. Nio riktade källprov passerade i Chromium, Firefox och WebKit. [Ljudprov](../frontend/tests/studio-e2e/media-score.spec.ts) · [Lagring i Linear](https://linear.app/caripson/issue/CAR-343/studio-stabil-lagring-cast-och-referenser-mellan-instanser)
+
+Genererat OpenAPI matchade filen i repot. Player-runtimens filer var byte-identiska med `47cddde9`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. [Återställningsprov](acceptance/studio-release-rollback.md)
+
+Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De kontrollerade pausad uppspelning, Cast-användning när effektspåren fälls ihop, sparat originalmedia genom REST och MCP över TLS och uppspelning av WAV och video från offline-Player. Typkontrollen, 49 riktade frontendtester, Go-sviten och byggkontrollerna passerade. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Offlineprov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
+SVG-proven fick timeout i den första parallella körningen. I `793e6b83` väntar de på att renderingen har nått den spärrade viewport- eller fontoperationen före låsningen. Alla 25 prov i filen passerade separat. Samtliga 5 731 frontendtester passerade i nästa parallella körning. [SVG- och låsprov](../frontend/tests/vault-export-operations.test.tsx)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
