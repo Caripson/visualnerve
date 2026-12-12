@@ -37,6 +37,7 @@ import { StudioPlayerEconomicsReview } from './StudioPlayerEconomicsReview';
 import { StudioPlayerImageReview } from './StudioPlayerImageReview';
 import { StudioPlayerMediaReview } from './StudioPlayerMediaReview';
 import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview';
+import { StudioPlayerModelRulesReview } from './StudioPlayerModelRulesReview';
 import { StudioPlayerParticleAttributesReview } from './StudioPlayerParticleAttributesReview';
 import {
   StudioPlayerExplainPlaybackReview,
@@ -786,6 +787,7 @@ export function StudioPlayerExportDialog({
               <StudioPlayerCapacityReview model={model} controls={prepared.exploreControls} />
             )}
             {model && <StudioPlayerRoutingReview model={model} />}
+            {model && <StudioPlayerModelRulesReview model={model} />}
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             {model && <StudioPlayerEconomicsReview model={model} />}
             {model && <StudioPlayerParticleAttributesReview model={model} />}

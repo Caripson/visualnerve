@@ -28,6 +28,8 @@ Expand **Included model routing** to inspect the connections and routing rules c
 
 Expand **Included arrivals and capacity** to see the arrival, Work and resource settings in Base or any packaged scenario. Work entries show CPU pools and reserved cores, memory reserved for a stage or a case, case memory released on completion, and required energy and power. Open an energy resource to see its grid import limit, battery settings and generation windows. Bandwidth capacity appears on the resource, and transfers show their pool and byte count under **Included model routing**.
 
+Expand **Included item types, outcomes and improvements** and choose a **Rules scenario**. Item types show their sources, appearance, priority, queue patience, complexity and revenue. Outcomes show how arrivals are counted and how completed items earn revenue. Improvements show whether they are enabled, what they target, and their saved effects and costs, including failure probability and destination.
+
 Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.

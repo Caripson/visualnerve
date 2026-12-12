@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode } from '../../src/model/types';
 import { createSimulationGraph } from '../../src/simulation/document';
+import { createBasicModel } from '../../src/simulation/examples';
 import type { SimulationModel } from '../../src/simulation/types';
 import {
   emptyStudioProject,
@@ -2615,6 +2616,204 @@ test('reviews included infrastructure and follows its constraints in the audienc
   ) as StudioPlayerContent;
   expect(content.graph.simulation?.resources).toEqual(graph.simulation?.resources);
   expect(content.graph.simulation?.scenarios).toEqual(graph.simulation?.scenarios.slice(0, 1));
+  expect(writes).toEqual([]);
+});
+
+test('discloses packaged item defaults, outcome rules and enabled improvements before sharing', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await auditAudienceTraffic(context, page);
+  const model = createBasicModel({ particles: 1, processingSeconds: 0.4, revenue: 60 });
+  Object.assign(model.particleTypes[0], {
+    name: 'Order',
+    shape: 'square',
+    priority: 2,
+    patienceSeconds: 12,
+    complexity: { min: 1, max: 1.5 },
+  });
+  const outcome = model.nodes.find((node) => node.type === 'outcome')!;
+  outcome.name = 'Accepted order';
+  outcome.outcome.revenueOverride = 80;
+  model.nodes.push({
+    id: 'rejected',
+    name: 'Rejected order',
+    type: 'outcome',
+    outcome: { status: 'rejected', revenue: false, revenueOverride: 12 },
+  });
+  model.edges.push({
+    id: 'work-rejected',
+    sourceNodeId: 'work',
+    targetNodeId: 'rejected',
+    weight: 0,
+  });
+  model.resources = [{ id: 'reserve-staff', name: 'Reserve staff', capacity: 1, unit: 'staff' }];
+  model.improvements = [
+    {
+      id: 'inspection',
+      name: 'Quality inspection',
+      nodeId: 'work',
+      enabled: false,
+      investmentCost: 15,
+      operatingCostPerHour: 6,
+      processingTimeMultiplier: 0.5,
+      resourceUnitsMultiplier: 0.75,
+      capacityIncrease: 1,
+      costMultiplier: 1.1,
+      revenueMultiplier: 1.25,
+      failureProbability: 1,
+      failureNodeId: 'rejected',
+    },
+    {
+      id: 'staffing',
+      name: 'Reserve staffing',
+      enabled: false,
+      resourceId: 'reserve-staff',
+      capacityIncrease: 2,
+      investmentCost: 0,
+    },
+  ];
+  model.scenarios = [
+    {
+      id: 'inspection-active',
+      name: 'Inspection active',
+      overrides: {
+        nodes: {
+          source: { name: 'Inspection orders' },
+          work: { name: 'Final inspection' },
+          outcome: { outcome: { revenueOverride: null } },
+        },
+        particleTypes: {
+          'work-item': { name: 'Priority order', shape: null, priority: 5, patienceSeconds: null },
+        },
+        resources: { 'reserve-staff': { name: 'On-call staff' } },
+        improvements: { inspection: { enabled: true, capacityIncrease: null } },
+      },
+    },
+    {
+      id: 'private-inspection',
+      name: 'Private inspection',
+      overrides: { improvements: { inspection: { name: 'Unpublished inspection' } } },
+    },
+  ];
+  const graph = createSimulationGraph('Reviewed result rules', model);
+  graph.diagram.settings.studio = {
+    ...emptyStudioProject(),
+    scenes: [{ id: crypto.randomUUID(), name: 'Published flow', frameCount: 60 }],
+  };
+  await openWorkspace(page);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'reviewed-result-rules.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog.getByRole('spinbutton', { name: 'Duration (seconds)', exact: true }).fill('2');
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption('inspection-active');
+  const included = await review(dialog);
+  const heading = included.getByText('Included item types, outcomes and improvements', {
+    exact: true,
+  });
+  await expect(heading).toBeVisible();
+  await heading.press('Enter');
+  const rules = heading.locator('..');
+  const chooser = rules.getByRole('combobox', { name: 'Rules scenario', exact: true });
+  await expect(chooser.getByRole('option')).toHaveText(['Base scenario', 'Inspection active']);
+  const fields = (name: string) =>
+    rules.locator('details').filter({ has: page.getByText(name, { exact: true }) });
+  const value = (section: typeof rules, label: string) =>
+    section.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+  for (const label of [
+    'Item type · Order',
+    'Outcome · Accepted order',
+    'Outcome · Rejected order',
+    'Improvement · Quality inspection',
+    'Improvement · Reserve staffing',
+  ])
+    await rules.getByText(label, { exact: true }).press('Enter');
+  const item = fields('Item type · Order');
+  await expect(value(item, 'Source nodes')).toHaveText('Arrivals');
+  await expect(value(item, 'Shape')).toHaveText('square');
+  await expect(value(item, 'Color')).toHaveText('#2563eb');
+  await expect(value(item, 'Complexity')).toHaveText('1–1.5');
+  await expect(value(item, 'Priority')).toHaveText('2');
+  await expect(value(item, 'Queue patience')).toHaveText('12 s');
+  await expect(value(item, 'Revenue per item')).toHaveText('60 SEK');
+  const accepted = fields('Outcome · Accepted order');
+  const rejected = fields('Outcome · Rejected order');
+  await expect(value(accepted, 'Status')).toHaveText('completed');
+  await expect(value(accepted, 'Revenue on completion')).toHaveText('80 SEK');
+  await expect(value(rejected, 'Status')).toHaveText('rejected');
+  await expect(value(rejected, 'Revenue on completion')).toHaveText('Disabled');
+  await expect(value(rejected, 'Saved revenue override')).toHaveText('12 SEK');
+  const improvement = fields('Improvement · Quality inspection');
+  await expect(value(improvement, 'Activation')).toHaveText('Disabled');
+  await expect(value(improvement, 'Target node')).toHaveText('Work');
+  await expect(value(improvement, 'Capacity increase')).toHaveText('1');
+  await expect(value(improvement, 'Processing time multiplier')).toHaveText('0.5×');
+  await expect(value(improvement, 'Required resource units multiplier')).toHaveText('0.75×');
+  await expect(value(improvement, 'Cost multiplier')).toHaveText('1.1×');
+  await expect(value(improvement, 'Revenue multiplier')).toHaveText('1.25×');
+  await expect(value(improvement, 'Investment cost')).toHaveText('15 SEK');
+  await expect(value(improvement, 'Operating cost per hour')).toHaveText('6 SEK');
+  await expect(value(improvement, 'Failure probability')).toHaveText('100%');
+  await expect(value(improvement, 'Failure destination')).toHaveText('Rejected order');
+  const staffing = fields('Improvement · Reserve staffing');
+  await expect(value(staffing, 'Target resource')).toHaveText('Reserve staff');
+  await expect(value(staffing, 'Capacity increase')).toHaveText('2');
+  await expect(value(staffing, 'Investment cost')).toHaveText('0 SEK');
+
+  await chooser.selectOption('inspection-active');
+  const priorityItem = fields('Item type · Priority order');
+  await expect(value(priorityItem, 'Source nodes')).toHaveText('Inspection orders');
+  await expect(value(priorityItem, 'Shape')).toHaveText('circle');
+  await expect(value(priorityItem, 'Priority')).toHaveText('5');
+  await expect(value(priorityItem, 'Queue patience')).toHaveText('Unlimited');
+  await expect(value(accepted, 'Revenue on completion')).toHaveText('Uses expected revenue');
+  await expect(value(improvement, 'Activation')).toHaveText('Enabled');
+  await expect(value(improvement, 'Target node')).toHaveText('Final inspection');
+  await expect(value(improvement, 'Capacity increase')).toHaveCount(0);
+  await expect(value(staffing, 'Target resource')).toHaveText('On-call staff');
+  expect(await rules.evaluate((region) => region.scrollWidth - region.clientWidth)).toBe(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const scenario = player.getByRole('combobox', { name: 'Scenario', exact: true });
+  const status = player.getByLabel('Playback status', { exact: true });
+  const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(scenario).toHaveValue('inspection-active');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 0');
+  await expect(readout).toContainText('Failed deliveries: 1');
+  await button(player, 'Stop run').click();
+  await scenario.selectOption('');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 1');
+  await expect(readout).toContainText('Failed deliveries: 0');
+  const audience = await reviewedDigest(page);
+  await tab.close();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(audience.hash);
+  const files = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const packaged = content.graph.simulation!;
+  expect(packaged.particleTypes).toEqual(graph.simulation?.particleTypes);
+  expect(packaged.nodes.filter(({ type }) => type === 'outcome')).toEqual(
+    graph.simulation?.nodes.filter(({ type }) => type === 'outcome'),
+  );
+  expect(packaged.improvements).toEqual(graph.simulation?.improvements);
+  expect(packaged.scenarios).toEqual(graph.simulation?.scenarios.slice(0, 1));
   expect(writes).toEqual([]);
 });
 

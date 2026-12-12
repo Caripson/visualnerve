@@ -208,6 +208,8 @@ For an infrastructure model, open a Work entry to see its CPU, memory and energy
 
 Expand **Included model routing** to see the rules in the ZIP. Choose a **Routing scenario** and open a node to inspect its rules and reserve destination, or check which particle types can use a connection, how long it takes to travel, and its bandwidth pool and transfer size when present.
 
+Expand **Included item types, outcomes and improvements** to compare Base and the scenarios included in the ZIP. Check item priority and queue patience, which outcomes count as completed or rejected, and which improvements change capacity, costs, revenue or failure routing.
+
 Expand **Included model budget and costs** to read the Base budget cap and cost rates in the saved currency, as well as included scenario overrides. A budget cap can end the run before the selected duration.
 
 Use **Start scenario** and **Additional model scenarios** to choose which model variants the audience can select in Free play. The audience can also run the Base scenario. Expand **Published model scenarios** to check those choices and see which variants the ZIP keeps for Explain steps.
