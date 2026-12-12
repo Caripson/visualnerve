@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { VaultStore } from '../../src/security/vault-schema';
 
 type StudioWriteFault = 'abort' | 'quota';
 type StudioWriteProbe = {
@@ -9,9 +10,13 @@ type StudioWriteProbe = {
 };
 export type StudioWriteTestWindow = Window & { studioWriteProbe?: StudioWriteProbe };
 
-export async function injectStudioWriteFault(page: Page, fault: StudioWriteFault) {
+export async function injectStudioWriteFault(
+  page: Page,
+  fault: StudioWriteFault,
+  store?: VaultStore,
+) {
   await page.evaluate(
-    ({ database, fault }) => {
+    ({ database, fault, store }) => {
       const prototype = IDBObjectStore.prototype;
       const put = prototype.put;
       const writes = new WeakMap<IDBTransaction, number>();
@@ -42,7 +47,7 @@ export async function injectStudioWriteFault(page: Page, fault: StudioWriteFault
         }
 
         const request = put.apply(this, args);
-        if (this.name === 'records') {
+        if (this.name === 'records' && (store === undefined || args[0]?.store === store)) {
           writes.set(transaction, (writes.get(transaction) ?? 0) + 1);
           if (fault === 'abort')
             request.addEventListener(
@@ -58,6 +63,6 @@ export async function injectStudioWriteFault(page: Page, fault: StudioWriteFault
         return request;
       };
     },
-    { database: 'visual-nerve-studio-dev-vault', fault },
+    { database: 'visual-nerve-studio-dev-vault', fault, store },
   );
 }

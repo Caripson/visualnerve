@@ -119,6 +119,7 @@ If the browser runs out of storage while saving a Cast replacement, your last sa
 - **Frame scripts.** Double-click a frame on **Frame code** to edit its existing script or start a draft. If the frame has several scripts, choose the one to edit. With a single click or the keyboard, select the frame and choose **New Behavior** or **Edit source**. Use **Save and attach** to attach a new script to that frame.
 - **Object scripts.** Right-click a Stage sprite or a Score span and choose **Script**. Inspector opens the selected sprite's Behaviors or the exact span's Behaviors. With either item focused, **Shift + F10** opens the same menu.
 - **Reusable scripts.** Open **Behaviors** in Cast and choose **New Cast script**. Click a saved script's name to edit its source. Drag it to a sprite, span or frame, or choose **Attach Behavior**.
+- **Save a script.** Choose **Save source** to update the shared source. Use **Save and attach** in Inspector or Code to save a new script and its attachment together. If the save fails, the editor keeps the draft and shows the error. After you change the source, review the saved version before using it in a new run.
 
 Review the exact saved source and allow it before enabling a new attachment. [Studio events in the Language Reference](/help/visual-nerve-script/#studio-events)
 

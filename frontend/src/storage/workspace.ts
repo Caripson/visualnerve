@@ -37,7 +37,13 @@ import { VaultStorageError } from '../security/vault-storage';
 import { ExternalSvgAuthority } from './external-svg-authority';
 import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
-import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trust';
+import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
+import type { BehaviorStudioScope } from '../behaviors/language';
+import {
+  clearChangedBehaviorTrust,
+  resetBehaviorTrust,
+  retainBehaviorTrust,
+} from '../behaviors/trust';
 import {
   assertBackupRestoreDestination,
   readWorkspaceIdentity,
@@ -46,8 +52,10 @@ import {
 } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
+import type { StudioBehaviorTarget } from '../studio/behavior-authoring';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
 import {
+  emptyStudioProject,
   getStudioProject,
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
@@ -151,9 +159,17 @@ export interface StudioCastCollectionCatalog {
   workspaceIdentity: string;
 }
 
-interface StudioCastEditDestination {
+interface StudioEditDestination {
   diagramId: string;
   documentSession: number;
+}
+
+interface StudioGraphEditWorkflow {
+  label: string;
+  recovery: string;
+  action: string;
+  conflict: string;
+  retainBehaviorApprovals?: boolean;
 }
 
 const studioCastEdits = {
@@ -171,9 +187,9 @@ const studioCastEdits = {
     conflict:
       'The Cast content was saved while this project was being edited. Your unsaved local edits are preserved.',
   },
-};
+} satisfies Record<string, StudioGraphEditWorkflow>;
 
-async function studioCastWorkspaceIdentity(
+async function studioEditWorkspaceIdentity(
   scope: WorkspaceStorage,
   action = studioCastEdits.collection.action,
 ): Promise<string> {
@@ -1209,14 +1225,18 @@ export class Workspace {
     {
       historyLabel,
       conflictMessage = 'The API changed this project while you were editing it. Your unsaved local edits are preserved.',
-    }: { historyLabel?: string; conflictMessage?: string } = {},
+      retainBehaviorApprovals = false,
+    }: { historyLabel?: string; conflictMessage?: string; retainBehaviorApprovals?: boolean } = {},
   ) {
     const id = before.diagram.id;
     const saves = [...this.queuedSaves].filter((save) => save.graph?.diagram.id === id);
     const state = useEditor.getState();
     const current =
       state.graph?.diagram.id === id ? ownersFor(state.graph, state.owners) : undefined;
-    if (current && committed && !graphReplacement) clearChangedBehaviorTrust(current, committed);
+    if (current && committed && !graphReplacement) {
+      if (retainBehaviorApprovals) retainBehaviorTrust(current, committed);
+      else clearChangedBehaviorTrust(current, committed);
+    }
     if (committed) this.versions.set(id, committed.diagram.version);
     if (committed && collaborationDocumentHooks.get(id)) {
       const publish = !this.pending.has(id) && !!current;
@@ -1307,7 +1327,7 @@ export class Workspace {
       await job.check();
       return job.operation.storage.atomic('r', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
-        const workspaceIdentity = await studioCastWorkspaceIdentity(scope);
+        const workspaceIdentity = await studioEditWorkspaceIdentity(scope);
         const collections = readStudioCastCollections(
           (await scope.settings.get(studioCastCollectionsPreference))?.value,
         );
@@ -1316,41 +1336,93 @@ export class Workspace {
     });
   }
   async applyStudioCastCollectionImport(
-    destination: StudioCastEditDestination & { workspaceIdentity: string },
+    destination: StudioEditDestination & { workspaceIdentity: string },
     prepare: (graph: Graph) => { graph: Graph; memberIds: string[] },
   ): Promise<string[]> {
-    return this.commitStudioCastEdit(destination, 'collection', (graph) => {
+    return this.commitStudioGraphEdit(destination, studioCastEdits.collection, (graph) => {
       const imported = prepare(graph);
       return { graph: imported.graph, result: imported.memberIds };
     });
   }
   async saveStudioCastContent(
-    destination: StudioCastEditDestination,
+    destination: StudioEditDestination,
     castId: string,
     expected: CastContent,
     content: CastContent,
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { updateStudioCastContent } = await import('../studio/cast-authoring');
-    await this.commitStudioCastEdit({ ...destination, workspaceIdentity }, 'content', (graph) => {
-      const member = getStudioProject(graph)?.cast.find(({ id }) => id === castId);
-      if (!member || stableJson(member.content) !== stableJson(expected))
-        throw new StorageError(409, 'The saved Cast content changed while you were editing.');
-      return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
-    });
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      studioCastEdits.content,
+      (graph) => {
+        const member = getStudioProject(graph)?.cast.find(({ id }) => id === castId);
+        if (!member || stableJson(member.content) !== stableJson(expected))
+          throw new StorageError(409, 'The saved Cast content changed while you were editing.');
+        return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
+      },
+    );
   }
-  private async commitStudioCastEdit<Result>(
+  async saveStudioBehaviorSource(
+    destination: StudioEditDestination,
+    label: string,
+    {
+      definition,
+      scope,
+      original,
+      target,
+    }: {
+      definition: BehaviorDefinition;
+      scope: BehaviorStudioScope;
+      original?: BehaviorDefinition;
+      target?: StudioBehaviorTarget;
+    },
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const [{ saveStudioBehaviorDefinition, attachStudioBehavior }, { withStudioProject }] =
+      await Promise.all([import('../studio/behavior-authoring'), import('../studio/authoring')]);
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Reopen the Studio script before saving.',
+        action: 'saving Studio source',
+        conflict:
+          'The script was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const current = getBehaviorLibrary(graph).definitions.find(
+          ({ id }) => id === definition.id,
+        );
+        if (stableJson(current) !== stableJson(original))
+          throw new StorageError(
+            409,
+            'The definition changed. Open the saved source and edit it again.',
+          );
+        const project =
+          graph.diagram.settings.studio === undefined
+            ? withStudioProject(graph, emptyStudioProject())
+            : graph;
+        const saved = saveStudioBehaviorDefinition(project, scope, definition);
+        return {
+          graph: target ? attachStudioBehavior(saved, target, definition.id).graph : saved,
+          result: undefined,
+        };
+      },
+    );
+  }
+  private async commitStudioGraphEdit<Result>(
     {
       workspaceIdentity,
       diagramId,
       documentSession,
-    }: StudioCastEditDestination & { workspaceIdentity: string | undefined },
-    kind: keyof typeof studioCastEdits,
+    }: StudioEditDestination & { workspaceIdentity: string | undefined },
+    workflow: StudioGraphEditWorkflow,
     prepare: (graph: Graph) => { graph: Graph; result: Result },
   ): Promise<Result> {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
-    const workflow = studioCastEdits[kind];
     return this.withOperation(async (job) => {
       await this.settled();
       const readDestination = () => {
@@ -1363,7 +1435,7 @@ export class Workspace {
       };
       const ensureDestination = async (scope: WorkspaceStorage) => {
         await this.requireStorageConsent(scope);
-        const incarnation = await studioCastWorkspaceIdentity(scope, workflow.action);
+        const incarnation = await studioEditWorkspaceIdentity(scope, workflow.action);
         await job.check();
         if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
           throw new StorageError(409, `The workspace changed. ${workflow.recovery}`);
@@ -1384,6 +1456,7 @@ export class Workspace {
         this.acknowledgeGraphWrite(before, saved, false, {
           historyLabel: workflow.label,
           conflictMessage: workflow.conflict,
+          retainBehaviorApprovals: workflow.retainBehaviorApprovals,
         });
         return edited.result;
       });
@@ -1456,7 +1529,7 @@ export class Workspace {
       await job.check();
       return job.operation.storage.atomic('rw', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
-        if ((await studioCastWorkspaceIdentity(scope)) !== workspaceIdentity)
+        if ((await studioEditWorkspaceIdentity(scope)) !== workspaceIdentity)
           throw new StorageError(
             409,
             'The workspace changed. Reopen Cast collections before saving.',

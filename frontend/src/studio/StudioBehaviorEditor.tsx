@@ -22,6 +22,7 @@ import {
   canRunBehavior,
   revokeBehaviorSource,
 } from '../behaviors/trust';
+import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
@@ -50,6 +51,7 @@ export interface StudioBehaviorEditorProps {
   onSaveDefinition: (
     definition: BehaviorDefinition,
     scope: BehaviorStudioScope,
+    original?: BehaviorDefinition,
   ) => void | Promise<void>;
   onSaveAndAttach?: (definition: BehaviorDefinition) => void | Promise<void>;
   onSetBinding?: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
@@ -496,7 +498,7 @@ export function StudioBehaviorEditor({
         source: draft.source,
       };
       if (saveAndAttach) await saveAndAttach(definition);
-      else await onSaveDefinition(definition, scope);
+      else await onSaveDefinition(definition, scope, draft.original);
       sourceOnly?.close();
       setSelectedId(definition.id);
       discardDraft();
@@ -577,6 +579,7 @@ export function StudioBehaviorEditor({
       {draftCheck && !draftCheck.ok && (
         <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
       )}
+      {sourceOnly && pending && <p role="status">Saving source…</p>}
       <div className="studio-behavior-actions">
         {!draft.original && !sourceOnly && onSaveAndAttach && (
           <button
@@ -598,27 +601,33 @@ export function StudioBehaviorEditor({
   );
   if (sourceOnly) {
     return (
-      <section className="studio-behavior-editor" aria-label="Cast script source">
-        <label>
-          Script scope
-          <select
-            value={scope}
-            disabled={busy}
-            onChange={(event) => {
-              const next = event.currentTarget.value === 'frame' ? 'frame' : 'sprite';
-              if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
-                setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
-              setSourceScope(next);
-              setError('');
-            }}
-          >
-            <option value="sprite">Sprite</option>
-            <option value="frame">Score frame</option>
-          </select>
-        </label>
-        {draftForm}
-        {error && <p role="alert">{error}</p>}
-      </section>
+      <Modal
+        title={sourceOnly.definition ? 'Edit Cast script' : 'New Cast script'}
+        close={sourceOnly.close}
+        dismissible={!pending}
+      >
+        <section className="studio-behavior-editor" aria-label="Cast script source">
+          <label>
+            Script scope
+            <select
+              value={scope}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.currentTarget.value === 'frame' ? 'frame' : 'sprite';
+                if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
+                  setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
+                setSourceScope(next);
+                setError('');
+              }}
+            >
+              <option value="sprite">Sprite</option>
+              <option value="frame">Score frame</option>
+            </select>
+          </label>
+          {draftForm}
+          {error && <p role="alert">{error}</p>}
+        </section>
+      </Modal>
     );
   }
 

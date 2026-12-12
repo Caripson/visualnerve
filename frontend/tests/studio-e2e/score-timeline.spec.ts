@@ -12,6 +12,7 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 import { toneWav } from './media-clip-fixtures';
+import { injectStudioWriteFault } from './studio-write-fault-fixtures';
 
 async function loadProject(page: Page, file: string, name: string) {
   const password = await openWorkspace(page);
@@ -560,6 +561,7 @@ async function doubleClickScoreFrame(page: Page, score: Locator, frame: number) 
 
 test('double-click opens a frame script for direct editing in Score', async ({ page }) => {
   await loadProject(page, 'queue-behaviors', 'Studio · Checkout Behaviors');
+  const before = await exportStudio(page);
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
   const frame = 50;
   const point = score.getByRole('button', { name: `Frame code at frame ${frame}`, exact: true });
@@ -586,13 +588,29 @@ test('double-click opens a frame script for direct editing in Score', async ({ p
   await doubleClickScoreFrame(page, score, frame);
   await expect(name).toHaveValue(title);
   await expect(source).toHaveValue(script);
-  await form.getByRole('button', { name: 'Save and attach', exact: true }).click();
+  const save = form.getByRole('button', { name: 'Save and attach', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await save.click();
+  await expect(target.getByRole('alert')).toHaveText('Injected Studio write quota failure.');
+  await expect(source).toHaveValue(script);
+  await expect(point).toHaveCount(0);
+  expect(await exportStudio(page)).toEqual(before);
+  await save.click();
   await expect(point).toBeVisible();
   const enabled = target
     .getByRole('group', { name: title, exact: true })
     .getByRole('checkbox', { name: 'Enabled' });
   await expect(enabled).toBeDisabled();
   await expect(enabled).not.toBeChecked();
+  const saved = await exportStudio(page);
+  const definition = saved.graph.diagram.settings.behaviors?.definitions.find(
+    ({ name }) => name === title,
+  );
+  expect(definition).toMatchObject({ name: title, source: script });
+  expect(authored(saved).frameBehaviors).toContainEqual(
+    expect.objectContaining({ frame, definitionId: definition?.id, enabled: false }),
+  );
+  expect(saved.graph.diagram.version).toBe(before.graph.diagram.version + 1);
 
   await target.getByRole('button', { name: 'New Behavior', exact: true }).click();
   await expect(name).toHaveValue('');

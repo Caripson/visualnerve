@@ -3781,22 +3781,20 @@ function StudioWorkspaceView({
                     })),
                 }}
                 disabled={!editable}
-                onSaveDefinition={(definition) =>
-                  edit('Save Studio Behavior source', (current) => ({
-                    graph: saveStudioBehaviorDefinition(current, 'sprite', definition),
-                  }))
+                onSaveDefinition={(definition, scope, original) =>
+                  workspace.saveStudioBehaviorSource(
+                    { diagramId, documentSession },
+                    'Save Studio Behavior source',
+                    { definition, scope, original },
+                  )
                 }
                 onSaveAndAttach={(definition) =>
-                  edit(
+                  workspace.saveStudioBehaviorSource(
+                    { diagramId, documentSession },
                     behaviorSpan
                       ? 'Save and attach span Behavior'
                       : 'Save and attach sprite Behavior',
-                    (current) =>
-                      attachStudioBehavior(
-                        saveStudioBehaviorDefinition(current, 'sprite', definition),
-                        spriteBehaviorTarget,
-                        definition.id,
-                      ),
+                    { definition, scope: 'sprite', target: spriteBehaviorTarget },
                   )
                 }
                 onSetBinding={(binding) =>
@@ -4863,18 +4861,18 @@ function StudioWorkspaceView({
               ) ?? []
             }
             disabled={!editable}
-            onSaveDefinition={(definition) =>
-              edit('Save frame Behavior source', (current) => ({
-                graph: saveStudioBehaviorDefinition(current, 'frame', definition),
-              }))
+            onSaveDefinition={(definition, scope, original) =>
+              workspace.saveStudioBehaviorSource(
+                { diagramId, documentSession },
+                'Save frame Behavior source',
+                { definition, scope, original },
+              )
             }
             onSaveAndAttach={(definition) =>
-              edit('Save and attach frame Behavior', (current) =>
-                attachStudioBehavior(
-                  saveStudioBehaviorDefinition(current, 'frame', definition),
-                  frameTarget,
-                  definition.id,
-                ),
+              workspace.saveStudioBehaviorSource(
+                { diagramId, documentSession },
+                'Save and attach frame Behavior',
+                { definition, scope: 'frame', target: frameTarget },
               )
             }
             onSetBinding={(binding) =>
@@ -5122,26 +5120,24 @@ function StudioWorkspaceView({
         />
       )}
       {editable && castScript && (
-        <Modal
-          title={castScript.definition ? 'Edit Cast script' : 'New Cast script'}
-          close={() => setCastScript(undefined)}
-        >
-          <StudioBehaviorEditor
-            graph={graph}
-            scope={castScript.scope}
-            targetLabel="Cast"
-            bindings={[]}
-            sourceOnly={{
-              definition: castScript.definition,
-              close: () => setCastScript(undefined),
-            }}
-            onSaveDefinition={(definition, scope) =>
-              edit('Save Cast script', (current) => ({
-                graph: saveStudioBehaviorDefinition(current, scope, definition),
-              }))
-            }
-          />
-        </Modal>
+        <StudioBehaviorEditor
+          key={documentSession}
+          graph={graph}
+          scope={castScript.scope}
+          targetLabel="Cast"
+          bindings={[]}
+          sourceOnly={{
+            definition: castScript.definition,
+            close: () => setCastScript((current) => (current === castScript ? undefined : current)),
+          }}
+          onSaveDefinition={(definition, scope, original) =>
+            workspace.saveStudioBehaviorSource({ diagramId, documentSession }, 'Save Cast script', {
+              definition,
+              scope,
+              original,
+            })
+          }
+        />
       )}
       {editable && (reviewedPlayerPreparation || (playerExport?.kind === 'manual' && project)) && (
         <StudioPlayerExportDialog
