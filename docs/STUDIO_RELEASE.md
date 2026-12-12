@@ -252,6 +252,10 @@ Revision `8fa58d65b664c243cb17fa839ad41057269f180a` bekräftar import från Cast
 
 Sex prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även avvisad import efter återställning av samma projekt, bevarade bildoriginal efter skrivfel och byte av delade original genom den lokala REST- och MCP-bryggan över TLS. Alla 19 Cast- och samlingsprov i källbyggets Chromium samt 116 riktade frontendtester passerade. Typkontroll och byggkontroller passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge.
 
+Revision `d51bd5dcaa909663f807fd0c5732c04332d080b7` öppnar ljudklippets redigering direkt från tidslinjen i **Score**. Vid 390 × 844 öppnade provet klippet med touch, fick se ett ogiltigt bildruteintervall i dialogen och återgick till klippet med Escape. Tangentbordsredigeringen sparade namn, bildrutor och volym. SVG-papperskorgen tog bort klippet och flyttade fokus till **Edit Score**. Exporten bekräftade båda ändringarna. Den pausade körningen bevarade bildruta och simuleringstid. [Ljudprov](../frontend/tests/studio-e2e/media-score.spec.ts)
+
+Fem prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även ljuddrag från Cast, dolda effektspår, markörer och cues samt Score-ikoner med touch och tangentbord. Fyra medieprov i källbyggets Chromium, 63 riktade frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge.
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
