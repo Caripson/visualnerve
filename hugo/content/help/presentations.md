@@ -204,7 +204,9 @@ Expand **Included particle attributes** to see the Base values and scenario over
 
 Expand **Included arrivals and capacity** to compare arrival rates, queue limits, work capacity and shared resources across the packaged scenarios. Open each source, work node or resource for its saved schedule. **Explore starting rate** and **Explore starting capacity** show the controls that set these values when Player starts a run, including retained internal controls.
 
-Expand **Included model routing** to see the rules in the ZIP. Choose a **Routing scenario** and open a node to inspect its rules and reserve destination, or check which particle types can use a connection and how long it takes to travel.
+For an infrastructure model, open a Work entry to see its CPU, memory and energy requirements. Open a resource for its capacity or, for an energy resource, its grid import limit, battery settings and generation windows.
+
+Expand **Included model routing** to see the rules in the ZIP. Choose a **Routing scenario** and open a node to inspect its rules and reserve destination, or check which particle types can use a connection, how long it takes to travel, and its bandwidth pool and transfer size when present.
 
 Expand **Included model budget and costs** to read the Base budget cap and cost rates in the saved currency, as well as included scenario overrides. A budget cap can end the run before the selected duration.
 

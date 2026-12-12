@@ -26,6 +26,8 @@ Expand **Included Chart content** to see every Chart node and connection carried
 
 Expand **Included model routing** to inspect the connections and routing rules carried in the ZIP. Use **Routing scenario** to see the Base settings or the effective settings of any packaged scenario, including those used only by Explain. Open a node to inspect the order of its rules, conditions, weights and fallback destination. The review also shows connection filters and travel times, accepted particle types and overflow destinations at work nodes, and the paths and paired join of parallel branches.
 
+Expand **Included arrivals and capacity** to see the arrival, Work and resource settings in Base or any packaged scenario. Work entries show CPU pools and reserved cores, memory reserved for a stage or a case, case memory released on completion, and required energy and power. Open an energy resource to see its grid import limit, battery settings and generation windows. Bandwidth capacity appears on the resource, and transfers show their pool and byte count under **Included model routing**.
+
 Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.

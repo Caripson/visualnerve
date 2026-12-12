@@ -2,6 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Field } from '../components/Field';
 import { resolveScenario } from '../simulation/schema';
 import type {
+  GenerationWindow,
+  InfrastructureWork,
   Resource,
   ScalingRule,
   ScheduleWindow,
@@ -21,6 +23,7 @@ type CapacityItem =
 type Detail = readonly [label: string, value: ReactNode];
 
 const capacityLabel = { source: 'Arrivals', work: 'Work', resource: 'Resource' } as const;
+const resourceTypes = { cpu: 'CPU', memory: 'Memory', bandwidth: 'Bandwidth', energy: 'Energy' };
 const utilization = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 12 });
 
 function openingHours(schedule: readonly ScheduleWindow[] | undefined) {
@@ -68,6 +71,96 @@ function scalingSettings(scaling: ScalingRule | undefined) {
   return <ul>{details.map((detail) => detail && <li key={detail}>{detail}</li>)}</ul>;
 }
 
+function workInfrastructureDetails(
+  infrastructure: InfrastructureWork | undefined,
+  resources: ReadonlyMap<string, Resource>,
+): Detail[] {
+  if (!infrastructure) return [];
+  const { cpu, memory, releaseMemoryResourceIds, energy } = infrastructure;
+  const resourceName = (id: string) => resources.get(id)?.name ?? id;
+  return [
+    ['CPU pool', cpu && resourceName(cpu.resourceId)],
+    ['CPU work', cpu && `${cpu.coreSeconds} core-seconds`],
+    ['Reserved cores', cpu?.cores],
+    [
+      'Memory reservations',
+      memory?.length ? (
+        <ul>
+          {memory.map(({ resourceId, amountMiB, scope }) => (
+            <li key={`${resourceId}:${scope}`}>
+              {resourceName(resourceId)} · {amountMiB} MiB ·{' '}
+              {scope === 'case' ? 'For the case' : 'During this Work step'}
+            </li>
+          ))}
+        </ul>
+      ) : undefined,
+    ],
+    [
+      'Release case memory on completion',
+      releaseMemoryResourceIds?.length ? (
+        <ul>
+          {releaseMemoryResourceIds.map((id) => (
+            <li key={id}>{resourceName(id)}</li>
+          ))}
+        </ul>
+      ) : undefined,
+    ],
+    ['Energy pool', energy && resourceName(energy.resourceId)],
+    ['Base energy per item', energy && `${energy.energyKWh} kWh`],
+    ['Requested power', energy && `${energy.powerKW} kW`],
+  ];
+}
+
+function GenerationSchedule({ windows }: { windows: readonly GenerationWindow[] }) {
+  const [requestedPage, setPage] = useState(0);
+  if (!windows.length) return 'None scheduled';
+  const page = Math.min(requestedPage, Math.ceil(windows.length / studioPlayerReviewPageSize) - 1);
+  const first = page * studioPlayerReviewPageSize;
+  return (
+    <>
+      <StudioPlayerReviewPagePicker
+        label="Generation window page"
+        count={windows.length}
+        page={page}
+        onChange={setPage}
+      />
+      <ul>
+        {windows
+          .slice(first, first + studioPlayerReviewPageSize)
+          .map(({ startSeconds, endSeconds, powerKW }) => (
+            <li key={startSeconds}>
+              {startSeconds}–{endSeconds} s · {powerKW} kW
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+}
+
+function resourceInfrastructureDetails(resource: Resource): Detail[] {
+  const { infrastructure } = resource;
+  if (!infrastructure) return [];
+  const type: Detail = ['Resource type', resourceTypes[infrastructure.kind]];
+  if (infrastructure.kind !== 'energy') return [type];
+  const { gridImportLimitKW, generation, battery } = infrastructure;
+  const batteryDetails: Detail[] = battery
+    ? [
+        ['Battery capacity', `${battery.capacityKWh} kWh`],
+        ['Initially stored energy', `${battery.initialKWh} kWh`],
+        ['Maximum charge rate', `${battery.maxChargeKW} kW`],
+        ['Maximum discharge rate', `${battery.maxDischargeKW} kW`],
+        ['Charge efficiency', utilization.format(battery.chargeEfficiency)],
+        ['Discharge efficiency', utilization.format(battery.dischargeEfficiency)],
+      ]
+    : [['Battery', 'No battery']];
+  return [
+    type,
+    ['Grid import limit', `${gridImportLimitKW ?? 0} kW`],
+    ...batteryDetails,
+    ['Generation schedule', <GenerationSchedule windows={generation} />],
+  ];
+}
+
 function capacityDetails(
   item: CapacityItem,
   particles: ReadonlyMap<string, string>,
@@ -106,7 +199,7 @@ function capacityDetails(
       ['Work capacity', capacity],
       ['Explore starting capacity', initial],
       ['Base processing time', `${processingSeconds} s`],
-      ['CPU work', infrastructure?.cpu && `${infrastructure.cpu.coreSeconds} core-seconds`],
+      ...workInfrastructureDetails(infrastructure, resources),
       ['Complexity multiplier', complexityMultiplier],
       ['Queue order', queueDiscipline === 'priority' ? 'Priority' : 'First in, first out'],
       ['Queue limit', queueLimit ?? 'Unlimited'],
@@ -138,6 +231,7 @@ function capacityDetails(
     ['Maximum resource capacity', maxCapacity !== undefined ? `${maxCapacity} ${unit}` : undefined],
     ['Opening hours', openingHours(schedule)],
     ['Automatic scaling', scalingSettings(scaling)],
+    ...resourceInfrastructureDetails(item.resource),
   ];
 }
 

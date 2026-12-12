@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode } from '../../src/model/types';
+import { createSimulationGraph } from '../../src/simulation/document';
+import type { SimulationModel } from '../../src/simulation/types';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -2373,6 +2375,246 @@ test('reviews published arrivals and capacity and plays the matching model scena
   ) as StudioPlayerContent;
   expect(content.graph.simulation?.scenarios).toEqual([published]);
   expect(content.graph.simulation?.resources).toEqual([staff]);
+  expect(writes).toEqual([]);
+});
+
+test('reviews included infrastructure and follows its constraints in the audience Player', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await auditAudienceTraffic(context, page);
+  const generation = Array.from({ length: 101 }, (_, index) => ({
+    startSeconds: 10 + index * 2,
+    endSeconds: 11 + index * 2,
+    powerKW: 2,
+  }));
+  const model: SimulationModel = {
+    type: 'process-simulator',
+    schemaVersion: 2,
+    infrastructure: { schemaVersion: 1 },
+    currency: 'SEK',
+    particleTypes: [
+      {
+        id: 'item',
+        name: 'Item',
+        color: '#2563eb',
+        priority: 1,
+        revenue: 0,
+        complexity: { min: 1, max: 1 },
+      },
+    ],
+    nodes: [
+      {
+        id: 'arrivals',
+        name: 'Arrivals',
+        type: 'source',
+        source: { particleTypeId: 'item', burst: 1, maxCount: 1 },
+      },
+      {
+        id: 'compute',
+        name: 'Compute request',
+        type: 'work',
+        work: {
+          processingSeconds: 0,
+          capacity: 1,
+          infrastructure: {
+            cpu: { resourceId: 'cpu', coreSeconds: 0.5, cores: 1 },
+            memory: [
+              { resourceId: 'ram', amountMiB: 64, scope: 'case' },
+              { resourceId: 'ram', amountMiB: 16, scope: 'stage' },
+            ],
+          },
+        },
+      },
+      {
+        id: 'charge',
+        name: 'Charge device',
+        type: 'work',
+        work: {
+          processingSeconds: 0,
+          capacity: 1,
+          infrastructure: {
+            energy: { resourceId: 'power', powerKW: 2, energyKWh: 0.0005 },
+            releaseMemoryResourceIds: ['ram'],
+          },
+        },
+      },
+      {
+        id: 'done',
+        name: 'Delivered',
+        type: 'outcome',
+        outcome: { status: 'completed', revenue: false },
+      },
+    ],
+    edges: [
+      { id: 'receive', sourceNodeId: 'arrivals', targetNodeId: 'compute' },
+      {
+        id: 'transfer',
+        sourceNodeId: 'compute',
+        targetNodeId: 'charge',
+        infrastructure: { transfer: { resourceId: 'link', bytes: 125000 } },
+      },
+      { id: 'send', sourceNodeId: 'charge', targetNodeId: 'done' },
+    ],
+    resources: [
+      {
+        id: 'cpu',
+        name: 'Compute pool',
+        capacity: 2,
+        unit: 'cores',
+        infrastructure: { kind: 'cpu', unit: 'cores' },
+      },
+      {
+        id: 'ram',
+        name: 'Request memory',
+        capacity: 128,
+        unit: 'MiB',
+        infrastructure: { kind: 'memory', unit: 'MiB' },
+      },
+      {
+        id: 'link',
+        name: 'Transfer link',
+        capacity: 8,
+        unit: 'Mbps',
+        infrastructure: { kind: 'bandwidth', unit: 'Mbps' },
+      },
+      {
+        id: 'power',
+        name: 'Power supply',
+        capacity: 3,
+        unit: 'kW',
+        infrastructure: {
+          kind: 'energy',
+          unit: 'kW',
+          generation,
+          battery: {
+            capacityKWh: 1,
+            initialKWh: 0,
+            maxChargeKW: 0.75,
+            maxDischargeKW: 1.5,
+            chargeEfficiency: 0.8,
+            dischargeEfficiency: 0.9,
+          },
+        },
+      },
+    ],
+    scenarios: [
+      {
+        id: 'grid-connected',
+        name: 'Grid-connected',
+        overrides: {
+          nodes: { charge: { work: { infrastructure: { energy: { powerKW: 1.8 } } } } },
+          resources: {
+            power: { infrastructure: { generation: [], gridImportLimitKW: 1.5, battery: null } },
+          },
+        },
+      },
+      { id: 'private-infrastructure', name: 'Private infrastructure', overrides: {} },
+    ],
+    improvements: [],
+    defaults: { durationSeconds: 4, seed: 42 },
+  };
+  const graph = createSimulationGraph('Reviewed infrastructure', model);
+  graph.diagram.settings.studio = {
+    ...emptyStudioProject(),
+    scenes: [{ id: crypto.randomUUID(), name: 'Published flow', frameCount: 120 }],
+  };
+  await openWorkspace(page);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'reviewed-infrastructure.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog.getByRole('spinbutton', { name: 'Duration (seconds)', exact: true }).fill('4');
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption('grid-connected');
+  const included = await review(dialog);
+  const heading = included.getByText('Included arrivals and capacity', { exact: true });
+  await heading.press('Enter');
+  const reviewRegion = heading.locator('..');
+  const chooser = reviewRegion.getByRole('combobox', { name: 'Capacity scenario', exact: true });
+  await expect(chooser.getByRole('option')).toHaveText(['Base scenario', 'Grid-connected']);
+  const setting = (section: typeof included, label: string) =>
+    section.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+  async function openItem(label: string) {
+    const item = reviewRegion.getByText(label, { exact: true });
+    await item.press('Enter');
+    return item.locator('..');
+  }
+  const compute = await openItem('Work · Compute request');
+  await expect(setting(compute, 'CPU pool')).toHaveText('Compute pool');
+  await expect(setting(compute, 'CPU work')).toHaveText('0.5 core-seconds');
+  await expect(setting(compute, 'Reserved cores')).toHaveText('1');
+  await expect(setting(compute, 'Memory reservations').getByRole('listitem')).toHaveText([
+    'Request memory · 64 MiB · For the case',
+    'Request memory · 16 MiB · During this Work step',
+  ]);
+  const charge = await openItem('Work · Charge device');
+  await expect(setting(charge, 'Energy pool')).toHaveText('Power supply');
+  await expect(setting(charge, 'Base energy per item')).toHaveText('0.0005 kWh');
+  await expect(setting(charge, 'Requested power')).toHaveText('2 kW');
+  await expect(setting(charge, 'Release case memory on completion')).toHaveText('Request memory');
+  const link = await openItem('Resource · Transfer link');
+  await expect(setting(link, 'Resource type')).toHaveText('Bandwidth');
+  await expect(setting(link, 'Resource capacity')).toHaveText('8 Mbps');
+  const power = await openItem('Resource · Power supply');
+  await expect(setting(power, 'Grid import limit')).toHaveText('0 kW');
+  await expect(setting(power, 'Battery capacity')).toHaveText('1 kWh');
+  await expect(setting(power, 'Initially stored energy')).toHaveText('0 kWh');
+  await expect(setting(power, 'Maximum charge rate')).toHaveText('0.75 kW');
+  await expect(setting(power, 'Maximum discharge rate')).toHaveText('1.5 kW');
+  await expect(setting(power, 'Charge efficiency')).toHaveText('80%');
+  await expect(setting(power, 'Discharge efficiency')).toHaveText('90%');
+  const windows = setting(power, 'Generation schedule');
+  const generationPage = windows.getByRole('combobox', { name: 'Generation window page' });
+  await expect(windows.getByRole('listitem')).toHaveCount(100);
+  await generationPage.selectOption('1');
+  await expect(windows.getByRole('listitem')).toHaveText(['210–211 s · 2 kW']);
+  await chooser.selectOption('grid-connected');
+  await expect(windows).toHaveText('None scheduled');
+  await expect(setting(power, 'Grid import limit')).toHaveText('1.5 kW');
+  await expect(setting(power, 'Battery')).toHaveText('No battery');
+  await expect(setting(charge, 'Requested power')).toHaveText('1.8 kW');
+  expect(await reviewRegion.evaluate((region) => region.scrollWidth - region.clientWidth)).toBe(0);
+
+  const routing = included.getByText('Included model routing', { exact: true });
+  await routing.press('Enter');
+  await routing.locator('..').getByText('Compute request', { exact: true }).press('Enter');
+  await expect(
+    included.getByText('Transfer · 125000 bytes via Transfer link', { exact: true }),
+  ).toBeVisible();
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const scenario = player.getByRole('combobox', { name: 'Scenario', exact: true });
+  const status = player.getByLabel('Playback status', { exact: true });
+  const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(scenario).toHaveValue('grid-connected');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 1');
+  await button(player, 'Stop run').click();
+  await scenario.selectOption('');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Completed');
+  await expect(readout).toContainText('Delivered: 0');
+  const audience = await reviewedDigest(page);
+  await tab.close();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(audience.hash);
+  const files = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(content.graph.simulation?.resources).toEqual(graph.simulation?.resources);
+  expect(content.graph.simulation?.scenarios).toEqual(graph.simulation?.scenarios.slice(0, 1));
   expect(writes).toEqual([]);
 });
 
