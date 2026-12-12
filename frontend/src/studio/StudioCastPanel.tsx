@@ -877,14 +877,16 @@ export function StudioCastPanel({
           {onEditContent && selected && isEditableStudioCastContent(selected.content) && (
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Edit content"
+              title="Edit content"
               disabled={busy}
               onClick={() => {
                 setRename(undefined);
                 onEditContent(selected.id);
               }}
             >
-              <Pencil size={15} aria-hidden="true" />
-              Edit content
+              <Pencil size={16} aria-hidden="true" />
             </button>
           )}
           {onRename && (

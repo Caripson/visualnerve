@@ -4038,6 +4038,12 @@ test('REST, MCP and Inspector reorder Stage layers while an existing run keeps i
     await chooseRed();
     const controls = inspector.getByRole('group', { name: 'Stage layer order', exact: true });
     const button = (name: string) => controls.getByRole('button', { name, exact: true });
+    for (const label of ['Bring forward', 'Send backward', 'Bring to front', 'Send to back']) {
+      const control = button(label);
+      await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+      await expect(control).toHaveAttribute('title', label);
+      await expect(control).toHaveText('');
+    }
     const capturedOrder = controls.getByText('Saved order applies to the next run.', {
       exact: true,
     });

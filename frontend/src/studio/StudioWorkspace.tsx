@@ -1,5 +1,9 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
   BookOpen,
   Diamond,
   Download,
@@ -13,6 +17,7 @@ import {
   ScanLine,
   Settings2,
   Square,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   memo,
@@ -348,14 +353,15 @@ const StudioChartsCanvas = memo(Canvas);
 let openingExploreDiagram: string | undefined;
 
 const layerActions = [
-  { order: 'forward', label: 'Bring forward', towardFront: true },
-  { order: 'backward', label: 'Send backward', towardFront: false },
-  { order: 'front', label: 'Bring to front', towardFront: true },
-  { order: 'back', label: 'Send to back', towardFront: false },
+  { order: 'forward', label: 'Bring forward', towardFront: true, icon: ArrowUp },
+  { order: 'backward', label: 'Send backward', towardFront: false, icon: ArrowDown },
+  { order: 'front', label: 'Bring to front', towardFront: true, icon: ArrowUpToLine },
+  { order: 'back', label: 'Send to back', towardFront: false, icon: ArrowDownToLine },
 ] as const satisfies ReadonlyArray<{
   order: StudioSpriteOrder;
   label: string;
   towardFront: boolean;
+  icon: LucideIcon;
 }>;
 
 function StageLayerOrder({
@@ -380,18 +386,21 @@ function StageLayerOrder({
         <p>Move this sprite between Score channels to change its depth.</p>
       ) : (
         <>
-          {layerActions.map(({ order, label, towardFront }) => {
+          {layerActions.map(({ order, label, towardFront, icon: Icon }) => {
             const atEdge = towardFront ? index >= count - 1 : index <= 0;
             return (
               <button
                 type="button"
                 key={order}
+                className="studio-action-icon"
+                aria-label={label}
+                title={label}
                 aria-disabled={atEdge || undefined}
                 onClick={() => {
                   if (editable && !atEdge) onReorder(order);
                 }}
               >
-                {label}
+                <Icon size={16} aria-hidden="true" />
               </button>
             );
           })}

@@ -973,8 +973,14 @@ function ScoreRangeEditor({
         </button>
       )}
       {onRemoveSpan && (
-        <button type="button" onClick={() => onRemoveSpan(span.id)}>
-          Remove span
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label="Remove span"
+          title="Remove span"
+          onClick={() => onRemoveSpan(span.id)}
+        >
+          <Trash2 size={16} aria-hidden="true" />
         </button>
       )}
     </form>
@@ -1037,8 +1043,14 @@ function ScoreGroupEditor({
           Clear extra spans
         </button>
         {onRemovePrimary && (
-          <button type="button" onClick={onRemovePrimary}>
-            Remove primary span
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Remove primary span"
+            title="Remove primary span"
+            onClick={onRemovePrimary}
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -3257,8 +3269,14 @@ export function StudioScore({
           aria-label="Selected Score channel"
         >
           <span>{selectedChannel.name}</span>
-          <button type="button" onClick={() => onRemoveChannel(selectedChannel.id)}>
-            Remove channel
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Remove channel"
+            title="Remove channel"
+            onClick={() => onRemoveChannel(selectedChannel.id)}
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         </div>
       )}

@@ -64,7 +64,7 @@ Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizi
 
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
 
-For shared shapes, text and buttons, open **Cast → Edit content** and choose **Save content**. Stage updates all placements when the encrypted save completes. If the save fails, Inspector keeps the draft so you can correct it or use **Save content** to retry.
+For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. In Inspector, choose **Save content**. Stage updates all placements when the encrypted save completes. If the save fails, Inspector keeps the draft so you can correct it or use **Save content** to retry.
 
 **Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
 
@@ -104,6 +104,8 @@ If the browser runs out of storage while saving a Cast replacement, your last sa
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Edit Score → Show Effects Lanes**.
 - **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**, to edit its name, first frame, end frame and volume. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.
+- **Adjust saved sprite order.** Under **Inspector → Stage layer order** for the selected sprite, use the arrows to move it one layer. The arrows with a bar bring the sprite to the front or send it to the back.
+- **Remove a span or channel.** Select it in Score, then choose the trash icon in its controls and confirm the removal.
 - **Move a channel.** Select the channel in Score, then choose **Edit → Move Channel Up** or **Move Channel Down**. Its spans move with it and keep their timing. In a new run, simultaneous sprite entry and exit events follow the new channel order.
 - **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.
 - **Make room for sprite channels.** In Score, choose **Edit → Hide Effects Lanes** to collapse Cues, Frame code, Tempo, Transitions and audio rows. The ruler, Markers and sprite channels stay visible. Your workspace remembers this view and all effects continue to play. Choose **Show Effects Lanes** to restore the rows. Opening an audio clip from Cast also reveals that clip's row.

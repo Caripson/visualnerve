@@ -769,7 +769,14 @@ test('deleting the last Score placement removes the sprite and keeps its Cast so
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
 
-  await spanButton(first.id).press('Backspace');
+  await spanButton(first.id).press('Enter');
+  const removeSpan = score
+    .getByRole('form', { name: 'Selected Score span', exact: true })
+    .getByRole('button', { name: 'Remove span', exact: true });
+  await expect(removeSpan.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(removeSpan).toHaveAttribute('title', 'Remove span');
+  await expect(removeSpan).toHaveText('');
+  await removeSpan.tap();
   await page
     .getByRole('dialog', { name: 'Remove span', exact: true })
     .getByRole('button', { name: 'Confirm span removal', exact: true })
