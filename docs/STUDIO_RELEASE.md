@@ -179,6 +179,12 @@ Revision `af6418f75bffcb10ca06220009ada6264292f14e` rensar Score-förhandsvisnin
 
 Alla 5 725 frontendtester passerade med Node 22 och CI-verktygen. Den första lokala helkörningen använde macOS system-Bash och gav de 14 redan dokumenterade skalskriptfelen. Omkörningen med GNU Bash 5 löste dem. [Verktygsversioner](STUDIO_DEV_BASELINE.md#verification)
 
+Den 12 december 2026 passerade samtliga 163 alphaprov i 36 testfiler på det rena kompilerade `af6418f`. Playwright 1.63.0 körde Chromium 153.0.8010.12 med en arbetare och den lokala TLS-bryggan. Körningen tog 12 minuter och 40 sekunder och registrerade noll överhoppade, instabila eller fallerade prov. Den omfattade redigering i Stage, Cast och Score, krypterad återställning, publicering av Player-paket på en separat testvärd samt sparade ändringar och kommandon under körning via REST och MCP. [Alpha-konfiguration](../frontend/playwright.studio.config.ts)
+
+Återgången från `af6418f` till arkiverade `b1b1c21` passerade i Chromium och WebKit. Båda webbläsarna kunde redigera en vanlig Chart under återgången, spela det granskade Player-paketet i en egen flik på en separat värd och öppna det krypterade Studio-projektet igen när kandidaten återinfördes. [Återgångsprov](acceptance/studio-release-rollback.md)
+
+Revision `b7cc8f0f984c65ee8d7aabb2bc35e1318d0a760e` använder kompakta SVG-ikoner för bibliotek, import och filåtgärder i Cast samt för att lägga till, förhandsvisa och ta bort steg i Explain. Typkontrollen, ändrade filers formatkontroll, 17 frontendtester, nio Chromiumprov och åtta WebKitprov passerade. Ett separat Chromiumprov använde tangentbord vid 1440 px och simulerad pekskärm vid 414 px. De nya knapparna visades också i den lokalt kompilerade stagingeditorn och den uppdaterade guiden renderades av Hugo. [Cast-prov](../frontend/tests/studio-e2e/cast.spec.ts) · [Explain-prov](../frontend/tests/studio-e2e/explain.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
