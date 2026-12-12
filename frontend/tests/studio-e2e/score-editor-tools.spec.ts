@@ -1385,11 +1385,29 @@ test('copies animated Score sprites as one undoable paste while retaining shared
   expect(authored(await exportStudio(page))).toEqual(initial);
 
   const lane = score.locator(`[data-channel-id="${concurrent.channelId}"]`);
-  const bounds = (await lane.boundingBox())!;
-  await lane.click({
-    button: 'right',
-    position: { x: (40.5 * bounds.width) / initial.scenes[0].frameCount, y: bounds.height / 2 },
-  });
+  const rightClickFrame = async (frame: number) => {
+    const position = await lane.evaluate(
+      (track, { frame, frameCount }) => {
+        const scrollport = track.closest<HTMLElement>('.studio-score-scroll')!;
+        const bounds = track.getBoundingClientRect();
+        const viewport = scrollport.getBoundingClientRect();
+        const rulerHeight = scrollport
+          .querySelector('.studio-score-ruler')!
+          .getBoundingClientRect().height;
+        const x = ((frame + 0.5) * bounds.width) / frameCount;
+        const y = bounds.height / 2;
+        // Reveal the actual cell below the sticky ruler before sending the pointer input.
+        scrollport.scrollBy(
+          bounds.left + x - (viewport.left + scrollport.clientWidth / 2),
+          bounds.top + y - (viewport.top + (scrollport.clientHeight + rulerHeight) / 2),
+        );
+        return { x, y };
+      },
+      { frame, frameCount: initial.scenes[0].frameCount },
+    );
+    await lane.click({ button: 'right', position });
+  };
+  await rightClickFrame(40);
   await page
     .getByRole('menu', { name: 'Score cell actions', exact: true })
     .getByRole('menuitem', { name: 'Paste Sprites', exact: true })
@@ -1417,11 +1435,7 @@ test('copies animated Score sprites as one undoable paste while retaining shared
     score.getByRole('status').filter({ hasText: /^Copied one sprite span\.$/ }),
   ).toBeVisible();
 
-  const target = (await lane.boundingBox())!;
-  await lane.click({
-    button: 'right',
-    position: { x: (66.5 * target.width) / initial.scenes[0].frameCount, y: target.height / 2 },
-  });
+  await rightClickFrame(66);
   const targetMenu = page.getByRole('menu', { name: 'Score cell actions', exact: true });
   await expect(targetMenu).toBeVisible();
   await page.keyboard.press(`${command}+v`);
