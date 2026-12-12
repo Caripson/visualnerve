@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
-import type { Scene } from './document';
+import type { Scene, StudioAudioClip } from './document';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 
 export function parseScoreFrame(value: FormDataEntryValue | null, frameCount: number) {
@@ -36,7 +36,7 @@ function ScoreEventActions({
   onRemove,
   submitDisabled,
 }: ScoreEventFormOptions & {
-  kind: 'marker' | 'cue';
+  kind: 'marker' | 'cue' | 'audio clip';
   editing: boolean;
   submitDisabled?: boolean;
 }) {
@@ -252,6 +252,85 @@ export function ScoreCueForm({
         onRemove={onRemove}
         submitDisabled={kind !== 'wait' && !markers.length}
       />
+    </form>
+  );
+}
+
+export function ScoreAudioClipForm({
+  clip,
+  frameCount,
+  error,
+  onSave,
+  onClose,
+  onRemove,
+}: {
+  clip: StudioAudioClip;
+  frameCount: number;
+  onSave: (clip: StudioAudioClip) => void;
+} & ScoreEventFormOptions) {
+  return (
+    <form
+      className="studio-score-event-form"
+      aria-label="Score audio clip settings"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const name = String(values.get('name'));
+        const volume = Number(values.get('volume'));
+        onSave({
+          ...clip,
+          name: name === clip.name ? clip.name : name.trim(),
+          firstFrame: Number(values.get('firstFrame')),
+          endFrame: Number(values.get('endFrame')),
+          volume: volume === clip.volume * 100 ? clip.volume : volume / 100,
+        });
+      }}
+    >
+      <label>
+        Audio track name
+        <input name="name" required defaultValue={clip.name} />
+      </label>
+      <label>
+        Audio first frame
+        <input
+          name="firstFrame"
+          type="number"
+          min={0}
+          max={frameCount - 1}
+          required
+          defaultValue={clip.firstFrame}
+          data-modal-initial-focus=""
+        />
+      </label>
+      <label>
+        Audio end frame (exclusive)
+        <input
+          name="endFrame"
+          type="number"
+          min={1}
+          max={frameCount}
+          required
+          defaultValue={clip.endFrame}
+        />
+      </label>
+      <label>
+        Audio volume (%)
+        <input
+          name="volume"
+          type="number"
+          min={0}
+          max={100}
+          step="any"
+          required
+          defaultValue={clip.volume * 100}
+        />
+      </label>
+      {error && (
+        <p className="studio-score-error" role="alert">
+          {error}
+        </p>
+      )}
+      <ScoreEventActions kind="audio clip" editing dialog onClose={onClose} onRemove={onRemove} />
     </form>
   );
 }

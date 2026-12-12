@@ -67,6 +67,7 @@ const compiledAlphaCases = new RegExp(
     'reports the active rendered property sources across animation, Behaviors, preview and physics',
     'a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
+    'edits an audio clip directly from Score without changing the paused run',
     'keeps new Cast video placements at the original size after resizing and reopening',
     'imports widescreen MP4 Cast originals across browser dimension rounding',
     'restores encrypted Studio media and rejects undecodable originals before replacing saved work',

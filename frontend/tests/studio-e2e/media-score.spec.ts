@@ -127,6 +127,107 @@ test('drags Cast audio to an exact Score frame without creating a Stage sprite',
   ).toBeVisible();
 });
 
+test.describe('Score audio editing', () => {
+  test.use({ hasTouch: true });
+
+  test('edits an audio clip directly from Score without changing the paused run', async ({
+    page,
+  }) => {
+    const { envelope, title } = await mediaScoreFixture(true);
+    await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'edit-score-audio.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+    const tone = toneWav();
+    await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(tone);
+    await cast.getByRole('button', { name: tone.name, exact: true }).click();
+    await cast.getByRole('button', { name: 'Place audio at Score frame', exact: true }).click();
+    const before = authored(await exportStudio(page));
+    const [original] = before.audioClips!;
+
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const controls = score.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(controls.getByText('Waiting for first-media', { exact: true })).toBeVisible();
+    await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+    const liveFrame = controls.getByText(/^Live frame /);
+    const clock = controls.getByText(/^Simulation /);
+    const savedFrame = await liveFrame.innerText();
+    const savedClock = await clock.innerText();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+    if (!(await score.isVisible())) {
+      await page.getByRole('button', { name: 'Window', exact: true }).tap();
+      await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+    }
+    const audio = (name: string, start: number, end: number) =>
+      score.getByRole('button', {
+        name: `Audio clip ${name}, frames ${start} to ${end}`,
+        exact: true,
+      });
+    const clip = audio(original.name, original.firstFrame, original.endFrame);
+    const editor = page.getByRole('dialog', { name: 'Edit Score audio clip', exact: true });
+    await clip.tap();
+    await expect(editor).toBeVisible();
+    const first = editor.getByRole('spinbutton', { name: 'Audio first frame', exact: true });
+    const end = editor.getByRole('spinbutton', {
+      name: 'Audio end frame (exclusive)',
+      exact: true,
+    });
+    const save = editor.getByRole('button', { name: 'Save audio clip', exact: true });
+    await expect(first).toHaveValue(String(original.firstFrame));
+    await expect(first).toBeFocused();
+    await first.fill('18');
+    await end.fill('14');
+    await save.tap();
+    await expect(editor.getByRole('alert')).toContainText(
+      'An audio clip must end after it starts.',
+    );
+    await first.press('Escape');
+    await expect(editor).toBeHidden();
+    await expect(clip).toBeFocused();
+
+    await clip.press('Enter');
+    await expect(first).toHaveValue(String(original.firstFrame));
+    await expect(end).toHaveValue(String(original.endFrame));
+    const renamed = 'Voice over';
+    await editor.getByRole('textbox', { name: 'Audio track name', exact: true }).fill(renamed);
+    await first.fill('9');
+    await end.fill('21');
+    await editor.getByRole('spinbutton', { name: 'Audio volume (%)', exact: true }).fill('30');
+    await save.press('Enter');
+    const edited = audio(renamed, 9, 21);
+    await expect(editor).toBeHidden();
+    await expect(edited).toBeFocused();
+    await expect(liveFrame).toHaveText(savedFrame);
+    await expect(clock).toHaveText(savedClock);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('.studio-dock')).not.toHaveAttribute('data-studio-compact', 'true');
+    expect(authored(await exportStudio(page))).toEqual({
+      ...before,
+      audioClips: [{ ...original, name: renamed, firstFrame: 9, endFrame: 21, volume: 0.3 }],
+    });
+
+    await edited.press('Enter');
+    const remove = editor.getByRole('button', { name: 'Remove audio clip', exact: true });
+    await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await remove.tap();
+    await expect(editor).toBeHidden();
+    await expect(edited).toHaveCount(0);
+    await expect(score.getByRole('button', { name: 'Edit Score', exact: true })).toBeFocused();
+    await expect(liveFrame).toHaveText(savedFrame);
+    await expect(clock).toHaveText(savedClock);
+    expect(authored(await exportStudio(page)).audioClips ?? []).toEqual([]);
+  });
+});
+
 test('authors WAV and video, and follows held, previewed, and reset Score positions', async ({
   page,
 }) => {

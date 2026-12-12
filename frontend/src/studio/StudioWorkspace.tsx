@@ -4503,21 +4503,21 @@ function StudioWorkspaceView({
           }
           onUpsertAudioClip={
             editable
-              ? (clip) =>
+              ? (clip, report) =>
                   editAndReport(
                     'Save Score audio clip',
                     (current) => ({ graph: upsertStudioAudioClip(current, clip) }),
-                    setScoreEditError,
+                    report,
                   )
               : undefined
           }
           onRemoveAudioClip={
             editable
-              ? (id) =>
+              ? (id, report) =>
                   editAndReport(
                     'Remove Score audio clip',
                     (current) => ({ graph: removeStudioAudioClip(current, id) }),
-                    setScoreEditError,
+                    report,
                   )
               : undefined
           }

@@ -47,7 +47,7 @@ import type {
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
-import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
+import { ScoreAudioClipForm, ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import { readStudioStillSpanDuration } from './placement-preferences';
@@ -148,8 +148,8 @@ interface StudioScoreProps {
   onRemoveTempoPoint?: (id: string) => boolean | void;
   onUpsertTransitionPoint?: (point: StudioTransitionPoint) => boolean | void;
   onRemoveTransitionPoint?: (id: string) => boolean | void;
-  onUpsertAudioClip?: (clip: StudioAudioClip) => boolean | void;
-  onRemoveAudioClip?: (id: string) => boolean | void;
+  onUpsertAudioClip?: ScoreEventEdit<StudioAudioClip>;
+  onRemoveAudioClip?: ScoreEventEdit<string>;
 }
 
 interface SpanDrag {
@@ -214,7 +214,7 @@ type ScoreEventEdit<T> = (value: T, report: (message: string) => void) => boolea
 type EditablePointKind = ScoreEventKind | 'tempo' | 'transition';
 type PointKind = 'frameCode' | EditablePointKind;
 interface PointEditorSelection {
-  kind: EditablePointKind;
+  kind: EditablePointKind | 'audio';
   sceneId: string;
   initialFrame: number;
   durationFrames?: number;
@@ -980,81 +980,6 @@ function ScoreRangeEditor({
   );
 }
 
-function AudioClipEditor({
-  clip,
-  frameCount,
-  onSave,
-  onRemove,
-}: {
-  clip: StudioAudioClip;
-  frameCount: number;
-  onSave: (clip: StudioAudioClip) => void;
-  onRemove?: () => void;
-}) {
-  return (
-    <form
-      className="studio-score-range"
-      aria-label="Selected Score audio clip"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        onSave({
-          ...clip,
-          name: String(values.get('name')).trim(),
-          firstFrame: Number(values.get('firstFrame')),
-          endFrame: Number(values.get('endFrame')),
-          volume: Number(values.get('volume')) / 100,
-        });
-      }}
-    >
-      <label>
-        Audio track name
-        <input name="name" required defaultValue={clip.name} />
-      </label>
-      <label>
-        Audio first frame
-        <input
-          name="firstFrame"
-          type="number"
-          min={0}
-          max={frameCount - 1}
-          required
-          defaultValue={clip.firstFrame}
-        />
-      </label>
-      <label>
-        Audio end frame (exclusive)
-        <input
-          name="endFrame"
-          type="number"
-          min={1}
-          max={frameCount}
-          required
-          defaultValue={clip.endFrame}
-        />
-      </label>
-      <label>
-        Audio volume (%)
-        <input
-          name="volume"
-          type="number"
-          min={0}
-          max={100}
-          step="any"
-          required
-          defaultValue={clip.volume * 100}
-        />
-      </label>
-      <button type="submit">Save audio clip</button>
-      {onRemove && (
-        <button type="button" onClick={onRemove}>
-          Remove audio clip
-        </button>
-      )}
-    </form>
-  );
-}
-
 function ScoreEdgeOffsetForm({
   action,
   onEdit,
@@ -1680,6 +1605,10 @@ export function StudioScore({
     else if (sceneFrame !== undefined) onPreviewFrame?.(sceneFrame);
   };
   const currentPointEditor = pointEditor?.sceneId === sceneId ? pointEditor : undefined;
+  const editedAudio =
+    currentPointEditor?.kind === 'audio' && currentPointEditor.pointId === selectedAudio?.id
+      ? selectedAudio
+      : undefined;
   const markerDraft = currentPointEditor?.kind === 'markers' ? currentPointEditor : undefined;
   const cueDraft = currentPointEditor?.kind === 'cues' ? currentPointEditor : undefined;
   const editedMarker = markerDraft?.pointId
@@ -1751,6 +1680,12 @@ export function StudioScore({
   }, []);
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
+  useLayoutEffect(() => {
+    if (pointEditor?.kind !== 'audio' || (editedAudio && onUpsertAudioClip)) return;
+    eventEditorFocus.current = undefined;
+    setPointEditor(undefined);
+    setEventEditError('');
+  }, [editedAudio, onUpsertAudioClip, pointEditor]);
   useLayoutEffect(() => {
     if (activeDocumentSession.current === documentSession) return;
     activeDocumentSession.current = documentSession;
@@ -2205,7 +2140,11 @@ export function StudioScore({
     tempo: !!onUpsertTempoPoint,
     transition: !!onUpsertTransitionPoint,
   };
-  const startPointEditor = (kind: EditablePointKind, frame: number, pointId?: string) => {
+  const startPointEditor = (
+    kind: PointEditorSelection['kind'],
+    frame: number,
+    pointId?: string,
+  ) => {
     setPointEditor({ kind, sceneId, initialFrame: frame, pointId });
   };
   const addPoint = (kind: EditablePointKind) => {
@@ -2240,12 +2179,15 @@ export function StudioScore({
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
     setEventEditError('');
-    if (removed) setSelectedPoint(undefined);
+    if (removed) {
+      if (currentPointEditor?.kind === 'audio') setSelectedAudioId(undefined);
+      else setSelectedPoint(undefined);
+    }
     const target = removed || !focus?.trigger.isConnected ? focus?.addButton : focus.trigger;
     (target?.isConnected ? target : scoreEditButton.current)?.focus({ preventScroll: true });
   };
   const openEventEditor = (
-    kind: ScoreEventKind,
+    kind: ScoreEventKind | 'audio',
     frame: number,
     trigger: HTMLButtonElement,
     addButton: HTMLButtonElement | null,
@@ -3090,10 +3032,20 @@ export function StudioScore({
                     <button
                       type="button"
                       aria-label={`Audio clip ${clip.name}, frames ${clip.firstFrame} to ${clip.endFrame}`}
+                      aria-haspopup={onUpsertAudioClip ? 'dialog' : undefined}
                       aria-pressed={selectedAudio?.id === clip.id}
                       data-studio-request-focus={usageClipId === clip.id ? 'cast-usage' : undefined}
-                      onClick={() => {
+                      onClick={(event) => {
                         setSelectedAudioId(clip.id);
+                        setSelectedPoint(undefined);
+                        if (onUpsertAudioClip)
+                          openEventEditor(
+                            'audio',
+                            clip.firstFrame,
+                            event.currentTarget,
+                            null,
+                            clip.id,
+                          );
                         onPreviewFrame?.(clip.firstFrame);
                       }}
                     >
@@ -3113,6 +3065,35 @@ export function StudioScore({
           to preview the first or last frame.
         </span>
       )}
+      {editedAudio &&
+        onUpsertAudioClip &&
+        createPortal(
+          <Modal
+            title="Edit Score audio clip"
+            className="studio-score-event-dialog"
+            close={() => closeEventEditor()}
+          >
+            <ScoreAudioClipForm
+              key={JSON.stringify(editedAudio)}
+              clip={editedAudio}
+              frameCount={frameCount}
+              error={eventEditError}
+              onSave={(clip) => {
+                if (onUpsertAudioClip(clip, setEventEditError) !== false) closeEventEditor();
+              }}
+              onClose={() => closeEventEditor()}
+              onRemove={
+                onRemoveAudioClip
+                  ? () => {
+                      if (onRemoveAudioClip(editedAudio.id, setEventEditError) !== false)
+                        closeEventEditor(true);
+                    }
+                  : undefined
+              }
+            />
+          </Modal>,
+          document.fullscreenElement ?? document.body,
+        )}
       {markerDraft &&
         onUpsertMarker &&
         (!markerDraft.pointId || editedMarker) &&
@@ -3248,15 +3229,6 @@ export function StudioScore({
         {onUpdateSpans &&
           'Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
       </span>
-      {selectedAudio && onUpsertAudioClip && (
-        <AudioClipEditor
-          key={`${selectedAudio.id}/${selectedAudio.name}/${selectedAudio.firstFrame}/${selectedAudio.endFrame}/${selectedAudio.volume}`}
-          clip={selectedAudio}
-          frameCount={frameCount}
-          onSave={onUpsertAudioClip}
-          onRemove={onRemoveAudioClip ? () => onRemoveAudioClip(selectedAudio.id) : undefined}
-        />
-      )}
       {!selectedAudio &&
         selectedSpan &&
         (selectedSpans.length > 1 ? (

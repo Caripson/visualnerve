@@ -183,9 +183,10 @@ export async function authorScoreMedia(
     exact: true,
   });
   await audio.click();
-  const audioSettings = score.getByRole('form', { name: 'Selected Score audio clip', exact: true });
+  const audioSettings = page.getByRole('dialog', { name: 'Edit Score audio clip', exact: true });
   await audioSettings.getByRole('spinbutton', { name: 'Audio volume (%)', exact: true }).fill('45');
   await audioSettings.getByRole('button', { name: 'Save audio clip', exact: true }).click();
+  await expect(audioSettings).toBeHidden();
 
   await expect(cast.getByRole('button', { name: 'Add media', exact: true })).toBeEnabled();
   await input.setInputFiles(video);
