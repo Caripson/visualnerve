@@ -236,6 +236,7 @@ const compiledAlphaCases = new RegExp(
     'reads published Chart connections and live Work values as text on a narrow offline Player',
     'keeps keyboard focus after enabling audio in a reviewed offline Player',
     'pauses and resets offline Player without waiting for an old Stage acknowledgement',
+    'rejects audience actions until an offline Player Reset is published',
     'plays a completed Explain run again from its captured opening in offline Player',
     'restarts markerless Explain from the package opening after a later reset in offline Player',
     'restarts markerless Studio Explain at the opening scenario after a later Score reset',

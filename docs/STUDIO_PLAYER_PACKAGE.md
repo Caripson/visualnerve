@@ -160,6 +160,8 @@ When the system requests reduced motion, whole-Stage fades switch between visibl
 
 Player uses transport icons for **Play**, **Pause**, **Reset** and **Stop run**. Hover over an icon to see its name. On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
 
+While Player shows **Resetting…**, wait for the restored state before interacting with Stage, Charts, or the experiment controls. Inputs attempted during this interval are discarded. **Stop run** stays available and cancels the pending reset. If the restored state takes too long to arrive, Player shows an error and waits for it or for **Stop run**.
+
 **Score waiting** lists the published signals that can release the current frame. The simulation clock can keep running while the Score waits. When a matching signal releases the wait, Player shows **Score advancing** or the signals at the next wait. Screen readers can announce these changes without moving focus. The queue length remains available in **Live model values** for reading at any time during a run.
 
 A version 4 Behavior fault pauses the current run. Player shows the Behavior name, attachment, triggering event, scene, frame and source location. Choose **Inspect fault source** to open the failing line in the package's copy of the script. Use **Reset** to rebuild the captured scene and scenario, or **Stop run** to end that run.

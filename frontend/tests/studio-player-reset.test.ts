@@ -285,6 +285,74 @@ it.each(['transport', 'timeout'] as const)(
   },
 );
 
+it.each(['waiting', 'timed out'] as const)(
+  'refuses Player commands while Reset publication is %s',
+  async (delay) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const { content, controlId } = packagedCheckoutAndBounce(30);
+    let releaseReset: (() => void) | undefined;
+    let publishOldPause: (() => void) | undefined;
+    const host = await workerTransport((update, deliver) => {
+      if (update.kind === 'studio-state' && update.resetRevision === 1 && !releaseReset)
+        releaseReset = deliver;
+      else {
+        if (
+          update.kind === 'studio-state' &&
+          update.resetRevision === 0 &&
+          update.state.status === 'paused'
+        )
+          publishOldPause = deliver;
+        deliver();
+      }
+    });
+    const runtime = new StudioPlayerRuntime(content, (capture, update) =>
+      createStudioSimulationClient(capture, update, host.spawn),
+    );
+    const [source] = runtime.sources;
+    runtime.approve(source.id, source.version, source.source);
+    const outcome = (command: Promise<unknown>) => command.catch((error: unknown) => error);
+    try {
+      await runtime.play();
+      await runtime.pause();
+      const saved = runtime.getState().live;
+      const resetting = outcome(runtime.reset());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releaseReset).toBeDefined();
+      if (delay === 'timed out') {
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await resetting).toMatchObject({ message: /Player Reset could not be confirmed/ });
+        publishOldPause!();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(runtime.getState().error).toMatch(/Player Reset could not be confirmed/);
+      }
+      const edit = outcome(runtime.setControl(controlId, 3));
+      const play = outcome(runtime.play());
+      const duplicate = outcome(runtime.reset());
+      expect(runtime.getState().live).toBe(saved);
+      releaseReset!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await edit).toMatchObject({ name: 'AbortError' });
+      expect(await play).toMatchObject({ name: 'AbortError' });
+      expect(await duplicate).toMatchObject({ name: 'AbortError' });
+      if (delay === 'waiting') expect(await resetting).toBeUndefined();
+      expect(runtime.getState().live).toMatchObject({ status: 'paused', tick: 0, inputs: [] });
+      expect(host.commands).toEqual([
+        'studio-start',
+        'studio-play',
+        'studio-pause',
+        'studio-reset',
+      ]);
+
+      await runtime.setControl(controlId, 1);
+      expect(runtime.getState().live?.inputs).toEqual([
+        { tick: 0, sequence: 1, intent: { kind: 'explore-set', controlId, value: 1 } },
+      ]);
+    } finally {
+      runtime.clear();
+    }
+  },
+);
+
 it('releases a paused Player when a Chart activation loses its admission receipt', async () => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
   const { graph } = JSON.parse(checkout) as StudioEnvelope;

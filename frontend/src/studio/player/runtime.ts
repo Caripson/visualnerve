@@ -35,7 +35,12 @@ type Client = Pick<StudioClient, 'send' | 'dispose'> &
   Partial<
     Pick<
       StudioClient,
-      'sendActivation' | 'sendExplainMarker' | 'sendExplore' | 'sendReset' | 'verifyReplay'
+      | 'sendActivation'
+      | 'sendExplainMarker'
+      | 'sendExplore'
+      | 'sendReset'
+      | 'hasPendingReset'
+      | 'verifyReplay'
     >
   >;
 type OpenClient = (
@@ -52,6 +57,7 @@ interface Run {
 interface RuntimeView {
   live?: StudioRunState;
   initializing?: boolean;
+  resetting?: boolean;
   error?: string;
   replaying?: boolean;
   lastReplay?: StudioReplayVerification;
@@ -82,6 +88,7 @@ export class StudioPlayerRuntime {
   private readonly listeners = new Set<() => void>();
   private run?: Run;
   private replay?: AbortController;
+  private resetRequest?: object;
   private interactions = new AbortController();
   private preferredPhysicsScenarioId?: string;
   private queue = Promise.resolve();
@@ -148,6 +155,7 @@ export class StudioPlayerRuntime {
     this.publish({
       live: undefined,
       initializing: false,
+      resetting: this.resetPending,
       error: undefined,
       replaying: false,
       lastReplay: undefined,
@@ -158,13 +166,19 @@ export class StudioPlayerRuntime {
   /** Discard a run when switching modes or packages. No commands outlive this scope. */
   clear = () => {
     ++this.epoch;
+    this.resetRequest = undefined;
     this.interruptInteractions();
     this.queue = Promise.resolve();
     this.stopRun(true);
   };
 
   selectPhysicsScenario(id?: string) {
-    if (this.view.live?.behaviorFault || id === this.preferredPhysicsScenarioId) return;
+    if (
+      this.resetPending ||
+      this.view.live?.behaviorFault ||
+      id === this.preferredPhysicsScenarioId
+    )
+      return;
     resolveStudioPhysicsScenario(this.viewerPhysicsScenarios, id);
     this.preferredPhysicsScenarioId = id;
     this.clear();
@@ -181,32 +195,60 @@ export class StudioPlayerRuntime {
     previous.abort(aborted());
   }
 
-  private enqueue<T>(work: () => T | Promise<T>, signal?: AbortSignal) {
-    const epoch = this.epoch;
-    const result = this.queue.then(async () => {
-      signal?.throwIfAborted();
-      if (epoch !== this.epoch) throw aborted();
-      if (this.view.error) this.publish({ error: undefined });
-      try {
-        return await work();
-      } catch (issue) {
-        if (
-          epoch === this.epoch &&
-          !signal?.aborted &&
-          !(issue instanceof DOMException && issue.name === 'AbortError')
-        )
-          this.publish({
-            error: issue instanceof Error ? issue.message : String(issue),
-            initializing: false,
-          });
-        throw issue;
-      }
-    });
-    this.queue = result.then(
-      () => undefined,
-      () => undefined,
+  private get resetPending() {
+    return (
+      this.resetRequest !== undefined ||
+      (!this.run?.workerError && this.run?.client?.hasPendingReset?.() === true)
     );
-    return result;
+  }
+
+  private async withReset<T>(work: () => Promise<T>) {
+    if (this.resetPending) throw aborted();
+    const request = {};
+    this.resetRequest = request;
+    this.interruptInteractions();
+    this.publish({ resetting: true, lastReplay: undefined });
+    try {
+      return await work();
+    } finally {
+      if (this.resetRequest === request) {
+        this.resetRequest = undefined;
+        // A timeout ends the caller's wait. The client can still publish the new revision.
+        this.publish({ resetting: this.resetPending });
+      }
+    }
+  }
+
+  private enqueue<T>(work: () => T | Promise<T>, signal?: AbortSignal, reset = false) {
+    if (this.resetPending) return Promise.reject(aborted());
+    const epoch = this.epoch;
+    const submit = () => {
+      const result = this.queue.then(async () => {
+        signal?.throwIfAborted();
+        if (epoch !== this.epoch) throw aborted();
+        if (this.view.error) this.publish({ error: undefined });
+        try {
+          return await work();
+        } catch (issue) {
+          if (
+            epoch === this.epoch &&
+            !signal?.aborted &&
+            !(issue instanceof DOMException && issue.name === 'AbortError')
+          )
+            this.publish({
+              error: issue instanceof Error ? issue.message : String(issue),
+              initializing: false,
+            });
+          throw issue;
+        }
+      });
+      this.queue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    };
+    return reset ? this.withReset(submit) : submit();
   }
 
   private startFreePlay(selection?: PlayerRunSelection, signal?: AbortSignal) {
@@ -237,9 +279,18 @@ export class StudioPlayerRuntime {
     try {
       run.client = this.open(capture, (update) => {
         if (this.run !== run) return;
-        if (update.kind === 'studio-state' && update.resetRevision < run.resetRevision) return;
+        if (
+          update.kind === 'studio-state' &&
+          (update.resetRevision < run.resetRevision || run.client?.hasPendingReset?.())
+        )
+          return;
         run.workerError = update.kind === 'error' ? update.message : undefined;
-        if (update.kind === 'error') this.publish({ error: update.message, initializing: false });
+        if (update.kind === 'error')
+          this.publish({
+            error: update.message,
+            initializing: false,
+            resetting: this.resetPending,
+          });
         else {
           const confirmedReset = update.resetRevision > run.resetRevision;
           run.resetRevision = update.resetRevision;
@@ -251,6 +302,7 @@ export class StudioPlayerRuntime {
           this.publish({
             live: update.state,
             initializing: false,
+            resetting: this.resetPending,
             error: update.state.message || undefined,
             ...(captureReady || confirmedReset
               ? { exploreRevision: this.view.exploreRevision + 1 }
@@ -355,14 +407,21 @@ export class StudioPlayerRuntime {
   }
 
   private queuePause(paused: boolean, signal?: AbortSignal, replayCompleted = false) {
+    if (this.resetPending) return Promise.reject(aborted());
     const shouldReplay = () => !paused && replayCompleted && this.view.live?.status === 'completed';
-    if (!signal?.aborted && (paused || shouldReplay())) this.interruptInteractions();
-    return this.enqueue(async () => {
+    const restarting = !signal?.aborted && shouldReplay();
+    if (paused && !signal?.aborted) this.interruptInteractions();
+    const apply = async () => {
       const run = this.run;
       if (!run) return;
-      if (shouldReplay()) await this.resetRun(run, signal);
-      await this.setPaused(run, paused, signal);
-    }, signal);
+      if (!shouldReplay()) return this.setPaused(run, paused, signal);
+      const replay = async () => {
+        await this.resetRun(run, signal);
+        await this.setPaused(run, false, signal);
+      };
+      return restarting ? replay() : this.withReset(replay);
+    };
+    return this.enqueue(apply, signal, restarting);
   }
 
   pause() {
@@ -371,6 +430,7 @@ export class StudioPlayerRuntime {
 
   private async resetRun(run: Run, signal?: AbortSignal) {
     const scope = signal ? AbortSignal.any([signal, run.lifetime.signal]) : run.lifetime.signal;
+    scope.throwIfAborted();
     const sendReset = run.client?.sendReset;
     if (sendReset) {
       await this.confirmInput(
@@ -393,12 +453,14 @@ export class StudioPlayerRuntime {
   }
 
   reset() {
-    this.interruptInteractions();
-    return this.enqueue(async () => {
-      const run = this.run;
-      if (!run) return;
-      await this.resetRun(run);
-    });
+    return this.enqueue(
+      async () => {
+        const run = this.run;
+        if (run) await this.resetRun(run);
+      },
+      undefined,
+      true,
+    );
   }
 
   verifyReplay() {
@@ -528,14 +590,16 @@ export class StudioPlayerRuntime {
   readonly explainHost: StudioExplainHost = {
     hasCompletedRun: () => this.view.live?.status === 'completed',
     enterStep: (step, signal, reason) => {
-      if (!signal.aborted) this.interruptInteractions();
-      return this.enqueue(async () => {
+      if (signal.aborted) return Promise.reject(signal.reason);
+      if (this.resetPending) return Promise.reject(aborted());
+      const restarting = reason === 'restart';
+      if (!restarting) this.interruptInteractions();
+      const enter = async () => {
         if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
         const current = this.run;
         const action = step.score;
         if (!action) {
           const hasControls = this.controlsForStep(step.id).length > 0;
-          const restarting = reason === 'restart';
           if (restarting && !hasControls) {
             if (current) this.stopRun(true);
             return;
@@ -612,7 +676,8 @@ export class StudioPlayerRuntime {
           (state) => state.score.started && (!step.pauseForExperiment || state.status === 'paused'),
           signal,
         );
-      }, signal);
+      };
+      return this.enqueue(enter, signal, restarting);
     },
     setPaused: (_step, paused, signal) => this.queuePause(paused, signal, true),
   };

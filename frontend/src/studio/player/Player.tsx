@@ -154,8 +154,9 @@ function PlayerSession({
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
   const replaying = !!state.replaying;
+  const resetting = !!state.resetting;
   const moving = !!state.initializing || (explain && player.status === 'moving');
-  const playbackBusy = moving || replaying;
+  const playbackBusy = moving || replaying || resetting;
   const canActivate =
     !trustNeeded &&
     !playbackBusy &&
@@ -169,8 +170,15 @@ function PlayerSession({
   const canReset =
     !trustNeeded &&
     !replaying &&
+    !resetting &&
     (!!behaviorFault || (!moving && (explain ? player.open : !!live)));
-  const canStop = !!(live || state.initializing || replaying || (explain && player.open));
+  const canStop = !!(
+    live ||
+    state.initializing ||
+    replaying ||
+    resetting ||
+    (explain && player.open)
+  );
   useEffect(() => {
     if (!focusPlayAfterStop.current || canStop || !canPlay) return;
     focusPlayAfterStop.current = false;
@@ -221,21 +229,16 @@ function PlayerSession({
     (currentStep && (currentStep.exploreControlIds === undefined || controls.length > 0));
   const exploreFacts = showReadout ? readout.facts : [];
   const modelAssumptions = graph.simulation?.description?.trim();
-  const status = behaviorFault
-    ? 'Paused on Behavior fault'
-    : moving
-      ? 'Preparing'
-      : live
-        ? live.status === 'paused' &&
-          !live.score.started &&
-          !(explain && player.status === 'paused')
-          ? 'Ready'
-          : statusNames[live.status]
-        : running
-          ? 'Playing'
-          : explain && player.status === 'paused'
-            ? 'Paused'
-            : 'Ready';
+  const explainPaused = explain && player.status === 'paused';
+  const ready = live?.status === 'paused' && !live.score.started && !explainPaused;
+  const liveStatus = live && (ready ? 'Ready' : statusNames[live.status]);
+  const status = resetting
+    ? 'Resetting…'
+    : behaviorFault
+      ? 'Paused on Behavior fault'
+      : moving
+        ? 'Preparing'
+        : (liveStatus ?? (running ? 'Playing' : explainPaused ? 'Paused' : 'Ready'));
 
   async function act(action: () => unknown) {
     setError('');
@@ -249,7 +252,8 @@ function PlayerSession({
 
   function chooseMode(mode: typeof panel) {
     const active = runtime.getState();
-    if (mode === panel || active.replaying || active.live?.behaviorFault) return;
+    if (mode === panel || active.replaying || active.resetting || active.live?.behaviorFault)
+      return;
     void act(() => {
       runtime.clear();
       presentation.close();
@@ -260,13 +264,14 @@ function PlayerSession({
 
   function selectRun(pick: PlayerRunSelection) {
     const active = runtime.getState();
-    if (active.replaying || active.live?.behaviorFault) return;
+    if (active.replaying || active.resetting || active.live?.behaviorFault) return;
     runtime.clear();
     setError('');
     setSelection({ ...selection, ...pick });
   }
 
   function play() {
+    if (runtime.getState().resetting) return;
     if (!explain) return runtime.play(selection);
     if (!player.open) return presentation.open('explain');
     return presentation.play();
@@ -276,6 +281,7 @@ function PlayerSession({
     { currentTarget, detail }: MouseEvent<HTMLButtonElement>,
     offset: -1 | 1,
   ) {
+    if (runtime.getState().resetting) return;
     const destination = player.index + offset;
     // Keep keyboard focus in the step controls when the invoking button will become disabled.
     if (
@@ -288,7 +294,9 @@ function PlayerSession({
   }
 
   async function reset() {
-    if (explain && !runtime.getState().live?.behaviorFault) return presentation.restart();
+    const active = runtime.getState();
+    if (active.resetting) return;
+    if (explain && !active.live?.behaviorFault) return presentation.restart();
     await runtime.reset();
     if (explain) presentation.close();
   }
@@ -302,6 +310,7 @@ function PlayerSession({
 
   async function inAudienceView(change: (signal: AbortSignal) => Promise<void>) {
     const isCurrent = () => {
+      if (runtime.getState().resetting) return false;
       const active = presentation.getState();
       return explain
         ? !!stepId && active.open && active.explainStepId === stepId && active.status !== 'moving'
@@ -361,7 +370,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={!explain}
-              disabled={explain && (!!behaviorFault || replaying)}
+              disabled={explain && (!!behaviorFault || replaying || resetting)}
               onClick={() => chooseMode('free')}
             >
               Free play
@@ -369,7 +378,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={explain}
-              disabled={!explain && (trustNeeded || !!behaviorFault || replaying)}
+              disabled={!explain && (trustNeeded || !!behaviorFault || replaying || resetting)}
               onClick={() => chooseMode('explain')}
             >
               Explain
@@ -507,7 +516,7 @@ function PlayerSession({
                 className="standalone-player-action-icon"
                 aria-label="Previous step"
                 title="Previous step"
-                disabled={!!behaviorFault || replaying || player.index <= 0}
+                disabled={!!behaviorFault || replaying || resetting || player.index <= 0}
                 onClick={(event) => skipExplainStep(event, -1)}
               >
                 <SkipBack size={18} aria-hidden="true" />
@@ -517,10 +526,13 @@ function PlayerSession({
                 <select
                   ref={explainStepPicker}
                   value={player.explainStepId ?? ''}
-                  disabled={trustNeeded || !player.open || !!behaviorFault || replaying}
-                  onChange={(event) =>
-                    void act(() => presentation.seekStep(event.currentTarget.value))
+                  disabled={
+                    trustNeeded || !player.open || !!behaviorFault || replaying || resetting
                   }
+                  onChange={(event) => {
+                    if (!runtime.getState().resetting)
+                      void act(() => presentation.seekStep(event.currentTarget.value));
+                  }}
                 >
                   {steps.map(({ id, title }) => (
                     <option key={id} value={id}>
@@ -534,7 +546,9 @@ function PlayerSession({
                 className="standalone-player-action-icon"
                 aria-label="Next step"
                 title="Next step"
-                disabled={!!behaviorFault || replaying || player.index + 1 >= player.total}
+                disabled={
+                  !!behaviorFault || replaying || resetting || player.index + 1 >= player.total
+                }
                 onClick={(event) => skipExplainStep(event, 1)}
               >
                 <SkipForward size={18} aria-hidden="true" />
@@ -586,7 +600,8 @@ function PlayerSession({
                     value={physicsScenario?.id ?? ''}
                     disabled={playbackBusy || !!behaviorFault}
                     onChange={(event) => {
-                      if (runtime.getState().replaying) return;
+                      const active = runtime.getState();
+                      if (active.replaying || active.resetting) return;
                       setError('');
                       runtime.selectPhysicsScenario(event.currentTarget.value || undefined);
                     }}

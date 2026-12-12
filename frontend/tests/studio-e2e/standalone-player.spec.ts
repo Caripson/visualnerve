@@ -210,7 +210,7 @@ function delayPlayerAcknowledgement(
     let delayNext = false;
     let deliver: (() => void) | undefined;
     let accepted = false;
-    let playCommands = 0;
+    const sent: string[] = [];
     window.Worker = class extends NativeWorker {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
@@ -219,7 +219,7 @@ function delayPlayerAcknowledgement(
           message: { kind?: string },
           transfer?: Transferable[] | StructuredSerializeOptions,
         ) => {
-          if (message?.kind === 'studio-play') playCommands++;
+          if (message?.kind) sent.push(message.kind);
           if (Array.isArray(transfer)) post(message, transfer);
           else post(message, transfer);
         };
@@ -239,7 +239,8 @@ function delayPlayerAcknowledgement(
       },
       waiting: () => deliver !== undefined,
       accepted: () => accepted,
-      playCommands: () => playCommands,
+      playCommands: () => sent.filter((command) => command === 'studio-play').length,
+      commands: () => sent.slice(),
       release: async () => {
         const send = deliver;
         deliver = undefined;
@@ -3148,6 +3149,126 @@ test('pauses and resets offline Player without waiting for an old Stage acknowle
   }
 });
 
+test('rejects audience actions until an offline Player Reset is published', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { envelope, definition, sceneId, spriteId, markerId } = scriptedStageFixture();
+  const { graph } = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  graph.diagram.settings.studio = project;
+  graph.diagram.settings.behaviors = envelope.graph.diagram.settings.behaviors;
+  const [chartNode] = graph.nodes;
+  project.chartBindings = [
+    {
+      id: crypto.randomUUID(),
+      nodeId: chartNode.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId },
+    },
+  ];
+  const routeId = crypto.randomUUID();
+  project.exploreControls = [
+    {
+      id: routeId,
+      label: 'Delivery route',
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: graph.edges[1].id },
+      input: { kind: 'boolean', initial: true },
+    },
+  ];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [routeId] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const gate = await delayPlayerAcknowledgement(page, 'studio-state');
+    await open.setInputFiles({
+      name: 'reset-boundary.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+    const stageAction = playerButton(stage, `Activate ${actor}`);
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const chartAction = playerButton(charts, `Activate Chart node ${chartNode.title}`);
+    const route = player.getByRole('checkbox', { name: 'Delivery route', exact: true });
+    const play = playerButton(player, 'Play');
+    const pause = playerButton(player, 'Pause');
+    const reset = playerButton(player, 'Reset');
+    const stop = playerButton(player, 'Stop run');
+
+    await player.getByText(`${definition.name} · v4`, { exact: true }).press('Enter');
+    await playerButton(player, `Allow ${definition.name}`).press('Enter');
+    await stageAction.press('Enter');
+    await expect(sprite).toHaveCSS('opacity', '0.81');
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await pause.press('Enter');
+    await expect(status).toHaveText('Paused');
+    await expect(stageAction).toBeEnabled();
+    await expect(chartAction).toBeEnabled();
+    await expect(route).toBeEnabled();
+    const before = await gate.evaluate((hold) => hold.commands());
+
+    const holdReset = async () => {
+      await gate.evaluate((hold) => hold.arm());
+      await reset.press('Enter');
+      await expect.poll(() => gate.evaluate((hold) => hold.waiting())).toBe(true);
+      await expect(status).toHaveText('Resetting…');
+      await expect(reset).toBeFocused();
+      await expect(stop).toBeEnabled();
+    };
+    await holdReset();
+    for (const control of [stageAction, chartAction, route, play, reset]) {
+      await expect(control).toBeDisabled();
+      await control.evaluate((element: HTMLElement) => element.click());
+    }
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await gate.evaluate((hold) => hold.release());
+    await expect(status).toHaveText('Ready');
+    await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '1');
+    await expect(route).toBeChecked();
+    expect(await gate.evaluate((hold) => hold.commands())).toEqual([...before, 'studio-reset']);
+
+    await stageAction.press('Enter');
+    await expect(sprite).toHaveCSS('opacity', '0.81');
+    await pause.press('Enter');
+    await expect(status).toHaveText('Paused');
+    await holdReset();
+    await stop.press('Enter');
+    await expect(status).toHaveText('Ready');
+    await expect(play).toBeFocused();
+    await gate.evaluate((hold) => hold.release());
+    await expect.poll(() => page.workers().length).toBe(0);
+    await expect(sprite).toHaveCSS('opacity', '1');
+    await expect(player.getByRole('alert')).toHaveCount(0);
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('identifies the frame Behavior stopped by the Score budget and resets offline', async ({
   browser,
   browserName,
@@ -4130,6 +4251,7 @@ test('plays a completed Explain run again from its captured opening in offline P
     const open = page.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
     const requests = await keepOffline(viewer, browserName === 'webkit');
+    const gate = await delayPlayerAcknowledgement(page, 'studio-state');
     await open.setInputFiles({
       name: 'explain-replay.zip',
       mimeType: 'application/zip',
@@ -4154,7 +4276,16 @@ test('plays a completed Explain run again from its captured opening in offline P
     const [worker] = page.workers();
     expect(worker).toBeDefined();
     await expect(play).toBeEnabled();
+    await gate.evaluate((hold) => hold.arm());
     await play.press('Enter');
+    await expect.poll(() => gate.evaluate((hold) => hold.waiting())).toBe(true);
+    await expect(status).toHaveText('Resetting…');
+    await expect(
+      player.getByRole('combobox', { name: 'Explain step', exact: true }),
+    ).toBeDisabled();
+    await expect(playerButton(player, 'Previous step')).toBeDisabled();
+    await expect(playerButton(player, 'Stop run')).toBeEnabled();
+    await gate.evaluate((hold) => hold.release());
     await expect(status).toHaveText('Playing');
     await expect(play).toBeFocused();
     await expect(step.getByRole('heading', { name: second.title, exact: true })).toBeVisible();

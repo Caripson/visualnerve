@@ -222,6 +222,8 @@ If a Studio Behavior stops the run, Player shows the script, attachment, event, 
 
 While Score waits, Player shows which signals can continue the presentation. The simulation can keep running while the displayed frame stays in place. The Score status updates when a matching signal arrives and leaves keyboard focus on your control.
 
+Wait for **Resetting…** to clear before trying a new experiment or using a playback action. **Stop run** stays available during recovery.
+
 If the package automatically closes a staffing reserve when a queue drains, review checks the active model Behaviors in every playable scenario. This includes Base and the scenarios used by the published Explain steps. A review error names the scenario to fix.
 
 The ZIP contains a copy of the saved presentation, its included assets and its matching Player runtime. Changes in Studio apply to a new export. If an installed Player reports an unsupported runtime, open the extract with the runtime bundled in the ZIP and keep the manifest, content and files from that export together.
