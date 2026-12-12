@@ -346,6 +346,17 @@ test.describe('Blank Studio on touch', () => {
     const stageSwitch = switcher.getByRole('button', { name: 'Stage', exact: true });
     const chartsSwitch = switcher.getByRole('button', { name: 'Charts', exact: true });
     const stage = page.locator('.studio-dock-stage');
+    for (const [control, name] of [
+      [stageSwitch, 'Stage'],
+      [chartsSwitch, 'Charts'],
+    ] as const) {
+      await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+      await expect(control).toHaveText('');
+      await expect(control).toHaveAttribute('title', name);
+      const bounds = await control.boundingBox();
+      expect(bounds?.width).toBeGreaterThanOrEqual(44);
+      expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    }
     await expect(stageSwitch).toHaveAttribute('aria-pressed', 'true');
     await expect(chartsSwitch).toHaveAttribute('aria-pressed', 'false');
 
@@ -369,6 +380,9 @@ test.describe('Blank Studio on touch', () => {
     await score.getByRole('button', { name: 'Close Score panel', exact: true }).tap();
     await expect(chartsSwitch).toHaveAttribute('aria-pressed', 'true');
     await expect(stageSwitch).toHaveAttribute('aria-pressed', 'false');
+    await stageSwitch.press('Enter');
+    await expect(stageSwitch).toBeFocused();
+    await expect(stageSwitch).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

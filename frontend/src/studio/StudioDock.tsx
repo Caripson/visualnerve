@@ -1,10 +1,12 @@
 import {
   ChevronDown,
+  Clapperboard,
   GripHorizontal,
   Maximize,
   Maximize2,
   Minimize2,
   Move,
+  Network,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -2080,11 +2082,14 @@ export function StudioDock({
                 surfaceSwitchers.current.charts = button ?? undefined;
               }}
               type="button"
+              className="studio-action-icon"
+              aria-label="Charts"
+              title="Charts"
               aria-pressed={!chartsCovered}
               disabled={!!audience}
               onClick={() => showWorkspace('charts')}
             >
-              Charts
+              <Network size={16} aria-hidden="true" />
             </button>
           )}
           {((narrow && stageOpen) || (!!overlay && (!desk || !chartsOpen))) && (
@@ -2093,11 +2098,14 @@ export function StudioDock({
                 surfaceSwitchers.current.stage = button ?? undefined;
               }}
               type="button"
+              className="studio-action-icon"
+              aria-label="Stage"
+              title="Stage"
               aria-pressed={!stageCovered}
               disabled={!!audience}
               onClick={() => showWorkspace('stage')}
             >
-              Stage
+              <Clapperboard size={16} aria-hidden="true" />
             </button>
           )}
           {desk ? (
@@ -2121,9 +2129,14 @@ export function StudioDock({
             ))
           )}
           {!desk && (
-            <button className="studio-dock-reset" type="button" onClick={reset}>
-              <RotateCcw size={14} aria-hidden="true" />
-              Reset panels
+            <button
+              type="button"
+              className="studio-dock-reset studio-action-icon"
+              aria-label="Reset panels"
+              title="Reset panels"
+              onClick={reset}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
             </button>
           )}
           {toolbar}
