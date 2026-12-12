@@ -7,7 +7,14 @@ import { getStudioProject, type StudioExploreControl } from '../../src/studio/do
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 import { button, openExport, review } from './player-preview-fixtures';
 import {
   actor,
@@ -54,6 +61,46 @@ async function openExample(page: Page, example: 'Redundancy' | 'Queue', touch = 
   await expect(exploreControls(page)).toBeVisible();
 }
 
+async function openExploreRecovery(page: Page) {
+  const password = await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(graph.diagram.name);
+  const original = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await studioMode(page).getByRole('button', { name: 'Explore', exact: true }).click();
+  await expect(exploreControls(page)).toBeVisible();
+  return {
+    title,
+    original,
+    async restore() {
+      const sibling = await page.context().newPage();
+      try {
+        await sibling.goto(page.url());
+        await unlockStudioWorkspace(sibling, password);
+        await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+        await expect(title).toHaveText(graph.diagram.name);
+      } finally {
+        await sibling.close();
+      }
+    },
+  };
+}
+
+async function renameExploreRecovery(page: Page, title: Locator) {
+  await title.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working Explore project');
+  await name.press('Enter');
+  await expect(title).toHaveText('Working Explore project');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+}
+
 function runAction(page: Page, action: 'Play' | 'Pause' | 'Reset' | 'Stop') {
   return inspector(page).getByRole('button', { name: `${action} Explore`, exact: true });
 }
@@ -84,7 +131,6 @@ async function holdExploreConfirmation(page: Page) {
     window.Worker = class extends NativeWorker {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
-        if (!new URL(url, location.href).pathname.endsWith('/simulation/worker.ts')) return;
         this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
           const reply = message.data;
           if (!armed || reply.kind !== 'studio-explore-result' || !('tick' in reply)) return;
@@ -451,6 +497,88 @@ test('pauses, resets and stops Explore while its Worker confirmation is held', a
   await expectBothReadouts(page, 'Last route: Reserve route');
   await expect(reserve).toBeEnabled();
   await expect(warning).toHaveCount(0);
+});
+
+test('clears Explore proposals and control edits when restoring the same project', async ({
+  page,
+}) => {
+  const { original, title, restore } = await openExploreRecovery(page);
+  const controls = exploreControls(page);
+  const rate = controls.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+  const apply = controls.getByRole('button', { name: 'Apply Offered load', exact: true });
+  await rate.fill('5400');
+  await expect(apply).toBeEnabled();
+  await inspector(page).getByText('Edit Explore controls', { exact: true }).click();
+  const authoring = inspector(page).getByRole('region', { name: 'Explore authoring', exact: true });
+  const label = authoring.getByRole('textbox', { name: 'Control label', exact: true });
+  const save = authoring.getByRole('button', { name: 'Save control', exact: true });
+  const confirm = authoring.getByRole('button', { name: 'Confirm control removal', exact: true });
+  await label.fill('Unsaved load label');
+  await renameExploreRecovery(page, title);
+  await expect(label).toHaveValue('Unsaved load label');
+  await expect(rate).toHaveValue('5400');
+  await authoring.getByRole('button', { name: 'Remove control', exact: true }).click();
+  await expect(confirm).toBeEnabled();
+
+  await restore();
+  await expect
+    .poll(async () => ({ rate: await rate.inputValue(), label: await label.inputValue() }))
+    .toEqual({ rate: '3600', label: 'Offered load' });
+  await expect(apply).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await expect(confirm).toBeHidden();
+  const restored = await exportStudio(page);
+  expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+  expect(authored(restored)).toEqual(authored(original));
+
+  await label.fill('Arrival rate');
+  await save.click();
+  const edited = await exportStudio(page);
+  expect(authored(edited).exploreControls?.[0]).toEqual({
+    ...authored(original).exploreControls![0],
+    label: 'Arrival rate',
+  });
+  await controls.getByRole('spinbutton', { name: 'Arrival rate value', exact: true }).fill('5400');
+  await controls.getByRole('button', { name: 'Apply Arrival rate', exact: true }).click();
+  await expect(controls.getByText('Live value 5400 items/hour')).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(edited));
+});
+
+test('discards queued Explore Play when another tab restores the same project', async ({
+  page,
+}) => {
+  const { original, title, restore } = await openExploreRecovery(page);
+  await renameExploreRecovery(page, title);
+  const confirmation = await holdExploreConfirmation(page);
+  const controls = exploreControls(page);
+  const status = controls.locator('p[role="status"]');
+  const play = runAction(page, 'Play');
+  const pause = runAction(page, 'Pause');
+  const stop = runAction(page, 'Stop');
+  await play.click();
+  await expect(status).toHaveText('Playing');
+  await pause.click();
+  await expect(status).toHaveText('Paused');
+
+  await confirmation.arm();
+  await controls.getByRole('spinbutton', { name: 'Offered load value', exact: true }).fill('5400');
+  await controls.getByRole('button', { name: 'Apply Offered load', exact: true }).click();
+  await confirmation.expectHeld();
+  await play.press('Enter');
+  await expect(status).toHaveText('Paused');
+
+  await restore();
+  await confirmation.release();
+  const restored = await exportStudio(page);
+  expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+  expect(authored(restored)).toEqual(authored(original));
+  await expect(status).toHaveText('Ready to explore');
+  await expect(stop).toBeDisabled();
+  await expect(controls.getByRole('alert')).toHaveCount(0);
+
+  await play.click();
+  await expect(status).toHaveText('Playing');
+  await expect(controls.getByText('Live value 3600 items/hour')).toBeVisible();
 });
 
 test('reports uncertain Explore confirmation and accepts new input after the deadline', async ({

@@ -2924,22 +2924,25 @@ function StudioWorkspaceView({
     }
   }
 
+  function isPlaybackDocumentCurrent() {
+    const state = useEditor.getState();
+    return state.documentSession === documentSession && state.graph?.diagram.id === diagramId;
+  }
+
   function updateExplore(action: ExploreAction) {
     const session = playbackSession.current;
     const revision = previewRevision.current;
-    const current = () =>
-      session === playbackSession.current &&
-      revision === previewRevision.current &&
-      useEditor.getState().graph?.diagram.id === diagramId;
+    const interrupted = () => session !== playbackSession.current || !isPlaybackDocumentCurrent();
+    const current = () => !interrupted() && revision === previewRevision.current;
     const work = playbackQueue.current.then(async () => {
-      if (!current()) return session !== playbackSession.current;
+      if (!current()) return interrupted();
       setRunError('');
       let active = simulationService.studioView(diagramId);
       if (active?.state?.behaviorFault && blockedByStudioBehaviorFault(action.kind)) return false;
       if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
         await workspace.settled();
         const saved = useEditor.getState().graph;
-        if (!current()) return session !== playbackSession.current;
+        if (!current()) return interrupted();
         if (!saved) return false;
         active = await simulationService.startStudio(
           saved,
@@ -2947,7 +2950,7 @@ function StudioWorkspaceView({
         );
         if (!current()) {
           simulationService.stopStudio(diagramId, active.id);
-          return session !== playbackSession.current;
+          return interrupted();
         }
       }
       if (!active) return false;
@@ -2955,7 +2958,7 @@ function StudioWorkspaceView({
         await simulationService.controlStudio(diagramId, active.id, {
           kind: 'studio-leave-preview',
         });
-      if (!current()) return session !== playbackSession.current;
+      if (!current()) return interrupted();
       if (action.kind === 'studio-input') await sendPlaybackInput(active.id, action);
       else await simulationService.controlStudio(diagramId, active.id, action);
       return true;
@@ -2973,9 +2976,10 @@ function StudioWorkspaceView({
       return;
     }
     if (kind === 'studio-pause' || kind === 'studio-reset') interruptPlayback();
-    void updateExplore({ kind }).catch((cause) =>
-      setRunError(cause instanceof Error ? cause.message : String(cause)),
-    );
+    void updateExplore({ kind }).catch((cause) => {
+      if (isPlaybackDocumentCurrent())
+        setRunError(cause instanceof Error ? cause.message : String(cause));
+    });
   }
 
   function playStudio(
@@ -2996,7 +3000,7 @@ function StudioWorkspaceView({
     const current = () =>
       requestSession === playbackSession.current &&
       (!activation || requestPreview === previewRevision.current) &&
-      useEditor.getState().graph?.diagram.id === diagramId;
+      isPlaybackDocumentCurrent();
     playbackQueue.current = playbackQueue.current.then(async () => {
       if (!current()) return;
       setRunError('');
@@ -4042,7 +4046,7 @@ function StudioWorkspaceView({
             </details>
           )}
           <StudioExploreControls
-            key={run?.id ?? 'draft'}
+            key={`${documentSession}:${run?.id ?? 'draft'}`}
             resetRevision={run?.resetRevision}
             controls={exploreControls}
             values={live?.explore?.values}
@@ -4078,6 +4082,7 @@ function StudioWorkspaceView({
             <summary>Edit Explore controls</summary>
             {run && <p>Stop Explore to edit the saved controls.</p>}
             <StudioExploreEditor
+              key={documentSession}
               graph={graph}
               controls={project?.exploreControls ?? []}
               disabled={!!run || creatingExploreExample}

@@ -138,6 +138,8 @@ Open **Explore** and select **Play**. The abstract model offers one item per sec
 
 Select **Pause**, then **Verify replay** to reproduce the current point using the recorded route and load changes. After verification, **Play** continues from that point.
 
+If another tab restores the project from a backup, Explore shows the saved controls and their initial values. Studio clears unapplied values, control edits and removal confirmations. Choose **Play** again to start the restored project.
+
 If you share a route control, the readout can also show traffic using another connection from the same source. A connection without its own control is shown by the names of its endpoints.
 
 ### Bouncing ball
