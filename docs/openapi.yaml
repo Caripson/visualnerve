@@ -81865,6 +81865,7 @@
     },
     "/presentation/play": {
       "post": {
+        "description": "With Explain open, Play resumes the selected step. If its Score run completed, Play resets that same run to its captured opening and plays it again with the same scenario and selected Explain step. Read the Studio run for completion and resetRevision. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409.",
         "operationId": "post_presentation_play",
         "parameters": [
           {

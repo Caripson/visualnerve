@@ -177,6 +177,7 @@ const compiledAlphaCases = new RegExp(
     'keeps equal Studio bottlenecks in the same order across browser locales',
     'a reviewed Behavior updates one Explore value in Inspector, Charts and Stage',
     'restarts a completed Score run from its captured opening and respects a later Pause',
+    'plays a completed Studio Explain run again through the editor, REST and MCP',
     'verifies a paused Studio replay through UI, REST and MCP',
     'preserves physics and Behavior activation over 100 Play, Pause and Reset cycles',
     'keeps queue, Score and physics deterministic with sparse or suspended display callbacks',

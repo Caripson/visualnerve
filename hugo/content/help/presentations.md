@@ -164,6 +164,8 @@ When you preview an Explain step in Studio, a step with Chart objects or a saved
 
 A step set to **Reset to scenario** starts a fresh Score run. Studio keeps the current run while the new one starts and enters its marker. If the step fails to start, Explain shows the error and the earlier run is still available in Score.
 
+When Score finishes, choose **Replay** to start the current run again from its captured opening and scenario and keep the selected Explain step. Choose **Restart Explain** to return to the first step.
+
 In Studio, create the controls you need under **Edit Explore controls** and select them in the Explain step settings. A step with controls can play the model without a Score marker. Select **Pause for experiment** to hold playback while you try a control. Clear it to start or resume playback when entering the step. Changes apply to the captured run and leave the saved starting values intact.
 
 You can apply Explore values while an authored Score is **Ready** or paused. The frame, cues and physical sprites stay in place until you choose **Play**. A queued Explain jump and its experiment pause also wait for **Play**. A paused Score continues with the remaining time on its current frame.

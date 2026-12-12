@@ -157,13 +157,16 @@ function ExplainStepControls({
         key={`${step.id}:${run?.id ?? 'waiting'}`}
         controls={controls}
         values={state?.explore?.values}
+        resetRevision={run?.resetRevision}
         error={
           run?.error ??
           (unavailable
             ? 'Some selected controls are newer than this run. Stop the run and reopen this step.'
-            : ready && (!run || ended)
-              ? 'Restart Explain to start the experiment again.'
-              : undefined)
+            : ready && state?.status === 'completed'
+              ? 'Choose Replay to start this run again.'
+              : ready && (!run || ended)
+                ? 'Restart Explain to start the experiment again.'
+                : undefined)
         }
         disabled={
           !ready || !state || ended || !!state.behaviorFault || !!state.preview || !!run?.error
@@ -192,6 +195,11 @@ export function PresentationPlayerView() {
       ? simulationService.studioView(graph.diagram.id)?.state?.behaviorFault
       : undefined,
   );
+  const completedExplainRun = useSyncExternalStore(simulationService.subscribe, () => {
+    if (player.source !== 'explain' || !graph) return false;
+    const run = simulationService.studioView(graph.diagram.id);
+    return run?.state?.status === 'completed' && !run.error;
+  });
   const video = useVideoExport();
   const exporting = isVideoExporting();
   const [ordering, setOrdering] = useState(false);
@@ -237,7 +245,11 @@ export function PresentationPlayerView() {
   const steps = presentationSteps(graph, source);
   const current = steps[exporting ? video.nodeIndex : player.index];
   const total = exporting ? video.total : player.total;
-  const running = ['loading', 'moving', 'playing'].includes(player.status);
+  const status =
+    completedExplainRun && (player.status === 'playing' || player.status === 'paused')
+      ? 'ended'
+      : player.status;
+  const running = ['loading', 'moving', 'playing'].includes(status);
   const run = async (action: () => unknown) => {
     try {
       setError('');
@@ -269,7 +281,7 @@ export function PresentationPlayerView() {
       <section
         className="presentation-player"
         aria-label={t('presentation.playerRegion')}
-        data-status={behaviorFault ? 'paused' : player.status}
+        data-status={behaviorFault ? 'paused' : status}
         data-minimized={minimized}
       >
         <div className="presentation-heading">
@@ -356,7 +368,7 @@ export function PresentationPlayerView() {
           </strong>
         </div>
         {explain && current && (
-          <ExplainStepDetails graph={graph} step={current} paused={player.status === 'paused'} />
+          <ExplainStepDetails graph={graph} step={current} paused={status === 'paused'} />
         )}
         {!explain && !minimized && player.subtitles && current?.narration && (
           <div className="presentation-subtitle" aria-label={t('presentation.subtitlesRegion')}>
@@ -374,15 +386,25 @@ export function PresentationPlayerView() {
             </button>
             <button
               className="primary"
-              aria-label={running ? t('presentation.pauseAction') : t('presentation.playAction')}
+              aria-label={
+                running
+                  ? t('presentation.pauseAction')
+                  : explain && status === 'ended'
+                    ? t('presentation.replay')
+                    : t('presentation.playAction')
+              }
               disabled={!player.total}
               onClick={() => void run(() => (running ? presentation.pause() : presentation.play()))}
             >
-              {running ? <Pause size={18} /> : <Play size={18} />}
+              {running ? (
+                <Pause size={18} aria-hidden="true" />
+              ) : (
+                <Play size={18} aria-hidden="true" />
+              )}
               <span>
                 {running
                   ? t('presentation.pause')
-                  : player.status === 'ended'
+                  : status === 'ended'
                     ? t('presentation.replay')
                     : t('presentation.play')}
               </span>

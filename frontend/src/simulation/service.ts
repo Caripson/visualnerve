@@ -1028,8 +1028,14 @@ export class SimulationService {
     return (live.automaticPlay ??= new AbortController()).signal;
   }
 
-  restartCompletedStudio(diagramId: string, id: string, restartCompleted: StudioCompletedRestart) {
-    return this.controlStudio(diagramId, id, { kind: 'studio-reset' }, undefined, undefined, {
+  restartCompletedStudio(
+    diagramId: string,
+    id: string,
+    restartCompleted: StudioCompletedRestart,
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    requestGrant?: AbortSignal,
+  ) {
+    return this.controlStudio(diagramId, id, { kind: 'studio-reset' }, beforeWrite, requestGrant, {
       restartCompleted,
     });
   }

@@ -184,7 +184,12 @@ export function useStudioExplainPlayback(
       queue.current = next.catch(() => undefined);
       return next;
     };
+    const completedRun = () => {
+      const run = simulationService.studioView(diagramId);
+      return run?.state?.status === 'completed' && !run.error ? run : undefined;
+    };
     const unregister = setStudioExplainHost(diagramId, {
+      hasCompletedRun: () => !!completedRun(),
       prepareStep: async (step, signal, authority) => {
         const operation = explainOperation(signal, authority);
         if (authority) await operation.check();
@@ -327,11 +332,26 @@ export function useStudioExplainPlayback(
               ),
           );
         }),
-      setPaused: (_step, paused, signal, authority) =>
-        enqueue(signal, authority, async (operation) => {
+      setPaused: (_step, paused, signal, authority) => {
+        const replay = paused ? undefined : completedRun();
+        return enqueue(signal, authority, async (operation) => {
           const existing = simulationService.studioView(diagramId);
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
+          if (replay) {
+            await simulationService.restartCompletedStudio(
+              diagramId,
+              replay.id,
+              {
+                snapshotId: replay.snapshotId,
+                resetRevision: replay.resetRevision,
+                isCurrent: () => !operation.signal.aborted,
+              },
+              operation.beforeWrite,
+              operation.signal,
+            );
+            return;
+          }
           if (
             !existing ||
             existing.error ||
@@ -340,7 +360,8 @@ export function useStudioExplainPlayback(
           )
             return;
           await changePlayback(existing, paused, operation);
-        }),
+        });
+      },
     });
     return () => {
       mounted.abort();
