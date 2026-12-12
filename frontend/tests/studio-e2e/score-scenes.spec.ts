@@ -2,9 +2,189 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+
+test('keeps unsaved scene fields and the previous Score after an encrypted save fails', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
+  const initial = authored(await exportStudio(page));
+  const picker = page.locator('.studio-scene-picker');
+  await picker.getByText('Scene settings', { exact: true }).click();
+  const name = picker.getByLabel('Scene name', { exact: true });
+  const length = picker.getByLabel('Scene length in frames', { exact: true });
+  const save = picker.getByRole('button', { name: 'Save scene', exact: true });
+  await name.fill('After the intermission');
+  await length.fill(String(initial.scenes[0].frameCount + 60));
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(picker.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(name).toHaveValue('After the intermission');
+  await expect(length).toHaveValue(String(initial.scenes[0].frameCount + 60));
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await save.press('Enter');
+  await expect(
+    picker.getByRole('option', { name: 'After the intermission', exact: true }),
+  ).toHaveCount(1);
+  const saved = authored(await exportStudio(page));
+  expect(saved.scenes).toEqual([
+    {
+      ...initial.scenes[0],
+      name: 'After the intermission',
+      frameCount: initial.scenes[0].frameCount + 60,
+    },
+  ]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('retries scene creation, order and removal in Score after encrypted writes fail', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
+  const initial = authored(await exportStudio(page));
+  const picker = page.locator('.studio-scene-picker');
+  const scene = picker.getByRole('combobox', { name: 'Scene to edit', exact: true });
+  const alerts = picker.getByRole('alert');
+  const option = scene.getByRole('option', { name: 'Scene 2', exact: true });
+  const checkFailure = async () => {
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false });
+    await expect(alerts).toBeVisible({ timeout: 3500 });
+  };
+
+  const add = picker.getByRole('button', { name: 'Add scene', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await add.press('Enter');
+  await checkFailure();
+  await expect(option).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await add.press('Enter');
+  await expect(option).toHaveCount(1);
+  const created = authored(await exportStudio(page));
+  const [, second] = created.scenes;
+  await expect(scene).toHaveValue(second.id);
+  expect(created.channels.filter(({ sceneId }) => sceneId === second.id)).toHaveLength(1);
+
+  await picker.getByText('Scene settings', { exact: true }).click();
+  const earlier = picker.getByRole('button', { name: 'Move scene earlier', exact: true });
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await earlier.press('Enter');
+  await checkFailure();
+  expect(authored(await exportStudio(page))).toEqual(created);
+  await picker.getByRole('button', { name: 'Retry scene move', exact: true }).press('Enter');
+  await expect(scene.getByRole('option')).toHaveText([
+    'Follow playhead',
+    'Scene 2',
+    initial.scenes[0].name,
+  ]);
+  const ordered = authored(await exportStudio(page));
+  expect(ordered.scenes).toEqual([second, initial.scenes[0]]);
+
+  await picker.getByRole('button', { name: 'Remove scene', exact: true }).press('Enter');
+  const confirm = picker.getByRole('button', { name: 'Confirm scene removal', exact: true });
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await confirm.press('Enter');
+  await checkFailure();
+  await expect(confirm).toBeVisible();
+  await expect(scene).toHaveValue(second.id);
+  expect(authored(await exportStudio(page))).toEqual(ordered);
+  await confirm.press('Enter');
+  await expect(option).toHaveCount(0);
+  await expect(scene).toHaveValue('');
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(ordered);
+});
+
+test('preserves a newer scene edit and asks for a fresh review when another tab adds a Score item', async ({
+  context,
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
+  const picker = page.locator('.studio-scene-picker');
+  const settings = picker.getByText('Scene settings', { exact: true });
+  const name = picker.getByLabel('Scene name', { exact: true });
+  const save = picker.getByRole('button', { name: 'Save scene', exact: true });
+  await settings.click();
+  await name.fill('Older draft');
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const newer = sibling.locator('.studio-scene-picker');
+    await newer.getByText('Scene settings', { exact: true }).click();
+    await newer.getByLabel('Scene name', { exact: true }).fill('Newer scene name');
+    await newer.getByRole('button', { name: 'Save scene', exact: true }).click();
+    await expect(newer.getByRole('option', { name: 'Newer scene name', exact: true })).toHaveCount(
+      1,
+    );
+
+    await page.bringToFront();
+    await expect(picker.getByRole('option', { name: 'Newer scene name', exact: true })).toHaveCount(
+      1,
+    );
+    await expect(name).toHaveValue('Older draft');
+    await save.press('Enter');
+    await expect(picker.getByRole('alert')).toContainText('This scene changed');
+    await expect(name).toHaveValue('Older draft');
+    await settings.click();
+    await settings.click();
+    await expect(name).toHaveValue('Newer scene name');
+    const trash = picker.getByRole('button', { name: 'Remove scene', exact: true });
+    await trash.press('Enter');
+    const confirm = picker.getByRole('button', { name: 'Confirm scene removal', exact: true });
+    await expect(confirm).toBeVisible();
+
+    await sibling.bringToFront();
+    await sibling
+      .getByRole('button', { name: 'Add marker on timeline', exact: true })
+      .press('Enter');
+    const dialog = sibling.getByRole('dialog', { name: 'Add marker', exact: true });
+    await dialog.getByLabel('Marker name', { exact: true }).fill('Added after review');
+    await dialog.getByRole('button', { name: 'Add marker', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const saved = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    await expect(
+      page.getByRole('button', { name: /^Marker Added after review at frame / }),
+    ).toBeVisible();
+    await confirm.press('Enter');
+    await expect(picker.getByRole('alert')).toContainText('Review the removal again');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(trash).toBeFocused();
+    await trash.press('Enter');
+    await confirm.press('Enter');
+    await expect(page.getByRole('button', { name: 'Create Score', exact: true })).toBeVisible();
+    const removed = authored(await exportStudio(page));
+    expect(removed.scenes).toEqual([]);
+    expect(removed.markers).toEqual([]);
+    expect(removed.sprites).toEqual(saved.sprites);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('authors and restores ordered scenes while preserving the live playhead', async ({ page }) => {
   const password = await openWorkspace(page);
@@ -48,6 +228,7 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   }
   await expect(moveLater).toBeDisabled();
   await moveEarlier.press('Enter');
+  await expect(scene.getByRole('option')).toHaveText(['Follow playhead', second.name, first.name]);
   await expect(moveEarlier).toBeDisabled();
   const ordered = authored(await exportStudio(page));
   expect(ordered.scenes).toEqual([second, first]);
@@ -185,5 +366,21 @@ test('keeps Stop run available after the last authored scene is removed', async 
   await expect(capture).toBeVisible();
   await capture.getByRole('button', { name: 'Stop run', exact: true }).click();
   await expect(capture).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Create Score', exact: true })).toBeVisible();
+  const create = panel.getByRole('button', { name: 'Create Score', exact: true });
+  await expect(create).toBeVisible();
+  const empty = authored(await exportStudio(page));
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await create.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(panel.getByRole('alert')).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(empty);
+  await create.press('Enter');
+  await expect(create).toBeHidden();
+  const restored = authored(await exportStudio(page));
+  expect(restored.scenes).toHaveLength(1);
+  expect(restored.channels).toEqual([
+    { id: expect.any(String), sceneId: restored.scenes[0].id, name: 'Channel 1' },
+  ]);
 });

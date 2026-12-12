@@ -71,7 +71,7 @@ import {
 import { studioDevEnabled } from '../studio/feature';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
-import type { StudioScoreEntryChange } from '../studio/score-authoring';
+import type { StudioScoreEntryChange, StudioScoreSceneChange } from '../studio/score-authoring';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -1397,6 +1397,26 @@ export class Workspace {
         } = placeStudioSpriteAtPlayhead(prepared, spriteId, target);
         return { graph: placed, result: { castId, spriteId, spanId, channelId } };
       },
+    );
+  }
+  async editStudioScoreScene(
+    destination: StudioEditDestination,
+    change: StudioScoreSceneChange,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioScoreSceneEdit } = await import('../studio/score-authoring');
+    const action = { add: 'Add', save: 'Edit', move: 'Move', remove: 'Remove' }[change.kind];
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: change.kind === 'add' && change.first ? 'Create Score' : `${action} Score scene`,
+        recovery: 'Reopen Scene settings before editing again.',
+        action: 'editing a Score scene',
+        conflict:
+          'The Score was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyStudioScoreSceneEdit(graph, change), result: undefined }),
     );
   }
   async editStudioScoreEntry(

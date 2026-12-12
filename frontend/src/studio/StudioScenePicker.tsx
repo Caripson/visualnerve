@@ -1,49 +1,133 @@
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Scene } from './document';
+import { ArrowDown, ArrowUp, Trash2, X } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Scene, StudioProjectV1 } from './document';
+import {
+  reviewStudioSceneRemoval,
+  type StudioScoreSceneChange,
+  type StudioScoreSceneMove,
+} from './score-authoring';
+import { useScoreDraftSave } from './StudioScoreEventForms';
+
+type EditScene = (change: StudioScoreSceneChange) => Promise<void>;
+type SceneFields = { original: Scene; name: string; frames: string };
+
+export function StudioScoreCreation({ onEdit }: { onEdit: EditScene }) {
+  const { alert, error, save, saving } = useScoreDraftSave();
+  const id = useRef<string>(undefined);
+  return (
+    <div className="studio-empty-panel" aria-busy={saving || undefined}>
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => {
+          const sceneId = (id.current ??= crypto.randomUUID());
+          void save(
+            () => onEdit({ kind: 'add', id: sceneId, first: true }),
+            () => {
+              id.current = undefined;
+            },
+          );
+        }}
+      >
+        Create Score
+      </button>
+      {error && (
+        <p className="notice" role="alert" tabIndex={-1} ref={alert}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface StudioScenePickerProps {
-  scenes: readonly Scene[];
+  project: StudioProjectV1;
   scene: Scene;
   editingSceneId?: string;
   onSelect: (id?: string) => void;
-  onAdd: () => void;
-  onEdit: (scene: Scene) => void;
-  onMove: (id: string, index: number) => void;
+  onEdit: EditScene;
   getRemovalBlocker: (id: string) => string;
-  onRemove: (id: string) => boolean;
 }
 
 export function StudioScenePicker({
-  scenes,
+  project,
   scene,
   editingSceneId,
   onSelect,
-  onAdd,
   onEdit,
-  onMove,
   getRemovalBlocker,
-  onRemove,
 }: StudioScenePickerProps) {
-  const [confirmId, setConfirmId] = useState<string>();
-  const form = useRef<HTMLFormElement>(null);
+  const { scenes } = project;
+  const [fields, setFields] = useState<SceneFields>();
+  const [confirmation, setConfirmation] =
+    useState<Extract<StudioScoreSceneChange, { kind: 'remove' }>>();
+  const [move, setMove] = useState<StudioScoreSceneMove>();
+  const addId = useRef<string>(undefined);
   const cancel = useRef<HTMLButtonElement>(null);
+  const trash = useRef<HTMLButtonElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const { alert, error, clearError, save, saving } = useScoreDraftSave();
   const index = scenes.findIndex(({ id }) => id === scene.id);
+  const activeConfirmation = confirmation?.id === scene.id ? confirmation : undefined;
+  const activeMove =
+    move?.id === scene.id && scenes[index + move.direction]?.id === move.neighborId
+      ? move
+      : undefined;
+  const savedFields = { original: scene, name: scene.name, frames: String(scene.frameCount) };
+  const draft = fields?.original.id === scene.id ? fields : savedFields;
   const removalBlocker = useMemo(
-    () => (confirmId === scene.id ? getRemovalBlocker(scene.id) : ''),
-    [confirmId, getRemovalBlocker, scene.id],
+    () => (activeConfirmation ? getRemovalBlocker(activeConfirmation.id) : ''),
+    [activeConfirmation, getRemovalBlocker],
   );
-  useEffect(() => form.current?.reset(), [scene.id, scene.name, scene.frameCount]);
-  useEffect(() => {
-    if (confirmId === scene.id) cancel.current?.focus();
-  }, [confirmId, scene.id]);
+
+  useLayoutEffect(() => {
+    if (activeConfirmation) cancel.current?.focus({ preventScroll: true });
+  }, [activeConfirmation]);
+
+  function clearSettingsDraft() {
+    setFields(undefined);
+    setConfirmation(undefined);
+    setMove(undefined);
+    clearError();
+  }
+
+  function addScene() {
+    const id = (addId.current ??= crypto.randomUUID());
+    setMove(undefined);
+    void save(
+      () => onEdit({ kind: 'add', id }),
+      () => {
+        addId.current = undefined;
+        clearSettingsDraft();
+        onSelect(id);
+      },
+    );
+  }
+
+  function applyMove(change: StudioScoreSceneMove) {
+    setMove(change);
+    void save(
+      () => onEdit(change),
+      () => setMove(undefined),
+    );
+  }
+
+  function moveScene(direction: -1 | 1) {
+    const neighbor = scenes[index + direction];
+    if (neighbor) applyMove({ kind: 'move', id: scene.id, neighborId: neighbor.id, direction });
+  }
+
   return (
-    <div className="studio-scene-picker">
+    <div className="studio-scene-picker" aria-busy={saving || undefined}>
       <label>
         Scene to edit
         <select
           value={editingSceneId ?? ''}
-          onChange={(event) => onSelect(event.target.value || undefined)}
+          disabled={saving}
+          onChange={(event) => {
+            clearSettingsDraft();
+            onSelect(event.target.value || undefined);
+          }}
         >
           <option value="">Follow playhead</option>
           {scenes.map(({ id, name }) => (
@@ -53,33 +137,48 @@ export function StudioScenePicker({
           ))}
         </select>
       </label>
-      <button type="button" onClick={onAdd}>
+      <button type="button" disabled={saving} onClick={addScene}>
         Add scene
       </button>
       <details
         onToggle={(event) => {
           if (event.currentTarget.open && !editingSceneId) onSelect(scene.id);
-          if (!event.currentTarget.open) setConfirmId(undefined);
+          if (!event.currentTarget.open) clearSettingsDraft();
         }}
       >
-        <summary>Scene settings</summary>
+        <summary
+          ref={summary}
+          onClick={(event) => {
+            if (saving) event.preventDefault();
+          }}
+        >
+          Scene settings
+        </summary>
         <form
-          ref={form}
           onFocus={() => {
             if (!editingSceneId) onSelect(scene.id);
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            const name = String(fields.get('name') ?? '').trim();
-            const frameCount = Number(fields.get('frames'));
-            if (name && Number.isSafeInteger(frameCount) && frameCount > 0)
-              onEdit({ ...scene, name, frameCount });
+            const name = draft.name.trim();
+            const frameCount = Number(draft.frames);
+            if (!name || !Number.isSafeInteger(frameCount) || frameCount < 1) return;
+            setMove(undefined);
+            void save(
+              () => onEdit({ kind: 'save', original: draft.original, name, frameCount }),
+              () => setFields(undefined),
+            );
           }}
         >
           <label>
             Scene name
-            <input name="name" defaultValue={scene.name} required />
+            <input
+              name="name"
+              value={draft.name}
+              disabled={saving}
+              required
+              onChange={(event) => setFields({ ...draft, name: event.currentTarget.value })}
+            />
           </label>
           <label>
             Scene length in frames
@@ -88,11 +187,15 @@ export function StudioScenePicker({
               type="number"
               min="1"
               step="1"
-              defaultValue={scene.frameCount}
+              value={draft.frames}
+              disabled={saving}
               required
+              onChange={(event) => setFields({ ...draft, frames: event.currentTarget.value })}
             />
           </label>
-          <button type="submit">Save scene</button>
+          <button type="submit" disabled={saving}>
+            Save scene
+          </button>
         </form>
         <div className="studio-scene-order" role="group" aria-label="Scene order">
           <button
@@ -100,8 +203,8 @@ export function StudioScenePicker({
             className="studio-action-icon"
             aria-label="Move scene earlier"
             title="Move scene earlier"
-            disabled={index <= 0}
-            onClick={() => onMove(scene.id, index - 1)}
+            disabled={saving || index <= 0}
+            onClick={() => moveScene(-1)}
           >
             <ArrowUp size={16} aria-hidden="true" />
           </button>
@@ -110,24 +213,33 @@ export function StudioScenePicker({
             className="studio-action-icon"
             aria-label="Move scene later"
             title="Move scene later"
-            disabled={index >= scenes.length - 1}
-            onClick={() => onMove(scene.id, index + 1)}
+            disabled={saving || index >= scenes.length - 1}
+            onClick={() => moveScene(1)}
           >
             <ArrowDown size={16} aria-hidden="true" />
           </button>
-          {confirmId !== scene.id && (
-            <button
-              type="button"
-              className="studio-action-icon danger"
-              aria-label="Remove scene"
-              title="Remove scene"
-              onClick={() => setConfirmId(scene.id)}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          )}
+          <button
+            ref={trash}
+            type="button"
+            className="studio-action-icon danger"
+            aria-label="Remove scene"
+            title="Remove scene"
+            aria-expanded={!!activeConfirmation}
+            disabled={saving}
+            onClick={() => {
+              clearError();
+              setMove(undefined);
+              setConfirmation({
+                kind: 'remove',
+                id: scene.id,
+                review: reviewStudioSceneRemoval(project, scene.id),
+              });
+            }}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
         </div>
-        {confirmId === scene.id && (
+        {activeConfirmation && (
           <div className="studio-scene-remove" role="group" aria-label={`Remove ${scene.name}`}>
             <p>
               This removes the scene, its timeline and its frame Behaviors. Its Cast members and
@@ -140,19 +252,62 @@ export function StudioScenePicker({
             )}
             <button
               type="button"
-              disabled={!!removalBlocker}
-              onClick={() => {
-                if (onRemove(scene.id)) setConfirmId(undefined);
-              }}
+              disabled={saving || !!removalBlocker}
+              onClick={() =>
+                void save(
+                  () => onEdit(activeConfirmation),
+                  () => {
+                    clearSettingsDraft();
+                    if (editingSceneId === activeConfirmation.id) onSelect();
+                    summary.current?.focus({ preventScroll: true });
+                  },
+                )
+              }
             >
               Confirm scene removal
             </button>
-            <button ref={cancel} type="button" onClick={() => setConfirmId(undefined)}>
+            <button
+              ref={cancel}
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setConfirmation(undefined);
+                clearError();
+                trash.current?.focus({ preventScroll: true });
+              }}
+            >
               Cancel
             </button>
           </div>
         )}
       </details>
+      {error && (
+        <div className="studio-scene-save-error">
+          <p className="notice" role="alert" tabIndex={-1} ref={alert}>
+            {error}
+          </p>
+          {activeMove && (
+            <>
+              <button type="button" onClick={() => applyMove(activeMove)}>
+                Retry scene move
+              </button>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Dismiss scene move"
+                title="Dismiss scene move"
+                onClick={() => {
+                  setMove(undefined);
+                  clearError();
+                  summary.current?.focus({ preventScroll: true });
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

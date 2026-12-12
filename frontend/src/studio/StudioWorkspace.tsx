@@ -116,7 +116,7 @@ import {
   StudioPreviewStartDialog,
   type StudioPreviewScenarioSelection,
 } from './StudioPreviewStartDialog';
-import { StudioScenePicker } from './StudioScenePicker';
+import { StudioScenePicker, StudioScoreCreation } from './StudioScenePicker';
 import { StudioExplainPanel } from './StudioExplainPanel';
 import {
   moveStudioExplainStep,
@@ -237,13 +237,12 @@ import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
   moveStudioChannel,
-  moveStudioScene,
   removeStudioChannel,
   removeStudioScene,
   removeStudioSpan,
   renameStudioChannel,
-  upsertStudioScene,
   type StudioScoreEntryChange,
+  type StudioScoreSceneChange,
 } from './score-authoring';
 import {
   readStudioStillSpanDuration,
@@ -251,9 +250,7 @@ import {
 } from './placement-preferences';
 import {
   addStudioChannel,
-  addStudioScene,
   addStudioSpan,
-  ensureStudioScene,
   placeStudioMember,
   placeStudioSpriteAtPlayhead,
   removeStudioSprite,
@@ -2681,6 +2678,10 @@ function StudioWorkspaceView({
     }
   }
 
+  function editScoreScene(change: StudioScoreSceneChange) {
+    return workspace.editStudioScoreScene({ diagramId, documentSession }, change);
+  }
+
   function chooseScoreScene(id?: string) {
     setScoreEditError('');
     if (id !== scene?.id) {
@@ -4549,45 +4550,12 @@ function StudioWorkspaceView({
         {scoreControls}
         <StudioScenePicker
           key={`scene:${documentSession}`}
-          scenes={project.scenes}
+          project={project}
           scene={scene}
           editingSceneId={editingScene?.id}
           onSelect={chooseScoreScene}
-          onAdd={() => {
-            const id = crypto.randomUUID();
-            if (
-              editAndReport(
-                'Add Score scene',
-                (current) => ({ graph: addStudioScene(current, id) }),
-                setScoreEditError,
-              )
-            )
-              chooseScoreScene(id);
-          }}
-          onEdit={(updated) =>
-            editAndReport(
-              'Edit Score scene',
-              (current) => ({ graph: upsertStudioScene(current, updated) }),
-              setScoreEditError,
-            )
-          }
-          onMove={(id, index) =>
-            editAndReport(
-              'Move Score scene',
-              (current) => ({ graph: moveStudioScene(current, id, index) }),
-              setScoreEditError,
-            )
-          }
+          onEdit={editScoreScene}
           getRemovalBlocker={sceneRemovalBlocker}
-          onRemove={(id) => {
-            const removed = editAndReport(
-              'Remove Score scene',
-              (current) => ({ graph: removeStudioScene(current, id) }),
-              setScoreEditError,
-            );
-            if (removed && editingSceneId === id) chooseScoreScene();
-            return removed;
-          }}
         />
         {scoreEditError && (
           <p className="notice" role="alert">
@@ -4880,16 +4848,7 @@ function StudioWorkspaceView({
             {scoreControls}
           </div>
         )}
-        <div className="studio-empty-panel">
-          <button
-            type="button"
-            onClick={() =>
-              editAndReport('Create Score', (current) => ({ graph: ensureStudioScene(current) }))
-            }
-          >
-            Create Score
-          </button>
-        </div>
+        <StudioScoreCreation key={documentSession} onEdit={editScoreScene} />
       </div>
     );
 

@@ -156,7 +156,7 @@ In Inspector, the diamond with a plus adds a keyframe and the trash icon removes
 
 ## Edit Score markers and cues
 
-Under **Scene settings** in Score, use the up and down arrows to change the order of the selected scene. The trash icon opens the removal confirmation.
+Under **Scene settings** in Score, use the up and down arrows to change the order of the selected scene. The trash icon opens the removal confirmation. Scene changes appear after the encrypted save completes. If saving fails, the name, length and removal confirmation stay available for another attempt. Use **Retry scene move** after a failed move. If another tab changed the scene, reopen **Scene settings** or review the removal again before saving.
 
 Click or tap an empty frame on the **Markers** or **Cues** track to open its dialog at that frame. The plus icon opens the dialog at the playhead. Select a saved marker or cue to preview its frame and open the dialog for edits. Use the trash icon to remove it. To delete a marker that another item uses, update or remove that reference first.
 

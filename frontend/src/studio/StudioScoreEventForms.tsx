@@ -358,7 +358,7 @@ export function useScoreDraftSave() {
     }
   }
 
-  return { alert, error, save, saving };
+  return { alert, error, clearError: () => setError(''), save, saving };
 }
 
 export function ScoreAudioClipEditor({

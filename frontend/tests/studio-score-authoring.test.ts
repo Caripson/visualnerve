@@ -19,6 +19,7 @@ import {
   type StudioTrack,
 } from '../src/studio/document';
 import {
+  applyStudioScoreSceneEdit,
   moveStudioChannel,
   moveStudioScene,
   removeStudioChannel,
@@ -33,6 +34,20 @@ import {
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
 
 const id = () => crypto.randomUUID();
+
+it('retries a scene move only while its reviewed neighbor is still adjacent', () => {
+  const graph = blankGraph('Storyboard');
+  const scenes = ['Intro', 'Middle', 'Credits'].map((name) => ({ id: id(), name, frameCount: 30 }));
+  const [intro, middle, credits] = scenes;
+  const project = withStudioProject(graph, { ...emptyStudioProject(), scenes });
+  const move = { kind: 'move', id: middle.id, neighborId: credits.id, direction: 1 } as const;
+  const edited = applyStudioScoreSceneEdit(project, move);
+  expect(getStudioProject(edited)?.scenes).toEqual([intro, credits, middle]);
+
+  const reordered = moveStudioScene(project, intro.id, 1);
+  expect(getStudioProject(reordered)?.scenes).toEqual([middle, intro, credits]);
+  expect(() => applyStudioScoreSceneEdit(reordered, move)).toThrow('The scene order changed');
+});
 
 function fixture() {
   const graph = blankGraph('Signing');

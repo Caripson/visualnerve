@@ -2,7 +2,7 @@ import { StorageError } from '../model/errors';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { stableJson } from '../history/codec';
 import type { Graph } from '../model/types';
-import { filterStudioSpans, withStudioProject } from './authoring';
+import { addStudioScene, filterStudioSpans, withStudioProject } from './authoring';
 import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 import {
@@ -31,6 +31,19 @@ export type StudioScoreEntryChange =
   | { kind: 'cue'; edit: ScoreEntryEdit<StudioScoreCue>; move?: true }
   | { kind: 'audio'; edit: { original: StudioAudioClip; point?: StudioAudioClip } };
 
+export type StudioScoreSceneMove = {
+  kind: 'move';
+  id: string;
+  neighborId: string;
+  direction: -1 | 1;
+};
+
+export type StudioScoreSceneChange =
+  | { kind: 'add'; id: string; first?: true }
+  | { kind: 'save'; original: Scene; name: string; frameCount: number }
+  | StudioScoreSceneMove
+  | { kind: 'remove'; id: string; review: string };
+
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
@@ -41,6 +54,59 @@ function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
   return items.some(({ id }) => id === item.id)
     ? items.map((current) => (current.id === item.id ? item : current))
     : [...items, item];
+}
+
+export function reviewStudioSceneRemoval(project: StudioProjectV1, id: string): string {
+  const scene = project.scenes.find((item) => item.id === id);
+  const channels = project.channels.filter(({ sceneId }) => sceneId === id);
+  const channelIds = new Set(channels.map((channel) => channel.id));
+  const spans = project.spans.filter(({ channelId }) => channelIds.has(channelId));
+  const spanIds = new Set(spans.map((span) => span.id));
+  return stableJson({
+    scene,
+    channels,
+    spans,
+    tracks: project.tracks?.filter(({ spanId }) => spanIds.has(spanId)) ?? [],
+    spanBehaviors:
+      project.behaviorInstances?.filter(({ spanId }) => spanId && spanIds.has(spanId)) ?? [],
+    markers: project.markers?.filter(({ sceneId }) => sceneId === id) ?? [],
+    cues: project.cues?.filter(({ sceneId }) => sceneId === id) ?? [],
+    tempoPoints: project.tempoPoints?.filter(({ sceneId }) => sceneId === id) ?? [],
+    transitionPoints: project.transitionPoints?.filter(({ sceneId }) => sceneId === id) ?? [],
+    audioClips: project.audioClips?.filter(({ sceneId }) => sceneId === id) ?? [],
+    frameBehaviors: project.frameBehaviors?.filter(({ sceneId }) => sceneId === id) ?? [],
+  });
+}
+
+export function applyStudioScoreSceneEdit(graph: Graph, change: StudioScoreSceneChange): Graph {
+  if (change.kind === 'add') {
+    const scenes = getStudioProject(graph)?.scenes;
+    if (scenes?.some(({ id }) => id === change.id)) return graph;
+    if (change.first && scenes?.length)
+      throw new StorageError(409, 'This Score already has a scene. Open the saved Score.');
+    return addStudioScene(graph, change.id);
+  }
+  const project = scoreProject(graph);
+  if (change.kind === 'save') {
+    const scene = project.scenes.find(({ id }) => id === change.original.id);
+    if (
+      !scene ||
+      scene.name !== change.original.name ||
+      scene.frameCount !== change.original.frameCount
+    )
+      throw new StorageError(409, 'This scene changed. Reopen Scene settings before editing.');
+    return upsertStudioScene(graph, { ...scene, name: change.name, frameCount: change.frameCount });
+  }
+  if (change.kind === 'move') {
+    const from = project.scenes.findIndex(({ id }) => id === change.id);
+    const destination = from + change.direction;
+    if (from < 0 || project.scenes[destination]?.id !== change.neighborId)
+      throw new StorageError(409, 'The scene order changed. Choose a new scene move.');
+    return moveStudioScene(graph, change.id, destination);
+  }
+  if (reviewStudioSceneRemoval(project, change.id) !== change.review)
+    throw new StorageError(409, 'This scene or its Score items changed. Review the removal again.');
+  return removeStudioScene(graph, change.id);
 }
 
 function markerReferences(

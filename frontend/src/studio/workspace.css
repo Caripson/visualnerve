@@ -481,3 +481,11 @@ button.studio-action-icon {
   flex-basis: 100%;
   margin: 0;
 }
+
+.studio-scene-save-error {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
