@@ -86,6 +86,47 @@ function holdCommittedRequest() {
 }
 
 describe('one authoritative graph during API and camera writes', () => {
+  it('saves consecutive 2D views on the document revision without saving the graph again', async () => {
+    const before = useEditor.getState().graph!;
+    const id = before.diagram.id;
+    const saveGraph = vi.spyOn(Repository.prototype, 'saveGraph');
+    const saveViewport = vi.spyOn(Repository.prototype, 'saveCanvasViewport');
+    camera(80);
+    camera(160);
+    await workspace.settled();
+
+    expect(saveGraph).not.toHaveBeenCalled();
+    expect(saveViewport).toHaveBeenCalledTimes(2);
+    const stored = await repo.getGraph(id);
+    expect(await db.simulationModels.get(id)).toMatchObject({
+      diagramVersion: before.diagram.version + 2,
+      model: before.simulation,
+    });
+    expect(stored.diagram.version).toBe(before.diagram.version + 2);
+    expect(stored.diagram.settings.viewport).toEqual({ x: 160, y: 12, zoom: 0.8 });
+    expect(stored.nodes).toEqual(before.nodes);
+    expect(stored.edges).toEqual(before.edges);
+    expect(useEditor.getState().graph).toEqual(stored);
+  });
+
+  it('saves a failed document draft along with the next 2D view', async () => {
+    const before = useEditor.getState().graph!;
+    const node = before.nodes[1];
+    const saveGraph = vi.spyOn(Repository.prototype, 'saveGraph');
+    saveGraph.mockRejectedValueOnce(new Error('Interrupted autosave'));
+    const saveViewport = vi.spyOn(Repository.prototype, 'saveCanvasViewport');
+    useEditor.getState().updateNode(node.id, { title: 'Retained draft' });
+    camera(80);
+    await workspace.settled();
+
+    expect(saveViewport).not.toHaveBeenCalled();
+    const stored = await repo.getGraph(before.diagram.id);
+    expect(stored.diagram.version).toBe(before.diagram.version + 1);
+    expect(stored.diagram.settings.viewport?.x).toBe(80);
+    expect(stored.nodes.find(({ id }) => id === node.id)?.title).toBe('Retained draft');
+    expect(useEditor.getState().graph).toEqual(stored);
+  });
+
   it.each(['graph', 'node', 'empty'] as const)(
     'rebases two late viewport saves onto the exact successful %s API response',
     async (response) => {
@@ -303,8 +344,8 @@ describe('one authoritative graph during API and camera writes', () => {
       const work = before.nodes[1];
       const saveStarted = deferred(),
         releaseSave = deferred();
-      const save = Repository.prototype.saveGraph;
-      vi.spyOn(Repository.prototype, 'saveGraph').mockImplementationOnce(async function (
+      const save = Repository.prototype.saveCanvasViewport;
+      vi.spyOn(Repository.prototype, 'saveCanvasViewport').mockImplementationOnce(async function (
         this: Repository,
         ...args
       ) {

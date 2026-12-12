@@ -130,6 +130,7 @@ interface QueuedSave {
   cancelled?: boolean;
   operation?: Promise<WorkspaceOperation>;
   castReplacement?: StudioCastReplacement;
+  viewport?: { preceding?: QueuedSave; committed?: boolean };
 }
 
 type StudioCastReplacement = { castId: string; originalKey: string };
@@ -241,6 +242,29 @@ function cameraOnly(before: Graph, local: Graph) {
     JSON.stringify(before.owners) === JSON.stringify(local.owners)
   );
 }
+function sameFields(before: object, after: object) {
+  const entries = Object.entries(before);
+  return (
+    entries.length === Object.keys(after).length &&
+    entries.every(([key, value]) => Object.hasOwn(after, key) && Reflect.get(after, key) === value)
+  );
+}
+
+function isCanvasViewportEdit(before: Graph, after: Graph) {
+  const { diagram: beforeDiagram, ...beforeGraph } = before;
+  const { diagram: afterDiagram, ...afterGraph } = after;
+  const { settings: beforeSettings, ...beforeFields } = beforeDiagram;
+  const { settings: afterSettings, ...afterFields } = afterDiagram;
+  const { viewport: previous, viewportDevice: previousDevice, ...beforeRest } = beforeSettings;
+  const { viewport, viewportDevice, ...afterRest } = afterSettings;
+  return (
+    (viewport !== previous || viewportDevice !== previousDevice) &&
+    sameFields(beforeGraph, afterGraph) &&
+    sameFields(beforeFields, afterFields) &&
+    sameFields(beforeRest, afterRest)
+  );
+}
+
 function cameraRebased(before: Graph, local: Graph, committed: Graph): Graph {
   const settings = { ...committed.diagram.settings };
   for (const key of ['viewport', 'viewportDevice'] as const)
@@ -379,20 +403,28 @@ export class Workspace {
         const revision = state.editRevision;
         const oldSources = previous.graph ? graphDatasets(previous.graph) : [];
         const sources = graphDatasets(graph);
+        const preceding = this.pending.get(graph.diagram.id);
         const sourcesChanged =
-          this.pending.get(graph.diagram.id)?.sourcesChanged === true ||
+          preceding?.sourcesChanged === true ||
           oldSources.length !== sources.length ||
           sources.some((source, index) => source !== oldSources[index]);
-        const save = {
+        const operation = this.repo.db.captureOperation();
+        const save: QueuedSave = {
           graph,
           changeBase: previous.graph ? ownersFor(previous.graph, previous.owners) : undefined,
           revision,
           incarnation: this.incarnation,
           sourcesChanged,
-          operation: this.repo.db.captureOperation(),
+          operation,
+          viewport:
+            previous.owners === state.owners &&
+            previous.graph &&
+            isCanvasViewportEdit(previous.graph, state.graph)
+              ? { preceding }
+              : undefined,
         };
         // Attach a rejection handler while the job waits behind older saves.
-        void save.operation.catch(() => undefined);
+        void operation.catch(() => undefined);
         this.pending.set(graph.diagram.id, save);
         this.queuedSaves.add(save);
         this.queue = this.queue.then(() => this.persist(save));
@@ -512,17 +544,20 @@ export class Workspace {
       return;
     }
     const id = graph.diagram.id;
+    // A full save can carry edits forward from a preceding failed write.
+    if (save.viewport?.preceding && !save.viewport.preceding.viewport?.committed)
+      save.viewport = undefined;
+    if (save.viewport) save.viewport.preceding = undefined;
     try {
       operation = await (save.operation ?? this.repo.db.captureOperation());
       const repo = new Repository(operation.storage);
       await this.requireStorageConsent(operation.storage);
       // Editor commands change the drawing/configuration, not the original CSV cells.
       const { dataset: _dataset, datasets: _datasets, ...drawing } = graph;
-      const stored = await repo.saveGraph(
-        sourcesChanged ? { ...graph, datasets: graph.datasets ?? [] } : drawing,
-        this.versions.get(id) ?? graph.diagram.version,
+      const expectedVersion = this.versions.get(id) ?? graph.diagram.version;
+      const beforeWrite =
         save.incarnation !== undefined || save.castReplacement
-          ? async (scope) => {
+          ? async (scope: WorkspaceStorage) => {
               if (save.incarnation !== undefined) {
                 const { incarnation } = await readWorkspaceIdentity(scope);
                 if (incarnation !== save.incarnation)
@@ -536,13 +571,24 @@ export class Workspace {
                 assertCastOriginal(diagram?.settings.studio, save.castReplacement);
               }
             }
-          : undefined,
-        undefined,
-        save.changeBase,
-      );
+          : undefined;
+      const viewportDiagram =
+        save.viewport && !sourcesChanged && !save.castReplacement
+          ? await repo.saveCanvasViewport(graph, expectedVersion, beforeWrite)
+          : undefined;
+      const stored = viewportDiagram
+        ? { ...graph, diagram: viewportDiagram }
+        : await repo.saveGraph(
+            sourcesChanged ? { ...graph, datasets: graph.datasets ?? [] } : drawing,
+            expectedVersion,
+            beforeWrite,
+            undefined,
+            save.changeBase,
+          );
       await operation.check();
       if (save.cancelled || this.stopped) return;
       this.versions.set(id, stored.diagram.version);
+      if (viewportDiagram && save.viewport) save.viewport.committed = true;
       const state = useEditor.getState();
       if (state.graph?.diagram.id === id) {
         const changed = state.editRevision !== revision;

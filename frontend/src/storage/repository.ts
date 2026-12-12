@@ -44,7 +44,7 @@ import { asWorkspaceStorage } from './adapter';
 import { workspaceStorage } from './runtime';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import { isWorkspaceSecurityDiscovery, workspaceSecurityStatus } from './security-status';
-import { setSpatialView } from '../spatial/types';
+import { getSpatialView, setSpatialView } from '../spatial/types';
 import { syncSpatialPositions } from '../spatial/movement';
 import {
   getPresentation,
@@ -68,6 +68,7 @@ import { understandingActions } from './understanding-actions';
 import { remapStoryboard, pruneStoryboard } from '../presentation/storyboard';
 import { remapBuildSpecification } from '../export/build-specification';
 import { remapOverview } from '../overview/copy';
+import { getOverviewConfig } from '../overview/types';
 import type { BackupGraphIdentity, BackupGraphMapping } from './backup-identity';
 import { remapSimulationModel } from '../simulation/copy';
 import { pruneBehaviorBindings, remapBehaviorLibrary } from '../behaviors/document';
@@ -246,6 +247,53 @@ export class Repository {
     const graph = await this.db.graph(id);
     if (!graph) throw new StorageError(404, 'Project does not exist in this browser.');
     return graph;
+  }
+  /** Persist an already saved local chart's camera on the ordinary document revision. */
+  async saveCanvasViewport(
+    graph: Graph,
+    expectedVersion: number,
+    beforeWrite?: WriteGuard,
+  ): Promise<Diagram | undefined> {
+    const { id } = graph.diagram;
+    const { viewport, viewportDevice } = graph.diagram.settings;
+    const local = () => !collaborationPermissions.role(id) && !collaborationDocumentHooks.get(id);
+    if (
+      !viewport ||
+      ![viewport.x, viewport.y, viewport.zoom].every(Number.isFinite) ||
+      viewport.zoom <= 0 ||
+      (viewportDevice !== 'desktop' && viewportDevice !== 'touch') ||
+      !local()
+    )
+      return;
+    return this.db.atomic('rw', ['diagrams', 'simulationModels', 'settings'], async (scope) => {
+      const current = await scope.diagrams.get(id);
+      if (!current) throw new StorageError(409, 'This project was deleted by another tab.');
+      requireVersion(current.version, expectedVersion);
+      if (current.collaboration || current.analytics) return;
+      const saved = { ...graph, diagram: current };
+      if (getSpatialView(saved).mode !== '2d' || getOverviewConfig(saved).enabled) return;
+      const simulation = await scope.simulationModels.get(id);
+      if (
+        (current.type === 'process-simulator') !== !!simulation ||
+        (simulation && simulation.diagramVersion !== current.version) ||
+        (current.settings.studio !== undefined &&
+          !getStudioProject({ ...saved, simulation: simulation?.model }))
+      )
+        return;
+      await beforeWrite?.(scope);
+      if (!local()) return;
+      const diagram = {
+        ...current,
+        version: current.version + 1,
+        updatedAt: new Date().toISOString(),
+        settings: { ...current.settings, viewport, viewportDevice },
+      };
+      await scope.diagrams.put(diagram);
+      if (simulation)
+        await scope.simulationModels.put({ ...simulation, diagramVersion: diagram.version });
+      scope.rememberDataset(diagram, graph.dataset, graph.datasets);
+      return diagram;
+    });
   }
   async saveGraph(
     input: Graph,
