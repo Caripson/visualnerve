@@ -29,7 +29,13 @@
   font-size: 0.94rem;
 }
 
-.studio-cast-header button,
+.studio-cast-imports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-inline-start: auto;
+}
+
 .studio-cast-actions button {
   gap: 0.375rem;
   font-size: 0.77rem;
@@ -64,12 +70,6 @@
   min-height: 2rem;
   padding: 0.25rem 0.375rem;
   font-size: 0.75rem;
-}
-
-.studio-cast-search-row button {
-  width: 2rem;
-  min-height: 2rem;
-  padding: 0;
 }
 
 .studio-cast-search-row button[aria-pressed='true'] {

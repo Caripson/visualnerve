@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -254,6 +254,9 @@ export function StudioExplainPanel({
           <button
             ref={addButton}
             type="button"
+            className="studio-action-icon"
+            aria-label="Add step"
+            title="Add step"
             disabled={steps.length >= STORYBOARD_SCENE_LIMIT}
             onClick={() => {
               setRemoveId(undefined);
@@ -271,7 +274,7 @@ export function StudioExplainPanel({
               });
             }}
           >
-            Add step
+            <Plus size={16} aria-hidden="true" />
           </button>
         </div>
         {step && (
@@ -595,14 +598,24 @@ export function StudioExplainPanel({
             {onPreview && (
               <button
                 type="button"
+                className="studio-action-icon"
+                aria-label="Preview saved step"
+                title="Preview saved step"
                 disabled={!!draft}
                 onClick={() => void perform(() => onPreview(saved.id))}
               >
-                Preview saved step
+                <Play size={16} aria-hidden="true" />
               </button>
             )}
-            <button ref={removeTrigger} type="button" onClick={() => setRemoveId(saved.id)}>
-              Remove step
+            <button
+              ref={removeTrigger}
+              type="button"
+              className="studio-action-icon"
+              aria-label="Remove step"
+              title="Remove step"
+              onClick={() => setRemoveId(saved.id)}
+            >
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           </div>
         )}

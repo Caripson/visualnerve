@@ -10,6 +10,7 @@ import {
   Plus,
   Replace,
   Square,
+  TextCursorInput,
   Trash2,
   Type,
   Workflow,
@@ -490,57 +491,64 @@ export function StudioCastPanel({
         <h2 id={heading} tabIndex={-1}>
           Cast
         </h2>
-        {onOpenCollections && (
+        <div className="studio-cast-imports" role="group" aria-label="Cast library and imports">
+          {onOpenCollections && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Cast collections"
+              title="Cast collections"
+              disabled={busy}
+              onClick={onOpenCollections}
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            aria-label="Cast collections"
+            className="studio-action-icon"
+            aria-label="Add image"
+            title="Add image"
             disabled={busy}
-            onClick={onOpenCollections}
+            onClick={() => openFilePicker('image', importInput.current)}
           >
-            <FolderOpen size={16} aria-hidden="true" />
-            Collections
+            <ImagePlus size={16} aria-hidden="true" />
           </button>
-        )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => openFilePicker('image', importInput.current)}
-        >
-          <ImagePlus size={16} aria-hidden="true" />
-          Add image
-        </button>
-        <input
-          aria-label="Import image to Cast"
-          accept={rasterImages}
-          ref={importInput}
-          type="file"
-          disabled={busy}
-          hidden
-          onChange={(event) => {
-            const selection = takeFileSelection('image', event.currentTarget);
-            if (selection) onImport(selection.file);
-          }}
-        />
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => openFilePicker('media', mediaInput.current)}
-        >
-          <Video size={16} aria-hidden="true" />
-          Add media
-        </button>
-        <input
-          aria-label="Import audio or video to Cast"
-          accept={mediaFiles}
-          ref={mediaInput}
-          type="file"
-          disabled={busy}
-          hidden
-          onChange={(event) => {
-            const selection = takeFileSelection('media', event.currentTarget);
-            if (selection) onImport(selection.file, true);
-          }}
-        />
+          <input
+            aria-label="Import image to Cast"
+            accept={rasterImages}
+            ref={importInput}
+            type="file"
+            disabled={busy}
+            hidden
+            onChange={(event) => {
+              const selection = takeFileSelection('image', event.currentTarget);
+              if (selection) onImport(selection.file);
+            }}
+          />
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Add media"
+            title="Add media"
+            disabled={busy}
+            onClick={() => openFilePicker('media', mediaInput.current)}
+          >
+            <Video size={16} aria-hidden="true" />
+          </button>
+          <input
+            aria-label="Import audio or video to Cast"
+            accept={mediaFiles}
+            ref={mediaInput}
+            type="file"
+            disabled={busy}
+            hidden
+            onChange={(event) => {
+              const selection = takeFileSelection('media', event.currentTarget);
+              if (selection) onImport(selection.file, true);
+            }}
+          />
+        </div>
       </header>
       {(members.length > 0 || behaviors.length > 0) && (
         <div className="studio-cast-discovery" role="group" aria-label="Find Cast entries">
@@ -555,6 +563,7 @@ export function StudioCastPanel({
             {showMembers && (
               <button
                 type="button"
+                className="studio-action-icon"
                 aria-label="Compact Cast rows"
                 aria-pressed={compactRows}
                 title={compactRows ? 'Show previews' : 'Show compact list'}
@@ -882,22 +891,26 @@ export function StudioCastPanel({
             <button
               ref={renameButton}
               type="button"
+              className="studio-action-icon"
+              aria-label="Rename"
+              title="Rename"
               disabled={busy || !selected}
               onClick={() =>
                 selected && setRename({ documentSession, id: selected.id, name: selected.name })
               }
             >
-              <Pencil size={15} aria-hidden="true" />
-              Rename
+              <TextCursorInput size={16} aria-hidden="true" />
             </button>
           )}
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label="Replace"
+            title="Replace"
             disabled={busy || (selected?.content.kind !== 'asset' && !selectedMedia)}
             onClick={() => openFilePicker('replace', replaceInput.current, selected?.id)}
           >
-            <Replace size={15} aria-hidden="true" />
-            Replace
+            <Replace size={16} aria-hidden="true" />
           </button>
           <input
             aria-label={selectedMedia ? 'Replacement Cast media' : 'Replacement Cast image'}
