@@ -230,6 +230,10 @@ Revision `2c8a22fc4c93d008e67987441b0c3391db3d6d76` rättar Play efter att en Ex
 
 Elva prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade Studio, REST och MCP via lokal Go-brygga över TLS samt uppspelning från ett exporterat paket offline. Chromium passerade också 100 Play-, Pause- och Reset-cykler med fysik och Stage-aktivering. Samtliga 5 729 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+Revision `c57fbcdbfda037e9cdf2d947e8de7eebf7af2b02` visar modellens vägval i **Included model routing**. I den föregående kompilerade revisionen fanns reglerna i paketets rådata. Granskningen visar nu ordning, villkor, vikter och reservvägar för Base och för de scenarier som följer med ZIP-filen. Vid 390 × 844 kunde skaparen växla scenario med samma nod öppen. Provet såg publikspelaren välja primärvägen i Base och reservvägen i den sparade varianten. Förhandsvisningen och nedladdningen hade samma SHA-256 och granskningen gjorde inga skrivande nätverksanrop. [Granskningsprov](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
+Sex prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även scenariourval genom REST och MCP samt publicering, ersättning och borttagning på den separata lokala HTTPS-testvärden. Hela sviten med 18 Player-granskningar passerade i Chromium. Samtliga 5 729 frontendtester, typkontrollen och byggkontrollerna passerade. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
