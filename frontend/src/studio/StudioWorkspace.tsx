@@ -151,10 +151,10 @@ import {
 import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
-  arrangeStudioStageSprites,
   stageSpriteArrangementTarget,
   studioStageArrangementLimit,
   type StageSpriteArrangement,
+  type StageSpriteArrangementReview,
   type StageSpriteArrangementTarget,
 } from './stage-sprite-arrangement';
 import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
@@ -315,6 +315,10 @@ type StudioSpriteScheduleDraft = {
   spriteId: string;
   name: string;
   target: StudioStageScoreTarget;
+  error?: { message: string; retryable: boolean };
+};
+type StudioStageArrangementDraft = StageSpriteArrangementReview & {
+  documentSession: number;
   error?: { message: string; retryable: boolean };
 };
 type StudioStageImageDraft = {
@@ -802,6 +806,8 @@ function StudioWorkspaceView({
   const [untimedStageSelection, setUntimedStageSelection] = useState<readonly string[]>();
   const [stageMultiple, setStageMultiple] = useState(false);
   const [stageArrangementError, setStageArrangementError] = useState('');
+  const [stageArrangementDraft, setStageArrangementDraft] = useState<StudioStageArrangementDraft>();
+  const stageArrangementWrite = useRef<StudioStageArrangementDraft>(undefined);
   const [inspectorTarget, setInspectorTarget] = useState<
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
   >(openedFromExplore ? 'explore' : 'sprite');
@@ -1404,6 +1410,9 @@ function StudioWorkspaceView({
     ? { sceneId: arrangementSceneId, frame: arrangementFrame }
     : undefined;
   const canArrangeStage = canAuthorStage && !stageTool && !activeStageMemberDraft && !recording;
+  const activeStageArrangement =
+    stageArrangementDraft?.documentSession === documentSession ? stageArrangementDraft : undefined;
+  const stageArrangementSaving = !!activeStageArrangement && !activeStageArrangement.error;
   const arrangementPose = useMemo(() => {
     if (!canAuthorStage || !project || !arrangementSceneId) return;
     return (
@@ -1450,6 +1459,8 @@ function StudioWorkspaceView({
       if (target && !target.spanId) selectedStageTargets.set(spriteId, target);
     }
   }
+  const stageArrangementRetryAvailable =
+    !!activeStageArrangement && matchesStageArrangement(activeStageArrangement);
   const activeStageSpanId =
     canArrangeStage &&
     selected &&
@@ -1634,26 +1645,76 @@ function StudioWorkspaceView({
     setScoreSpanSelection(next);
   }
 
-  function arrangeStageSprites(operation: StageSpriteArrangement) {
-    if (!canArrangeStage || simulationService.studioView(diagramId)) return false;
-    const label =
-      operation === 'align-middle' ? 'Align vertical centers' : 'Distribute horizontal centers';
-    return editAndReport(
-      label,
-      (current) => {
-        if (current !== graph)
-          throw new Error('The saved project changed. Select the sprites again.');
-        return {
-          graph: arrangeStudioStageSprites(
-            current,
-            operation,
-            [...selectedStageTargets.values()],
-            arrangementPosition,
-          ),
-        };
-      },
-      setStageArrangementError,
+  function matchesStageArrangement(draft: StudioStageArrangementDraft) {
+    return (
+      canArrangeStage &&
+      draft.position?.sceneId === arrangementPosition?.sceneId &&
+      draft.position?.frame === arrangementPosition?.frame &&
+      draft.previewing === !!stagePose &&
+      (!draft.previewing || draft.animationsEnabled === animationsEnabled) &&
+      draft.targets.length === selectedStageTargets.size &&
+      draft.targets.every(({ spriteId, spanId }) => {
+        const selected = selectedStageTargets.get(spriteId);
+        return selected && selected.spanId === spanId;
+      })
     );
+  }
+
+  function arrangeStageSprites(operation: StageSpriteArrangement) {
+    if (!canArrangeStage || stageArrangementSaving || simulationService.studioView(diagramId))
+      return false;
+    void saveStageArrangement({
+      operation,
+      targets: [...selectedStageTargets.values()],
+      position: arrangementPosition,
+      previewing: !!stagePose,
+      animationsEnabled,
+      visibility:
+        stageChannelView && stageSceneId
+          ? { ...stageChannelView, sceneId: stageSceneId }
+          : undefined,
+      documentSession,
+    });
+    return true;
+  }
+
+  async function saveStageArrangement(draft: StudioStageArrangementDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (
+      !isCurrent() ||
+      !matchesStageArrangement(draft) ||
+      stageArrangementWrite.current?.documentSession === draft.documentSession ||
+      simulationService.studioView(diagramId)
+    )
+      return;
+    stageArrangementWrite.current = draft;
+    setStageArrangementError('');
+    setStageArrangementDraft({ ...draft, error: undefined });
+    try {
+      await workspace.saveStudioStageArrangement(
+        { diagramId, documentSession: draft.documentSession },
+        draft,
+      );
+      if (isCurrent()) setStageArrangementDraft(undefined);
+    } catch (issue) {
+      if (isCurrent()) {
+        const message =
+          issue instanceof Error ? issue.message : 'The Stage arrangement could not be saved.';
+        const retryable = !(
+          issue instanceof StorageError &&
+          issue.status >= 400 &&
+          issue.status < 500
+        );
+        setStageArrangementDraft({ ...draft, error: { message, retryable } });
+      }
+    } finally {
+      if (stageArrangementWrite.current === draft) stageArrangementWrite.current = undefined;
+    }
   }
 
   function edit(label: string, change: (current: Graph) => StudioEdit) {
@@ -5503,6 +5564,46 @@ function StudioWorkspaceView({
           {stageArrangementError}
         </p>
       )}
+      {activeStageArrangement && (
+        <div className="notice studio-placement-notice">
+          {activeStageArrangement.error ? (
+            <>
+              <span role="alert">{activeStageArrangement.error.message}</span>
+              {activeStageArrangement.error.retryable && (
+                <>
+                  {!stageArrangementRetryAvailable && (
+                    <span>
+                      Restore the original selection, stopped frame and Animate keyframes setting to
+                      retry.
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Retry Stage arrangement"
+                    title="Retry Stage arrangement"
+                    disabled={!stageArrangementRetryAvailable}
+                    onClick={() => void saveStageArrangement(activeStageArrangement)}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Discard Stage arrangement"
+                title="Discard Stage arrangement"
+                onClick={() => setStageArrangementDraft(undefined)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <span role="status">Saving Stage arrangement…</span>
+          )}
+        </div>
+      )}
       {activeKeyframeMovement?.error && (
         <div className="notice studio-keyframe-edit-notice">
           <span role="alert">
@@ -5710,7 +5811,9 @@ function StudioWorkspaceView({
                   </button>
                   <button
                     type="button"
-                    disabled={!canArrangeStage || selectedStageTargets.size < 2}
+                    disabled={
+                      !canArrangeStage || stageArrangementSaving || selectedStageTargets.size < 2
+                    }
                     onClick={() => {
                       if (arrangeStageSprites('align-middle')) dismissWindow();
                     }}
@@ -5719,7 +5822,9 @@ function StudioWorkspaceView({
                   </button>
                   <button
                     type="button"
-                    disabled={!canArrangeStage || selectedStageTargets.size < 3}
+                    disabled={
+                      !canArrangeStage || stageArrangementSaving || selectedStageTargets.size < 3
+                    }
                     onClick={() => {
                       if (arrangeStageSprites('distribute-centers')) dismissWindow();
                     }}

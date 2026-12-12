@@ -1,10 +1,13 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { getStudioProject, type SpriteInstance, type StudioProjectV1 } from './document';
-import type { StudioSpriteKeyframeProjection } from './keyframes';
+import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './keyframes';
 import { translateStudioSpritesWithBodies } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
+import { studioTransitionOpacity } from './score-transitions';
 import { projectStudioSpriteProperties } from './sprite-properties';
+import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 
 export type StageSpriteArrangement = 'align-middle' | 'distribute-centers';
 
@@ -15,6 +18,15 @@ export type StageSpriteArrangementTarget = {
   spanId?: string;
   transform: SpriteInstance['transform'];
   scale: number;
+};
+
+export type StageSpriteArrangementReview = {
+  operation: StageSpriteArrangement;
+  targets: readonly StageSpriteArrangementTarget[];
+  position?: StudioScorePosition;
+  previewing: boolean;
+  animationsEnabled: boolean;
+  visibility?: StudioChannelVisibility & { sceneId: string };
 };
 
 /** Use the stopped Stage geometry and retain the active span even without animation display. */
@@ -36,6 +48,61 @@ export function stageSpriteArrangementTarget(
   });
   if (!properties || properties.opacity <= 0 || properties.scale <= 0) return;
   return { spriteId, spanId, transform: properties.transform, scale: properties.scale };
+}
+
+export function applyReviewedStageArrangement(
+  graph: Graph,
+  {
+    operation,
+    targets,
+    position,
+    previewing,
+    animationsEnabled,
+    visibility,
+  }: StageSpriteArrangementReview,
+): Graph {
+  const project = getStudioProject(graph);
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  if (
+    (position &&
+      !project.scenes.some(
+        ({ id, frameCount }) =>
+          id === position.sceneId &&
+          Number.isSafeInteger(position.frame) &&
+          position.frame >= 0 &&
+          position.frame < frameCount,
+      )) ||
+    !studioTransitionOpacity(project.transitionPoints, previewing ? position : undefined)
+  )
+    throw new StorageError(
+      409,
+      'Choose a visible stopped Score frame and arrange the sprites again.',
+    );
+
+  const pose =
+    position && projectStudioKeyframes(project, position, previewing && animationsEnabled);
+  const displayedPose = previewing ? pose : undefined;
+  const stage = projectStudioStage(project, displayedPose, visibility);
+  for (const reviewed of targets) {
+    const current = stageSpriteArrangementTarget(stage, reviewed.spriteId, pose, displayedPose);
+    if (!current || current.spanId !== reviewed.spanId)
+      throw new StorageError(
+        409,
+        'A selected sprite is no longer visible on that span. Select the sprites again.',
+      );
+    if (
+      current.scale !== reviewed.scale ||
+      stableJson(current.transform) !== stableJson(reviewed.transform)
+    ) {
+      const name =
+        stage.sprites.find(({ id }) => id === reviewed.spriteId)?.name ?? 'Selected sprite';
+      throw new StorageError(
+        409,
+        `The displayed geometry of “${name}” changed. Select the sprites again.`,
+      );
+    }
+  }
+  return arrangeStudioStageSprites(graph, operation, targets, position);
 }
 
 function unchangedCoordinate(before: number, after: number) {

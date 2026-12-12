@@ -82,6 +82,7 @@ import type { PreparedStudioMedia } from '../studio/media-assets';
 import type { StudioSavedObject } from '../studio/saved-removal';
 import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
+import type { StageSpriteArrangementReview } from '../studio/stage-sprite-arrangement';
 import type {
   StudioScoreChannelChange,
   StudioScoreEntryChange,
@@ -1891,6 +1892,28 @@ export class Workspace {
           result: undefined,
         };
       },
+    );
+  }
+  async saveStudioStageArrangement(
+    destination: StudioEditDestination,
+    review: StageSpriteArrangementReview,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStageArrangement } = await import('../studio/stage-sprite-arrangement');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label:
+          review.operation === 'align-middle'
+            ? 'Align vertical centers'
+            : 'Distribute horizontal centers',
+        recovery: 'Select the Stage sprites again before arranging them.',
+        action: 'arranging Stage sprites',
+        conflict:
+          'The Stage arrangement was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStageArrangement(graph, review), result: undefined }),
     );
   }
   async saveStudioCastContent(

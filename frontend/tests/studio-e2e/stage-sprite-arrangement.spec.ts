@@ -6,8 +6,9 @@ import {
   type StudioEnvelope,
   type StudioProjectV1,
 } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 import { approveScriptedStageSource } from './scripted-stage';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const title = 'Arrange Stage sprites';
 const sceneName = 'Arrangement';
@@ -147,6 +148,132 @@ function positioned(project: StudioProjectV1, points: [number, number][]): Studi
     }),
   };
 }
+
+test('retries a failed Stage arrangement on its reviewed selection and frame', async ({ page }) => {
+  const { envelope, sprites } = arrangementFixture();
+  const password = await openArrangementProject(page, envelope);
+  await seekFrameTen(page);
+  const saved = await exportStudio(page);
+  const before = authored(saved);
+  const { artwork, stageButtons, scoreButtons } = spriteControls(page, sprites);
+  await stageButtons[0].click();
+  await stageButtons[1].press('Shift+Enter');
+  await scoreButtons[2].press('Shift+Enter');
+
+  const align = await arrangementCommand(page, 'Align vertical centers');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await align.click();
+  const retry = page.getByRole('button', { name: 'Retry Stage arrangement', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(retry.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, recordSucceeded: true, committed: false });
+  await expectPositions(artwork, [
+    [40, 40],
+    [185, 120],
+    [430, 220],
+  ]);
+  const afterFailure = await exportStudio(page);
+  expect(authored(afterFailure)).toEqual(before);
+  expect(afterFailure.graph.diagram.version).toBe(saved.graph.diagram.version);
+
+  await scoreButtons[2].press('Shift+Enter');
+  await expect(retry).toBeDisabled();
+  await scoreButtons[2].press('Shift+Enter');
+  const playhead = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('PageUp');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '20');
+  await expect(retry).toBeDisabled();
+  await playhead.press('PageDown');
+  await expect(playhead).toHaveAttribute('aria-valuenow', '10');
+  const animations = page.getByRole('checkbox', { name: 'Animate keyframes', exact: true });
+  await animations.click();
+  await expect(retry).toBeDisabled();
+  await animations.click();
+  await expect(retry).toBeEnabled();
+
+  await retry.press('Enter');
+  const aligned: [number, number][] = [
+    [40, 130],
+    [185, 120],
+    [430, 130],
+  ];
+  await expectPositions(artwork, aligned);
+  await expect(retry).toBeHidden();
+  const committed = await exportStudio(page);
+  expect(committed.graph.diagram.version).toBe(saved.graph.diagram.version + 1);
+  expect(authored(committed)).toEqual(positioned(before, aligned));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await seekFrameTen(page);
+  expect(authored(await exportStudio(page))).toEqual(positioned(before, aligned));
+});
+
+test('requires a new Stage arrangement when another tab changes the reviewed rotation', async ({
+  page,
+  context,
+}) => {
+  const { envelope, sprites } = arrangementFixture();
+  const password = await openArrangementProject(page, envelope);
+  await seekFrameTen(page);
+  const { artwork, stageButtons } = spriteControls(page, sprites);
+  await stageButtons[0].click();
+  await stageButtons[1].press('Shift+Enter');
+  await stageButtons[2].press('Shift+Enter');
+
+  const align = await arrangementCommand(page, 'Align vertical centers');
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await align.click();
+  const retry = page.getByRole('button', { name: 'Retry Stage arrangement', exact: true });
+  await expect(retry).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await seekFrameTen(sibling);
+    await spriteControls(sibling, sprites).stageButtons[0].click();
+    const rotation = sibling.getByRole('spinbutton', { name: 'Rotation (rad)', exact: true });
+    await rotation.fill('1.2');
+    await rotation.press('Enter');
+    await expect
+      .poll(() => artwork[0].evaluate((element: HTMLElement) => element.style.transform))
+      .toContain('rotate(1.2rad)');
+    const changed = await exportStudio(sibling);
+    expect(authored(changed).sprites[0].transform.rotationRad).toBe(1.2);
+
+    await retry.click();
+    await expect(page.getByRole('alert')).toContainText(
+      'The displayed geometry of “Left card” changed',
+    );
+    await expect(retry).toBeHidden();
+    await expectPositions(artwork, [
+      [40, 40],
+      [185, 120],
+      [430, 220],
+    ]);
+    const rejected = await exportStudio(page);
+    expect(rejected.graph.diagram.version).toBe(changed.graph.diagram.version);
+    expect(authored(rejected)).toEqual(authored(changed));
+
+    await (await arrangementCommand(page, 'Distribute horizontal centers')).click();
+    const distributed: [number, number][] = [
+      [40, 40],
+      [215, 120],
+      [430, 220],
+    ];
+    await expectPositions(artwork, distributed);
+    const fresh = await exportStudio(page);
+    expect(authored(fresh)).toEqual(positioned(authored(changed), distributed));
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('shares Stage and Score sprite selection and saves two undoable arrangements at frame 10', async ({
   page,
