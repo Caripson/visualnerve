@@ -536,7 +536,7 @@ test('Stage Script opens Inspector and creates a disabled binding only for that 
   const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
   const sprite = page.getByRole('button', { name: 'Select sprite Intake detail', exact: true });
   await sprite.click();
-  await inspector.getByRole('checkbox', { name: 'Lock geometry', exact: true }).check();
+  await inspector.getByRole('checkbox', { name: 'Lock geometry', exact: true }).click();
   await inspector.getByRole('button', { name: 'Close Inspector panel', exact: true }).click();
   const stageSprite = page.locator('.studio-stage-sprite').filter({ has: sprite });
   await expect(stageSprite).toHaveAttribute('data-locked', 'true');

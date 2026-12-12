@@ -775,7 +775,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
 
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Lock geometry', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Lock geometry', exact: true }).click();
   await expect(stage.locator('[data-locked="true"]')).toHaveCount(1);
   const original = authored(await exportStudio(page));
   expect(original.assets).toHaveLength(1);

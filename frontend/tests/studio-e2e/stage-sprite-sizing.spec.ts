@@ -96,7 +96,8 @@ test('sizes one shared Cast sprite from Stage, with keyboard, cancel, undo and r
   await expect(width).toBeVisible();
 
   const lock = page.getByRole('checkbox', { name: 'Lock geometry', exact: true });
-  await lock.check();
+  await lock.click();
+  await expect(lock).toBeChecked();
   await expect(width).toHaveCount(0);
   const locked = authored(await exportStudio(page));
   expect(locked.sprites[0]).toMatchObject({

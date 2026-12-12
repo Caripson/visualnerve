@@ -38,8 +38,11 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
     stage.getByRole('img', { name: 'checkout-whiteboard.png', exact: true }),
   ).toBeVisible();
   await expect(cast.getByText('image/png · 1 use')).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Lock geometry', exact: true }).check();
+  const lock = page.getByRole('checkbox', { name: 'Lock geometry', exact: true });
+  await lock.click();
+  await expect(lock).toBeChecked();
 
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
   await charts.locator(`.react-flow__node[data-id="${starter.id}"]`).click();
   const addNext = page.getByRole('button', { name: 'Add next', exact: true });
   const insertWork = page.getByRole('button', { name: 'Insert work step', exact: true });
