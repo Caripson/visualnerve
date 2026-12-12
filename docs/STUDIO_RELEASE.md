@@ -338,6 +338,10 @@ Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox o
 
 Den breda frontendsviten gav 5 729 godkända prov. Hemsidans Hugo-byggen nådde tidsgränsen för den gemensamma förberedelsen. Båda hemsideproven passerade vid separat körning med projektets Hugo-version tillsammans med de 46 publiceringsproven. [Hemsidans prov](../frontend/tests/homepage-infrastructure.test.ts)
 
+Revision `367ac0d800c2baf651460d1fb8b6a809f943b613` sparar skapande, namn, längd, ordning och borttagning av scener innan Score uppdateras. Avbrott och lagringskvot behöll de sparade scenerna, formulärvärdena och borttagningsbekräftelsen. Ett nyare scennamn från en annan flik skyddades, och en markör som lades till efter granskningen krävde en ny bekräftelse före borttagning. Sju källprov i Chromium täckte även pausad uppspelning, Undo, Redo och krypterad återställning. Typkontrollen, 93 riktade frontendprov och Go-sviten passerade. [Scenprov](../frontend/tests/studio-e2e/score-scenes.spec.ts) · [Score i Linear](https://linear.app/caripson/issue/CAR-345/studio-scener-score-och-nyckelbilder-med-tva-tydliga-klockor)
+
+Åtta prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. Bryggprovet i `cb7bdc9d` skapade en scen i editorn, bytte namn och ordning genom MCP, läste samma resultat genom REST och tog bort scenen i editorn. Den krypterade författade modellen lästes därefter tillbaka via MCP. Genererat OpenAPI matchade filen i repot, Player-runtimens filer var byte-identiska med `3c341481` och lokal återgång till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
