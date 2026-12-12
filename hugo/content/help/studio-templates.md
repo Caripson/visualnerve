@@ -4,7 +4,7 @@ summary: "Open an editable Studio example or turn a whiteboard sketch into an in
 weight: 2
 ---
 
-In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
+In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose the **Template guide** book icon in the project toolbar to reopen its instructions.
 
 Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. Stage selects the sprite, Cast scrolls to its original and Score brings the selected span into view at the playhead. Keep drawing on Stage or find the original under **Show selection** if a Cast filter hides it.
 

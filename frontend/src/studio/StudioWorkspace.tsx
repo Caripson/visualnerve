@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   BookOpen,
+  Check,
   Diamond,
   Download,
   Eye,
@@ -3475,8 +3476,14 @@ function StudioWorkspaceView({
         {recording && (
           <div className="studio-stage-keyframe-recording">
             <span role="status">Recording position at frame {recording.sceneFrame}</span>
-            <button type="button" onClick={finishPositionRecording}>
-              Done
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Finish recording position"
+              title="Finish recording position"
+              onClick={finishPositionRecording}
+            >
+              <Check size={16} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -4950,11 +4957,12 @@ function StudioWorkspaceView({
       {template && (
         <button
           type="button"
-          className="studio-template-guide-button"
+          className="studio-action-icon"
+          aria-label="Template guide"
+          title="Template guide"
           onClick={() => setTemplateGuideOpen(true)}
         >
-          <BookOpen size={14} aria-hidden="true" />
-          Template guide
+          <BookOpen size={16} aria-hidden="true" />
         </button>
       )}
       {studioToolsOpen && !!project?.sprites.length && (

@@ -148,7 +148,7 @@ In the local Studio development preview, open **Score** and **Stage** from **Win
 
 Drag a keyframe or focus it and press Left or Right Arrow to move it by one frame. Hold Shift with an arrow key to move it by ten frames. To add a key, move the playhead within the span and choose **Score keyframe property**. Select the diamond with a plus for **Add keyframe at frame**, choose the value and save the key. If the property already has a key at that frame, the plain diamond opens it for editing.
 
-To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose **Done** to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
+To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose the **Finish recording position** checkmark to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
 
 ## Edit Score markers and cues
 
@@ -156,7 +156,7 @@ Under **Scene settings** in Score, use the up and down arrows to change the orde
 
 Click or tap an empty frame on the **Markers** or **Cues** track to open its dialog at that frame. The plus icon opens the dialog at the playhead. Select a saved marker or cue to preview its frame and open the dialog for edits. Use the trash icon to remove it. To delete a marker that another item uses, update or remove that reference first.
 
-To play from a previewed frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
+To inspect a frame, enter its number in **Preview frame** and choose the eye icon. To play from that frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
 
 Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.
 

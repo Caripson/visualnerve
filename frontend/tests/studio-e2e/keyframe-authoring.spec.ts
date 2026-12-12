@@ -182,7 +182,7 @@ test('discards keyframe editing and Stage recording after restoring the same pro
       .getByRole('dialog', { name: 'Edit Stage keyframes', exact: true })
       .getByRole('button', { name: 'Record position on Stage', exact: true })
       .click();
-    const done = stage.getByRole('button', { name: 'Done', exact: true });
+    const done = stage.getByRole('button', { name: 'Finish recording position', exact: true });
     await expect(done).toBeVisible();
     await restore('Armed Stage position recording');
     await expect(done).toBeHidden();
@@ -387,7 +387,10 @@ test('adds a Stage key and records a position without moving the authored sprite
   await add.click();
   await record.click();
   await expect(editor).toBeHidden();
-  const done = stage.getByRole('button', { name: 'Done', exact: true });
+  const done = stage.getByRole('button', { name: 'Finish recording position', exact: true });
+  await expect(done).toHaveAttribute('title', 'Finish recording position');
+  await expect(done.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(done).toHaveText('');
   await expect(done).toBeVisible();
   const origin = await sprite.evaluate((element) => ({
     x: parseFloat(getComputedStyle(element).left),
@@ -457,7 +460,9 @@ test('starts Stage recording on the selected span’s first frame from a ready S
   await expect(artwork).toBeFocused();
   await artwork.press('ArrowRight');
   await expect(sprite).toHaveCSS('left', '73px');
-  await stage.getByRole('button', { name: 'Done', exact: true }).press('Enter');
+  await stage
+    .getByRole('button', { name: 'Finish recording position', exact: true })
+    .press('Enter');
   await expect(recording).toBeHidden();
   await expect(ruler).toHaveAttribute('aria-valuetext', 'Preview frame 5');
   await expect(sprite).toHaveCSS('left', '73px');

@@ -53,7 +53,11 @@ test('a live queue moves Score between markers while pause, preview and reset re
   await expect(control.getByText(/^Simulation /)).toHaveText(tick!);
 
   await control.getByLabel('Preview frame', { exact: true }).fill('5');
-  await control.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = control.getByRole('button', { name: 'Preview', exact: true });
+  await expect(preview).toHaveAttribute('title', 'Preview');
+  await expect(preview.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(preview).toHaveText('');
+  await preview.press('Enter');
   await expect(control.getByText('Previewing Checkout, frame 5')).toBeVisible();
   await expect(control.getByText('Live frame 30', { exact: true })).toBeVisible();
   await expect(stage.getByText('Normalday', { exact: true })).toBeVisible();

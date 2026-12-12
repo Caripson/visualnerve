@@ -31,7 +31,11 @@ async function createTemplate(page: Page, template: Template, name: string) {
 
 async function createExample(page: Page, template: Template, name: string = template) {
   await createTemplate(page, template, name);
-  await page.getByRole('button', { name: 'Template guide', exact: true }).click();
+  const guideButton = page.getByRole('button', { name: 'Template guide', exact: true });
+  await expect(guideButton).toHaveAttribute('title', 'Template guide');
+  await expect(guideButton.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(guideButton).toHaveText('');
+  await guideButton.press('Enter');
   const guide = page.getByRole('dialog', { name: `${template} guide`, exact: true });
   await expect(guide.getByText('Assumptions', { exact: true })).toBeVisible();
   await expect(guide.getByText('Expected result', { exact: true })).toBeVisible();

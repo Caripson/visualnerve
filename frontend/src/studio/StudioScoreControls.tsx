@@ -1,5 +1,6 @@
 import {
   CornerUpLeft,
+  Eye,
   Flag,
   Pause,
   Pencil,
@@ -571,7 +572,14 @@ export function StudioScoreControls({
                 }
               />
             </label>
-            <button type="submit">Preview</button>
+            <button
+              type="submit"
+              className="studio-action-icon"
+              aria-label="Preview"
+              title="Preview"
+            >
+              <Eye size={16} aria-hidden="true" />
+            </button>
             {previewInSavedScore && onStartFromPreview && (
               <button type="button" onClick={onStartFromPreview}>
                 Start from preview
