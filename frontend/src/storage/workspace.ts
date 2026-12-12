@@ -60,6 +60,7 @@ import {
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
   type CastContent,
+  type CastMember,
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
@@ -186,6 +187,20 @@ const studioCastEdits = {
     action: 'editing Cast content',
     conflict:
       'The Cast content was saved while this project was being edited. Your unsaved local edits are preserved.',
+  },
+  rename: {
+    label: 'Rename Cast member',
+    recovery: 'Reopen the Cast member before renaming it.',
+    action: 'renaming a Cast member',
+    conflict:
+      'The Cast name was saved while this project was being edited. Your unsaved local edits are preserved.',
+  },
+  remove: {
+    label: 'Delete Cast member',
+    recovery: 'Select the Cast member again before deleting it.',
+    action: 'deleting a Cast member',
+    conflict:
+      'The Cast member was deleted while this project was being edited. Your unsaved local edits are preserved.',
   },
 } satisfies Record<string, StudioGraphEditWorkflow>;
 
@@ -1360,6 +1375,45 @@ export class Workspace {
         if (!member || stableJson(member.content) !== stableJson(expected))
           throw new StorageError(409, 'The saved Cast content changed while you were editing.');
         return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
+      },
+    );
+  }
+  async saveStudioCastName(
+    destination: StudioEditDestination,
+    castId: string,
+    expectedName: string,
+    name: string,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { renameStudioCastMember } = await import('../studio/cast-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      studioCastEdits.rename,
+      (graph) => {
+        const member = getStudioProject(graph)?.cast.find(({ id }) => id === castId);
+        if (member?.name !== expectedName)
+          throw new StorageError(409, 'The saved Cast name changed. Reopen Rename to edit it.');
+        return { graph: renameStudioCastMember(graph, castId, name), result: undefined };
+      },
+    );
+  }
+  async removeStudioCastMember(
+    destination: StudioEditDestination,
+    expected: CastMember,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { deleteStudioCastMember } = await import('../studio/cast-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      studioCastEdits.remove,
+      (graph) => {
+        const member = getStudioProject(graph)?.cast.find(({ id }) => id === expected.id);
+        if (stableJson(member) !== stableJson(expected))
+          throw new StorageError(
+            409,
+            'The saved Cast member changed. Review it before deleting it.',
+          );
+        return { graph: deleteStudioCastMember(graph, expected.id), result: undefined };
       },
     );
   }

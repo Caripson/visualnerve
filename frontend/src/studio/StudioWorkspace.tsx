@@ -102,11 +102,7 @@ import {
   isEditableStudioCastContent,
   type StudioEditableCastContent,
 } from './StudioCastContentEditor';
-import {
-  addStudioStageMember,
-  deleteStudioCastMember,
-  renameStudioCastMember,
-} from './cast-authoring';
+import { addStudioStageMember } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
 import {
@@ -3616,15 +3612,11 @@ function StudioWorkspaceView({
               setBehaviorAttachment({ documentSession, definitionId, scopes })
           : undefined
       }
-      onRename={(id, name) =>
-        editAndReport('Rename Cast member', (current) => ({
-          graph: renameStudioCastMember(current, id, name),
-        }))
+      onRename={(id, expectedName, name) =>
+        workspace.saveStudioCastName({ diagramId, documentSession }, id, expectedName, name)
       }
-      onDelete={(id) =>
-        editAndReport('Delete Cast member', (current) => ({
-          graph: deleteStudioCastMember(current, id),
-        }))
+      onDelete={(member) =>
+        workspace.removeStudioCastMember({ diagramId, documentSession }, member)
       }
       busy={busy}
       error={castError}

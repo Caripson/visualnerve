@@ -132,6 +132,8 @@ The file downloads in the connected browser. API/MCP can start, inspect and canc
 
 ## Reuse Cast in another Studio project
 
+After **Rename** or **Delete** in Cast, the member list updates when the encrypted save completes. If saving fails, the member stays available and any entered name remains in the form. Reopen **Rename** if another edit saved a newer name while the form was open.
+
 In the local Studio preview, choose **Collections → Save selection** in Cast. Name the collection, select the Cast members and Behavior definitions you want, then choose **Save collection**. The encrypted workspace stores the selection for reuse in its Studio projects.
 
 Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. If a selected button has a Score target, pick its destination marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { blankGraph, newNode } from '../src/model/types';
@@ -173,12 +173,12 @@ it('imports file picker selections and preserves the replacement target when sel
   expect(props.onReplace).toHaveBeenCalledExactlyOnceWith(imageId, file);
 });
 
-it('reveals sprite references in compact Cast and keeps rename and deletion on the selected member', () => {
+it('reveals sprite references in compact Cast and keeps rename and deletion on the selected member', async () => {
   const props = {
     ...panelProps(),
     compact: true,
-    onRename: vi.fn(),
-    onDelete: vi.fn(),
+    onRename: vi.fn().mockResolvedValue(undefined),
+    onDelete: vi.fn().mockResolvedValue(undefined),
     onRevealUsage: vi.fn(),
   };
   const { rerender } = render(<StudioCastPanel {...props} selectedCastId={imageId} />);
@@ -210,13 +210,18 @@ it('reveals sprite references in compact Cast and keeps rename and deletion on t
   expect(name).toHaveValue('Whiteboard');
   fireEvent.change(name, { target: { value: '  Checkout sketch  ' } });
   fireEvent.click(within(cast).getByRole('button', { name: 'Save name' }));
-  expect(props.onRename).toHaveBeenCalledExactlyOnceWith(imageId, 'Checkout sketch');
-  expect(within(cast).queryByRole('textbox', { name: 'Cast member name' })).not.toBeInTheDocument();
+  expect(props.onRename).toHaveBeenCalledExactlyOnceWith(imageId, 'Whiteboard', 'Checkout sketch');
+  await waitFor(() =>
+    expect(
+      within(cast).queryByRole('textbox', { name: 'Cast member name' }),
+    ).not.toBeInTheDocument(),
+  );
 
   rerender(<StudioCastPanel {...props} selectedCastId={shapeId} />);
   expect(remove).toBeEnabled();
   fireEvent.click(remove);
-  expect(props.onDelete).toHaveBeenCalledExactlyOnceWith(shapeId);
+  expect(props.onDelete).toHaveBeenCalledExactlyOnceWith(props.project.cast[1]);
+  await waitFor(() => expect(remove).toBeEnabled());
 });
 
 it('captures file drops during import and emits Cast drags as copy operations', () => {

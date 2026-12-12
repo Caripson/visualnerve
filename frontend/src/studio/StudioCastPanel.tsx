@@ -42,6 +42,7 @@ import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behav
 import {
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
+  type CastMember,
   type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
@@ -171,9 +172,9 @@ interface StudioCastPanelProps {
   onPlaceAudio?: (id: string) => void;
   canDragAudio?: boolean;
   scorePlacement?: CastScorePlacement;
-  onRename?: (id: string, name: string) => void;
+  onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
-  onDelete?: (id: string) => void;
+  onDelete?: (member: CastMember) => Promise<void>;
   onRevealUsage?: (target: StudioCastUsageTarget) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onEditScript?: (id?: string) => void;
@@ -249,7 +250,7 @@ export function StudioCastPanel({
   onOpenCollections,
   onAttachBehavior,
   compact,
-  busy,
+  busy: importing,
   error,
 }: StudioCastPanelProps) {
   const heading = useId();
@@ -266,10 +267,16 @@ export function StudioCastPanel({
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [dropError, setDropError] = useState('');
+  const memberWrite = useRef(false);
+  const [savingMember, setSavingMember] = useState(false);
+  const [deleteError, setDeleteError] = useState<{ documentSession: number; message: string }>();
+  const busy = importing || savingMember;
   const [renameDraft, setRename] = useState<{
     documentSession: number;
     id: string;
+    expectedName: string;
     name: string;
+    error?: string;
   }>();
   const rename = renameDraft?.documentSession === documentSession ? renameDraft : undefined;
   const [query, setQuery] = useState('');
@@ -374,6 +381,8 @@ export function StudioCastPanel({
   );
   const searchShowsBehaviors = !!search && showBehaviors && visibleBehaviors.length > 0;
   const selectionHidden = selected && !visibleMembers.some(({ id }) => id === selected.id);
+  const castError =
+    dropError || (deleteError?.documentSession === documentSession && deleteError.message) || error;
   useLayoutEffect(() => {
     const request = stagePlacementToReveal;
     if (
@@ -398,6 +407,24 @@ export function StudioCastPanel({
     setRename(undefined);
     renameButton.current?.focus();
   };
+
+  async function writeMember(write: () => Promise<void>, reportError: (message: string) => void) {
+    if (busy || memberWrite.current) return false;
+    memberWrite.current = true;
+    setSavingMember(true);
+    setDropError('');
+    setDeleteError(undefined);
+    try {
+      await write();
+      return true;
+    } catch (issue) {
+      reportError(issue instanceof Error ? issue.message : 'The Cast change could not be saved.');
+      return false;
+    } finally {
+      memberWrite.current = false;
+      setSavingMember(false);
+    }
+  }
 
   function openFilePicker(kind: CastFilePicker, input: HTMLInputElement | null, castId?: string) {
     if (!input) return;
@@ -648,6 +675,7 @@ export function StudioCastPanel({
                   draggable={draggable}
                   onClick={() => {
                     setRename(undefined);
+                    setDeleteError(undefined);
                     onSelect(member.id);
                   }}
                   onDragStart={
@@ -806,29 +834,45 @@ export function StudioCastPanel({
       )}
       {showMembers && onRename && selected && rename?.id === selected.id && (
         <form
+          key={`${documentSession}:${rename.id}`}
           className="studio-cast-rename"
           aria-label="Rename Cast member"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
+            const form = event.currentTarget;
             const name = rename.name.trim();
-            if (!busy && name) {
-              setDropError('');
-              onRename(selected.id, name);
-              closeRename();
-            }
+            if (!name) return;
+            const saved = await writeMember(
+              () => onRename(rename.id, rename.expectedName, name),
+              (message) =>
+                setRename((draft) => (draft === rename ? { ...draft, error: message } : draft)),
+            );
+            if (!saved || !form.isConnected) return;
+            const { ownerDocument } = form;
+            const restoreFocus =
+              form.contains(ownerDocument.activeElement) ||
+              ownerDocument.activeElement === ownerDocument.body;
+            const button = renameButton.current;
+            setRename((draft) => (draft === rename ? undefined : draft));
+            if (restoreFocus)
+              requestAnimationFrame(() => {
+                if (ownerDocument.activeElement === ownerDocument.body) button?.focus();
+              });
           }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
             event.stopPropagation();
-            closeRename();
+            if (!busy) closeRename();
           }}
         >
           <label>
             Cast member name
             <input
               value={rename.name}
-              onChange={(event) => setRename({ ...rename, name: event.currentTarget.value })}
+              onChange={(event) =>
+                setRename({ ...rename, name: event.currentTarget.value, error: undefined })
+              }
               required
               autoFocus
               disabled={busy}
@@ -838,15 +882,20 @@ export function StudioCastPanel({
             <button type="submit" disabled={busy || !rename.name.trim()}>
               Save name
             </button>
-            <button type="button" onClick={closeRename}>
+            <button type="button" disabled={busy} onClick={closeRename}>
               Cancel
             </button>
           </div>
+          {rename.error && !savingMember && (
+            <p className="studio-cast-error" role="alert">
+              {rename.error}
+            </p>
+          )}
         </form>
       )}
-      {(dropError || error) && (
+      {castError && (
         <p className="studio-cast-error" role="alert">
-          {dropError || error}
+          {castError}
         </p>
       )}
       {busy && (
@@ -897,9 +946,16 @@ export function StudioCastPanel({
               aria-label="Rename"
               title="Rename"
               disabled={busy || !selected}
-              onClick={() =>
-                selected && setRename({ documentSession, id: selected.id, name: selected.name })
-              }
+              onClick={() => {
+                if (!selected) return;
+                setDeleteError(undefined);
+                setRename({
+                  documentSession,
+                  id: selected.id,
+                  expectedName: selected.name,
+                  name: selected.name,
+                });
+              }}
             >
               <TextCursorInput size={16} aria-hidden="true" />
             </button>
@@ -944,11 +1000,18 @@ export function StudioCastPanel({
               title="Delete"
               disabled={busy || !selected || hasSelectedUses}
               aria-describedby={hasSelectedUses ? `${usageId} ${usageHelp}` : undefined}
-              onClick={() => {
+              onClick={async () => {
                 if (!selected || hasSelectedUses) return;
-                setRename(undefined);
-                setDropError('');
-                onDelete(selected.id);
+                const deleted = await writeMember(
+                  () => onDelete(selected),
+                  (message) => setDeleteError({ documentSession, message }),
+                );
+                if (deleted)
+                  setRename((draft) =>
+                    draft?.documentSession === documentSession && draft.id === selected.id
+                      ? undefined
+                      : draft,
+                  );
               }}
             >
               <Trash2 size={16} aria-hidden="true" />

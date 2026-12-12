@@ -34,6 +34,8 @@ Drawing a shape, text or button on Stage saves its original dimensions on the Ca
 
 When you draw on Stage, an open Score panel scrolls to the selected placement and an open Cast panel scrolls to the selected original. Focus stays on Stage. Reopen either panel from **Window** if you need it. Cast keeps its search and type filters. Clear the filters or choose **Show selection** to find a hidden original.
 
+Cast displays the saved name and keeps an unused member in the list until the encrypted rename or deletion completes. If a rename fails, the form keeps the draft for retry. If the saved name changes while the form is open, close it and reopen **Rename** to start from the newer version. A failed deletion keeps the selected member and reports the error in Cast. Each successful change is one Undo step.
+
 Draw a text box or button on Stage and type in the new area. Click elsewhere on Stage or choose **Create content** to finish. For a button, **Enter** also finishes. For multiline text, use **Cmd/Ctrl + Enter**. **Escape** discards the placement before it changes the document. **Content settings** offers typography and an optional Score action before saving. Choose **Edit content** in Cast to change shared content after placement. The Director tutorial enters text on printed page 45 and creates a button on pages 49–50.
 
 An unsaved Stage caption stays in its editing session while the author rearranges or closes Stage, switches to Explore, previews Stage or plays Score. The draft returns to Build with its original drawing bounds and Score placement. Locking or reopening the document clears the draft.

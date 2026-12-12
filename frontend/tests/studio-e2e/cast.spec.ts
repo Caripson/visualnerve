@@ -1282,6 +1282,167 @@ test('keeps a Cast content draft and both saved sprites after a failed write', a
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+test('keeps the Cast rename draft and saved name after a failed write', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page
+    .getByLabel('Import file', { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url)));
+  const before = await exportStudio(page);
+  const original = authored(before).cast[0];
+  const revised = 'Renamed shared Cast source';
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = (name: string) => cast.getByRole('button', { name, exact: true });
+  await member(original.name).click();
+  await member('Rename').click();
+  const form = cast.getByRole('form', { name: 'Rename Cast member', exact: true });
+  const field = form.getByRole('textbox', { name: 'Cast member name', exact: true });
+  const save = form.getByRole('button', { name: 'Save name', exact: true });
+  await field.fill(revised);
+
+  for (const [fault, diagnostic] of [
+    ['abort', 'Encrypted workspace transaction aborted.'],
+    ['quota', 'Injected Studio write quota failure.'],
+  ] as const) {
+    await injectStudioWriteFault(page, fault);
+    await save.press('Enter');
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false, recordSucceeded: fault === 'abort' });
+    await expect(member(original.name)).toBeVisible();
+    await expect(member(revised)).toHaveCount(0);
+    await expect(form.getByRole('alert')).toHaveText(diagnostic);
+    await expect(field).toHaveValue(revised);
+    await expect(save).toBeEnabled();
+  }
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    expect(await exportStudio(sibling)).toEqual(before);
+  } finally {
+    await sibling.close();
+  }
+
+  await save.press('Enter');
+  await expect(form).toBeHidden();
+  await expect(member('Rename')).toBeFocused();
+  await expect(member(revised)).toBeVisible();
+  const after = await exportStudio(page);
+  expect(after.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  expect(authored(after)).toEqual({
+    ...authored(before),
+    cast: authored(before).cast.map((item) =>
+      item.id === original.id ? { ...item, name: revised } : item,
+    ),
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(member(original.name)).toBeVisible();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(member(revised)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(member(revised)).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(after));
+});
+
+test('keeps an unused Cast member visible after its deletion fails to save', async ({ page }) => {
+  const password = await openWorkspace(page);
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/project.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const original = {
+    id: randomUUID(),
+    name: 'Unused Cast rectangle',
+    content: { kind: 'shape', shape: 'rectangle' },
+  } as const;
+  authored(envelope).cast.push(original);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'unused-cast.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const before = await exportStudio(page);
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: original.name, exact: true });
+  const remove = cast.getByRole('button', { name: 'Delete', exact: true });
+  await member.click();
+  await injectStudioWriteFault(page, 'abort');
+  await remove.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false, recordSucceeded: true });
+  await expect(member).toBeVisible();
+  await expect(member).toHaveAttribute('aria-pressed', 'true');
+  await expect(cast.getByRole('alert')).toHaveText('Encrypted workspace transaction aborted.');
+  await expect(remove).toBeEnabled();
+
+  await remove.press('Enter');
+  await expect(member).toHaveCount(0);
+  const after = await exportStudio(page);
+  expect(after.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  expect(authored(after)).toEqual({
+    ...authored(before),
+    cast: authored(before).cast.filter(({ id }) => id !== original.id),
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(member).toBeVisible();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(member).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(authored(after));
+});
+
+test('preserves a newer saved Cast name when another tab submits an old draft', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page
+    .getByLabel('Import file', { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url)));
+  const before = await exportStudio(page);
+  const original = authored(before).cast[0];
+  const cast = (tab: Page) => tab.getByRole('complementary', { name: 'Cast', exact: true });
+  const action = (tab: Page, name: string) => cast(tab).getByRole('button', { name, exact: true });
+  const draft = (tab: Page) => cast(tab).getByLabel('Cast member name', { exact: true });
+  const rename = async (tab: Page, name: string) => {
+    await action(tab, original.name).click();
+    await action(tab, 'Rename').click();
+    await draft(tab).fill(name);
+  };
+  const stale = 'Older unsaved Cast rename';
+  const newer = 'Newer saved Cast name';
+  await rename(page, stale);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await rename(sibling, newer);
+    await action(sibling, 'Save name').click();
+    await expect(action(sibling, newer)).toBeVisible();
+    await expect(action(page, newer)).toBeVisible();
+
+    await action(page, 'Save name').click();
+    const form = cast(page).getByRole('form', { name: 'Rename Cast member', exact: true });
+    await expect(form.getByRole('alert')).toHaveText(
+      'The saved Cast name changed. Reopen Rename to edit it.',
+    );
+    await expect(draft(page)).toHaveValue(stale);
+    expect(await exportStudio(page)).toEqual(await exportStudio(sibling));
+    expect((await exportStudio(page)).graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage', async ({
   baseURL,
   browserName,
