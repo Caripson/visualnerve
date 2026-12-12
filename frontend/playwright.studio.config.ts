@@ -53,7 +53,7 @@ const compiledAlphaCases = new RegExp(
     'retries scene creation, order and removal in Score after encrypted writes fail',
     'preserves a newer scene edit and asks for a fresh review when another tab adds a Score item',
     'keeps Stop run available after the last authored scene is removed',
-    'REST and MCP author one editable queue project and share reviewed Studio runtime state',
+    'shares committed Score scenes between the editor, REST and MCP',
     'presentation bindings report real source values without changing the saved scenario or worker',
     'draws Stage shapes on visible Score channels and releases an occupied solo',
     'drawing on Stage creates a selected Score layer at the editing playhead',

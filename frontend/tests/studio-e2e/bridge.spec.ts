@@ -987,6 +987,62 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
   }
 });
 
+test('shares committed Score scenes between the editor, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
+  const title = 'Studio · Shared Cast and two sprites';
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const diagrams = await rest<Diagram[]>('/diagrams');
+    const diagram = diagrams.find(({ name }) => name === title)!;
+    const path = `/diagrams/${diagram.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    const [opening] = initial.project!.scenes;
+    const picker = page.locator('.studio-scene-picker');
+    const scenes = picker.getByRole('combobox', { name: 'Scene to edit', exact: true });
+    await picker.getByRole('button', { name: 'Add scene', exact: true }).press('Enter');
+    await expect(scenes.getByRole('option', { name: 'Scene 2', exact: true })).toHaveCount(1);
+    const added = await rest<StudioDocument>(path);
+    const [, newScene] = added.project!.scenes;
+    await expect(scenes).toHaveValue(newScene.id);
+    const revised = { ...newScene, name: 'Credits', frameCount: 150 };
+    await mcp(`${path}/commands`, 'POST', {
+      baseVersion: added.baseVersion,
+      actions: [
+        { type: 'scene.upsert', scene: revised },
+        { type: 'scene.move', sceneId: revised.id, index: 0 },
+      ],
+    });
+    await expect(scenes.getByRole('option')).toHaveText([
+      'Follow playhead',
+      revised.name,
+      opening.name,
+    ]);
+    expect((await rest<StudioDocument>(path)).project!.scenes).toEqual([revised, opening]);
+    await picker.getByText('Scene settings', { exact: true }).click();
+    await expect(picker.getByLabel('Scene length in frames', { exact: true })).toHaveValue('150');
+    await picker.getByRole('button', { name: 'Remove scene', exact: true }).press('Enter');
+    await picker.getByRole('button', { name: 'Confirm scene removal', exact: true }).press('Enter');
+    await expect(scenes.getByRole('option')).toHaveText(['Follow playhead', opening.name]);
+    expect((await mcp<StudioDocument>(path)).project).toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('matches Studio keyframe animation choices in REST and MCP Stage frame exports', async ({
   page,
   playwright,
