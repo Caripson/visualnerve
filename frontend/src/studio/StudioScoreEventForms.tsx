@@ -1,9 +1,10 @@
 import { Trash2 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
 import type { Scene, StudioAudioClip } from './document';
+import type { ScoreEntryEdit } from './score-authoring';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 
 export function parseScoreFrame(value: FormDataEntryValue | null, frameCount: number) {
@@ -22,9 +23,8 @@ export function scoreMarkerLabel(
   return `${prefix}${marker.name} · frame ${marker.frame}`;
 }
 
-interface ScoreEventFormOptions {
+interface ScoreEventActionsOptions {
   dialog?: boolean;
-  error?: string;
   onClose?: () => void;
   onRemove?: () => void;
 }
@@ -36,7 +36,7 @@ function ScoreEventActions({
   onClose,
   onRemove,
   submitDisabled,
-}: ScoreEventFormOptions & {
+}: ScoreEventActionsOptions & {
   kind: 'marker' | 'cue' | 'audio clip';
   editing: boolean;
   submitDisabled?: boolean;
@@ -79,34 +79,114 @@ function ScoreEventActions({
   );
 }
 
+interface ScoreEntryFormOptions<Entry> {
+  dialog?: boolean;
+  onEdit: (edit: ScoreEntryEdit<Entry>) => Promise<void>;
+  onClose?: () => void;
+  onSaved?: (entry: Entry) => void;
+  onRemoved?: () => void;
+}
+
+function ScoreEntryForm<Entry extends StudioMarker | StudioScoreCue>({
+  kind,
+  original,
+  dialog,
+  onEdit,
+  onClose,
+  onSaved,
+  onRemoved,
+  prepare,
+  validationError,
+  submitDisabled,
+  children,
+}: ScoreEntryFormOptions<Entry> & {
+  kind: 'marker' | 'cue';
+  original?: Entry;
+  prepare: (values: FormData, id: string) => Entry | undefined;
+  validationError: string;
+  submitDisabled?: boolean;
+  children: ReactNode;
+}) {
+  const { alert, error, save, saving } = useScoreDraftSave();
+  const entryId = useRef<string>(undefined);
+  const action = original ? 'Edit' : 'Add';
+  const form = (
+    <form
+      aria-label={`${action} Score ${kind}`}
+      aria-busy={saving || undefined}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const id = original?.id ?? (entryId.current ??= crypto.randomUUID());
+        const point = prepare(new FormData(event.currentTarget), id);
+        if (point)
+          void save(
+            () => onEdit({ point, original }),
+            () => {
+              entryId.current = undefined;
+              onSaved?.(point);
+            },
+          );
+      }}
+    >
+      <fieldset className="studio-score-event-form studio-score-event-fields" disabled={saving}>
+        {children}
+        {(validationError || error) && (
+          <p className="studio-score-error" role="alert" tabIndex={-1} ref={alert}>
+            {validationError || error}
+          </p>
+        )}
+        <ScoreEventActions
+          kind={kind}
+          editing={!!original}
+          dialog={dialog}
+          onClose={onClose}
+          onRemove={
+            original && onRemoved
+              ? () => void save(() => onEdit({ original }), onRemoved)
+              : undefined
+          }
+          submitDisabled={submitDisabled}
+        />
+      </fieldset>
+    </form>
+  );
+  return dialog ? (
+    <Modal
+      title={`${action} ${kind}`}
+      className="studio-score-event-dialog"
+      close={() => onClose?.()}
+      dismissible={!saving}
+    >
+      {form}
+    </Modal>
+  ) : (
+    form
+  );
+}
+
 export function ScoreMarkerForm({
   scene,
   marker,
   initialFrame,
-  dialog,
-  error,
-  onSave,
-  onClose,
-  onRemove,
+  ...options
 }: {
   scene: Scene;
   marker?: StudioMarker;
   initialFrame?: number;
-  onSave: (name: string, frame: number) => void;
-} & ScoreEventFormOptions) {
+} & ScoreEntryFormOptions<StudioMarker>) {
   const [nameError, setNameError] = useState('');
   return (
-    <form
-      className="studio-score-event-form"
-      aria-label={marker ? 'Edit Score marker' : 'Add Score marker'}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
+    <ScoreEntryForm
+      {...options}
+      kind="marker"
+      original={marker}
+      validationError={nameError}
+      prepare={(values, id) => {
         const enteredName = String(values.get('name') ?? '');
         const name = enteredName === marker?.name ? enteredName : enteredName.trim();
         const frame = parseScoreFrame(values.get('frame'), scene.frameCount);
         if (!name) setNameError('Enter a marker name.');
-        else if (frame !== undefined) onSave(name, frame);
+        else if (frame !== undefined) return { id, sceneId: scene.id, name, frame };
       }}
     >
       <label>
@@ -115,8 +195,8 @@ export function ScoreMarkerForm({
           required
           name="name"
           defaultValue={marker?.name}
-          autoFocus={!!marker && !dialog}
-          data-modal-initial-focus={dialog ? '' : undefined}
+          autoFocus={!!marker && !options.dialog}
+          data-modal-initial-focus={options.dialog ? '' : undefined}
           onChange={() => setNameError('')}
         />
       </label>
@@ -131,19 +211,7 @@ export function ScoreMarkerForm({
           required
         />
       </label>
-      {(nameError || error) && (
-        <p className="studio-score-error" role="alert">
-          {nameError || error}
-        </p>
-      )}
-      <ScoreEventActions
-        kind="marker"
-        editing={!!marker}
-        dialog={dialog}
-        onClose={onClose}
-        onRemove={onRemove}
-      />
-    </form>
+    </ScoreEntryForm>
   );
 }
 
@@ -153,38 +221,42 @@ export function ScoreCueForm({
   markers,
   cue,
   initialFrame,
-  dialog,
-  error,
-  onSave,
-  onClose,
-  onRemove,
+  ...options
 }: {
   scene: Scene;
   scenes: ReadonlyMap<string, Scene>;
   markers: readonly StudioMarker[];
   cue?: StudioScoreCue;
   initialFrame?: number;
-  onSave: (frame: number, action: StudioScoreCue['action']) => void;
-} & ScoreEventFormOptions) {
+} & ScoreEntryFormOptions<StudioScoreCue>) {
   const [kind, setKind] = useState<StudioScoreCue['action']['kind']>(cue?.action.kind ?? 'wait');
   const [signal, setSignal] = useState(cue?.action.kind === 'wait' ? cue.action.signal : '');
-  const [signalError, setSignalError] = useState('');
+  const [markerId, setMarkerId] = useState(cue?.action.markerId ?? '');
+  const [cueError, setCueError] = useState('');
+  const missingMarker = !!markerId && !markers.some(({ id }) => id === markerId);
   return (
-    <form
-      className="studio-score-event-form"
-      aria-label={cue ? 'Edit Score cue' : 'Add Score cue'}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
+    <ScoreEntryForm
+      {...options}
+      kind="cue"
+      original={cue}
+      validationError={cueError}
+      submitDisabled={kind !== 'wait' && !markers.length}
+      prepare={(values, id) => {
         const frame = parseScoreFrame(values.get('frame'), scene.frameCount);
         if (frame === undefined) return;
-        const markerId = String(values.get('marker') ?? '');
-        const validMarker = markers.some(({ id }) => id === markerId);
-        if (kind === 'wait') {
-          if (!isBehaviorMessageName(signal)) setSignalError('Enter a valid signal name.');
-          else if (!markerId || validMarker)
-            onSave(frame, { kind, signal, ...(markerId ? { markerId } : {}) });
-        } else if (validMarker) onSave(frame, { kind, markerId });
+        if (missingMarker || (kind !== 'wait' && !markerId)) {
+          setCueError('Choose a saved destination marker.');
+          return;
+        }
+        if (kind === 'wait' && !isBehaviorMessageName(signal)) {
+          setCueError('Enter a valid signal name.');
+          return;
+        }
+        const action =
+          kind === 'wait'
+            ? { kind, signal, ...(markerId ? { markerId } : {}) }
+            : { kind, markerId };
+        return { id, sceneId: scene.id, frame, action };
       }}
     >
       <label>
@@ -196,8 +268,8 @@ export function ScoreCueForm({
           max={scene.frameCount - 1}
           defaultValue={initialFrame ?? cue?.frame ?? 0}
           required
-          autoFocus={!!cue && !dialog}
-          data-modal-initial-focus={dialog ? '' : undefined}
+          autoFocus={!!cue && !options.dialog}
+          data-modal-initial-focus={options.dialog ? '' : undefined}
         />
       </label>
       <label>
@@ -205,7 +277,7 @@ export function ScoreCueForm({
         <select
           value={kind}
           onChange={(event) => {
-            setSignalError('');
+            setCueError('');
             setKind(event.target.value as StudioScoreCue['action']['kind']);
           }}
         >
@@ -222,7 +294,7 @@ export function ScoreCueForm({
             maxLength={BEHAVIOR_LIMITS.messageLength}
             value={signal}
             onChange={(event) => {
-              setSignalError('');
+              setCueError('');
               setSignal(event.target.value);
             }}
             required
@@ -231,8 +303,17 @@ export function ScoreCueForm({
       )}
       <label>
         Cue destination
-        <select name="marker" defaultValue={cue?.action.markerId ?? ''} required={kind !== 'wait'}>
+        <select
+          name="marker"
+          value={markerId}
+          required={kind !== 'wait'}
+          onChange={(event) => {
+            setCueError('');
+            setMarkerId(event.currentTarget.value);
+          }}
+        >
           <option value="">{kind === 'wait' ? 'Continue in this scene' : 'Choose marker'}</option>
+          {missingMarker && <option value={markerId}>Missing marker</option>}
           {markers.map((marker) => (
             <option key={marker.id} value={marker.id}>
               {scoreMarkerLabel(marker, scenes, scene.id)}
@@ -240,20 +321,7 @@ export function ScoreCueForm({
           ))}
         </select>
       </label>
-      {(signalError || error) && (
-        <p className="studio-score-error" role="alert">
-          {signalError || error}
-        </p>
-      )}
-      <ScoreEventActions
-        kind="cue"
-        editing={!!cue}
-        dialog={dialog}
-        onClose={onClose}
-        onRemove={onRemove}
-        submitDisabled={kind !== 'wait' && !markers.length}
-      />
-    </form>
+    </ScoreEntryForm>
   );
 }
 
@@ -335,7 +403,7 @@ export function ScoreAudioClipEditor({
           );
         }}
       >
-        <fieldset className="studio-score-event-form studio-score-audio-fields" disabled={saving}>
+        <fieldset className="studio-score-event-form studio-score-event-fields" disabled={saving}>
           <label>
             Audio track name
             <input name="name" required defaultValue={clip.name} />

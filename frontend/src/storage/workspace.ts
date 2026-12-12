@@ -69,7 +69,7 @@ import {
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
-import type { StudioScoreEffectChange } from '../studio/score-authoring';
+import type { StudioScoreEntryChange } from '../studio/score-authoring';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -1397,14 +1397,21 @@ export class Workspace {
       },
     );
   }
-  async editStudioScoreEffect(
+  async editStudioScoreEntry(
     destination: StudioEditDestination,
-    change: StudioScoreEffectChange,
+    change: StudioScoreEntryChange,
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
-    const { applyStudioScoreEffectEdit } = await import('../studio/score-authoring');
-    const item = change.kind === 'audio' ? 'audio clip' : `${change.kind} point`;
-    const label = `${change.edit.point ? 'Save' : 'Remove'} Score ${item}`;
+    const { applyStudioScoreEntryEdit } = await import('../studio/score-authoring');
+    const item = {
+      audio: 'audio clip',
+      cue: 'cue',
+      marker: 'marker',
+      tempo: 'tempo point',
+      transition: 'transition point',
+    }[change.kind];
+    const action = 'move' in change && change.move ? 'Move' : change.edit.point ? 'Save' : 'Remove';
+    const label = `${action} Score ${item}`;
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
@@ -1415,7 +1422,7 @@ export class Workspace {
           'The Score entry was saved while this project was being edited. Your unsaved local edits are preserved.',
         retainBehaviorApprovals: true,
       },
-      (graph) => ({ graph: applyStudioScoreEffectEdit(graph, change), result: undefined }),
+      (graph) => ({ graph: applyStudioScoreEntryEdit(graph, change), result: undefined }),
     );
   }
   async placeStudioScoreAudio(

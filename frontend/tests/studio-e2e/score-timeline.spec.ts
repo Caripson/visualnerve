@@ -24,6 +24,177 @@ async function loadProject(page: Page, file: string, name: string) {
 
 const recoveryTitle = 'Studio · Normalday and Rush';
 
+async function expectScoreWriteAborted(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+}
+
+test('keeps a timeline marker draft after its encrypted save fails', async ({ page }) => {
+  const password = await loadProject(page, 'queue-score', recoveryTitle);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const add = score.getByRole('button', { name: 'Add marker on timeline', exact: true });
+  await add.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Add marker', exact: true });
+  const name = dialog.getByLabel('Marker name', { exact: true });
+  const frame = dialog.getByLabel('Marker frame', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Add marker', exact: true });
+  const point = score.getByRole('button', { name: 'Marker Checkpoint at frame 12', exact: true });
+  await name.fill('Checkpoint');
+  await frame.fill('12');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.click();
+  await expectScoreWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(name).toHaveValue('Checkpoint');
+  await expect(frame).toHaveValue('12');
+  await expect(point).toHaveCount(0);
+
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(add).toBeFocused();
+  await expect(point).toHaveAttribute('aria-pressed', 'true');
+  const saved = authored(await exportStudio(page));
+  expect(saved.markers?.filter(({ name }) => name === 'Checkpoint')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('keeps a Score controls cue edit and removal available after a failed write', async ({
+  page,
+}) => {
+  await loadProject(page, 'queue-score', recoveryTitle);
+  const initial = authored(await exportStudio(page));
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByText('Markers and cues', { exact: true }).click();
+  await controls
+    .getByRole('button', {
+      name: 'Edit cue at frame 0, Wait for rush, then go to Rush',
+      exact: true,
+    })
+    .click();
+  const cueForm = controls.getByRole('form', { name: 'Edit Score cue', exact: true });
+  const signal = cueForm.getByLabel('Signal name', { exact: true });
+  const frame = cueForm.getByLabel('Cue frame', { exact: true });
+  const save = cueForm.getByRole('button', { name: 'Save cue', exact: true });
+  const remove = controls.getByRole('button', {
+    name: 'Remove cue at frame 14, Wait for inspection, then go to Rush',
+    exact: true,
+  });
+  await frame.fill('14');
+  await signal.fill('inspection');
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await save.click();
+  await expectScoreWriteAborted(page);
+  await expect(cueForm.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(signal).toHaveValue('inspection');
+  await expect(frame).toHaveValue('14');
+  await expect(remove).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await save.press('Enter');
+  await expect(remove).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  const [original, ...otherCues] = initial.cues!;
+  expect(saved).toEqual({
+    ...initial,
+    cues: [
+      { ...original, frame: 14, action: { ...original.action, signal: 'inspection' } },
+      ...otherCues,
+    ],
+  });
+
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await remove.click();
+  await expectScoreWriteAborted(page);
+  await expect(controls.getByRole('alert')).toBeVisible();
+  await expect(remove).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+  await remove.press('Enter');
+  await expect(remove).toHaveCount(0);
+  await expect(controls.getByText('Markers and cues', { exact: true })).toBeFocused();
+  expect(authored(await exportStudio(page)).cues).toEqual(otherCues);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('retries a failed keyboard move at its original Score frame', async ({ page }) => {
+  await loadProject(page, 'queue-score', recoveryTitle);
+  const before = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const from = score.getByRole('button', { name: 'Marker Rush at frame 30', exact: true });
+  const moved = score.getByRole('button', { name: 'Marker Rush at frame 31', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await from.press('ArrowRight');
+  await expectScoreWriteAborted(page);
+  const retry = score.getByRole('button', { name: 'Retry move', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(from).toHaveCount(1);
+  await expect(moved).toHaveCount(0);
+  await score.getByRole('slider', { name: 'Score playhead', exact: true }).press('End');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(moved).toHaveAttribute('aria-pressed', 'true');
+  await expect(moved).toBeFocused();
+  expect(authored(await exportStudio(page)).markers).toEqual(
+    before.markers?.map((marker) => (marker.name === 'Rush' ? { ...marker, frame: 31 } : marker)),
+  );
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+});
+
+test('preserves a newer saved marker when the timeline submits an older draft', async ({
+  context,
+  page,
+}) => {
+  const password = await loadProject(page, 'queue-score', recoveryTitle);
+  await page.getByRole('button', { name: 'Marker Rush at frame 30', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit marker', exact: true });
+  const frame = dialog.getByLabel('Marker frame', { exact: true });
+  await frame.fill('34');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const controls = sibling.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByText('Markers and cues', { exact: true }).click();
+    await controls.getByRole('button', { name: 'Edit marker Rush', exact: true }).click();
+    const edit = controls.getByRole('form', { name: 'Edit Score marker', exact: true });
+    await edit.getByLabel('Marker name', { exact: true }).fill('Morning peak');
+    await edit.getByRole('button', { name: 'Save marker', exact: true }).click();
+    await expect(
+      controls.getByRole('button', { name: 'Edit marker Morning peak', exact: true }),
+    ).toBeVisible();
+    const saved = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    const current = page.getByRole('button', {
+      name: 'Marker Morning peak at frame 30',
+      exact: true,
+    });
+    await expect(current).toHaveCount(1);
+    await expect(frame).toHaveValue('34');
+    await dialog.getByRole('button', { name: 'Save marker', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('This Score point changed');
+    await expect(frame).toHaveValue('34');
+    await frame.press('Escape');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+    await current.press('Enter');
+    await expect(frame).toHaveValue('30');
+    await expect(dialog.getByLabel('Marker name', { exact: true })).toHaveValue('Morning peak');
+  } finally {
+    await sibling.close();
+  }
+});
+
 async function openScoreRecovery(page: Page) {
   const password = await loadProject(page, 'queue-score', recoveryTitle);
   const original = await exportStudio(page);

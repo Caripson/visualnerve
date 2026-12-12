@@ -20,13 +20,15 @@ import { studioMediaFrameCount } from './media-definition';
 import type { StudioTempoPoint } from './score-tempo';
 import type { StudioTransitionPoint } from './score-transitions';
 
-export type ScoreEffectEdit<Point> =
+export type ScoreEntryEdit<Point> =
   | { point: Point; original?: Point }
   | { point?: never; original: Point };
 
-export type StudioScoreEffectChange =
-  | { kind: 'tempo'; edit: ScoreEffectEdit<StudioTempoPoint> }
-  | { kind: 'transition'; edit: ScoreEffectEdit<StudioTransitionPoint> }
+export type StudioScoreEntryChange =
+  | { kind: 'tempo'; edit: ScoreEntryEdit<StudioTempoPoint> }
+  | { kind: 'transition'; edit: ScoreEntryEdit<StudioTransitionPoint> }
+  | { kind: 'marker'; edit: ScoreEntryEdit<StudioMarker>; move?: true }
+  | { kind: 'cue'; edit: ScoreEntryEdit<StudioScoreCue>; move?: true }
   | { kind: 'audio'; edit: { original: StudioAudioClip; point?: StudioAudioClip } };
 
 function scoreProject(graph: Graph) {
@@ -407,27 +409,44 @@ export function removeStudioTransitionPoint(graph: Graph, pointId: string): Grap
   });
 }
 
-export function applyStudioScoreEffectEdit(graph: Graph, change: StudioScoreEffectChange): Graph {
+export function applyStudioScoreEntryEdit(graph: Graph, change: StudioScoreEntryChange): Graph {
   const project = scoreProject(graph);
-  if (change.kind === 'audio') {
-    const { point, original } = change.edit;
-    const saved = project.audioClips?.find(({ id }) => id === original.id);
-    if (stableJson(saved) !== stableJson(original))
-      throw new StorageError(409, 'This audio clip changed. Reopen it before editing again.');
-    return point ? upsertStudioAudioClip(graph, point) : removeStudioAudioClip(graph, original.id);
-  }
   const { point, original } = change.edit;
   const id = original?.id ?? point?.id;
-  const points = change.kind === 'tempo' ? project.tempoPoints : project.transitionPoints;
-  const saved = points?.find((current) => current.id === id);
-  if (stableJson(saved) !== stableJson(original))
-    throw new StorageError(409, 'This Score point changed. Reopen it before editing again.');
+  const entries = {
+    audio: project.audioClips,
+    cue: project.cues,
+    marker: project.markers,
+    tempo: project.tempoPoints,
+    transition: project.transitionPoints,
+  };
+  const saved = entries[change.kind]?.find((current) => current.id === id);
+  if (stableJson(saved) !== stableJson(original)) {
+    const item = change.kind === 'audio' ? 'audio clip' : 'Score point';
+    throw new StorageError(409, `This ${item} changed. Reopen it before editing again.`);
+  }
+  if (point && stableJson(point) === stableJson(original)) return graph;
 
-  if (change.kind === 'tempo')
-    return change.edit.point
-      ? upsertStudioTempoPoint(graph, change.edit.point)
-      : removeStudioTempoPoint(graph, change.edit.original.id);
-  return change.edit.point
-    ? upsertStudioTransitionPoint(graph, change.edit.point)
-    : removeStudioTransitionPoint(graph, change.edit.original.id);
+  switch (change.kind) {
+    case 'audio':
+      return change.edit.point
+        ? upsertStudioAudioClip(graph, change.edit.point)
+        : removeStudioAudioClip(graph, change.edit.original.id);
+    case 'cue':
+      return change.edit.point
+        ? upsertStudioCue(graph, change.edit.point)
+        : removeStudioCue(graph, change.edit.original.id);
+    case 'marker':
+      return change.edit.point
+        ? upsertStudioMarker(graph, change.edit.point)
+        : removeStudioMarker(graph, change.edit.original.id);
+    case 'tempo':
+      return change.edit.point
+        ? upsertStudioTempoPoint(graph, change.edit.point)
+        : removeStudioTempoPoint(graph, change.edit.original.id);
+    case 'transition':
+      return change.edit.point
+        ? upsertStudioTransitionPoint(graph, change.edit.point)
+        : removeStudioTransitionPoint(graph, change.edit.original.id);
+  }
 }

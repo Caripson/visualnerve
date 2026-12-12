@@ -31,7 +31,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '../components/Modal';
-import { stableJson } from '../history/codec';
 import {
   studioSpanRangeEditLimit,
   type ScoreRange as SpanRange,
@@ -47,7 +46,7 @@ import type {
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
-import type { ScoreEffectEdit, StudioScoreEffectChange } from './score-authoring';
+import type { ScoreEntryEdit, StudioScoreEntryChange } from './score-authoring';
 import {
   ScoreAudioClipEditor,
   ScoreCueForm,
@@ -140,17 +139,7 @@ interface StudioScoreProps {
     sceneFrame?: number,
   ) => void;
   onMoveKeyframe?: (trackId: string, keyframeId: string, frame: number) => void;
-  onUpsertMarker?: ScoreEventEdit<StudioMarker>;
-  onRemoveMarker?: ScoreEventEdit<string>;
-  onUpsertCue?: ScoreEventEdit<StudioScoreCue>;
-  onRemoveCue?: ScoreEventEdit<string>;
-  onMoveEvent?: (
-    kind: ScoreEventKind,
-    pointId: string,
-    previousFrame: number,
-    frame: number,
-  ) => boolean | void;
-  onEditScoreEffect?: (change: StudioScoreEffectChange) => Promise<void>;
+  onEditScoreEntry?: (change: StudioScoreEntryChange) => Promise<void>;
 }
 
 interface SpanDrag {
@@ -211,7 +200,6 @@ const pointSize = 24;
 const spanDragThresholdPx = 3;
 
 type ScoreEventKind = 'markers' | 'cues';
-type ScoreEventEdit<T> = (value: T, report: (message: string) => void) => boolean | void;
 type TrackPointEditorKind = ScoreEventKind | 'tempo';
 type EditablePointKind = TrackPointEditorKind | 'transition';
 type PointKind = 'frameCode' | EditablePointKind;
@@ -220,11 +208,22 @@ type PointEditorSelection = {
   initialFrame: number;
   pointId?: string;
 } & (
-  | { kind: ScoreEventKind }
+  | { kind: 'markers'; original?: StudioMarker }
+  | { kind: 'cues'; original?: StudioScoreCue }
   | { kind: 'audio'; original: StudioAudioClip }
   | { kind: 'tempo'; original?: StudioTempoPoint }
   | { kind: 'transition'; original?: StudioTransitionPoint; durationFrames?: number }
 );
+
+type ScoreEventMove = {
+  sceneId: string;
+  documentSession: number;
+  trigger: HTMLButtonElement;
+  change:
+    | { kind: 'marker'; move: true; edit: { original: StudioMarker; point: StudioMarker } }
+    | { kind: 'cue'; move: true; edit: { original: StudioScoreCue; point: StudioScoreCue } };
+  error?: string;
+};
 
 type BehaviorDropLane = 'ruler' | 'code';
 type BehaviorDropPreview = { spanId: string } | { lane: BehaviorDropLane; frame: number };
@@ -254,7 +253,7 @@ interface ScorePointActions {
   frameCount: number;
   playheadFrame: number;
   onAdd: (frame: number, trigger: HTMLButtonElement, addButton: HTMLButtonElement | null) => void;
-  onMove?: (point: ScorePoint, frame: number) => void;
+  onMove?: (point: ScorePoint, frame: number, trigger: HTMLButtonElement) => void;
 }
 
 interface PointGesture {
@@ -405,7 +404,7 @@ function ScorePointLane({
     if (finish) {
       cancel();
       if (!active.moved) tappedPoint.current = active.control;
-      else if (frame !== active.point.frame) actions?.onMove?.(active.point, frame);
+      else if (frame !== active.point.frame) actions?.onMove?.(active.point, frame, active.control);
     } else if (active.moved)
       setOffset((before) =>
         before?.id === active.point.id && before.frame === frame
@@ -429,7 +428,7 @@ function ScorePointLane({
     event.preventDefault();
     event.stopPropagation();
     const frame = clamp(point.frame + direction * (event.shiftKey ? 10 : 1), 0, frameCount - 1);
-    if (frame !== point.frame) actions?.onMove?.(point, frame);
+    if (frame !== point.frame) actions?.onMove?.(point, frame, event.currentTarget);
   };
   const cancelPointer = (event: PointerEvent<HTMLButtonElement>) => {
     if (gesture.current?.pointerId === event.pointerId) cancel();
@@ -1198,7 +1197,7 @@ interface ScorePointEditorProps<Point> {
   initialFrame: number;
   frameCount: number;
   point?: Point;
-  onEdit: (edit: ScoreEffectEdit<Point>) => Promise<void>;
+  onEdit: (edit: ScoreEntryEdit<Point>) => Promise<void>;
   onClose: (removed?: boolean, savedPointId?: string) => void;
 }
 
@@ -1371,12 +1370,7 @@ export function StudioScore({
   onSelectFrameBehavior,
   onEditKeyframe,
   onMoveKeyframe,
-  onUpsertMarker,
-  onRemoveMarker,
-  onUpsertCue,
-  onRemoveCue,
-  onMoveEvent,
-  onEditScoreEffect,
+  onEditScoreEntry,
 }: StudioScoreProps) {
   const heading = useId();
   const shortcuts = useId();
@@ -1393,6 +1387,8 @@ export function StudioScore({
   const pendingPasteFocus = useRef<string>(undefined);
   const revealedStagePlacement = useRef<string>(undefined);
   const activeDocumentSession = useRef(documentSession);
+  const activeSceneId = useRef(sceneId);
+  const eventMoveWrite = useRef<ScoreEventMove>(undefined);
   const visible = useContext(StudioDockPanelVisibility);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
@@ -1403,7 +1399,7 @@ export function StudioScore({
   const [zoom, setZoom] = useState(100);
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
-  const [eventEditError, setEventEditError] = useState('');
+  const [eventMove, setEventMove] = useState<ScoreEventMove>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [renamingChannelId, setRenamingChannelId] = useState<string>();
   const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
@@ -1616,18 +1612,14 @@ export function StudioScore({
     currentPointEditor?.kind === 'audio' ? currentPointEditor.original : undefined;
   const markerDraft = currentPointEditor?.kind === 'markers' ? currentPointEditor : undefined;
   const cueDraft = currentPointEditor?.kind === 'cues' ? currentPointEditor : undefined;
-  const editedMarker = markerDraft?.pointId
-    ? project.markers?.find(
-        ({ id, sceneId: owner }) => id === markerDraft.pointId && owner === sceneId,
-      )
-    : undefined;
-  const editedCue = cueDraft?.pointId
-    ? project.cues?.find(({ id, sceneId: owner }) => id === cueDraft.pointId && owner === sceneId)
-    : undefined;
+  const activeEventMove =
+    eventMove?.sceneId === sceneId && eventMove.documentSession === documentSession
+      ? eventMove
+      : undefined;
   const tempoDraft = currentPointEditor?.kind === 'tempo' ? currentPointEditor : undefined;
   const transitionDraft =
     currentPointEditor?.kind === 'transition' ? currentPointEditor : undefined;
-  const effectsEditable = !!onEditScoreEffect && !effectsLanesHidden;
+  const effectsEditable = !!onEditScoreEntry && !effectsLanesHidden;
   const audioPlacement =
     onDropAudio &&
     !effectsLanesHidden &&
@@ -1642,9 +1634,7 @@ export function StudioScore({
     audioPlacement ||
     !!onPreviewFrame ||
     !!onDropBehavior ||
-    !!onUpsertMarker ||
-    !!onUpsertCue ||
-    effectsEditable ||
+    !!onEditScoreEntry ||
     Object.values(lanePoints).some((points) => points.length);
 
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
@@ -1676,16 +1666,20 @@ export function StudioScore({
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
   useLayoutEffect(() => {
-    const effectUnavailable =
-      (pointEditor?.kind === 'tempo' ||
-        pointEditor?.kind === 'transition' ||
-        pointEditor?.kind === 'audio') &&
-      (!currentPointEditor || !effectsEditable);
-    if (!effectUnavailable) return;
+    activeSceneId.current = sceneId;
+    if (eventMove && !activeEventMove) setEventMove(undefined);
+  }, [activeEventMove, eventMove, sceneId]);
+  useLayoutEffect(() => {
+    if (
+      !pointEditor ||
+      (currentPointEditor &&
+        onEditScoreEntry &&
+        (pointEditor.kind === 'markers' || effectsEditable))
+    )
+      return;
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
-    setEventEditError('');
-  }, [currentPointEditor, effectsEditable, pointEditor]);
+  }, [currentPointEditor, effectsEditable, onEditScoreEntry, pointEditor]);
   useLayoutEffect(() => {
     if (activeDocumentSession.current === documentSession) return;
     activeDocumentSession.current = documentSession;
@@ -1697,7 +1691,7 @@ export function StudioScore({
     scrub.current = undefined;
     keyboardFrame.current = undefined;
     setPointEditor(undefined);
-    setEventEditError('');
+    setEventMove(undefined);
     setSelectedPoint(undefined);
     setRenamingChannelId(undefined);
     setEditingPlacementPreferences(false);
@@ -2135,8 +2129,8 @@ export function StudioScore({
   const rulerDrop = frameDrop('ruler');
 
   const canEditPoints = {
-    markers: !!onUpsertMarker,
-    cues: !!onUpsertCue,
+    markers: !!onEditScoreEntry,
+    cues: effectsEditable,
     tempo: effectsEditable,
     transition: effectsEditable,
   };
@@ -2161,7 +2155,18 @@ export function StudioScore({
     else if (kind === 'audio') {
       const original = visibleAudioClips.find(({ id }) => id === pointId);
       if (original) setPointEditor({ ...selection, kind, original });
-    } else setPointEditor({ ...selection, kind });
+    } else if (kind === 'markers')
+      setPointEditor({
+        ...selection,
+        kind,
+        original: project.markers?.find(({ id }) => id === pointId),
+      });
+    else
+      setPointEditor({
+        ...selection,
+        kind,
+        original: project.cues?.find(({ id }) => id === pointId),
+      });
   };
   const addTransition = (frame: number, durationFrames: number, trigger: HTMLButtonElement) => {
     setSelectedAudioId(undefined);
@@ -2188,7 +2193,6 @@ export function StudioScore({
     const focus = eventEditorFocus.current;
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
-    setEventEditError('');
     if (removed) {
       if (currentPointEditor?.kind === 'audio') setSelectedAudioId(undefined);
       else setSelectedPoint(undefined);
@@ -2204,7 +2208,6 @@ export function StudioScore({
     pointId?: string,
   ) => {
     eventEditorFocus.current = { trigger, addButton };
-    setEventEditError('');
     trigger.focus({ preventScroll: true });
     startPointEditor(kind, frame, pointId);
   };
@@ -2220,16 +2223,71 @@ export function StudioScore({
         openEventEditor(kind, frame, trigger, addButton);
       },
       onMove:
-        kind !== 'tempo' && onMoveEvent
-          ? (point, frame) => {
-              if (onMoveEvent(kind, point.id, point.frame, frame) === false) return;
-              setSelectedPoint({ kind, id: point.id });
-              if (pointEditor?.kind === kind && pointEditor.pointId === point.id)
-                setPointEditor(undefined);
-            }
-          : undefined,
+        kind === 'tempo'
+          ? undefined
+          : (point, frame, trigger) => moveEvent(kind, point, frame, trigger),
     };
   };
+  function moveEvent(
+    kind: ScoreEventKind,
+    point: ScorePoint,
+    frame: number,
+    trigger: HTMLButtonElement,
+  ) {
+    if (activeEventMove || eventMoveWrite.current?.documentSession === documentSession) return;
+    if (kind === 'markers') {
+      const original = project.markers?.find(({ id }) => id === point.id);
+      if (original?.frame !== point.frame) return;
+      void saveEventMove({
+        sceneId,
+        documentSession,
+        trigger,
+        change: { kind: 'marker', move: true, edit: { original, point: { ...original, frame } } },
+      });
+    } else {
+      const original = project.cues?.find(({ id }) => id === point.id);
+      if (original?.frame !== point.frame) return;
+      void saveEventMove({
+        sceneId,
+        documentSession,
+        trigger,
+        change: { kind: 'cue', move: true, edit: { original, point: { ...original, frame } } },
+      });
+    }
+  }
+  async function saveEventMove(draft: ScoreEventMove) {
+    const isCurrent = () =>
+      activeDocumentSession.current === draft.documentSession &&
+      activeSceneId.current === draft.sceneId;
+    if (
+      !onEditScoreEntry ||
+      !isCurrent() ||
+      eventMoveWrite.current?.documentSession === draft.documentSession
+    )
+      return;
+    eventMoveWrite.current = draft;
+    setEventMove({ ...draft, error: undefined });
+    try {
+      await onEditScoreEntry(draft.change);
+      if (isCurrent()) {
+        setEventMove(undefined);
+        const kind = draft.change.kind === 'marker' ? 'markers' : 'cues';
+        const id = draft.change.edit.point.id;
+        setSelectedPoint({ kind, id });
+        setPointEditor((current) =>
+          current?.kind === kind && current.pointId === id ? undefined : current,
+        );
+      }
+    } catch (issue) {
+      if (isCurrent())
+        setEventMove({
+          ...draft,
+          error: issue instanceof Error ? issue.message : 'The Score move could not be saved.',
+        });
+    } finally {
+      if (eventMoveWrite.current === draft) eventMoveWrite.current = undefined;
+    }
+  }
   const savedEvent = (kind: ScoreEventKind, id: string) => {
     setSelectedPoint({ kind, id });
     closeEventEditor();
@@ -2847,6 +2905,31 @@ export function StudioScore({
           {selectionError}
         </p>
       )}
+      {activeEventMove?.error && (
+        <div className="studio-score-move-error">
+          <span className="studio-score-error" role="alert">
+            Frame {activeEventMove.change.edit.point.frame}. {activeEventMove.error}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              activeEventMove.trigger.focus({ preventScroll: true });
+              void saveEventMove(activeEventMove);
+            }}
+          >
+            Retry move
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              activeEventMove.trigger.focus({ preventScroll: true });
+              setEventMove(undefined);
+            }}
+          >
+            Cancel move
+          </button>
+        </div>
+      )}
       {channels.length === 0 && (
         <p className="studio-score-empty">Add a channel to arrange sprites in this scene.</p>
       )}
@@ -3074,7 +3157,7 @@ export function StudioScore({
         </span>
       )}
       {editedAudio &&
-        onEditScoreEffect &&
+        onEditScoreEntry &&
         effectsEditable &&
         createPortal(
           <ScoreAudioClipEditor
@@ -3082,113 +3165,65 @@ export function StudioScore({
             clip={editedAudio}
             frameCount={frameCount}
             onSave={(point) =>
-              onEditScoreEffect({ kind: 'audio', edit: { original: editedAudio, point } })
+              onEditScoreEntry({ kind: 'audio', edit: { original: editedAudio, point } })
             }
-            onRemove={() => onEditScoreEffect({ kind: 'audio', edit: { original: editedAudio } })}
+            onRemove={() => onEditScoreEntry({ kind: 'audio', edit: { original: editedAudio } })}
             onClose={closeEventEditor}
           />,
           document.fullscreenElement ?? document.body,
         )}
-      {markerDraft &&
-        onUpsertMarker &&
-        (!markerDraft.pointId || editedMarker) &&
+      {onEditScoreEntry &&
+        markerDraft &&
+        (!markerDraft.pointId || markerDraft.original) &&
         createPortal(
-          <Modal
-            title={editedMarker ? 'Edit marker' : 'Add marker'}
-            className="studio-score-event-dialog"
-            close={() => closeEventEditor()}
-          >
-            <ScoreMarkerForm
-              key={
-                editedMarker
-                  ? JSON.stringify(editedMarker)
-                  : `${sceneId}/${markerDraft.initialFrame}`
-              }
-              scene={scene}
-              marker={editedMarker}
-              initialFrame={editedMarker ? undefined : markerDraft.initialFrame}
-              dialog
-              error={eventEditError}
-              onSave={(name, frame) => {
-                const id = editedMarker?.id ?? crypto.randomUUID();
-                if (editedMarker?.name === name && editedMarker.frame === frame) {
-                  closeEventEditor();
-                  return;
-                }
-                if (onUpsertMarker({ id, sceneId, name, frame }, setEventEditError) !== false)
-                  savedEvent('markers', id);
-              }}
-              onClose={() => closeEventEditor()}
-              onRemove={
-                editedMarker && onRemoveMarker
-                  ? () => {
-                      if (onRemoveMarker(editedMarker.id, setEventEditError) !== false)
-                        closeEventEditor(true);
-                    }
-                  : undefined
-              }
-            />
-          </Modal>,
+          <ScoreMarkerForm
+            key={`${sceneId}/${markerDraft.pointId ?? 'new'}/${markerDraft.initialFrame}`}
+            scene={scene}
+            marker={markerDraft.original}
+            initialFrame={markerDraft.original ? undefined : markerDraft.initialFrame}
+            dialog
+            onEdit={(edit) => onEditScoreEntry({ kind: 'marker', edit })}
+            onSaved={({ id }) => savedEvent('markers', id)}
+            onClose={() => closeEventEditor()}
+            onRemoved={() => closeEventEditor(true)}
+          />,
           document.fullscreenElement ?? document.body,
         )}
-      {cueDraft &&
-        onUpsertCue &&
-        (!cueDraft.pointId || editedCue) &&
+      {onEditScoreEntry &&
+        effectsEditable &&
+        cueDraft &&
+        (!cueDraft.pointId || cueDraft.original) &&
         createPortal(
-          <Modal
-            title={editedCue ? 'Edit cue' : 'Add cue'}
-            className="studio-score-event-dialog"
-            close={() => closeEventEditor()}
-          >
-            <ScoreCueForm
-              key={editedCue ? JSON.stringify(editedCue) : `${sceneId}/${cueDraft.initialFrame}`}
-              scene={scene}
-              scenes={new Map(scenes.map((item) => [item.id, item]))}
-              markers={project.markers ?? []}
-              cue={editedCue}
-              initialFrame={editedCue ? undefined : cueDraft.initialFrame}
-              dialog
-              error={eventEditError}
-              onSave={(frame, action) => {
-                const id = editedCue?.id ?? crypto.randomUUID();
-                if (
-                  editedCue?.frame === frame &&
-                  stableJson(editedCue.action) === stableJson(action)
-                ) {
-                  closeEventEditor();
-                  return;
-                }
-                if (onUpsertCue({ id, sceneId, frame, action }, setEventEditError) !== false)
-                  savedEvent('cues', id);
-              }}
-              onClose={() => closeEventEditor()}
-              onRemove={
-                editedCue && onRemoveCue
-                  ? () => {
-                      if (onRemoveCue(editedCue.id, setEventEditError) !== false)
-                        closeEventEditor(true);
-                    }
-                  : undefined
-              }
-            />
-          </Modal>,
+          <ScoreCueForm
+            key={`${sceneId}/${cueDraft.pointId ?? 'new'}/${cueDraft.initialFrame}`}
+            scene={scene}
+            scenes={new Map(scenes.map((item) => [item.id, item]))}
+            markers={project.markers ?? []}
+            cue={cueDraft.original}
+            initialFrame={cueDraft.original ? undefined : cueDraft.initialFrame}
+            dialog
+            onEdit={(edit) => onEditScoreEntry({ kind: 'cue', edit })}
+            onSaved={({ id }) => savedEvent('cues', id)}
+            onClose={() => closeEventEditor()}
+            onRemoved={() => closeEventEditor(true)}
+          />,
           document.fullscreenElement ?? document.body,
         )}
-      {onEditScoreEffect && effectsEditable && tempoDraft && (
+      {onEditScoreEntry && effectsEditable && tempoDraft && (
         <ScoreTempoEditor
           key={`${sceneId}/${tempoDraft.original?.id ?? 'new'}/${tempoDraft.initialFrame}`}
           sceneId={sceneId}
           initialFrame={tempoDraft.initialFrame}
           frameCount={frameCount}
           point={tempoDraft.original}
-          onEdit={(edit) => onEditScoreEffect({ kind: 'tempo', edit })}
+          onEdit={(edit) => onEditScoreEntry({ kind: 'tempo', edit })}
           onClose={(removed, id) => {
             if (id) setSelectedPoint({ kind: 'tempo', id });
             closeEventEditor(removed);
           }}
         />
       )}
-      {onEditScoreEffect && effectsEditable && frameCount >= 2 && transitionDraft && (
+      {onEditScoreEntry && effectsEditable && frameCount >= 2 && transitionDraft && (
         <ScoreTransitionEditor
           key={`${sceneId}/${transitionDraft.original?.id ?? 'new'}/${transitionDraft.initialFrame}`}
           sceneId={sceneId}
@@ -3196,7 +3231,7 @@ export function StudioScore({
           initialDuration={transitionDraft.durationFrames ?? 1}
           frameCount={frameCount}
           point={transitionDraft.original}
-          onEdit={(edit) => onEditScoreEffect({ kind: 'transition', edit })}
+          onEdit={(edit) => onEditScoreEntry({ kind: 'transition', edit })}
           onClose={(removed, id) => {
             if (id) setSelectedPoint({ kind: 'transition', id });
             closeEventEditor(removed);

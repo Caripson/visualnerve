@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { emptyStudioProject } from '../src/studio/document';
 import type { StudioScoreSnapshot } from '../src/studio/score-runtime';
@@ -34,8 +34,7 @@ function controlsProps() {
     onIntent: vi.fn(),
     onPreview: vi.fn(),
     onLeavePreview: vi.fn(),
-    onAddMarker: vi.fn(),
-    onAddCue: vi.fn(),
+    onEditScoreEntry: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -195,7 +194,13 @@ it('previews another scene without mutating clocks and returns without resuming 
   expect(props.onPlay).not.toHaveBeenCalled();
 });
 
-it('authors a marker and typed wait, loop and goto cues', () => {
+async function commitEntry(button: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(button);
+  });
+}
+
+it('authors a marker and typed wait, loop and goto cues', async () => {
   const props = controlsProps();
   render(<StudioScoreControls {...props} />);
   fireEvent.click(screen.getByText('Markers and cues'));
@@ -206,44 +211,57 @@ it('authors a marker and typed wait, loop and goto cues', () => {
   fireEvent.change(marker.getByRole('spinbutton', { name: 'Marker frame' }), {
     target: { value: '36' },
   });
-  fireEvent.click(marker.getByRole('button', { name: 'Add marker' }));
-  expect(props.onAddMarker).toHaveBeenCalledExactlyOnceWith('Return', 36);
+  await commitEntry(marker.getByRole('button', { name: 'Add marker' }));
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'marker',
+    edit: { point: { id: expect.any(String), sceneId, name: 'Return', frame: 36 } },
+  });
+  props.onEditScoreEntry.mockClear();
+
   const cues = within(screen.getByRole('form', { name: 'Add Score cue' }));
+  const save = cues.getByRole('button', { name: 'Add cue' });
   fireEvent.change(cues.getByRole('spinbutton', { name: 'Cue frame' }), {
     target: { value: '23' },
   });
   fireEvent.change(cues.getByRole('textbox', { name: 'Signal name' }), {
     target: { value: 'queue.normal' },
   });
-  fireEvent.click(cues.getByRole('button', { name: 'Add cue' }));
+  await commitEntry(save);
   fireEvent.change(cues.getByRole('combobox', { name: 'Cue destination' }), {
     target: { value: 'rush' },
   });
-  fireEvent.click(cues.getByRole('button', { name: 'Add cue' }));
+  await commitEntry(save);
   const action = cues.getByRole('combobox', { name: 'Cue action' });
   fireEvent.change(action, { target: { value: 'loop' } });
-  fireEvent.click(cues.getByRole('button', { name: 'Add cue' }));
+  await commitEntry(save);
   fireEvent.change(action, { target: { value: 'goto' } });
-  fireEvent.click(cues.getByRole('button', { name: 'Add cue' }));
-  expect(props.onAddCue.mock.calls).toEqual([
-    [23, { kind: 'wait', signal: 'queue.normal' }],
-    [23, { kind: 'wait', signal: 'queue.normal', markerId: 'rush' }],
-    [23, { kind: 'loop', markerId: 'rush' }],
-    [23, { kind: 'goto', markerId: 'rush' }],
-  ]);
+  await commitEntry(save);
+  const expected = [
+    { kind: 'wait', signal: 'queue.normal' },
+    { kind: 'wait', signal: 'queue.normal', markerId: 'rush' },
+    { kind: 'loop', markerId: 'rush' },
+    { kind: 'goto', markerId: 'rush' },
+  ];
+  expect(props.onEditScoreEntry.mock.calls).toEqual(
+    expected.map((cue) => [
+      {
+        kind: 'cue',
+        edit: { point: { id: expect.any(String), sceneId, frame: 23, action: cue } },
+      },
+    ]),
+  );
+  expect(
+    new Set(props.onEditScoreEntry.mock.calls.map(([change]) => change.edit.point.id)).size,
+  ).toBe(4);
   const track = screen.getByRole('list', { name: 'Markers and cues in this scene' });
   expect(within(track).getByText('Marker Normal day')).toBeVisible();
   expect(within(track).getByText('Wait for queue.rush, then go to Rush hour')).toBeVisible();
 });
 
-it('edits saved marker and cue IDs and routes removal through accessible controls', () => {
-  const props = {
-    ...controlsProps(),
-    onUpdateMarker: vi.fn(),
-    onRemoveMarker: vi.fn(),
-    onUpdateCue: vi.fn(),
-    onRemoveCue: vi.fn(),
-  };
+it('edits saved marker and cue IDs and routes removal through accessible controls', async () => {
+  const props = controlsProps();
+  const [originalMarker] = props.project.markers!;
+  const [originalCue] = props.project.cues!;
   render(<StudioScoreControls {...props} />);
   fireEvent.click(screen.getByText('Markers and cues'));
   const editMarker = screen.getByRole('button', { name: 'Edit marker Normal day' });
@@ -256,12 +274,21 @@ it('edits saved marker and cue IDs and routes removal through accessible control
   fireEvent.change(marker.getByRole('spinbutton', { name: 'Marker frame' }), {
     target: { value: '8' },
   });
-  fireEvent.click(marker.getByRole('button', { name: 'Save marker' }));
-  expect(props.onUpdateMarker).toHaveBeenCalledExactlyOnceWith('normal', 'Opening check', 8);
-  fireEvent.click(marker.getByRole('button', { name: 'Close marker editor' }));
+  await commitEntry(marker.getByRole('button', { name: 'Save marker' }));
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(1, {
+    kind: 'marker',
+    edit: {
+      original: originalMarker,
+      point: { ...originalMarker, name: 'Opening check', frame: 8 },
+    },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Close marker editor' }));
   expect(editMarker).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove marker Normal day' }));
-  expect(props.onRemoveMarker).toHaveBeenCalledExactlyOnceWith('normal');
+  await commitEntry(screen.getByRole('button', { name: 'Remove marker Normal day' }));
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, {
+    kind: 'marker',
+    edit: { original: originalMarker },
+  });
 
   fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
   const cue = within(screen.getByRole('form', { name: 'Edit Score cue' }));
@@ -274,41 +301,48 @@ it('edits saved marker and cue IDs and routes removal through accessible control
   fireEvent.change(cue.getByRole('combobox', { name: 'Cue destination' }), {
     target: { value: 'normal' },
   });
-  fireEvent.click(cue.getByRole('button', { name: 'Save cue' }));
-  expect(props.onUpdateCue).toHaveBeenCalledExactlyOnceWith('wait', 11, {
-    kind: 'goto',
-    markerId: 'normal',
+  await commitEntry(cue.getByRole('button', { name: 'Save cue' }));
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(3, {
+    kind: 'cue',
+    edit: {
+      original: originalCue,
+      point: { ...originalCue, action: { kind: 'goto', markerId: 'normal' } },
+    },
   });
-  fireEvent.click(screen.getByRole('button', { name: /Remove cue at frame 11/ }));
-  expect(props.onRemoveCue).toHaveBeenCalledExactlyOnceWith('wait');
-  expect(props.onAddMarker).not.toHaveBeenCalled();
-  expect(props.onAddCue).not.toHaveBeenCalled();
+  await commitEntry(screen.getByRole('button', { name: /Remove cue at frame 11/ }));
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(4, {
+    kind: 'cue',
+    edit: { original: originalCue },
+  });
 });
 
-it('preserves exact wait names when editing the cue frame or signal', () => {
-  const props = { ...controlsProps(), onUpdateCue: vi.fn() };
-  props.project.cues![0].action = { kind: 'wait', signal: ' queue.rush ', markerId: 'rush' };
+it('preserves exact wait names when editing the cue frame or signal', async () => {
+  const props = controlsProps();
+  const [original] = props.project.cues!;
+  original.action = { kind: 'wait', signal: ' queue.rush ', markerId: 'rush' };
   render(<StudioScoreControls {...props} />);
   fireEvent.click(screen.getByText('Markers and cues'));
   fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
-  const form = within(screen.getByRole('form', { name: 'Edit Score cue' }));
-  fireEvent.change(form.getByRole('spinbutton', { name: 'Cue frame' }), {
+  const form = () => within(screen.getByRole('form', { name: 'Edit Score cue' }));
+  fireEvent.change(form().getByRole('spinbutton', { name: 'Cue frame' }), {
     target: { value: '12' },
   });
-  fireEvent.click(form.getByRole('button', { name: 'Save cue' }));
-  expect(props.onUpdateCue).toHaveBeenCalledExactlyOnceWith('wait', 12, {
-    kind: 'wait',
-    signal: ' queue.rush ',
-    markerId: 'rush',
+  await commitEntry(form().getByRole('button', { name: 'Save cue' }));
+  const moved = { ...original, frame: 12 };
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'cue',
+    edit: { original, point: moved },
   });
-  fireEvent.change(form.getByRole('textbox', { name: 'Signal name' }), {
+  fireEvent.change(form().getByRole('textbox', { name: 'Signal name' }), {
     target: { value: '  next wait ' },
   });
-  fireEvent.click(form.getByRole('button', { name: 'Save cue' }));
-  expect(props.onUpdateCue).toHaveBeenLastCalledWith('wait', 12, {
-    kind: 'wait',
-    signal: '  next wait ',
-    markerId: 'rush',
+  await commitEntry(form().getByRole('button', { name: 'Save cue' }));
+  expect(props.onEditScoreEntry).toHaveBeenLastCalledWith({
+    kind: 'cue',
+    edit: {
+      original: moved,
+      point: { ...moved, action: { kind: 'wait', signal: '  next wait ', markerId: 'rush' } },
+    },
   });
 });
 

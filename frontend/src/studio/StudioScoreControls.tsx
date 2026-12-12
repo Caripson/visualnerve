@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
+import type { StudioScoreEntryChange } from './score-authoring';
 import {
   resolveStudioScoreStartPosition,
   sameStudioScoreStart,
@@ -29,17 +30,9 @@ import {
   scoreMarkerLabel,
   ScoreCueForm,
   ScoreMarkerForm,
+  useScoreDraftSave,
 } from './StudioScoreEventForms';
 import './score-controls.css';
-
-interface ScoreAuthoringActions {
-  onAddMarker: (name: string, frame: number) => void;
-  onAddCue: (frame: number, action: StudioScoreCue['action']) => void;
-  onUpdateMarker?: (id: string, name: string, frame: number) => void;
-  onRemoveMarker?: (id: string) => void;
-  onUpdateCue?: (id: string, frame: number, action: StudioScoreCue['action']) => void;
-  onRemoveCue?: (id: string) => void;
-}
 
 interface ScoreScenarioChoice {
   id: string;
@@ -48,7 +41,8 @@ interface ScoreScenarioChoice {
   select: (id: string) => void;
 }
 
-interface StudioScoreControlsProps extends Partial<ScoreAuthoringActions> {
+interface StudioScoreControlsProps {
+  onEditScoreEntry?: (change: StudioScoreEntryChange) => Promise<void>;
   project: StudioProjectV1;
   sceneId: string;
   playbackOnly?: boolean;
@@ -121,57 +115,74 @@ function cueLabel(action: StudioScoreCue['action'], markerName?: string) {
   return `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${markerName ?? 'missing marker'}`;
 }
 
+type ScoreAuthoringEntry =
+  | { kind: 'marker'; item: StudioMarker }
+  | { kind: 'cue'; item: StudioScoreCue };
+
 function ScoreAuthoring({
   scene,
   scenes,
   markers,
   cues,
-  onAddMarker,
-  onAddCue,
-  onUpdateMarker,
-  onRemoveMarker,
-  onUpdateCue,
-  onRemoveCue,
-}: ScoreAuthoringActions & {
+  onEditScoreEntry,
+}: {
   scene: Scene;
   scenes: Map<string, Scene>;
   markers: StudioMarker[];
   cues: StudioScoreCue[];
+  onEditScoreEntry: (change: StudioScoreEntryChange) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState<{ kind: 'marker' | 'cue'; id: string }>();
+  const [editing, setEditing] = useState<ScoreAuthoringEntry>();
+  const summary = useRef<HTMLElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
-  const sceneMarkers = markers.filter(({ sceneId }) => sceneId === scene.id);
-  const sceneCues = cues.filter(({ sceneId }) => sceneId === scene.id);
-  const editedMarker =
-    editing?.kind === 'marker' && onUpdateMarker
-      ? sceneMarkers.find(({ id }) => id === editing.id)
-      : undefined;
-  const editedCue =
-    editing?.kind === 'cue' && onUpdateCue
-      ? sceneCues.find(({ id }) => id === editing.id)
-      : undefined;
+  const removal = useScoreDraftSave();
+  const editedMarker = editing?.kind === 'marker' ? editing.item : undefined;
+  const editedCue = editing?.kind === 'cue' ? editing.item : undefined;
   const markerNames = new Map(markers.map(({ id, name }) => [id, name]));
   const events = [
-    ...sceneMarkers.map((item) => ({ kind: 'marker' as const, item })),
-    ...sceneCues.map((item) => ({ kind: 'cue' as const, item })),
+    ...markers
+      .filter(({ sceneId }) => sceneId === scene.id)
+      .map((item) => ({ kind: 'marker' as const, item })),
+    ...cues
+      .filter(({ sceneId }) => sceneId === scene.id)
+      .map((item) => ({ kind: 'cue' as const, item })),
   ].sort((a, b) => a.item.frame - b.item.frame);
 
   function closeEditor() {
     setEditing(undefined);
-    editButton.current?.focus();
+    const trigger = editButton.current;
+    (trigger?.isConnected ? trigger : summary.current)?.focus();
+  }
+
+  function removeEntry(entry: ScoreAuthoringEntry) {
+    void removal.save(
+      () =>
+        entry.kind === 'marker'
+          ? onEditScoreEntry({ kind: 'marker', edit: { original: entry.item } })
+          : onEditScoreEntry({ kind: 'cue', edit: { original: entry.item } }),
+      () => {
+        setEditing((current) =>
+          current?.kind === entry.kind && current.item.id === entry.item.id ? undefined : current,
+        );
+        summary.current?.focus();
+      },
+    );
   }
 
   return (
     <details className="studio-score-authoring">
-      <summary>Markers and cues</summary>
+      <summary ref={summary}>Markers and cues</summary>
       <ScoreMarkerForm
         key={editedMarker ? JSON.stringify(editedMarker) : 'new-marker'}
         scene={scene}
         marker={editedMarker}
-        onSave={
-          editedMarker && onUpdateMarker
-            ? (name, frame) => onUpdateMarker(editedMarker.id, name, frame)
-            : onAddMarker
+        onEdit={(edit) => onEditScoreEntry({ kind: 'marker', edit })}
+        onSaved={(item) =>
+          setEditing((current) =>
+            current?.kind === 'marker' && current.item === editedMarker
+              ? { kind: 'marker', item }
+              : current,
+          )
         }
         onClose={editedMarker ? closeEditor : undefined}
       />
@@ -181,16 +192,23 @@ function ScoreAuthoring({
         scenes={scenes}
         markers={markers}
         cue={editedCue}
-        onSave={
-          editedCue && onUpdateCue
-            ? (frame, action) => onUpdateCue(editedCue.id, frame, action)
-            : onAddCue
+        onEdit={(edit) => onEditScoreEntry({ kind: 'cue', edit })}
+        onSaved={(item) =>
+          setEditing((current) =>
+            current?.kind === 'cue' && current.item === editedCue ? { kind: 'cue', item } : current,
+          )
         }
         onClose={editedCue ? closeEditor : undefined}
       />
+      {removal.error && (
+        <p className="studio-score-control-error" role="alert" tabIndex={-1} ref={removal.alert}>
+          {removal.error}
+        </p>
+      )}
       {events.length > 0 && (
         <ul aria-label="Markers and cues in this scene" className="studio-score-control-track">
-          {events.map(({ kind, item }) => {
+          {events.map((entry) => {
+            const { kind, item } = entry;
             const description =
               kind === 'marker'
                 ? `Marker ${item.name}`
@@ -199,41 +217,34 @@ function ScoreAuthoring({
               kind === 'marker'
                 ? `marker ${item.name}`
                 : `cue at frame ${item.frame}, ${description}`;
-            const canEdit = kind === 'marker' ? onUpdateMarker : onUpdateCue;
-            const remove = kind === 'marker' ? onRemoveMarker : onRemoveCue;
             return (
               <li key={`${kind}:${item.id}`}>
                 <span>Frame {item.frame}</span>
                 <span>{description}</span>
-                {(canEdit || remove) && (
-                  <div className="studio-score-event-actions">
-                    {canEdit && (
-                      <button
-                        type="button"
-                        className="studio-action-icon"
-                        aria-label={`Edit ${label}`}
-                        title={`Edit ${label}`}
-                        onClick={(event) => {
-                          editButton.current = event.currentTarget;
-                          setEditing({ kind, id: item.id });
-                        }}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    {remove && (
-                      <button
-                        type="button"
-                        className="studio-action-icon"
-                        aria-label={`Remove ${label}`}
-                        title={`Remove ${label}`}
-                        onClick={() => remove(item.id)}
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="studio-score-event-actions">
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label={`Edit ${label}`}
+                    title={`Edit ${label}`}
+                    onClick={(event) => {
+                      editButton.current = event.currentTarget;
+                      setEditing(entry);
+                    }}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label={`Remove ${label}`}
+                    title={`Remove ${label}`}
+                    disabled={removal.saving}
+                    onClick={() => removeEntry(entry)}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -269,12 +280,7 @@ export function StudioScoreControls({
   onPreview,
   onLeavePreview,
   onStartFromPreview,
-  onAddMarker,
-  onAddCue,
-  onUpdateMarker,
-  onRemoveMarker,
-  onUpdateCue,
-  onRemoveCue,
+  onEditScoreEntry,
 }: StudioScoreControlsProps) {
   const [selectedMarker, setSelectedMarker] = useState('');
   const [startChoice, setStartChoice] = useState<{ boundary: string; value: string }>();
@@ -643,19 +649,14 @@ export function StudioScoreControls({
           {runError}
         </p>
       )}
-      {!playbackOnly && onAddMarker && onAddCue && (
+      {!playbackOnly && onEditScoreEntry && (
         <ScoreAuthoring
           key={sceneId}
           scene={scene}
           scenes={scenes}
           markers={markers}
           cues={project.cues ?? []}
-          onAddMarker={onAddMarker}
-          onAddCue={onAddCue}
-          onUpdateMarker={onUpdateMarker}
-          onRemoveMarker={onRemoveMarker}
-          onUpdateCue={onUpdateCue}
-          onRemoveCue={onRemoveCue}
+          onEditScoreEntry={onEditScoreEntry}
         />
       )}
     </section>

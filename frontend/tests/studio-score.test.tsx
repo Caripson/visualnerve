@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { StudioScore } from '../src/studio/StudioScore';
 import { emptyStudioProject } from '../src/studio/document';
@@ -598,12 +598,10 @@ it('opens Frame code at an exact empty frame or at the current playhead', () => 
   expect(props.onPreviewFrame).not.toHaveBeenCalled();
 });
 
-it('retimes marker and cue points without previewing playback and discards cancelled moves', () => {
+it('retimes marker and cue points without previewing playback and discards cancelled moves', async () => {
   const props = {
     ...scoreProps(),
-    onMoveEvent: vi.fn(),
-    onUpsertMarker: vi.fn(),
-    onUpsertCue: vi.fn(),
+    onEditScoreEntry: vi.fn().mockResolvedValue(undefined),
   };
   props.project.markers = [{ id: 'opening-marker', sceneId, name: 'Open', frame: 5 }];
   props.project.cues = [
@@ -613,17 +611,34 @@ it('retimes marker and cue points without previewing playback and discards cance
   const marker = screen.getByRole('button', { name: 'Marker Open at frame 5' });
   const cue = screen.getByRole('button', { name: 'Cue at frame 58, Wait for queue' });
 
-  fireEvent.keyDown(marker, { key: 'ArrowRight' });
-  fireEvent.keyDown(marker, { key: 'ArrowRight', shiftKey: true });
-  fireEvent.keyDown(marker, { key: 'ArrowLeft', shiftKey: true });
-  fireEvent.keyDown(cue, { key: 'ArrowRight', shiftKey: true });
-  expect(props.onMoveEvent.mock.calls).toEqual([
-    ['markers', 'opening-marker', 5, 6],
-    ['markers', 'opening-marker', 5, 15],
-    ['markers', 'opening-marker', 5, 0],
-    ['cues', 'wait', 58, 59],
+  async function nudge(point: HTMLElement, key: string, shiftKey = false) {
+    await act(async () => {
+      fireEvent.keyDown(point, { key, shiftKey });
+    });
+  }
+  await nudge(marker, 'ArrowRight');
+  await nudge(marker, 'ArrowRight', true);
+  await nudge(marker, 'ArrowLeft', true);
+  await nudge(cue, 'ArrowRight', true);
+  const [originalMarker] = props.project.markers;
+  const [originalCue] = props.project.cues;
+  expect(props.onEditScoreEntry.mock.calls).toEqual([
+    ...[6, 15, 0].map((frame) => [
+      {
+        kind: 'marker',
+        move: true,
+        edit: { original: originalMarker, point: { ...originalMarker, frame } },
+      },
+    ]),
+    [
+      {
+        kind: 'cue',
+        move: true,
+        edit: { original: originalCue, point: { ...originalCue, frame: 59 } },
+      },
+    ],
   ]);
-  props.onMoveEvent.mockClear();
+  props.onEditScoreEntry.mockClear();
 
   fireEvent.pointerDown(marker, { pointerId: 1, button: 0, clientX: 90, isPrimary: true });
   fireEvent.pointerMove(marker, { pointerId: 1, clientX: 144 });
@@ -641,26 +656,30 @@ it('retimes marker and cue points without previewing playback and discards cance
   fireEvent.pointerUp(cue, { pointerId: 2, clientX: 954 });
   expect(cue).not.toHaveAttribute('data-point-moving');
   expect(cue).toHaveStyle({ left: '1044px' });
-  expect(props.onMoveEvent).not.toHaveBeenCalled();
+  expect(props.onEditScoreEntry).not.toHaveBeenCalled();
 
   fireEvent.pointerDown(cue, { pointerId: 3, button: 0, clientX: 1044, isPrimary: true });
   fireEvent.pointerMove(cue, { pointerId: 3, clientX: 954 });
-  expect(props.onMoveEvent).not.toHaveBeenCalled();
-  fireEvent.pointerUp(cue, { pointerId: 3, clientX: 954 });
-  fireEvent.click(cue, { detail: 1 });
-  expect(props.onMoveEvent).toHaveBeenCalledExactlyOnceWith('cues', 'wait', 58, 53);
+  expect(props.onEditScoreEntry).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.pointerUp(cue, { pointerId: 3, clientX: 954 });
+    fireEvent.click(cue, { detail: 1 });
+  });
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'cue',
+    move: true,
+    edit: { original: originalCue, point: { ...originalCue, frame: 53 } },
+  });
   expect(cue).toHaveAttribute('aria-pressed', 'true');
   expect(cue).toHaveFocus();
   expect(props.onPreviewFrame).not.toHaveBeenCalled();
-  expect(props.onUpsertMarker).not.toHaveBeenCalled();
-  expect(props.onUpsertCue).not.toHaveBeenCalled();
   expect(screen.queryByRole('form', { name: 'Edit Score cue' })).not.toBeInTheDocument();
 });
 
 it('authors a tempo point at the visible cursor and retains its draft on rejected save', async () => {
   const props = {
     ...scoreProps(),
-    onEditScoreEffect: vi
+    onEditScoreEntry: vi
       .fn()
       .mockResolvedValue(undefined)
       .mockRejectedValueOnce(new Error('That frame already has a tempo point.')),
@@ -696,19 +715,19 @@ it('authors a tempo point at the visible cursor and retains its draft on rejecte
   );
   expect(frame).toHaveValue(16);
   expect(rate).toHaveValue('1.25');
-  const [submitted] = props.onEditScoreEffect.mock.calls[0];
+  const [submitted] = props.onEditScoreEntry.mock.calls[0];
   expect(submitted).toEqual({
     kind: 'tempo',
     edit: { point: { id: expect.any(String), sceneId, frame: 16, rate: 1.25 } },
   });
   fireEvent.click(save);
-  expect(props.onEditScoreEffect).toHaveBeenNthCalledWith(2, submitted);
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, submitted);
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(add).toHaveFocus();
 });
 
 it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate or is removed', async () => {
-  const props = { ...scoreProps(), onEditScoreEffect: vi.fn().mockResolvedValue(undefined) };
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
   props.project.tempoPoints = [
     { id: 'later', sceneId: 'other', frame: 5, rate: 0.25 },
     { id: 'faster', sceneId, frame: 6, rate: 2 },
@@ -734,7 +753,7 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   fireEvent.change(frame, { target: { value: '8' } });
   fireEvent.change(rate, { target: { value: '0.5' } });
   fireEvent.click(form.getByRole('button', { name: 'Save tempo point' }));
-  expect(props.onEditScoreEffect).toHaveBeenCalledExactlyOnceWith({
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
     kind: 'tempo',
     edit: {
       point: { id: 'faster', sceneId, frame: 8, rate: 0.5 },
@@ -745,7 +764,7 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
 
   fireEvent.click(mark);
   fireEvent.click(screen.getByRole('button', { name: 'Remove tempo point' }));
-  expect(props.onEditScoreEffect).toHaveBeenNthCalledWith(2, {
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, {
     kind: 'tempo',
     edit: { original: props.project.tempoPoints[1] },
   });
@@ -755,7 +774,7 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
 });
 
 it('opens a transition dialog at the bounded playhead and validates the end frame', async () => {
-  const props = { ...scoreProps(), onEditScoreEffect: vi.fn().mockResolvedValue(undefined) };
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
   const { rerender } = render(<StudioScore {...props} playheadFrame={3} previewFrame={59} />);
   const lane = within(screen.getByRole('group', { name: 'Score transitions' }));
   const add = lane.getByRole('button', { name: 'Add transition on timeline' });
@@ -787,7 +806,7 @@ it('opens a transition dialog at the bounded playhead and validates the end fram
   fireEvent.change(duration, { target: { value: '2' } });
   fireEvent.change(kind, { target: { value: 'fadeOut' } });
   fireEvent.click(save);
-  expect(props.onEditScoreEffect).toHaveBeenCalledExactlyOnceWith({
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
     kind: 'transition',
     edit: {
       point: { id: expect.any(String), sceneId, frame: 57, durationFrames: 2, kind: 'fadeOut' },
@@ -806,7 +825,7 @@ it('opens a transition dialog at the bounded playhead and validates the end fram
 });
 
 it('uses the clicked position to draft a transition in an empty timeline lane', () => {
-  const props = { ...scoreProps(), onEditScoreEffect: vi.fn().mockResolvedValue(undefined) };
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
   render(<StudioScore {...props} playheadFrame={3} previewFrame={21} />);
   const add = screen.getByRole('button', { name: 'Add transition on timeline' });
   vi.spyOn(add, 'getBoundingClientRect').mockReturnValue(
@@ -819,11 +838,11 @@ it('uses the clicked position to draft a transition in an empty timeline lane', 
   const dialog = within(screen.getByRole('dialog', { name: 'Add transition' }));
   expect(dialog.getByRole('spinbutton', { name: 'Transition frame' })).toHaveValue(7);
   expect(dialog.getByRole('spinbutton', { name: 'Transition duration (frames)' })).toHaveValue(1);
-  expect(props.onEditScoreEffect).not.toHaveBeenCalled();
+  expect(props.onEditScoreEntry).not.toHaveBeenCalled();
 });
 
 it('aligns a transition to its start and edits or removes it without changing its identity', async () => {
-  const props = { ...scoreProps(), onEditScoreEffect: vi.fn().mockResolvedValue(undefined) };
+  const props = { ...scoreProps(), onEditScoreEntry: vi.fn().mockResolvedValue(undefined) };
   props.project.tempoPoints = [{ id: 'fast', sceneId, frame: 5, rate: 2 }];
   props.project.transitionPoints = [
     { id: 'other', sceneId: 'other', frame: 6, durationFrames: 12, kind: 'fadeOut' },
@@ -860,7 +879,7 @@ it('aligns a transition to its start and edits or removes it without changing it
   fireEvent.change(frame, { target: { value: '8' } });
   fireEvent.change(kind, { target: { value: 'fadeOut' } });
   fireEvent.click(form.getByRole('button', { name: 'Save transition point' }));
-  expect(props.onEditScoreEffect).toHaveBeenCalledExactlyOnceWith({
+  expect(props.onEditScoreEntry).toHaveBeenCalledExactlyOnceWith({
     kind: 'transition',
     edit: {
       point: { id: 'entrance', sceneId, frame: 8, durationFrames: 3, kind: 'fadeOut' },
@@ -877,7 +896,7 @@ it('aligns a transition to its start and edits or removes it without changing it
   expect(mark).toHaveFocus();
   fireEvent.click(mark);
   fireEvent.click(screen.getByRole('button', { name: 'Remove transition point' }));
-  expect(props.onEditScoreEffect).toHaveBeenNthCalledWith(2, {
+  expect(props.onEditScoreEntry).toHaveBeenNthCalledWith(2, {
     kind: 'transition',
     edit: { original: props.project.transitionPoints[1] },
   });

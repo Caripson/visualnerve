@@ -229,24 +229,16 @@ import {
   upsertStudioPropertyBinding,
 } from './property-binding-authoring';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
-import {
-  studioScoreTicksPerSecond,
-  type StudioMarker,
-  type StudioScoreCue,
-  type StudioScorePosition,
-} from './score-runtime';
+import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
   moveStudioChannel,
   moveStudioScene,
   removeStudioChannel,
-  removeStudioCue,
-  removeStudioMarker,
   removeStudioScene,
   removeStudioSpan,
   renameStudioChannel,
-  upsertStudioCue,
-  upsertStudioMarker,
   upsertStudioScene,
+  type StudioScoreEntryChange,
 } from './score-authoring';
 import {
   readStudioStillSpanDuration,
@@ -4365,38 +4357,10 @@ function StudioWorkspaceView({
   const scoreScenarioId = (run ? run.options.scenarioId : requestedScenarioId) ?? '';
   const scorePhysicsScenarios = (run?.project ?? project)?.physicsScenarios ?? [];
   const scorePhysicsScenarioId = run?.physicsScenarioId ?? (run ? '' : requestedPhysicsScenarioId);
-  const saveScoreMarker = (
-    marker: StudioMarker,
-    report: (message: string) => void = setScoreEditError,
-  ) =>
-    editAndReport(
-      project?.markers?.some(({ id }) => id === marker.id)
-        ? 'Edit Score marker'
-        : 'Add Score marker',
-      (current) => ({ graph: upsertStudioMarker(current, marker) }),
-      report,
-    );
-  const saveScoreCue = (
-    cue: StudioScoreCue,
-    report: (message: string) => void = setScoreEditError,
-  ) =>
-    editAndReport(
-      project?.cues?.some(({ id }) => id === cue.id) ? 'Edit Score cue' : 'Add Score cue',
-      (current) => ({ graph: upsertStudioCue(current, cue) }),
-      report,
-    );
-  const removeScoreMarker = (id: string, report: (message: string) => void = setScoreEditError) =>
-    editAndReport(
-      'Remove Score marker',
-      (current) => ({ graph: removeStudioMarker(current, id) }),
-      report,
-    );
-  const removeScoreCue = (id: string, report: (message: string) => void = setScoreEditError) =>
-    editAndReport(
-      'Remove Score cue',
-      (current) => ({ graph: removeStudioCue(current, id) }),
-      report,
-    );
+  const editScoreEntry = editable
+    ? (change: StudioScoreEntryChange) =>
+        workspace.editStudioScoreEntry({ diagramId, documentSession }, change)
+    : undefined;
   const scoreControlProject = scene ? project : run?.project;
   const scoreControlScene =
     scene ??
@@ -4478,30 +4442,7 @@ function StudioWorkspaceView({
             ? openPreviewStart
             : undefined
         }
-        onAddMarker={
-          scene
-            ? (name, frame) =>
-                saveScoreMarker({ id: crypto.randomUUID(), sceneId: scene.id, name, frame })
-            : undefined
-        }
-        onAddCue={
-          scene
-            ? (frame, action) =>
-                saveScoreCue({ id: crypto.randomUUID(), sceneId: scene.id, frame, action })
-            : undefined
-        }
-        onUpdateMarker={
-          scene
-            ? (id, name, frame) => saveScoreMarker({ id, sceneId: scene.id, name, frame })
-            : undefined
-        }
-        onRemoveMarker={scene ? removeScoreMarker : undefined}
-        onUpdateCue={
-          scene
-            ? (id, frame, action) => saveScoreCue({ id, sceneId: scene.id, frame, action })
-            : undefined
-        }
-        onRemoveCue={scene ? removeScoreCue : undefined}
+        onEditScoreEntry={scene ? editScoreEntry : undefined}
       />
     ) : undefined;
   const score =
@@ -4593,40 +4534,7 @@ function StudioWorkspaceView({
           }
           previewFrame={previewPosition?.sceneId === scene.id ? previewPosition.frame : undefined}
           onPreviewFrame={(frame) => previewScore({ sceneId: scene.id, frame }, 'edit')}
-          onUpsertMarker={editable ? saveScoreMarker : undefined}
-          onRemoveMarker={editable ? removeScoreMarker : undefined}
-          onUpsertCue={editable ? saveScoreCue : undefined}
-          onRemoveCue={editable ? removeScoreCue : undefined}
-          onMoveEvent={
-            editable
-              ? (kind, pointId, previousFrame, frame) =>
-                  editAndReport(
-                    kind === 'markers' ? 'Move Score marker' : 'Move Score cue',
-                    (current) => {
-                      const saved = getStudioProject(current)?.[kind]?.find(
-                        ({ id }) => id === pointId,
-                      );
-                      if (saved?.sceneId !== scene.id || saved.frame !== previousFrame)
-                        throw new StorageError(
-                          409,
-                          'This Score point changed. Select it again to move it.',
-                        );
-                      return {
-                        graph:
-                          'name' in saved
-                            ? upsertStudioMarker(current, { ...saved, frame })
-                            : upsertStudioCue(current, { ...saved, frame }),
-                      };
-                    },
-                    setScoreEditError,
-                  )
-              : undefined
-          }
-          onEditScoreEffect={
-            editable
-              ? (change) => workspace.editStudioScoreEffect({ diagramId, documentSession }, change)
-              : undefined
-          }
+          onEditScoreEntry={editScoreEntry}
           onSelectFrameBehavior={(frame, action) => {
             const bindings =
               project.frameBehaviors?.filter(
