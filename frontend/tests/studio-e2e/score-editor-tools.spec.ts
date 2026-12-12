@@ -102,6 +102,12 @@ function stageArtwork(page: Page, id: string) {
 
 test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   const { envelope } = scoreFixture();
+  const project = authored(envelope);
+  const sceneId = project.scenes[0].id;
+  project.tempoPoints = [{ id: randomUUID(), sceneId, frame: 3, rate: 2 }];
+  project.transitionPoints = [
+    { id: randomUUID(), sceneId, frame: 5, durationFrames: 3, kind: 'fadeIn' },
+  ];
   await page.setViewportSize({ width: 430, height: 850 });
   await openScore(page, envelope);
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
@@ -132,6 +138,33 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   await expect(tempoEditor.getByRole('spinbutton', { name: 'Tempo frame' })).toBeFocused();
   await tempoEditor.getByRole('button', { name: 'Cancel tempo edit', exact: true }).press('Enter');
   await expect(tempo).toBeFocused();
+
+  const tempoPoint = score.getByRole('button', { name: 'Tempo 2× at frame 3', exact: true });
+  await tempoPoint.press('Enter');
+  const removeTempo = tempoEditor.getByRole('button', { name: 'Remove tempo point', exact: true });
+  await expect(removeTempo).toHaveAttribute('title', 'Remove tempo point');
+  await expect(removeTempo).toHaveText('');
+  await expect(removeTempo.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  await removeTempo.press('Enter');
+  await expect(tempoPoint).toHaveCount(0);
+  await expect(tempo).toBeFocused();
+
+  const transition = score.getByRole('button', {
+    name: 'Fade in at frame 5, 3 frames',
+    exact: true,
+  });
+  await transition.tap();
+  const transitionEditor = page.getByRole('dialog', { name: 'Edit transition', exact: true });
+  const removeTransition = transitionEditor.getByRole('button', {
+    name: 'Remove transition point',
+    exact: true,
+  });
+  await expect(removeTransition).toHaveAttribute('title', 'Remove transition point');
+  await expect(removeTransition.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await removeTransition.tap();
+  await expect(transitionEditor).toBeHidden();
+  await expect(transition).toHaveCount(0);
+  await ruler.press('Home');
 
   await key.tap();
   const keyEditor = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });

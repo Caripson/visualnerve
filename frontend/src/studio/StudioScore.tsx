@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   SquareDashedMousePointer,
+  Trash2,
 } from 'lucide-react';
 import {
   useCallback,
@@ -1152,15 +1153,18 @@ function ScorePointEditorForm({
   const name = label.toLowerCase();
   const newPointId = useRef<string>(undefined);
   const transition = label === 'Transition';
+  const removeLabel = `Remove ${name} point`;
   const remove = pointId && onRemove && (
     <button
       type="button"
+      className="studio-action-icon"
+      aria-label={removeLabel}
+      title={removeLabel}
       onClick={() => {
         if (onRemove(pointId) !== false) onClose();
       }}
-      aria-label={`Remove ${name} point`}
     >
-      {transition ? 'Remove' : `Remove ${name} point`}
+      <Trash2 size={16} aria-hidden="true" />
     </button>
   );
   const cancel = (
