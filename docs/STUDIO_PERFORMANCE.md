@@ -219,6 +219,21 @@ Ingen av jämförelsens åtta tids- och frekvensmått passerade försämringsgr�
 
 Ett separat prov i installerad Chrome med ett faktiskt flikbyte jämförde förgrund och bakgrund, med och utan nyckelbildsanimation. Kandidatens första prov avbröts när bakgrundsfliken blev synlig före slutavläsningen. Baslinjen och kandidatens omkörning passerade alla fyra körningar. Inom varje bygge stämde hela sluttillståndet vid tick 9 000 och Replay passerade. Vid de godkända bakgrundskörningarna blev fliken dold före tick 320. [Bakgrundsprov på `b09cd63`](acceptance/studio-native-background-b09cd63.json)
 
+### Första Play på `515e0cb`
+
+Första Play i det stora projektet tog 928–942 ms i ett instrumenterat prov på `b09cd63`. Det tog 884–911 ms från klicket tills Workern skapades. Revision `515e0cb` läser sparat Studio-innehåll, simuleringsmodell, Behavior-källor och titlar för länkade Stage-noder i samma valvtransaktion som behörighetskontrollen. Starten jämför sedan innehållet med körningens fångade värden.
+
+En jämförelse av de rena kompilerade byggena körde fem försök per profil och yta i Chrome 158.0.8127.109 på M5 Pro, 24 GiB, 1 440 × 900. Varje försök använde en ny webbläsarkontext, en första Play, en sekund uppspelning och en Pause/Reset. Första Play mättes från klick till att statusen **Playing** visades.
+
+| Profil och yta | Median före → efter | Kandidatens fem mätningar |
+| --- | ---: | ---: |
+| Referens, editor | 115 → 57 ms | 51–99 ms |
+| Referens, Player | 48 → 48 ms | 45–49 ms |
+| Stor, editor | 945 → 634 ms | 626–643 ms |
+| Stor, Player | 48 → 48 ms | 47–50 ms |
+
+Samtliga 40 försök slutfördes och jämförelsen gav noll regressionsflaggor. I två kompletterande prov med det stora projektet tog första Play 413–417 ms på baslinjen och 79–89 ms på kandidaten när testet väntade på **Saved** och ytterligare 1,2 sekunder efter **Fit view**. Med 250 spritelänkar till var sin Chart-nod tog två försök 914–936 ms före och 750–753 ms efter när testet använde **Saved** som startvillkor. Den återstående fördröjningen direkt efter **Fit view** behöver undersökas i sparflödet. Mätning på den utsedda svagare fysiska enheten återstår. [Startmätningar per försök](acceptance/studio-start-admission-515e0cb.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
