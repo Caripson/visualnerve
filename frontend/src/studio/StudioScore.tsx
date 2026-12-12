@@ -47,6 +47,7 @@ import type {
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
+import type { ScoreEffectEdit, StudioScoreEffectChange } from './score-authoring';
 import { ScoreAudioClipForm, ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
@@ -144,10 +145,7 @@ interface StudioScoreProps {
     previousFrame: number,
     frame: number,
   ) => boolean | void;
-  onUpsertTempoPoint?: ScoreEventEdit<StudioTempoPoint>;
-  onRemoveTempoPoint?: ScoreEventEdit<string>;
-  onUpsertTransitionPoint?: (point: StudioTransitionPoint) => boolean | void;
-  onRemoveTransitionPoint?: (id: string) => boolean | void;
+  onEditScoreEffect?: (change: StudioScoreEffectChange) => Promise<void>;
   onUpsertAudioClip?: ScoreEventEdit<StudioAudioClip>;
   onRemoveAudioClip?: ScoreEventEdit<string>;
 }
@@ -214,13 +212,15 @@ type ScoreEventEdit<T> = (value: T, report: (message: string) => void) => boolea
 type TrackPointEditorKind = ScoreEventKind | 'tempo';
 type EditablePointKind = TrackPointEditorKind | 'transition';
 type PointKind = 'frameCode' | EditablePointKind;
-interface PointEditorSelection {
-  kind: EditablePointKind | 'audio';
+type PointEditorSelection = {
   sceneId: string;
   initialFrame: number;
-  durationFrames?: number;
   pointId?: string;
-}
+} & (
+  | { kind: ScoreEventKind | 'audio' }
+  | { kind: 'tempo'; original?: StudioTempoPoint }
+  | { kind: 'transition'; original?: StudioTransitionPoint; durationFrames?: number }
+);
 
 type BehaviorDropLane = 'ruler' | 'code';
 type BehaviorDropPreview = { spanId: string } | { lane: BehaviorDropLane; frame: number };
@@ -1106,68 +1106,113 @@ function ScorePointEditorForm({
   lastFrame: number;
   canSave: boolean;
   onFrameChange: (frame: string) => void;
-  onSave: (id: string) => boolean | void;
-  onRemove?: (id: string) => boolean | void;
-  onClose: (removed?: boolean) => void;
+  onSave: (id: string) => Promise<void>;
+  onRemove?: () => Promise<void>;
+  onClose: (removed?: boolean, savedPointId?: string) => void;
   children: ReactNode;
 }) {
   const name = label.toLowerCase();
+  const title = `${pointId ? 'Edit' : 'Add'} ${label === 'Tempo' ? 'tempo point' : 'transition'}`;
   const newPointId = useRef<string>(undefined);
+  const pending = useRef(false);
+  const mounted = useRef(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (error) alert.current?.focus({ preventScroll: true });
+  }, [error]);
+
+  async function save(change: () => Promise<void>, savedPointId?: string) {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await change();
+      if (mounted.current) onClose(savedPointId === undefined, savedPointId);
+    } catch (issue) {
+      if (mounted.current)
+        setError(issue instanceof Error ? issue.message : 'The Score point could not be saved.');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
   const removeLabel = `Remove ${name} point`;
-  const remove = pointId && onRemove && (
-    <button
-      type="button"
-      className="studio-action-icon"
-      aria-label={removeLabel}
-      title={removeLabel}
-      onClick={() => {
-        if (onRemove(pointId) !== false) onClose(true);
-      }}
+  return createPortal(
+    <Modal
+      title={title}
+      className="studio-score-point-dialog"
+      dismissible={!saving}
+      close={() => onClose()}
     >
-      <Trash2 size={16} aria-hidden="true" />
-    </button>
-  );
-  return (
-    <form
-      className="studio-score-point-form"
-      aria-label={`${label} point`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!canSave) return;
-        const id = pointId ?? (newPointId.current ??= crypto.randomUUID());
-        if (onSave(id) !== false) onClose();
-      }}
-    >
-      <label>
-        Frame
-        <input
-          type="number"
-          min={0}
-          max={lastFrame}
-          step={1}
-          required
-          data-modal-initial-focus=""
-          aria-label={`${label} frame`}
-          value={frame}
-          onChange={(event) => onFrameChange(event.currentTarget.value)}
-        />
-      </label>
-      {children}
-      <div className="studio-score-point-actions">
-        {remove}
-        <button type="button" aria-label={`Cancel ${name} edit`} onClick={() => onClose()}>
-          Cancel
-        </button>
-        <button
-          className="primary"
-          type="submit"
-          disabled={!canSave}
-          aria-label={`Save ${name} point`}
-        >
-          Save
-        </button>
-      </div>
-    </form>
+      <form
+        aria-label={`${label} point`}
+        aria-busy={saving || undefined}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canSave) return;
+          const id = pointId ?? (newPointId.current ??= crypto.randomUUID());
+          void save(() => onSave(id), id);
+        }}
+      >
+        <fieldset className="studio-score-point-form" disabled={saving}>
+          <label>
+            Frame
+            <input
+              type="number"
+              min={0}
+              max={lastFrame}
+              step={1}
+              required
+              data-modal-initial-focus=""
+              aria-label={`${label} frame`}
+              value={frame}
+              onChange={(event) => onFrameChange(event.currentTarget.value)}
+            />
+          </label>
+          {children}
+          {error && (
+            <p className="studio-score-error" role="alert" tabIndex={-1} ref={alert}>
+              {error}
+            </p>
+          )}
+          <div className="studio-score-point-actions">
+            {onRemove && (
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label={removeLabel}
+                title={removeLabel}
+                onClick={() => void save(onRemove)}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" aria-label={`Cancel ${name} edit`} onClick={() => onClose()}>
+              Cancel
+            </button>
+            <button
+              className="primary"
+              type="submit"
+              disabled={!canSave}
+              aria-label={`Save ${name} point`}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </Modal>,
+    document.fullscreenElement ?? document.body,
   );
 }
 
@@ -1176,9 +1221,8 @@ interface ScorePointEditorProps<Point> {
   initialFrame: number;
   frameCount: number;
   point?: Point;
-  onSave: (point: Point) => boolean | void;
-  onRemove?: (id: string) => boolean | void;
-  onClose: (removed?: boolean) => void;
+  onEdit: (edit: ScoreEffectEdit<Point>) => Promise<void>;
+  onClose: (removed?: boolean, savedPointId?: string) => void;
 }
 
 function ScoreTempoEditor({
@@ -1186,11 +1230,9 @@ function ScoreTempoEditor({
   initialFrame,
   frameCount,
   point,
-  error,
-  onSave,
-  onRemove,
+  onEdit,
   onClose,
-}: ScorePointEditorProps<StudioTempoPoint> & { error?: string }) {
+}: ScorePointEditorProps<StudioTempoPoint>) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
   const [rate, setRate] = useState<StudioTempoRate>(point?.rate ?? 1);
   const parsedFrame = parsePointFrame(frame, frameCount - 1);
@@ -1202,10 +1244,11 @@ function ScoreTempoEditor({
       lastFrame={frameCount - 1}
       canSave={parsedFrame !== undefined && (point?.frame !== parsedFrame || point.rate !== rate)}
       onFrameChange={setFrame}
-      onSave={(id) =>
-        parsedFrame === undefined ? false : onSave({ id, sceneId, frame: parsedFrame, rate })
-      }
-      onRemove={onRemove}
+      onSave={async (id) => {
+        if (parsedFrame !== undefined)
+          await onEdit({ point: { id, sceneId, frame: parsedFrame, rate }, original: point });
+      }}
+      onRemove={point && (() => onEdit({ original: point }))}
       onClose={onClose}
     >
       <label>
@@ -1225,11 +1268,6 @@ function ScoreTempoEditor({
           ))}
         </select>
       </label>
-      {error && (
-        <p className="studio-score-error" role="alert">
-          {error}
-        </p>
-      )}
     </ScorePointEditorForm>
   );
 }
@@ -1240,14 +1278,12 @@ function ScoreTransitionEditor({
   initialDuration,
   frameCount,
   point,
-  onSave,
-  onRemove,
+  onEdit,
   onClose,
 }: ScorePointEditorProps<StudioTransitionPoint> & { initialDuration: number }) {
   const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
   const [duration, setDuration] = useState(String(point?.durationFrames ?? initialDuration));
   const [kind, setKind] = useState<StudioTransitionPoint['kind']>(point?.kind ?? 'fadeIn');
-  const [saveError, setSaveError] = useState(false);
   const lastFrame = frameCount - 2;
   const parsedFrame = parsePointFrame(frame, lastFrame);
   const durationFrames = Number(duration);
@@ -1268,13 +1304,14 @@ function ScoreTransitionEditor({
       lastFrame={lastFrame}
       canSave={canSave}
       onFrameChange={setFrame}
-      onSave={(id) => {
-        if (parsedFrame === undefined) return false;
-        const result = onSave({ id, sceneId, frame: parsedFrame, durationFrames, kind });
-        setSaveError(result === false);
-        return result;
+      onSave={async (id) => {
+        if (parsedFrame !== undefined)
+          await onEdit({
+            point: { id, sceneId, frame: parsedFrame, durationFrames, kind },
+            original: point,
+          });
       }}
-      onRemove={onRemove}
+      onRemove={point && (() => onEdit({ original: point }))}
       onClose={onClose}
     >
       <label>
@@ -1308,11 +1345,6 @@ function ScoreTransitionEditor({
           ))}
         </select>
       </label>
-      {saveError && (
-        <p className="studio-score-error" role="alert">
-          The transition could not be saved. Check its frame and duration.
-        </p>
-      )}
     </ScorePointEditorForm>
   );
 }
@@ -1367,10 +1399,7 @@ export function StudioScore({
   onUpsertCue,
   onRemoveCue,
   onMoveEvent,
-  onUpsertTempoPoint,
-  onRemoveTempoPoint,
-  onUpsertTransitionPoint,
-  onRemoveTransitionPoint,
+  onEditScoreEffect,
   onUpsertAudioClip,
   onRemoveAudioClip,
 }: StudioScoreProps) {
@@ -1378,6 +1407,7 @@ export function StudioScore({
   const shortcuts = useId();
   const rulerHelp = useId();
   const scoreEditButton = useRef<HTMLButtonElement>(null);
+  const transitionPlacement = useRef<HTMLButtonElement>(null);
   const lastScoreFocus = useRef<HTMLElement>(undefined);
   const appliedStageKeyframe = useRef<StudioScoreKeyframeSelection | undefined>(undefined);
   const eventEditorFocus = useRef<{
@@ -1622,22 +1652,9 @@ export function StudioScore({
     ? project.cues?.find(({ id, sceneId: owner }) => id === cueDraft.pointId && owner === sceneId)
     : undefined;
   const tempoDraft = currentPointEditor?.kind === 'tempo' ? currentPointEditor : undefined;
-  const tempoPoint = tempoDraft?.pointId
-    ? project.tempoPoints?.find(
-        ({ id, sceneId: pointScene }) => id === tempoDraft.pointId && pointScene === sceneId,
-      )
-    : undefined;
-  const activeTempoEditor =
-    tempoDraft && onUpsertTempoPoint && !effectsLanesHidden && (!tempoDraft.pointId || tempoPoint)
-      ? tempoDraft
-      : undefined;
   const transitionDraft =
     currentPointEditor?.kind === 'transition' ? currentPointEditor : undefined;
-  const transitionPoint = transitionDraft?.pointId
-    ? project.transitionPoints?.find(
-        ({ id, sceneId: pointScene }) => id === transitionDraft.pointId && pointScene === sceneId,
-      )
-    : undefined;
+  const effectsEditable = !!onEditScoreEffect && !effectsLanesHidden;
   const audioPlacement =
     onDropAudio &&
     !effectsLanesHidden &&
@@ -1654,8 +1671,7 @@ export function StudioScore({
     !!onDropBehavior ||
     !!onUpsertMarker ||
     !!onUpsertCue ||
-    !!onUpsertTempoPoint ||
-    !!onUpsertTransitionPoint ||
+    effectsEditable ||
     Object.values(lanePoints).some((points) => points.length);
 
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
@@ -1688,12 +1704,14 @@ export function StudioScore({
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
   useLayoutEffect(() => {
     const audioUnavailable = pointEditor?.kind === 'audio' && !(editedAudio && onUpsertAudioClip);
-    const tempoUnavailable = pointEditor?.kind === 'tempo' && !activeTempoEditor;
-    if (!audioUnavailable && !tempoUnavailable) return;
+    const effectUnavailable =
+      (pointEditor?.kind === 'tempo' || pointEditor?.kind === 'transition') &&
+      (!currentPointEditor || !effectsEditable);
+    if (!audioUnavailable && !effectUnavailable) return;
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
     setEventEditError('');
-  }, [activeTempoEditor, editedAudio, onUpsertAudioClip, pointEditor]);
+  }, [currentPointEditor, editedAudio, effectsEditable, onUpsertAudioClip, pointEditor]);
   useLayoutEffect(() => {
     if (activeDocumentSession.current === documentSession) return;
     activeDocumentSession.current = documentSession;
@@ -2145,20 +2163,34 @@ export function StudioScore({
   const canEditPoints = {
     markers: !!onUpsertMarker,
     cues: !!onUpsertCue,
-    tempo: !!onUpsertTempoPoint,
-    transition: !!onUpsertTransitionPoint,
+    tempo: effectsEditable,
+    transition: effectsEditable,
   };
   const startPointEditor = (
     kind: PointEditorSelection['kind'],
     frame: number,
     pointId?: string,
   ) => {
-    setPointEditor({ kind, sceneId, initialFrame: frame, pointId });
+    const selection = { sceneId, initialFrame: frame, pointId };
+    if (kind === 'tempo')
+      setPointEditor({
+        ...selection,
+        kind,
+        original: project.tempoPoints?.find(({ id }) => id === pointId),
+      });
+    else if (kind === 'transition')
+      setPointEditor({
+        ...selection,
+        kind,
+        original: project.transitionPoints?.find(({ id }) => id === pointId),
+      });
+    else setPointEditor({ ...selection, kind });
   };
-  const closeTransitionEditor = () => setPointEditor(undefined);
-  const addTransition = (frame: number, durationFrames: number) => {
+  const addTransition = (frame: number, durationFrames: number, trigger: HTMLButtonElement) => {
     setSelectedAudioId(undefined);
     setSelectedPoint(undefined);
+    eventEditorFocus.current = { trigger, addButton: trigger };
+    trigger.focus({ preventScroll: true });
     setPointEditor({ kind: 'transition', sceneId, initialFrame: frame, durationFrames });
   };
   const openFrameCode = (frame: number, action?: 'mouse-click' | 'edit-source') => {
@@ -2188,7 +2220,7 @@ export function StudioScore({
     (target?.isConnected ? target : scoreEditButton.current)?.focus({ preventScroll: true });
   };
   const openEventEditor = (
-    kind: TrackPointEditorKind | 'audio',
+    kind: EditablePointKind | 'audio',
     frame: number,
     trigger: HTMLButtonElement,
     addButton: HTMLButtonElement | null,
@@ -2926,12 +2958,15 @@ export function StudioScore({
                   kind === 'transition' && canEditPoints.transition ? (
                     <StudioScoreFrameSelection
                       key={sceneId}
+                      buttonRef={transitionPlacement}
                       label="Add transition on timeline"
                       frameCount={frameCount}
                       pixelsPerFrame={pixelsPerFrame}
                       currentFrame={displayedFrame}
                       range
-                      onSelect={addTransition}
+                      onSelect={(frame, duration, _input, trigger) =>
+                        addTransition(frame, duration, trigger)
+                      }
                     />
                   ) : kind === 'frameCode' && onSelectFrameBehavior ? (
                     <StudioScoreFrameSelection
@@ -2962,10 +2997,14 @@ export function StudioScore({
                     canEditPoints[kind]
                   )
                     openEventEditor(kind, point.frame, button, addButton, point.id);
-                  if (kind === 'transition' && canEditPoints.transition) {
-                    button.focus({ preventScroll: true });
-                    startPointEditor(kind, point.frame, point.id);
-                  }
+                  if (kind === 'transition' && canEditPoints.transition)
+                    openEventEditor(
+                      kind,
+                      point.frame,
+                      button,
+                      transitionPlacement.current,
+                      point.id,
+                    );
                   onPreviewFrame?.(point.frame);
                 }}
               />
@@ -3171,60 +3210,35 @@ export function StudioScore({
           </Modal>,
           document.fullscreenElement ?? document.body,
         )}
-      {onUpsertTempoPoint &&
-        activeTempoEditor &&
-        createPortal(
-          <Modal
-            title={tempoPoint ? 'Edit tempo point' : 'Add tempo point'}
-            className="studio-score-point-dialog"
-            close={() => closeEventEditor()}
-          >
-            <ScoreTempoEditor
-              key={`${sceneId}/${tempoPoint?.id ?? 'new'}/${tempoPoint?.frame ?? activeTempoEditor.initialFrame}/${tempoPoint?.rate ?? ''}`}
-              sceneId={sceneId}
-              initialFrame={activeTempoEditor.initialFrame}
-              frameCount={frameCount}
-              point={tempoPoint}
-              error={eventEditError}
-              onSave={(point) => {
-                const result = onUpsertTempoPoint(point, setEventEditError);
-                if (result !== false) setSelectedPoint({ kind: 'tempo', id: point.id });
-                return result;
-              }}
-              onRemove={onRemoveTempoPoint && ((id) => onRemoveTempoPoint(id, setEventEditError))}
-              onClose={closeEventEditor}
-            />
-          </Modal>,
-          document.fullscreenElement ?? document.body,
-        )}
-      {onUpsertTransitionPoint &&
-        frameCount >= 2 &&
-        transitionDraft &&
-        (!transitionDraft.pointId || transitionPoint) &&
-        createPortal(
-          <Modal
-            title={transitionPoint ? 'Edit transition' : 'Add transition'}
-            className="studio-score-point-dialog"
-            close={closeTransitionEditor}
-          >
-            <ScoreTransitionEditor
-              key={`${sceneId}/${transitionPoint?.id ?? 'new'}/${transitionPoint?.frame ?? transitionDraft.initialFrame}/${transitionPoint?.durationFrames ?? transitionDraft.durationFrames}/${transitionPoint?.kind ?? ''}`}
-              sceneId={sceneId}
-              initialFrame={transitionDraft.initialFrame}
-              initialDuration={transitionDraft.durationFrames ?? 1}
-              frameCount={frameCount}
-              point={transitionPoint}
-              onSave={(point) => {
-                const result = onUpsertTransitionPoint(point);
-                if (result !== false) setSelectedPoint({ kind: 'transition', id: point.id });
-                return result;
-              }}
-              onRemove={onRemoveTransitionPoint}
-              onClose={closeTransitionEditor}
-            />
-          </Modal>,
-          document.body,
-        )}
+      {onEditScoreEffect && effectsEditable && tempoDraft && (
+        <ScoreTempoEditor
+          key={`${sceneId}/${tempoDraft.original?.id ?? 'new'}/${tempoDraft.initialFrame}`}
+          sceneId={sceneId}
+          initialFrame={tempoDraft.initialFrame}
+          frameCount={frameCount}
+          point={tempoDraft.original}
+          onEdit={(edit) => onEditScoreEffect({ kind: 'tempo', edit })}
+          onClose={(removed, id) => {
+            if (id) setSelectedPoint({ kind: 'tempo', id });
+            closeEventEditor(removed);
+          }}
+        />
+      )}
+      {onEditScoreEffect && effectsEditable && frameCount >= 2 && transitionDraft && (
+        <ScoreTransitionEditor
+          key={`${sceneId}/${transitionDraft.original?.id ?? 'new'}/${transitionDraft.initialFrame}`}
+          sceneId={sceneId}
+          initialFrame={transitionDraft.initialFrame}
+          initialDuration={transitionDraft.durationFrames ?? 1}
+          frameCount={frameCount}
+          point={transitionDraft.original}
+          onEdit={(edit) => onEditScoreEffect({ kind: 'transition', edit })}
+          onClose={(removed, id) => {
+            if (id) setSelectedPoint({ kind: 'transition', id });
+            closeEventEditor(removed);
+          }}
+        />
+      )}
       <span className="studio-score-shortcuts" id={shortcuts}>
         Use the arrow keys to move in time or between channels. Select the span to enter exact
         frames.{' '}

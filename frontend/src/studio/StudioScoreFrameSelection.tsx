@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react';
 import { revealScoreRange } from './score-scroll';
 
 interface ScoreFrameSelectionProps {
@@ -8,6 +8,7 @@ interface ScoreFrameSelectionProps {
   currentFrame: number;
   range?: boolean;
   tapToSelect?: boolean;
+  buttonRef?: Ref<HTMLButtonElement>;
   onSelect: (
     frame: number,
     duration: number,
@@ -24,6 +25,7 @@ export function StudioScoreFrameSelection({
   currentFrame,
   range = false,
   tapToSelect = false,
+  buttonRef,
   onSelect,
   onDoubleSelect,
 }: ScoreFrameSelectionProps) {
@@ -82,6 +84,7 @@ export function StudioScoreFrameSelection({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       className="studio-score-frame-selection"
       aria-label={label}

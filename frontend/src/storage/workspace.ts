@@ -69,6 +69,7 @@ import {
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
+import type { StudioScoreEffectChange } from '../studio/score-authoring';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -1394,6 +1395,26 @@ export class Workspace {
         } = placeStudioSpriteAtPlayhead(prepared, spriteId, target);
         return { graph: placed, result: { castId, spriteId, spanId, channelId } };
       },
+    );
+  }
+  async editStudioScoreEffect(
+    destination: StudioEditDestination,
+    change: StudioScoreEffectChange,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioScoreEffectEdit } = await import('../studio/score-authoring');
+    const label = `${change.edit.point ? 'Save' : 'Remove'} Score ${change.kind} point`;
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Reopen the Score point before editing again.',
+        action: 'editing a Score point',
+        conflict:
+          'The Score point was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyStudioScoreEffectEdit(graph, change), result: undefined }),
     );
   }
   async saveStudioCastContent(

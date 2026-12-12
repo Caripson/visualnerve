@@ -1,5 +1,6 @@
 import { StorageError } from '../model/errors';
 import { getBehaviorLibrary } from '../behaviors/document';
+import { stableJson } from '../history/codec';
 import type { Graph } from '../model/types';
 import { filterStudioSpans, withStudioProject } from './authoring';
 import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
@@ -18,6 +19,14 @@ import {
 import { studioMediaFrameCount } from './media-definition';
 import type { StudioTempoPoint } from './score-tempo';
 import type { StudioTransitionPoint } from './score-transitions';
+
+export type ScoreEffectEdit<Point> =
+  | { point: Point; original?: Point }
+  | { point?: never; original: Point };
+
+export type StudioScoreEffectChange =
+  | { kind: 'tempo'; edit: ScoreEffectEdit<StudioTempoPoint> }
+  | { kind: 'transition'; edit: ScoreEffectEdit<StudioTransitionPoint> };
 
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
@@ -395,4 +404,22 @@ export function removeStudioTransitionPoint(graph: Graph, pointId: string): Grap
     ...project,
     ...(remaining.length ? { transitionPoints: remaining } : {}),
   });
+}
+
+export function applyStudioScoreEffectEdit(graph: Graph, change: StudioScoreEffectChange): Graph {
+  const project = scoreProject(graph);
+  const { point, original } = change.edit;
+  const id = original?.id ?? point?.id;
+  const points = change.kind === 'tempo' ? project.tempoPoints : project.transitionPoints;
+  const saved = points?.find((current) => current.id === id);
+  if (stableJson(saved) !== stableJson(original))
+    throw new StorageError(409, 'This Score point changed. Reopen it before editing again.');
+
+  if (change.kind === 'tempo')
+    return change.edit.point
+      ? upsertStudioTempoPoint(graph, change.edit.point)
+      : removeStudioTempoPoint(graph, change.edit.original.id);
+  return change.edit.point
+    ? upsertStudioTransitionPoint(graph, change.edit.point)
+    : removeStudioTransitionPoint(graph, change.edit.original.id);
 }

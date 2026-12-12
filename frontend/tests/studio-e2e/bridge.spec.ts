@@ -6600,7 +6600,7 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const { envelope, fadeIn, fadeOut, sceneName, seed, durationSeconds, title, scenarioId, workId } =
     await transitionScoreFixture();
   const password = await openWorkspace(page);
@@ -6614,6 +6614,7 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
   });
   try {
     const rest = client(request, 'rest');

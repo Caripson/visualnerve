@@ -244,15 +244,11 @@ import {
   removeStudioMarker,
   removeStudioScene,
   removeStudioSpan,
-  removeStudioTempoPoint,
-  removeStudioTransitionPoint,
   renameStudioChannel,
   upsertStudioCue,
   upsertStudioAudioClip,
   upsertStudioMarker,
   upsertStudioScene,
-  upsertStudioTempoPoint,
-  upsertStudioTransitionPoint,
 } from './score-authoring';
 import {
   readStudioStillSpanDuration,
@@ -4581,44 +4577,9 @@ function StudioWorkspaceView({
                   )
               : undefined
           }
-          onUpsertTempoPoint={
+          onEditScoreEffect={
             editable
-              ? (point, report) =>
-                  editAndReport(
-                    'Save Score tempo point',
-                    (current) => ({ graph: upsertStudioTempoPoint(current, point) }),
-                    report,
-                  )
-              : undefined
-          }
-          onRemoveTempoPoint={
-            editable
-              ? (id, report) =>
-                  editAndReport(
-                    'Remove Score tempo point',
-                    (current) => ({ graph: removeStudioTempoPoint(current, id) }),
-                    report,
-                  )
-              : undefined
-          }
-          onUpsertTransitionPoint={
-            editable
-              ? (point) =>
-                  editAndReport(
-                    'Save Score transition point',
-                    (current) => ({ graph: upsertStudioTransitionPoint(current, point) }),
-                    setScoreEditError,
-                  )
-              : undefined
-          }
-          onRemoveTransitionPoint={
-            editable
-              ? (id) =>
-                  editAndReport(
-                    'Remove Score transition point',
-                    (current) => ({ graph: removeStudioTransitionPoint(current, id) }),
-                    setScoreEditError,
-                  )
+              ? (change) => workspace.editStudioScoreEffect({ diagramId, documentSession }, change)
               : undefined
           }
           onUpsertAudioClip={

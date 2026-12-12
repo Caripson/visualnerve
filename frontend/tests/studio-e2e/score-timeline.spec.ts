@@ -12,7 +12,7 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 import { toneWav } from './media-clip-fixtures';
-import { injectStudioWriteFault } from './studio-write-fault-fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 async function loadProject(page: Page, file: string, name: string) {
   const password = await openWorkspace(page);
@@ -75,6 +75,145 @@ test('discards an unsaved Score transition after restoring the same project', as
   await frame.fill('18');
   await save.click();
   expect(authored(await exportStudio(page)).transitionPoints).toMatchObject([{ frame: 18 }]);
+});
+
+for (const kind of ['transition', 'tempo point'] as const) {
+  test(`keeps a Score ${kind} draft open until its encrypted save commits`, async ({
+    context,
+    page,
+  }) => {
+    const tempo = kind === 'tempo point';
+    const password = await loadProject(page, 'queue-score', recoveryTitle);
+    const readSavedProject = async () => {
+      const sibling = await context.newPage();
+      try {
+        await sibling.goto(page.url());
+        await unlockStudioWorkspace(sibling, password);
+        await expect(sibling.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+        return await exportStudio(sibling);
+      } finally {
+        await sibling.close();
+        await page.bringToFront();
+      }
+    };
+    const before = await exportStudio(page);
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const add = score.getByRole('button', { name: `Add ${kind} on timeline`, exact: true });
+    const dialog = page.getByRole('dialog', { name: `Add ${kind}`, exact: true });
+    const frame = dialog.getByLabel(tempo ? 'Tempo frame' : 'Transition frame', { exact: true });
+    const option = dialog.getByRole('combobox', {
+      name: tempo ? 'Tempo rate' : 'Transition kind',
+      exact: true,
+    });
+    const value = tempo ? '2' : 'fadeOut';
+    const save = dialog.getByRole('button', {
+      name: `Save ${tempo ? kind : 'transition point'}`,
+      exact: true,
+    });
+    const point = score.getByRole('button', {
+      name: tempo ? 'Tempo 2× at frame 12' : 'Fade out at frame 12, 4 frames',
+      exact: true,
+    });
+    await add.press('Enter');
+    await frame.fill('12');
+    await option.selectOption(value);
+    if (!tempo) await dialog.getByLabel('Transition duration (frames)').fill('4');
+    await injectStudioWriteFault(page, tempo ? 'quota' : 'abort', 'diagrams');
+    await save.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false });
+    await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+    await expect(frame).toHaveValue('12');
+    await expect(option).toHaveValue(value);
+    if (!tempo) await expect(dialog.getByLabel('Transition duration (frames)')).toHaveValue('4');
+    await expect(point).toHaveCount(0);
+
+    const savedBeforeRetry = await readSavedProject();
+    expect(authored(savedBeforeRetry)).toEqual(authored(before));
+
+    await save.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(add).toBeFocused();
+    await expect(point).toHaveAttribute('aria-pressed', 'true');
+    const placed = await exportStudio(page);
+    expect(tempo ? authored(placed).tempoPoints : authored(placed).transitionPoints).toEqual([
+      expect.objectContaining({
+        frame: 12,
+        ...(tempo ? { rate: 2 } : { kind: 'fadeOut', durationFrames: 4 }),
+      }),
+    ]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(point).toHaveCount(0);
+    expect(authored(await exportStudio(page))).toEqual(authored(before));
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(point).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    expect(authored(await exportStudio(page))).toEqual(authored(placed));
+
+    await point.press('Enter');
+    const edit = page.getByRole('dialog', { name: `Edit ${kind}`, exact: true });
+    const remove = edit.getByRole('button', {
+      name: `Remove ${tempo ? kind : 'transition point'}`,
+      exact: true,
+    });
+    await injectStudioWriteFault(page, tempo ? 'abort' : 'quota', 'diagrams');
+    await remove.click();
+    await expect(edit.getByRole('alert')).toBeVisible();
+    await expect(point).toHaveAttribute('aria-pressed', 'true');
+    expect(authored(await readSavedProject())).toEqual(authored(placed));
+    await remove.press('Enter');
+    await expect(edit).toBeHidden();
+    await expect(point).toHaveCount(0);
+    await expect(
+      tempo ? score.getByRole('button', { name: 'Add tempo point at playhead' }) : add,
+    ).toBeFocused();
+    expect(authored(await exportStudio(page))).toEqual(authored(before));
+  });
+}
+
+test('preserves a newer saved Score transition when another tab submits an old draft', async ({
+  context,
+  page,
+}) => {
+  const password = await loadProject(page, 'queue-score', recoveryTitle);
+  const add = page.getByRole('button', { name: 'Add transition on timeline', exact: true });
+  await add.press('Home');
+  await add.press('Enter');
+  await page.getByRole('button', { name: 'Save transition point', exact: true }).click();
+  const pointName = 'Fade in at frame 0, 1 frame';
+  await page.getByRole('button', { name: pointName, exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit transition', exact: true });
+  const duration = dialog.getByLabel('Transition duration (frames)', { exact: true });
+  await duration.fill('3');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.getByRole('button', { name: pointName, exact: true }).press('Enter');
+    await sibling.getByLabel('Transition frame', { exact: true }).fill('15');
+    await sibling.getByRole('button', { name: 'Save transition point', exact: true }).click();
+    await expect(sibling.getByRole('dialog', { name: 'Edit transition' })).toBeHidden();
+    const latest = authored(await exportStudio(sibling));
+    expect(latest.transitionPoints).toMatchObject([{ frame: 15, durationFrames: 1 }]);
+
+    await page.bringToFront();
+    await expect(page.getByRole('button', { name: 'Fade in at frame 15, 1 frame' })).toHaveCount(1);
+    await expect(duration).toHaveValue('3');
+    await dialog.getByRole('button', { name: 'Save transition point', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('This Score point changed');
+    await expect(duration).toHaveValue('3');
+    await duration.press('Escape');
+    expect(authored(await exportStudio(page))).toEqual(latest);
+    await page.getByRole('button', { name: 'Fade in at frame 15, 1 frame' }).press('Enter');
+    await expect(duration).toHaveValue('1');
+    await expect(dialog.getByLabel('Transition frame', { exact: true })).toHaveValue('15');
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('discards a draft from a selected cue frame after restoring the same project', async ({
