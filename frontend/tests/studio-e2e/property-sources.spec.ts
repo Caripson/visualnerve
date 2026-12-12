@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { authored, exportStudio } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 import {
   approveScriptedStageSource,
   decorative,
@@ -22,14 +23,28 @@ test('lists saved presentation dependencies before removing their sprite or sour
 
   await page.getByRole('button', { name: 'Physics world', exact: true }).click();
   const world = page.getByRole('region', { name: 'Physics world', exact: true });
-  await world.getByRole('combobox', { name: 'Physics body', exact: true }).selectOption(body.id);
+  const bodyPicker = world.getByRole('combobox', { name: 'Physics body', exact: true });
+  await bodyPicker.selectOption(body.id);
   await world.getByRole('button', { name: 'Remove saved body', exact: true }).click();
   const removeBody = page.getByRole('dialog', { name: 'Remove saved body', exact: true });
   await expect(removeBody).toContainText(
     '1 presentation property binding will use authored sprite values',
   );
   await expect(removeBody).toContainText('starting selection in 1 saved physics scenario');
-  await removeBody.getByRole('button', { name: 'Confirm saved body removal', exact: true }).click();
+  const confirmBody = removeBody.getByRole('button', {
+    name: 'Confirm saved body removal',
+    exact: true,
+  });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await confirmBody.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(removeBody.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(bodyPicker).toHaveValue(body.id);
+  await expect(removeBody).toContainText('starting selection in 1 saved physics scenario');
+  await confirmBody.press('Enter');
+  await expect(removeBody).toBeHidden();
   const withoutBody = authored(await exportStudio(page));
   expect(withoutBody.bodies).toEqual([]);
   expect(withoutBody.propertyBindings).toEqual(project.propertyBindings);
@@ -45,11 +60,27 @@ test('lists saved presentation dependencies before removing their sprite or sour
   await expect(removeSprite).toContainText(
     'This also removes 1 Score span, 1 keyframe, 1 Behavior attachment, and 1 presentation property binding.',
   );
-  await removeSprite.getByRole('button', { name: 'Confirm sprite removal', exact: true }).click();
+  const confirmSprite = removeSprite.getByRole('button', {
+    name: 'Confirm sprite removal',
+    exact: true,
+  });
+  await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await confirmSprite.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(removeSprite.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(sprite).toBeVisible();
+  await expect(removeSprite).toContainText('1 presentation property binding');
+  await confirmSprite.press('Enter');
+  await expect(removeSprite).toBeHidden();
   const withoutSprite = authored(await exportStudio(page));
   expect(withoutSprite.sprites).toEqual([]);
   expect(withoutSprite.propertyBindings).toBeUndefined();
   expect(withoutSprite.bodies).toEqual(project.bodies);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(project);
 });
 
 function propertySourceFixture() {

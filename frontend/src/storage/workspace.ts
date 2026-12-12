@@ -71,6 +71,7 @@ import {
 import { studioDevEnabled } from '../studio/feature';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
+import type { StudioSavedObject } from '../studio/saved-removal';
 import type {
   StudioScoreChannelChange,
   StudioScoreEntryChange,
@@ -1430,7 +1431,7 @@ export class Workspace {
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { applyStudioScoreChannelEdit } = await import('../studio/score-authoring');
-    const action = { add: 'Add', rename: 'Rename', move: 'Move', remove: 'Remove' }[change.kind];
+    const action = { add: 'Add', rename: 'Rename', move: 'Move' }[change.kind];
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
@@ -1442,6 +1443,28 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioScoreChannelEdit(graph, change), result: undefined }),
+    );
+  }
+  async removeStudioSavedObject(
+    destination: StudioEditDestination,
+    target: StudioSavedObject,
+    review: string,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioSavedRemoval, studioSavedObjectNouns } =
+      await import('../studio/saved-removal');
+    const noun = studioSavedObjectNouns[target.kind];
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: `Remove ${noun}`,
+        recovery: 'Reopen the removal confirmation before removing saved content.',
+        action: 'removing saved Studio content',
+        conflict:
+          'The project was saved while this removal was in progress. Review the removal again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyStudioSavedRemoval(graph, target, review), result: undefined }),
     );
   }
   async editStudioScoreSpans(

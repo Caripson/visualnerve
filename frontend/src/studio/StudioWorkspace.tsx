@@ -175,8 +175,6 @@ import { StudioShapeDrawing } from './StudioShapeDrawing';
 import { StudioStageContentDraft, type StudioStageDraftSelection } from './StudioStageContentDraft';
 import {
   enableStudioSpritePhysics,
-  removeStudioPhysicsBody,
-  removeStudioPhysicsScenario,
   setStudioSpritePhysicsBody,
   studioShapeContent,
   studioSpriteResizeKeepsSquare,
@@ -237,14 +235,13 @@ import {
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
-  changedStudioChannelRemoval,
-  removeStudioChannel,
-  removeStudioScene,
-  removeStudioSpan,
-  reviewStudioChannelRemoval,
-  type StudioScoreEntryChange,
-  type StudioScoreSceneChange,
-} from './score-authoring';
+  reviewStudioSavedRemoval,
+  studioSavedObjectNouns,
+  studioSavedRemovalBlocker,
+  studioSavedRemovalConflict,
+  type StudioSavedObject,
+} from './saved-removal';
+import { type StudioScoreEntryChange, type StudioScoreSceneChange } from './score-authoring';
 import {
   readStudioStillSpanDuration,
   studioStillSpanDurationPreference,
@@ -253,7 +250,6 @@ import {
   addStudioSpan,
   placeStudioMember,
   placeStudioSpriteAtPlayhead,
-  removeStudioSprite,
   reorderStudioSprite,
   studioSpriteCastMemberChoices,
   updateStudioSpriteGroup,
@@ -335,9 +331,7 @@ type StudioEdit = {
   openStage?: boolean;
 };
 type StudioSelection = { spriteId: string; spanId?: string };
-type StudioRemoval = {
-  kind: 'sprite' | 'span' | 'channel' | 'body' | 'physics-scenario';
-  id: string;
+type StudioRemoval = StudioSavedObject & {
   origin: 'stage' | 'inspector' | 'score' | 'physics';
 };
 type ExploreAction =
@@ -408,36 +402,6 @@ function StageLayerOrder({
     </fieldset>
   );
 }
-
-const removalChanges = {
-  sprite: removeStudioSprite,
-  channel: removeStudioChannel,
-  span: removeStudioSpan,
-  body: removeStudioPhysicsBody,
-  'physics-scenario': removeStudioPhysicsScenario,
-};
-
-function savedRemovalBlocker(
-  graph: Graph,
-  kind: 'scene' | 'channel' | 'span' | 'sprite',
-  id: string,
-) {
-  try {
-    const remove = kind === 'scene' ? removeStudioScene : removalChanges[kind];
-    remove(graph, id);
-    return '';
-  } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
-  }
-}
-
-const removalNouns = {
-  sprite: 'sprite',
-  channel: 'channel',
-  span: 'span',
-  body: 'saved body',
-  'physics-scenario': 'physics scenario',
-};
 
 const removalDescriptions = {
   sprite: 'The Cast member and any linked Chart node or physics body stay in the project.',
@@ -838,7 +802,7 @@ function StudioWorkspaceView({
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
     documentSession: number;
-    channelReview?: string;
+    review: string;
   }>();
   const removalTarget =
     removalRequest?.documentSession === documentSession ? removalRequest.target : undefined;
@@ -1109,22 +1073,19 @@ function StudioWorkspaceView({
       ? removalConsequences(project, removalTarget)
       : [];
   const removalBlocker = useMemo(() => {
+    if (!project || !removalTarget) return '';
+    if (reviewStudioSavedRemoval(project, removalTarget) !== removalRequest?.review)
+      return studioSavedRemovalConflict(removalTarget.kind);
     if (
-      removalTarget?.kind === 'channel' &&
-      project &&
-      reviewStudioChannelRemoval(project, removalTarget.id) !== removalRequest?.channelReview
+      removalTarget.kind === 'channel' ||
+      removalTarget.kind === 'span' ||
+      removalTarget.kind === 'sprite'
     )
-      return changedStudioChannelRemoval;
-    if (
-      removalTarget?.kind === 'channel' ||
-      removalTarget?.kind === 'span' ||
-      removalTarget?.kind === 'sprite'
-    )
-      return savedRemovalBlocker(graph, removalTarget.kind, removalTarget.id);
+      return studioSavedRemovalBlocker(graph, removalTarget);
     return '';
-  }, [graph, project, removalRequest?.channelReview, removalTarget]);
+  }, [graph, project, removalRequest?.review, removalTarget]);
   const sceneRemovalBlocker = useCallback(
-    (id: string) => savedRemovalBlocker(graph, 'scene', id),
+    (id: string) => studioSavedRemovalBlocker(graph, { kind: 'scene', id }),
     [graph],
   );
   useEffect(() => {
@@ -1679,28 +1640,17 @@ function StudioWorkspaceView({
   }
 
   function requestRemoval(target: StudioRemoval) {
-    if (!editable) return;
-    const channelReview =
-      target.kind === 'channel' && project
-        ? reviewStudioChannelRemoval(project, target.id)
-        : undefined;
-    setRemovalRequest({ target, documentSession, channelReview });
+    if (!editable || !project) return;
+    const review = reviewStudioSavedRemoval(project, target);
+    if (review === undefined) return;
+    setRemovalRequest({ target, documentSession, review });
   }
 
   async function confirmRemoval(target: StudioRemoval) {
     const { kind, id, origin } = target;
-    if (kind === 'channel') {
-      const review = removalRequest?.channelReview;
-      if (review === undefined) throw new Error(changedStudioChannelRemoval);
-      await workspace.editStudioScoreChannel(
-        { diagramId, documentSession },
-        { kind: 'remove', id, review },
-      );
-    } else {
-      edit(`Remove ${removalNouns[kind]}`, (current) => ({
-        graph: removalChanges[kind](current, id),
-      }));
-    }
+    const review = removalRequest?.review;
+    if (review === undefined) throw new Error(studioSavedRemovalConflict(kind));
+    await workspace.removeStudioSavedObject({ diagramId, documentSession }, target, review);
     const { graph: saved, documentSession: currentSession } = useEditor.getState();
     if (currentSession !== documentSession || saved?.diagram.id !== diagramId) return;
     const next = saved && getStudioProject(saved);
@@ -5192,7 +5142,7 @@ function StudioWorkspaceView({
       {removalTarget && removalLabel !== undefined && (
         <StudioRemovalDialog
           key={`${documentSession}/${removalTarget.kind}/${removalTarget.id}`}
-          noun={removalNouns[removalTarget.kind]}
+          noun={studioSavedObjectNouns[removalTarget.kind]}
           label={removalLabel}
           details={removalDetails}
           description={removalDescriptions[removalTarget.kind]}

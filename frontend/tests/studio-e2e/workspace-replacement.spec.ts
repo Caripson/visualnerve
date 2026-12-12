@@ -140,6 +140,7 @@ test('requires a new sprite removal confirmation after restoring the same projec
 
     await sprite.press('Delete');
     await confirm.click();
+    await expect(dialog).toBeHidden();
     const removed = authored(await exportStudio(page));
     expect(removed.sprites).toEqual([]);
     expect(removed.spans).toEqual([]);

@@ -108,6 +108,107 @@ async function expectChannelWriteAborted(page: Page) {
     .toMatchObject({ aborted: true, committed: false });
 }
 
+test('keeps a removed Score span and its keyframes until the encrypted save succeeds', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  const project = authored(envelope);
+  const [original] = project.spans;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: original.id,
+      property: 'opacity',
+      keyframes: [
+        {
+          id: randomUUID(),
+          frame: 2,
+          value: 0.6,
+        },
+      ],
+    },
+  ];
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score editing', exact: true });
+  const point = score.locator(`[data-span-id="${original.id}"] > button`);
+  await point.press('Enter');
+  await point.press('Delete');
+  const dialog = page.getByRole('dialog', { name: 'Remove span', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Confirm span removal', exact: true });
+  await expect(dialog.getByText('This also removes 1 keyframe.', { exact: true })).toBeVisible();
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await confirm.press('Enter');
+  await expectChannelWriteAborted(page);
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(point).toBeVisible();
+  await expect(
+    score.locator(`[data-keyframe-id="${initial.tracks![0].keyframes[0].id}"]`),
+  ).toHaveCount(1);
+  await confirm.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(point).toHaveCount(0);
+  await expect(score).toBeFocused();
+  const removed = authored(await exportStudio(page));
+  expect(removed).toEqual({ ...initial, spans: initial.spans.slice(1), tracks: [] });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(removed);
+});
+
+test('protects a sprite when another tab adds a placement after the last-placement review', async ({
+  context,
+  page,
+}) => {
+  const { envelope, parallelId } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const original = initial.spans.find(({ spriteId }) => spriteId === parallelId)!;
+  const selector = `[data-span-id="${original.id}"] > button`;
+  await page.locator(selector).press('Delete');
+  const review = page.getByRole('dialog', { name: 'Remove sprite', exact: true });
+  const oldConfirm = review.getByRole('button', { name: 'Confirm sprite removal', exact: true });
+  await expect(oldConfirm).toBeEnabled();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const score = sibling.getByRole('region', { name: 'Score', exact: true });
+    await sibling.locator(selector).press('Enter');
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    await ruler.press('End');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '899');
+    await sibling.getByRole('button', { name: 'Add to Score', exact: true }).press('Enter');
+    const newPlacement = score.getByRole('button', {
+      name: /Concurrent drawing, .*frames 899 through 899$/,
+    });
+    await expect(newPlacement).toBeVisible();
+    const saved = authored(await exportStudio(sibling));
+    expect(saved.spans.filter(({ spriteId }) => spriteId === parallelId)).toHaveLength(2);
+
+    await page.bringToFront();
+    await expect(review.getByRole('alert')).toContainText('Review the removal again');
+    await expect(oldConfirm).toBeDisabled();
+    await review.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+    await page.locator(selector).press('Delete');
+    const updated = page.getByRole('dialog', { name: 'Remove span', exact: true });
+    await updated.getByRole('button', { name: 'Confirm span removal', exact: true }).press('Enter');
+    await expect(updated).toBeHidden();
+    expect(authored(await exportStudio(page))).toEqual({
+      ...saved,
+      spans: saved.spans.filter(({ id }) => id !== original.id),
+    });
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('keeps the Score channel name and rename draft after an encrypted save fails', async ({
   page,
 }) => {

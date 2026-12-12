@@ -58,8 +58,7 @@ export type StudioScoreSceneChange =
 export type StudioScoreChannelChange =
   | { kind: 'add'; id: string; sceneId: string }
   | { kind: 'rename'; original: ScoreChannel; name: string }
-  | { kind: 'move'; id: string; sceneId: string; neighborId: string; direction: -1 | 1 }
-  | { kind: 'remove'; id: string; review: string };
+  | { kind: 'move'; id: string; sceneId: string; neighborId: string; direction: -1 | 1 };
 
 export type StudioScoreSpanChange = {
   sceneId: string;
@@ -108,12 +107,9 @@ export function applyStudioScoreSpanEdit(graph: Graph, change: StudioScoreSpanCh
   return updateStudioSpanVolume(changed, change.edits[0].spanId, change.mediaVolume);
 }
 
-function reviewScoreChannelContents(project: StudioProjectV1, channels: readonly ScoreChannel[]) {
-  const channelIds = new Set(channels.map((channel) => channel.id));
-  const spans = project.spans.filter(({ channelId }) => channelIds.has(channelId));
+export function studioSpanContents(project: StudioProjectV1, spans: readonly ScoreSpan[]) {
   const spanIds = new Set(spans.map((span) => span.id));
   return {
-    channels,
     spans,
     tracks: project.tracks?.filter(({ spanId }) => spanIds.has(spanId)) ?? [],
     spanBehaviors:
@@ -121,24 +117,15 @@ function reviewScoreChannelContents(project: StudioProjectV1, channels: readonly
   };
 }
 
-export function reviewStudioChannelRemoval(project: StudioProjectV1, id: string): string {
-  return stableJson(
-    reviewScoreChannelContents(
-      project,
-      project.channels.filter((channel) => channel.id === id),
-    ),
-  );
-}
-
-export const changedStudioChannelRemoval =
-  'This channel or its Score spans changed. Review the removal again.';
-
 export function reviewStudioSceneRemoval(project: StudioProjectV1, id: string): string {
+  const channels = project.channels.filter(({ sceneId }) => sceneId === id);
+  const channelIds = new Set(channels.map((channel) => channel.id));
   return stableJson({
     scene: project.scenes.find((item) => item.id === id),
-    ...reviewScoreChannelContents(
+    channels,
+    ...studioSpanContents(
       project,
-      project.channels.filter(({ sceneId }) => sceneId === id),
+      project.spans.filter(({ channelId }) => channelIds.has(channelId)),
     ),
     markers: project.markers?.filter(({ sceneId }) => sceneId === id) ?? [],
     cues: project.cues?.filter(({ sceneId }) => sceneId === id) ?? [],
@@ -169,17 +156,12 @@ export function applyStudioScoreChannelEdit(graph: Graph, change: StudioScoreCha
       );
     return renameStudioChannel(graph, channel.id, change.name);
   }
-  if (change.kind === 'move') {
-    const channels = project.channels.filter(({ sceneId }) => sceneId === change.sceneId);
-    const from = channels.findIndex(({ id }) => id === change.id);
-    const destination = from + change.direction;
-    if (from < 0 || channels[destination]?.id !== change.neighborId)
-      throw new StorageError(409, 'The channel order changed. Choose a new channel move.');
-    return moveStudioChannel(graph, change.id, destination);
-  }
-  if (reviewStudioChannelRemoval(project, change.id) !== change.review)
-    throw new StorageError(409, changedStudioChannelRemoval);
-  return removeStudioChannel(graph, change.id);
+  const channels = project.channels.filter(({ sceneId }) => sceneId === change.sceneId);
+  const from = channels.findIndex(({ id }) => id === change.id);
+  const destination = from + change.direction;
+  if (from < 0 || channels[destination]?.id !== change.neighborId)
+    throw new StorageError(409, 'The channel order changed. Choose a new channel move.');
+  return moveStudioChannel(graph, change.id, destination);
 }
 
 export function applyStudioScoreSceneEdit(graph: Graph, change: StudioScoreSceneChange): Graph {

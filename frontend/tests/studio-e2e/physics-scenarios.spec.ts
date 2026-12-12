@@ -11,6 +11,7 @@ import {
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 async function openPhysicsScenarioProject(page: Page) {
   const example = createStudioPhysicsExample('impulse');
@@ -143,9 +144,24 @@ test('authors a physics scenario and keeps its starting bodies captured through 
   await expect(light).toBeVisible();
   await expect(heavy).toHaveCount(0);
 
+  expect(authored(await exportStudio(page))).toEqual(stored);
   await author.getByRole('button', { name: 'Remove physics scenario', exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: 'Remove physics scenario', exact: true });
-  await confirmation.getByRole('button', { name: 'Confirm physics scenario removal' }).click();
+  const confirm = confirmation.getByRole('button', {
+    name: 'Confirm physics scenario removal',
+    exact: true,
+  });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await confirm.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(confirmation.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(picker).toHaveValue(scenario.id);
+  await expect(savedChoice.getByRole('option', { name: scenario.name, exact: true })).toHaveCount(
+    1,
+  );
+  await confirm.press('Enter');
   await expect(confirmation).toBeHidden();
   const afterRemoval = authored(await exportStudio(page));
   expect(afterRemoval.physicsScenarios).toBeUndefined();
