@@ -308,6 +308,14 @@ Sexton prov vardera passerade på det rena kompilerade bygget i Chromium, Firefo
 
 Bygget gav Player-runtime `ae2d2187fffc9bb907ae0915c4e8936bf0c76aa97cda8e3eca2660564d252156`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. Varje webbläsare spelade upp den granskade ZIP-filen med den nya runtimen och öppnade samma krypterade projekt när kandidatbygget återställdes. [Återställningsprov](acceptance/studio-release-rollback.md)
 
+Revision `47cddde94e695f3b93b5165bd0f180ffec62e090` väntar på att krypterad lagring ska spara eller ta bort en tempo- eller övergångspunkt i Score. En avbruten skrivning och ett kvotfel lämnade dialogen öppen med de inmatade värdena. När nästa sparförsök lyckades tog Undo bort punkten i ett steg. Redo och krypterad återöppning återställde den. En annan fliks nyare övergång behölls när ett äldre utkast skickades in. Nio källprov passerade i Chromium, Firefox och WebKit med testjusteringen `e3be40eb`. [Score-prov](../frontend/tests/studio-e2e/score-timeline.spec.ts) · [Score i Linear](https://linear.app/caripson/issue/CAR-345/studio-scener-score-och-nyckelbilder-med-tva-tydliga-klockor)
+
+Genererat OpenAPI matchade filen i repot. Player-runtimens filer var byte-identiska med `4388683e`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. [Återställningsprov](acceptance/studio-release-rollback.md)
+
+Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även att pausad Score behåller båda klockorna, att samma presentationsdata kan läsas genom REST och MCP över TLS och att sparat tempo och toning fungerar i offlinepaket. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Offlineprov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
+Typkontrollen, Go-sviten och byggkontrollerna passerade. Frontendsviten gav 5 730 godkända prov och ett väntetidsfel i SVG-exportprovet vid parallell körning. Vid separat omkörning passerade alla 25 prov i den filen.
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
