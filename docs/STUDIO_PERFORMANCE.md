@@ -234,6 +234,21 @@ En jämförelse av de rena kompilerade byggena körde fem försök per profil oc
 
 Samtliga 40 försök slutfördes och jämförelsen gav noll regressionsflaggor. I två kompletterande prov med det stora projektet tog första Play 413–417 ms på baslinjen och 79–89 ms på kandidaten när testet väntade på **Saved** och ytterligare 1,2 sekunder efter **Fit view**. Med 250 spritelänkar till var sin Chart-nod tog två försök 914–936 ms före och 750–753 ms efter när testet använde **Saved** som startvillkor. Den återstående fördröjningen direkt efter **Fit view** behöver undersökas i sparflödet. Mätning på den utsedda svagare fysiska enheten återstår. [Startmätningar per försök](acceptance/studio-start-admission-515e0cb.json)
 
+### Kamerasparning på `6b914d1`
+
+En sparning som enbart gäller den lokala 2D-vyn uppdaterar diagrammets viewport och revision i en transaktion. Process Simulator behåller samma modell på den nya diagramrevisionen. Kameran ligger kvar i autosparningskön som används för övriga ändringar och API-kommandon. Två täta kameraflyttar går genom den avgränsade skrivningen. Kameran följer med vid full sparning när en tidigare ändring har en kvarstående osparad version.
+
+Fem försök per profil och yta jämförde `515e0cb` och `6b914d1` i Chrome 158.0.8127.109 på M5 Pro, 24 GiB, vid 1 440 × 900. Provflödet var första Play efter **Fit view**, en sekund uppspelning och en Pause/Reset i ny kontext. Jämförelseverktyget gav noll regressionsflaggor i de 40 försöken.
+
+| Profil och yta | Första Play, median före → efter | Redo efter upplåsning, median före → efter |
+| --- | ---: | ---: |
+| Referens, editor | 81 → 48 ms | 308 → 322 ms |
+| Referens, Player | 47 → 46 ms | 82 → 81 ms |
+| Stor, editor | 719 → 329 ms | 1 068 → 1 225 ms |
+| Stor, Player | 48 → 50 ms | 117 → 120 ms |
+
+I den stora editorn tog **Fit view** 323 → 229 ms i median fram till verifierad diagramvy. Vid två separata diagnosstarter i kandidaten tog det 272–274 ms från Play-klicket tills Workern skapades. Den kvarvarande väntan är mätt på M5 Pro. Prov på en svagare fysisk enhet återstår. [Kameramätningar per försök](acceptance/studio-viewport-save-6b914d1.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
@@ -272,6 +287,8 @@ Den 12 december jämfördes arkiverade `b1b1c21` med kompilerade `b09cd63` i fyr
 | Diagnos med 650 ms mellan importmätning och Fit | 94,7 → 94,4 ms | 0 av 5 |
 
 Det första utfallet klassas som en regressionsflagga. Omkörningen bekräftade inte flaggan. I diagnosen efter väntan ändrades vyn senast 42,8–46,2 ms efter klicket i båda byggena. Alla objekt fanns i DOM redan vid klicket även i den omedelbara diagnosen. Skillnaderna mellan serierna lämnar tidpunkten direkt efter import öppen för kontroll i releasebygget och på den utsedda svagare enheten. [Mätserie från `b09cd63`](acceptance/studio-ordinary-charts-b09cd63.json)
+
+Fem alternerande par av vanliga Charts med arkiverade `b1b1c21` och kompilerade `6b914d1` verifierade 500 noder, 750 kopplingar och tangentbordsval med bibehållet fokus. Medianen för **Fit view** gick från 113,1 till 101,6 ms. Ett av fem par överskred gränsen på 20 procent. Ingen av tids- eller heapjämförelserna flaggades. [Mätserie från `6b914d1`](acceptance/studio-viewport-save-6b914d1.json)
 
 ## Körningscykler och fysik
 

@@ -486,9 +486,18 @@ test('offline encrypted reload and cache clearing preserve private records and u
     const records = JSON.parse((await raw(page)).text) as { store: string; revision: number }[];
     return records.find((record) => record.store === 'diagrams')?.revision ?? 0;
   };
+  const viewport = page.locator('.canvas-shell .react-flow__viewport');
+  const readViewport = () =>
+    viewport.evaluate((element) => {
+      const { a, e, f } = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+      return { x: e, y: f, zoom: a };
+    });
   const initialRevision = await diagramRevision();
+  const initialViewport = await readViewport();
   await page.getByRole('button', { name: 'Zoom In', exact: true }).click();
+  await expect.poll(async () => (await readViewport()).zoom).toBeGreaterThan(initialViewport.zoom);
   await expect.poll(diagramRevision).toBeGreaterThan(initialRevision);
+  const savedViewport = await readViewport();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await expect
@@ -510,6 +519,16 @@ test('offline encrypted reload and cache clearing preserve private records and u
   await expect(
     page.getByRole('heading', { name: 'Offline encrypted work canary', exact: true, level: 1 }),
   ).toBeVisible();
+  await expect
+    .poll(async () => {
+      const restored = await readViewport();
+      return (
+        Math.abs(restored.x - savedViewport.x) < 0.01 &&
+        Math.abs(restored.y - savedViewport.y) < 0.01 &&
+        Math.abs(restored.zoom - savedViewport.zoom) < 0.0001
+      );
+    })
+    .toBe(true);
   const before = await raw(page);
   await page.evaluate(async () => {
     await (
