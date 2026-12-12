@@ -11,6 +11,7 @@ import {
   withStudioProject,
   type StudioSpriteChanges,
 } from './authoring';
+import { addStudioStageMember } from './cast-authoring';
 import { studioPhysicsIdentityFilter } from './behavior-reference-remap';
 import { studioBehaviorTargetsBody } from './behavior-references';
 import {
@@ -102,12 +103,11 @@ export function projectStudioBodySprite(
   };
 }
 
-export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds) {
-  const prepared = ensureStudioScene(graph);
-  const project = projectOf(prepared);
-  const { widthPx, heightPx } = bounds;
-  const member: CastMember = {
-    id: crypto.randomUUID(),
+export function studioShapeContent(
+  shape: StudioShape,
+  { widthPx, heightPx }: Pick<Bounds, 'widthPx' | 'heightPx'>,
+): { name: string; content: Extract<CastMember['content'], { kind: 'shape' }> } {
+  return {
     name: shape === 'circle' ? 'Circle' : 'Rectangle',
     content: {
       kind: 'shape',
@@ -115,22 +115,13 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
       intrinsicSize: { widthPx, heightPx },
     },
   };
-  const sprite: SpriteInstance = {
-    id: crypto.randomUUID(),
-    castId: member.id,
-    name: member.name,
-    opacity: 1,
-    transform: { ...bounds, rotationRad: 0 },
-  };
-  return {
-    graph: withStudioProject(prepared, {
-      ...project,
-      cast: [...project.cast, member],
-      sprites: [...project.sprites, sprite],
-    }),
-    castId: member.id,
-    spriteId: sprite.id,
-  };
+}
+
+export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds) {
+  return addStudioStageMember(ensureStudioScene(graph), {
+    ...studioShapeContent(shape, bounds),
+    position: bounds,
+  });
 }
 
 export function enableStudioSpritePhysics(

@@ -38,10 +38,32 @@
   bottom: 8px;
 }
 
-.studio-shape-drawing-controls:not(:focus-within),
+.studio-shape-drawing-controls:not(:focus-within, [data-submitting]),
 .studio-shape-drawing-controls p {
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.studio-shape-drawing-controls[data-submitting] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-inline-size: calc(100% - 16px);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.studio-shape-drawing-controls[data-submitting] p {
+  position: absolute;
+}
+
+.studio-shape-drawing-controls [role='alert'] {
+  color: var(--danger, var(--text));
 }

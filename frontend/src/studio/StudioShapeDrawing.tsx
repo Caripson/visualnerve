@@ -22,6 +22,12 @@ interface ShapeBounds {
 interface StudioShapeDrawingProps {
   shape: StudioStageTool;
   keyboardBounds?: StudioStageBounds;
+  submission?: {
+    bounds: StudioStageBounds;
+    saving: boolean;
+    error?: string;
+    retry: () => void;
+  };
   onKeyboardBounds: (bounds: StudioStageBounds) => void;
   onDraw: (bounds: StudioStageBounds, input: 'keyboard' | 'pointer') => void;
   onCancel: () => void;
@@ -122,6 +128,7 @@ function changeWithArrows(
 export function StudioShapeDrawing({
   shape,
   keyboardBounds,
+  submission,
   onKeyboardBounds,
   onDraw,
   onCancel,
@@ -132,13 +139,14 @@ export function StudioShapeDrawing({
   const overlay = useRef<HTMLDivElement>(null);
   const drag = useRef<ShapeDrag>(undefined);
   const [pointerOutline, setPointerOutline] = useState<ShapeBounds>();
-  const keyboardOutline = keyboardBounds && {
-    left: offsetX + keyboardBounds.xPx * zoom,
-    top: offsetY + keyboardBounds.yPx * zoom,
-    right: offsetX + (keyboardBounds.xPx + keyboardBounds.widthPx) * zoom,
-    bottom: offsetY + (keyboardBounds.yPx + keyboardBounds.heightPx) * zoom,
+  const savedBounds = submission?.bounds ?? keyboardBounds;
+  const savedOutline = savedBounds && {
+    left: offsetX + savedBounds.xPx * zoom,
+    top: offsetY + savedBounds.yPx * zoom,
+    right: offsetX + (savedBounds.xPx + savedBounds.widthPx) * zoom,
+    bottom: offsetY + (savedBounds.yPx + savedBounds.heightPx) * zoom,
   };
-  const outline = pointerOutline ?? keyboardOutline;
+  const outline = pointerOutline ?? savedOutline;
   const isContentPlacement = shape === 'text' || shape === 'button';
   const clickTolerance = isContentPlacement ? minExtent : 4;
 
@@ -210,8 +218,16 @@ export function StudioShapeDrawing({
 
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (submission) {
+      if (event.key === 'Enter' && !submission.saving) {
+        event.preventDefault();
+        event.stopPropagation();
+        submission.retry();
+      }
+      return;
+    }
     const area = event.currentTarget.getBoundingClientRect();
-    const current = keyboardOutline ?? initialBounds(shape, area);
+    const current = savedOutline ?? initialBounds(shape, area);
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
@@ -246,9 +262,10 @@ export function StudioShapeDrawing({
         tabIndex={0}
         aria-label={`${isContentPlacement ? 'Place' : 'Draw'} ${shape} on Stage`}
         aria-describedby={help}
+        aria-busy={submission?.saving || undefined}
         onKeyDown={key}
         onPointerDown={(event) => {
-          if (event.button !== 0 || event.isPrimary === false || drag.current) return;
+          if (submission || event.button !== 0 || event.isPrimary === false || drag.current) return;
           event.preventDefault();
           event.stopPropagation();
           const box = event.currentTarget.getBoundingClientRect();
@@ -282,11 +299,28 @@ export function StudioShapeDrawing({
           />
         )}
       </div>
-      <div className="studio-shape-drawing-controls">
+      <div className="studio-shape-drawing-controls" data-submitting={!!submission || undefined}>
         <p id={help}>
-          Click to place or drag to size. Arrow keys move, Shift + arrows resize and Enter places.
+          {submission
+            ? submission.saving
+              ? 'Saving the drawing.'
+              : 'Enter retries the save. Escape discards the drawing.'
+            : 'Click to place or drag to size. Arrow keys move, Shift + arrows resize and Enter places.'}
         </p>
-        <button type="button" onClick={onCancel}>
+        {submission?.saving && <span role="status">Saving drawing…</span>}
+        {submission?.error && !submission.saving && <span role="alert">{submission.error}</span>}
+        {submission && !submission.saving && (
+          <button
+            type="button"
+            onClick={() => {
+              surface.current?.focus({ preventScroll: true });
+              submission.retry();
+            }}
+          >
+            Retry save
+          </button>
+        )}
+        <button type="button" disabled={submission?.saving} onClick={onCancel}>
           <X size={14} aria-hidden="true" />
           Cancel drawing
         </button>

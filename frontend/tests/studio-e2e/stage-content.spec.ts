@@ -71,6 +71,19 @@ function readStageDraft(entry: Locator) {
   });
 }
 
+async function clickScoreCell(
+  score: Locator,
+  channelId: string,
+  frame: number,
+  frameCount: number,
+) {
+  const lane = score.locator(`[data-channel-id="${channelId}"]`);
+  const row = (await lane.boundingBox())!;
+  await lane.click({
+    position: { x: ((frame + 0.5) * row.width) / frameCount, y: row.height / 2 },
+  });
+}
+
 test('places styled text and shapes, edits shared Cast content and reimports both instances', async ({
   page,
 }) => {
@@ -706,6 +719,211 @@ for (const kind of ['text', 'button'] as const) {
     expect(authored(await exportStudio(page))).toEqual(authoredResult);
   });
 }
+
+for (const shape of ['rectangle', 'circle'] as const) {
+  test(`retries a drawn ${shape} at its original Score cell after a failed save`, async ({
+    page,
+    context,
+  }) => {
+    const circle = shape === 'circle';
+    const name = circle ? 'Circle' : 'Rectangle';
+    const password = await openBlankStudio(page, `Retry ${name}`);
+    const stage = page.locator('.studio-dock-stage .studio-stage');
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+    const before = await exportStudio(page);
+    const initial = authored(before);
+    const [targetChannel, soloChannel] = initial.channels;
+    const solo = score.getByRole('button', {
+      name: `Solo channel ${soloChannel.name}`,
+      exact: true,
+    });
+    await solo.click();
+    await clickScoreCell(score, targetChannel.id, 10, initial.scenes[0].frameCount);
+    await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+    await expect(solo).toHaveAttribute('aria-pressed', 'true');
+
+    await stage.getByRole('button', { name: `Draw ${shape}`, exact: true }).click();
+    const drawing = stage.getByRole('group', { name: `Draw ${shape} on Stage`, exact: true });
+    const outline = drawing.locator('.studio-shape-outline');
+    if (circle) {
+      await drawing.press('Shift+ArrowRight');
+    } else {
+      const bounds = (await drawing.boundingBox())!;
+      await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + bounds.width * 0.57, bounds.y + bounds.height * 0.53, {
+        steps: 6,
+      });
+    }
+    const { transform } = await readStageDraft(outline);
+    await injectStudioWriteFault(page, circle ? 'quota' : 'abort', 'diagrams');
+    if (circle) await drawing.press('Enter');
+    else await page.mouse.up();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false, recordSucceeded: !circle });
+
+    const retry = stage.getByRole('button', { name: 'Retry save', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(stage.getByRole('alert')).toHaveText(
+      circle ? 'Injected Studio write quota failure.' : 'Encrypted workspace transaction aborted.',
+    );
+    expect((await readStageDraft(outline)).transform).toEqual(transform);
+    await expect(
+      stage.getByRole('button', { name: `Select sprite ${name}`, exact: true }),
+    ).toHaveCount(0);
+    await expect(solo).toHaveAttribute('aria-pressed', 'true');
+    await ruler.press('PageUp');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+    if (!circle) {
+      const windows = page.getByRole('button', { name: 'Window', exact: true });
+      await windows.click();
+      await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+      await expect(drawing).toBeHidden();
+      await windows.click();
+      await page.getByRole('button', { name: 'Open Stage', exact: true }).click();
+      await expect(retry).toBeVisible();
+      expect((await readStageDraft(outline)).transform).toEqual(transform);
+    }
+
+    const sibling = await context.newPage();
+    let savedBeforeRetry: StudioEnvelope;
+    try {
+      await sibling.goto(page.url());
+      await unlockStudioWorkspace(sibling, password);
+      savedBeforeRetry = await exportStudio(sibling);
+      expect(authored(savedBeforeRetry)).toEqual(initial);
+    } finally {
+      await sibling.close();
+    }
+
+    if (circle) await drawing.press('Enter');
+    else await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+    await expect(solo).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      stage.getByRole('button', { name: `Select sprite ${name}`, exact: true }),
+    ).toBeVisible();
+    const saved = await exportStudio(page);
+    expect(saved.graph.diagram.version).toBe(savedBeforeRetry.graph.diagram.version + 1);
+    const authoredResult = authored(saved);
+    const [member] = authoredResult.cast;
+    const [sprite] = authoredResult.sprites;
+    const [span] = authoredResult.spans;
+    expect(authoredResult.cast).toHaveLength(1);
+    expect(authoredResult.channels).toEqual(initial.channels);
+    expect(member.content).toMatchObject({
+      kind: 'shape',
+      shape: circle ? 'ellipse' : 'rectangle',
+      intrinsicSize: { widthPx: transform.widthPx, heightPx: transform.heightPx },
+    });
+    expect(authoredResult.sprites).toMatchObject([{ castId: member.id, name, transform }]);
+    expect(authoredResult.spans).toMatchObject([
+      { spriteId: sprite.id, channelId: targetChannel.id, firstFrame: 10 },
+    ]);
+    await expect(score.locator(`[data-span-id="${span.id}"]`).getByRole('button')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await drawing.press('Escape');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(initial);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    expect(authored(await exportStudio(page))).toEqual(authoredResult);
+  });
+}
+
+test('discards the outline of a shape whose save failed', async ({ page }) => {
+  await openBlankStudio(page, 'Discard failed drawing');
+  const before = authored(await exportStudio(page));
+  const stage = page.locator('.studio-dock-stage .studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await drawing.press('Enter');
+  await expect(stage.getByRole('button', { name: 'Retry save', exact: true })).toBeVisible();
+
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.press('Enter');
+  await expect(window).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Stage tools', exact: true }).press('Enter');
+  await expect(stage.getByRole('group', { name: 'Stage tools', exact: true })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(drawing).toBeVisible();
+
+  await drawing.press('Escape');
+  await expect(drawing).toBeHidden();
+  await expect(stage.getByRole('alert')).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
+test('rechecks the selected Score cell when another tab fills it before a shape retry', async ({
+  page,
+  context,
+}) => {
+  const password = await openBlankStudio(page, 'Score cell changed during retry');
+  const scoreIn = (tab: Page) => tab.getByRole('region', { name: 'Score panel', exact: true });
+  const stageIn = (tab: Page) => tab.locator('.studio-dock-stage .studio-stage');
+  const score = scoreIn(page);
+  const stage = stageIn(page);
+  await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+  const initial = authored(await exportStudio(page));
+  const [selected, fallback] = initial.channels;
+  const [{ frameCount }] = initial.scenes;
+  const solo = score.getByRole('button', { name: `Solo channel ${fallback.name}`, exact: true });
+  await solo.click();
+  await clickScoreCell(score, selected.id, 10, frameCount);
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await drawing.press('Enter');
+  const retry = stage.getByRole('button', { name: 'Retry save', exact: true });
+  await expect(retry).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await clickScoreCell(scoreIn(sibling), selected.id, 10, frameCount);
+    const siblingStage = stageIn(sibling);
+    await siblingStage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+    await siblingStage
+      .getByRole('group', { name: 'Draw circle on Stage', exact: true })
+      .press('Enter');
+    await expect(
+      siblingStage.getByRole('button', { name: 'Select sprite Circle', exact: true }),
+    ).toBeVisible();
+    const concurrent = authored(await exportStudio(sibling));
+    const [existing] = concurrent.spans;
+    expect(existing).toMatchObject({ channelId: selected.id, firstFrame: 10 });
+    await expect(score.locator(`[data-span-id="${existing.id}"]`)).toBeVisible();
+
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(solo).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      stage.getByRole('button', { name: 'Select sprite Rectangle', exact: true }),
+    ).toBeVisible();
+    const saved = authored(await exportStudio(page));
+    const rectangle = saved.sprites.find(({ name }) => name === 'Rectangle')!;
+    expect(saved.channels).toEqual(initial.channels);
+    expect(saved.spans).toMatchObject([
+      existing,
+      { spriteId: rectangle.id, channelId: fallback.id, firstFrame: 10 },
+    ]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(concurrent);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('resumes Stage drafts after Window and layout changes at the original Score frame', async ({
   page,
