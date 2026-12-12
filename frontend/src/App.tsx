@@ -916,7 +916,7 @@ export function App() {
                     </button>
                   ) : (
                     <>
-                      <button onClick={() => reportFailure(() => workspace.settled())}>
+                      <button onClick={() => reportFailure(() => workspace.retryFailedSaves())}>
                         {t('app.retrySave')}
                       </button>
                       <button onClick={() => open('settings')}>{t('app.settings')}</button>

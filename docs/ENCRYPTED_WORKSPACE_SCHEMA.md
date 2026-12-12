@@ -147,7 +147,9 @@ immutable, untouched chunks are reused, and a node geometry-only write does not
 write datasets. Returned values/index keys are copies, preventing mutation of an
 internal authenticated record without an explicit put. Cache updates run only
 after durable commit and a session check. A quota failure preserves the previous
-durable version and does not report the edit as saved.
+durable version. If IndexedDB supplies a `QuotaExceededError` without a message,
+the vault keeps the error name and supplies a diagnosis so the caller can show
+why the save failed.
 
 Storage tests use actual Web Crypto and native IndexedDB interfaces with a test
 IDB implementation. Real Chrome checks additionally cover UI setup, lock and

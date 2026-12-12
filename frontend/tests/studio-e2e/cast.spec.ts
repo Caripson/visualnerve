@@ -1253,14 +1253,20 @@ test('preserves the saved project when a valid Studio file import aborts or runs
 });
 
 test('keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage', async ({
+  baseURL,
+  browserName,
   page,
 }) => {
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : undefined;
+  const origin = new URL(baseURL!).origin;
+  const quotaSize = 1024 * 1024;
+  await cdp?.send('Storage.overrideQuotaForOrigin', { origin, quotaSize });
   const password = await openWorkspace(page);
   const path = new URL('../fixtures/studio/project.json', import.meta.url);
   const envelope = JSON.parse(await readFile(path, 'utf8')) as StudioEnvelope;
   const project = authored(envelope);
   const original = await whiteboard(page, 'Shared original.png', '#214c6d');
-  const replacement = await whiteboard(page, 'Shared revision.png', '#95671c');
+  let replacement = await whiteboard(page, 'Shared revision.png', '#95671c');
   const asset = {
     id: randomUUID(),
     formatVersion: 1 as const,
@@ -1347,9 +1353,55 @@ test('keeps the encrypted shared Cast original after a replacement write aborts 
     });
   }
 
-  await chooseOriginal.click();
-  await replace.click();
-  await picker.setInputFiles(replacement);
+  if (cdp) {
+    await test.step('the browser reports its native quota error and preserves the encrypted original', async () => {
+      // A valid but poorly compressible PNG exceeds the origin's test quota on its own.
+      const payload = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 720;
+        canvas.height = 600;
+        const context = canvas.getContext('2d', { alpha: false })!;
+        const pixels = context.createImageData(canvas.width, canvas.height);
+        const rgb = new Uint32Array(pixels.data.buffer);
+        let state = 0x9326abe;
+        for (let index = 0; index < rgb.length; index++) {
+          state ^= state << 13;
+          state ^= state >>> 17;
+          state ^= state << 5;
+          rgb[index] = state | 0xff000000;
+        }
+        context.putImageData(pixels, 0, 0);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      replacement = { ...replacement, buffer: Buffer.from(payload, 'base64') };
+      expect(replacement.buffer.length).toBeGreaterThan(quotaSize);
+      await chooseOriginal.click();
+      await replace.click();
+      const savedRecords = await ciphertext();
+      try {
+        await picker.setInputFiles(replacement);
+        await expect(cast.getByRole('alert')).toHaveText(
+          'Browser storage is full. Free up space and try again.',
+        );
+        expect(await ciphertext()).toEqual(savedRecords);
+      } finally {
+        await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+        await cdp.detach();
+      }
+
+      await page.getByRole('button', { name: 'Retry save', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+      await expect(cast.getByRole('alert')).toHaveCount(0);
+      await page.reload();
+      await unlockStudioWorkspace(page, password);
+      await expect(heading).toBeVisible();
+    });
+  } else {
+    await chooseOriginal.click();
+    await replace.click();
+    await picker.setInputFiles(replacement);
+  }
+
   const replacementData = replacement.buffer.toString('base64');
   await expect(preview).toHaveAttribute('src', `data:image/png;base64,${replacementData}`);
   const retried = authored(await exportStudio(page));

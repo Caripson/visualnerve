@@ -783,6 +783,12 @@ function StudioWorkspaceView({
     documentSession: number;
     message: string;
   }>();
+  const [assetSaveError, setAssetSaveError] = useState<{
+    documentSession: number;
+    diagramVersion: number;
+    stage: boolean;
+    message: string;
+  }>();
   const surface = useRef<HTMLDivElement>(null);
   const stageCanvas = useRef<HTMLDivElement>(null);
   const spriteTab = useRef<HTMLButtonElement>(null);
@@ -1049,9 +1055,18 @@ function StudioWorkspaceView({
   const stageOnly = fullscreen.mode === 'stage';
   const spatialExplainStage = spatial && editable && audienceSurface === 'stage';
   const panelOpen = layout.panels.cast.open && editable && !stageOnly;
+  const activeAssetSaveError =
+    assetSaveError?.documentSession === documentSession &&
+    assetSaveError.diagramVersion === graph.diagram.version
+      ? assetSaveError
+      : undefined;
+  const castError =
+    error ||
+    (activeAssetSaveError && !activeAssetSaveError.stage ? activeAssetSaveError.message : '');
   const workspaceError =
     (stageDropError?.documentSession === documentSession && stageDropError.message) ||
-    (!panelOpen ? error : '');
+    (activeAssetSaveError?.stage && activeAssetSaveError.message) ||
+    (!panelOpen ? castError : '');
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
@@ -1599,10 +1614,12 @@ function StudioWorkspaceView({
     const cancel = new AbortController();
     pending.current = cancel;
     let operation: WorkspaceOperation | undefined;
+    let waitingForSave = false;
     const reportError = action.stage ? reportStageDropError : setError;
     setBusy(true);
     setError('');
     setStageDropError(undefined);
+    setAssetSaveError(undefined);
     try {
       const replaceCastId = action.replaceCastId;
       const originalKey = replaceCastId && studioCastOriginalKey(project, replaceCastId);
@@ -1647,11 +1664,22 @@ function StudioWorkspaceView({
           } else edit('Import image to Cast', (current) => importStudioImage(current, image));
         });
       }
+      waitingForSave = true;
       await workspace.settled();
+      waitingForSave = false;
       await operation.check();
     } catch (cause) {
-      if (!cancel.signal.aborted && !operation?.signal.aborted)
-        reportError(cause instanceof Error ? cause.message : String(cause));
+      if (!cancel.signal.aborted && !operation?.signal.aborted) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (waitingForSave) {
+          setAssetSaveError({
+            documentSession,
+            diagramVersion: useEditor.getState().graph?.diagram.version ?? graph.diagram.version,
+            stage: !!action.stage,
+            message,
+          });
+        } else reportError(message);
+      }
     } finally {
       operation?.dispose();
       if (pending.current === cancel) pending.current = undefined;
@@ -3557,7 +3585,7 @@ function StudioWorkspaceView({
         }))
       }
       busy={busy}
-      error={error}
+      error={castError}
     />
   );
 

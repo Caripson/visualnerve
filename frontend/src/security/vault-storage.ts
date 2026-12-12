@@ -245,9 +245,20 @@ export class VaultRecordStorage {
       const tx = db.transaction(['metadata', 'records'], mode);
       let result: T;
       let failure: unknown;
+      const rejectFailure = (error: unknown) => {
+        if (
+          error instanceof DOMException &&
+          error.name === 'QuotaExceededError' &&
+          !error.message
+        ) {
+          reject(
+            new DOMException('Browser storage is full. Free up space and try again.', error.name),
+          );
+        } else reject(error);
+      };
       tx.oncomplete = () => resolve(result);
       tx.onabort = () =>
-        reject(failure ?? tx.error ?? new Error('Encrypted workspace transaction aborted.'));
+        rejectFailure(failure ?? tx.error ?? new Error('Encrypted workspace transaction aborted.'));
       tx.onerror = () => {
         failure ??= tx.error;
       };
@@ -260,7 +271,7 @@ export class VaultRecordStorage {
           try {
             tx.abort();
           } catch {
-            reject(error);
+            rejectFailure(error);
           }
         },
       );

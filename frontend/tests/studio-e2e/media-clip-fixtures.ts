@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { getStudioProject } from '../../src/studio/document';
 import { dragCastMemberToStage, exportStudio, openWorkspace } from './fixtures';
@@ -41,6 +42,12 @@ export function toneWav(frequencyOffset = 0) {
 
 /** Four quarter-second native keyframes, with no screen recording or clock sampling. */
 export async function swatchVideo(page: Page) {
+  if (process.env.VN_STUDIO_ALPHA_BUILD) {
+    const muxer = fileURLToPath(new URL(`../..${fixtureMuxer}`, import.meta.url));
+    await page.route(new URL(fixtureMuxer, page.url()).href, (route) =>
+      route.fulfill({ path: muxer, contentType: 'text/javascript' }),
+    );
+  }
   const bytes = await page.evaluate(
     async ({ module, colors }) => {
       const { CanvasSource, BufferTarget, Output, WebMOutputFormat } = (await import(
