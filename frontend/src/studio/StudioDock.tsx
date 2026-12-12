@@ -655,6 +655,8 @@ export function StudioDock({
         }
         resizeFocus.current = focused;
       }
+      // The gesture captured positions and resize limits from the previous workspace bounds.
+      if (drag.current) cancelDrag();
       previous = next;
       setDimensions(next);
     };
@@ -671,7 +673,7 @@ export function StudioDock({
       doc.removeEventListener('focusin', rememberFocus, true);
       doc.removeEventListener('pointerdown', rememberPointerFocus, true);
     };
-  }, [idPrefix]);
+  }, [cancelDrag, idPrefix]);
 
   const desk = charts !== undefined;
   const fullCharts = desk && chartsOnly && !stageOnly;

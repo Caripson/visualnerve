@@ -157,6 +157,8 @@ const compiledAlphaCases = new RegExp(
     'keeps focus in Code while typing after activating the selected tab',
     'keeps paused Score and keyboard focus through chart views and compact surface switches',
     'keeps Window keyboard focus between compact and desktop Studio layouts',
+    'cancels a panel resize when the workspace changes bounds and keeps the saved layout',
+    'cancels the Stage and Charts split resize when the workspace changes bounds',
     'keeps a dismissed Score panel docked after returning from compact Studio',
     'keeps keyboard focus visible behind a floating Studio panel',
     'keeps the active Score transport hittable when Animation rotates to a short viewport',

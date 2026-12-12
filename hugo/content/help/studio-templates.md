@@ -86,6 +86,8 @@ In **Window → Arrange panels**, keyboard focus moves to **Panel placement** af
 
 When the workspace changes between compact and desktop layouts, **Window** keeps focus on the current control while it is available. If the control disappears in the new layout, focus moves to the **Window** button. Press **Escape** to close the open menu.
 
+If the workspace changes size while you are dragging a panel or divider, Studio cancels that drag and fits the saved arrangement to the new workspace size. Start another drag to move or resize in the new layout.
+
 While a panel is maximized, use **Window** to switch to another panel. If the workspace becomes compact with **Window** open, the maximized panel stays visible. When you select another panel from the compact menu, that panel remains maximized on returning to the desktop layout. Choose **Stage** or **Charts** in **Window** to return to the docked workspace and show that canvas.
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work. If a floating window covers a docked control, moving keyboard focus to the control brings it into view until focus leaves that panel.

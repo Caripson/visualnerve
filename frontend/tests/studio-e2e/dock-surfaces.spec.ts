@@ -230,6 +230,45 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   await expect(size).toHaveValue('75');
 });
 
+test('cancels the Stage and Charts split resize when the workspace changes bounds', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const stage = page.locator('.studio-dock-stage');
+  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+ArrowLeft');
+  const divider = stage.getByRole('separator', { name: 'Resize Stage and Charts', exact: true });
+  const size = (await divider.getAttribute('aria-valuenow'))!;
+  const dock = page.locator('.studio-dock-body');
+  const originalWidth = (await dock.boundingBox())!.width;
+  const bounds = (await divider.boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 54, y, { steps: 4 });
+    await expect(divider).not.toHaveAttribute('aria-valuenow', size);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(async () => (await dock.boundingBox())!.width).toBeLessThan(originalWidth);
+    await expect(divider).toHaveAttribute('aria-valuenow', size);
+    await expect(divider).toBeFocused();
+    await page.mouse.move(x + 68, y, { steps: 2 });
+    await expect(divider).toHaveAttribute('aria-valuenow', size);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(divider).toHaveAttribute('aria-valuenow', size);
+
+  await divider.press('ArrowRight');
+  await expect
+    .poll(async () => Number(await divider.getAttribute('aria-valuenow')))
+    .toBeGreaterThan(Number(size));
+  await expect(divider).toBeFocused();
+});
+
 test('opens the other surface when docking a solo view and keeps that split across viewport sizes', async ({
   page,
 }) => {

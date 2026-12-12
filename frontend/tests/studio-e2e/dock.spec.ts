@@ -504,6 +504,50 @@ test('keeps a dismissed Score panel docked after returning from compact Studio',
   await expect(window).toBeFocused();
 });
 
+test('cancels a panel resize when the workspace changes bounds and keeps the saved layout', async ({
+  page,
+}) => {
+  const password = await openStudio(page);
+  const score = panel(page, 'Score');
+  const dock = page.locator('.studio-dock-body');
+  const handle = score.getByRole('separator', { name: 'Resize Score panel', exact: true });
+  const height = async () => (await score.boundingBox())!.height;
+  const savedHeight = await height();
+  const originalWidth = (await dock.boundingBox())!.width;
+  const bounds = (await handle.boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x, y - 56, { steps: 4 });
+    await expect.poll(height).toBeGreaterThan(savedHeight);
+    await expect(handle).toBeFocused();
+
+    // Keep the pointer pressed while resizing the window in the same desktop mode.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(async () => (await dock.boundingBox())!.width).toBeLessThan(originalWidth);
+    await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'false');
+    await expect.poll(height).toBe(savedHeight);
+    await expect(handle).toBeFocused();
+    await page.mouse.move(x, y - 74, { steps: 2 });
+    await expect.poll(height).toBe(savedHeight);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(height).toBe(savedHeight);
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect.poll(height).toBe(savedHeight);
+
+  await handle.press('Shift+ArrowUp');
+  await expect.poll(height).toBeGreaterThan(savedHeight);
+  await expect(handle).toBeFocused();
+});
+
 test('keeps focus and the Code draft when the workspace becomes compact', async ({ page }) => {
   await openStudio(page);
   await windowAction(page, 'Open Code');
