@@ -2686,6 +2686,7 @@ function StudioWorkspaceView({
   function sendPhysicsCommand(command: StudioPhysicsCommand, stageSceneId?: string) {
     if (!run) return;
     const runId = run.id;
+    const resetRevision = run.resetRevision;
     const sceneId =
       command.kind === 'force-start' || command.kind === 'force-stop'
         ? live?.score.position.sceneId
@@ -2694,13 +2695,21 @@ function StudioWorkspaceView({
       const active = simulationService.studioView(diagramId);
       return (
         active?.id === runId &&
+        active.resetRevision === resetRevision &&
         !active.state?.behaviorFault &&
         (sceneId === undefined ||
           (active.state?.status === 'running' && active.state.score.position.sceneId === sceneId))
       );
     };
-    const send = async (signal?: AbortSignal) => {
-      if (signal?.aborted || !current()) return;
+    if (command.kind === 'force-stop') {
+      // Releasing a gesture must reach the worker even if its start was never confirmed.
+      pendingForceStarts.current?.get(command.forceId)?.abort();
+    }
+    if (!current()) return;
+    // Capture the current reset scope before waiting behind another physics command.
+    const controlScope = simulationService.studioControlSignal(diagramId, runId);
+    const send = async (signal = controlScope) => {
+      if (signal.aborted || !current()) return;
       if (command.kind !== 'force-stop') setRunError('');
       try {
         await simulationService.controlStudio(
@@ -2711,13 +2720,11 @@ function StudioWorkspaceView({
           signal,
         );
       } catch (cause) {
-        if (!signal?.aborted && current())
+        if (!signal.aborted && current())
           setRunError(cause instanceof Error ? cause.message : String(cause));
       }
     };
     if (command.kind === 'force-stop') {
-      // Releasing a gesture must reach the worker even if its start was never confirmed.
-      pendingForceStarts.current?.get(command.forceId)?.abort();
       const released = send();
       physicsQueue.current = Promise.all([physicsQueue.current, released]).then(() => undefined);
     } else if (command.kind === 'force-start') {
@@ -2725,7 +2732,7 @@ function StudioWorkspaceView({
       const starts = (pendingForceStarts.current ??= new Map());
       starts.set(command.forceId, request);
       physicsQueue.current = physicsQueue.current
-        .then(() => send(request.signal))
+        .then(() => send(AbortSignal.any([controlScope, request.signal])))
         .finally(() => starts.delete(command.forceId));
     } else {
       physicsQueue.current = physicsQueue.current.then(() => send());

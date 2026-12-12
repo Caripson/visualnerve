@@ -20,6 +20,7 @@ import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/docu
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
+import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
 import type {
   StudioBridgeActionResult,
@@ -9359,20 +9360,28 @@ async function observeStudioResetPublication(page: Page) {
   });
 }
 
-test('rejects live Score commands while Reset is awaiting publication', async ({
+test('rejects live Score and physics commands while Reset is awaiting publication', async ({
   page,
   playwright,
 }) => {
   await observeStudioResetPublication(page);
   await openWorkspace(page);
-  const graph = blankGraph('Reset a paused Score');
-  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const drawn = drawStudioShape(blankGraph('Reset a paused Score'), 'circle', {
+    xPx: 20,
+    yPx: 20,
+    widthPx: 40,
+    heightPx: 40,
+  });
+  const graph = enableStudioSpritePhysics(drawn.graph, drawn.spriteId);
+  const project = getStudioProject(graph)!;
+  const [body] = project.bodies!;
+  const scene = { ...project.scenes[0], name: 'Opening', frameCount: 60 };
   const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
   const envelope: StudioEnvelope = {
     format: 'visual-nerve-studio',
     formatVersion: 1,
     graph: withStudioProject(graph, {
-      ...emptyStudioProject(),
+      ...project,
       scenes: [scene],
       markers: [marker],
       cues: [
@@ -9414,6 +9423,10 @@ test('rejects live Score commands while Reset is awaiting publication', async ({
     const reset = button('Reset');
     const opening = score.getByText('Waiting for begin', { exact: true });
     const goto = { kind: 'goto', markerId: marker.id };
+    const impulse = {
+      kind: 'physics-command',
+      command: { kind: 'impulse', bodyId: body.id, x: 3, y: 0 },
+    };
     await play.click();
     await expect(opening).toBeVisible();
     const { activeRunId } = await rest<StudioDocument>(studio);
@@ -9450,6 +9463,10 @@ test('rejects live Score commands while Reset is awaiting publication', async ({
         ]) {
           expect(await transport(controls, 'POST', command, 409)).toMatchObject({ error });
         }
+        expect(await transport(controls, 'POST', impulse, 409)).toMatchObject({
+          error:
+            'Studio is resetting. Wait for the current physics state before sending another command.',
+        });
       }
       expect(await rest<Run>(run)).toEqual(before);
     } finally {
@@ -9477,6 +9494,13 @@ test('rejects live Score commands while Reset is awaiting publication', async ({
       await reset.click();
       await expect(score.getByText('Ready', { exact: true })).toBeVisible();
     }
+    await mcp(controls, 'POST', impulse);
+    await play.click();
+    await expect
+      .poll(async () =>
+        (await rest<Run>(run)).state?.physics?.commands.map(({ command }) => command),
+      )
+      .toEqual([impulse.command]);
   } finally {
     await request.dispose();
   }

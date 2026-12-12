@@ -119,6 +119,8 @@ Pause and preview a different Score frame. The binding still reads the paused mo
 
 While Studio is playing, drag a dynamic sprite by its impulse handle and release to give it one push. Pausing, moving to another scene or leaving the sprite's current Score span cancels the gesture. Start a new drag to apply an impulse after playback resumes.
 
+**Reset** clears physics commands waiting in Inspector. Once Score shows **Ready**, you can send a new command for the next playthrough.
+
 In Inspector, open **Physics world** and choose a **Physics body** to see its collider and live values. If you choose **Remove saved body** during playback, the body remains available under **Current run only** until that run ends. You can still add or remove it within the run. Retarget any attached Behavior command or event comparison that points to the saved body or collider before removing the body, or detach the Behavior.
 
 To share one body across two sprites, select the second sprite and select the first sprite's body under **Linked physics body** in Inspector. Each sprite keeps its own position relative to the body, and both follow the body's motion. Choose **No body** to release that sprite's link and keep the body in the world.

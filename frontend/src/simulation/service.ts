@@ -1188,8 +1188,14 @@ export class SimulationService {
     }
     if (command.kind === 'studio-input') {
       const { intent } = command;
-      if (intent.kind === 'physics-command')
+      if (intent.kind === 'physics-command') {
+        if (client.hasPendingReset())
+          throw new StorageError(
+            409,
+            'Studio is resetting. Wait for the current physics state before sending another command.',
+          );
         validateStudioPhysicsCommand(intent.command, live.view.project.bodies ?? []);
+      }
       if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
       switch (intent.kind) {

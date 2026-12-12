@@ -548,6 +548,73 @@ test('releases a held force while its Worker start acknowledgement is missing', 
   await expect(player.getByText('Paused · Score held', { exact: true })).toBeVisible();
 });
 
+test('discards queued Inspector physics commands when Score resets', async ({ page }) => {
+  await createBlank(page, 'Reset during an Inspector physics command');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 110, 44, 44);
+  const inspector = physics(page);
+  await setNumber(inspector, 'Gravity (m/s²)', '0');
+  await openPanel(page, 'Score');
+  const saved = authored(await exportStudio(page));
+
+  const probe = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let delayed: (() => void) | undefined;
+    let latest: Extract<StudioWorkerUpdate, { kind: 'studio-state' }> | undefined;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const result = message.data;
+          if (result.kind === 'studio-state') latest = result;
+          if (delayed || result.kind !== 'studio-physics-result' || !('tick' in result)) return;
+          message.stopImmediatePropagation();
+          delayed = () => this.onmessage?.call(this, message);
+        });
+      }
+    };
+    return {
+      waiting: () => !!delayed,
+      state: () => latest,
+      release: () => delayed?.(),
+    };
+  });
+
+  const player = score(page);
+  const command = inspector.getByRole('form', { name: 'Live physics command', exact: true });
+  const impulse = async (x: number) => {
+    await command.getByRole('spinbutton', { name: 'Impulse X (N·s)', exact: true }).fill(String(x));
+    await action(command, 'Apply impulse').click();
+  };
+  await action(player, 'Play').click();
+  await action(player, 'Hold Score').click();
+  await impulse(1);
+  await expect.poll(() => probe.evaluate((control) => control.waiting())).toBe(true);
+  await impulse(2);
+
+  await action(player, 'Reset').click();
+  await expect(player.getByText('Ready', { exact: true })).toBeVisible();
+  await probe.evaluate((control) => control.release());
+  await action(player, 'Play').click();
+  await impulse(3);
+  const readState = () => probe.evaluate((control) => control.state());
+  await expect
+    .poll(async () => (await readState())?.state.physics?.commands)
+    .toContainEqual(
+      expect.objectContaining({ command: expect.objectContaining({ kind: 'impulse', x: 3 }) }),
+    );
+  await action(player, 'Pause').click();
+  await expect(player.getByText('Paused', { exact: true })).toBeVisible();
+  const after = await readState();
+  expect(after?.resetRevision).toBe(1);
+  expect(after?.state.physics?.commands.map(({ command }) => command)).toEqual([
+    { kind: 'impulse', bodyId: saved.bodies![0].id, x: 3, y: 0 },
+  ]);
+  await expect(player.getByRole('alert')).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
 test('keeps a removed saved body inspectable and controllable until its run stops', async ({
   page,
 }) => {
