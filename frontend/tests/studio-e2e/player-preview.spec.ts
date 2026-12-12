@@ -2107,6 +2107,130 @@ test('discloses the saved model descriptions and scenario overrides in the Playe
   );
 });
 
+test('reviews the exact routing of published scenarios and follows it in the audience Player', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await auditAudienceTraffic(context, page);
+  const graph = createStudioExploreExample('redundancy');
+  const model = graph.simulation!;
+  const router = model.nodes.find((node) => node.type === 'router')!;
+  const reserve = model.nodes.find(({ name }) => name === 'Reserve path')!;
+  const [primaryRule] = router.router.rules!;
+  const primary = model.edges.find(({ id }) => id === primaryRule.edgeId)!;
+  const fallback = model.edges.find(({ id }) => id === router.router.fallbackEdgeId)!;
+  const [particle] = model.particleTypes;
+  particle.attributes = { 'service-grade': 'express' };
+  primaryRule.condition = {
+    field: 'attribute',
+    key: 'service-grade',
+    operator: 'eq',
+    value: 'express',
+  };
+  router.router.rules!.push({
+    edgeId: fallback.id,
+    condition: { field: 'queue', nodeId: reserve.id, operator: 'gte', value: 10 },
+  });
+  primary.weight = 2;
+  primary.particleTypeIds = [particle.id];
+  const scenario = {
+    id: 'public-reserve',
+    name: 'Public reserve',
+    overrides: {
+      nodes: {
+        [router.id]: {
+          router: {
+            mode: 'weighted' as const,
+            rules: [{ ...primaryRule, weight: 0 }],
+          },
+        },
+      },
+      edges: {
+        [primary.id]: { weight: null, particleTypeIds: null },
+        [fallback.id]: { travelSeconds: 0.6 },
+      },
+    },
+  };
+  model.scenarios = [scenario, { id: 'private-test', name: 'Private test', overrides: {} }];
+
+  await openWorkspace(page);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'published-routing.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  for (const name of ['Primary route', 'Reserve route'])
+    await dialog.getByRole('checkbox', { name, exact: true }).check();
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(scenario.id);
+  const included = await review(dialog);
+  const summary = included.getByText('Included model routing', { exact: true });
+  await expect(summary).toBeVisible();
+  await summary.press('Enter');
+  const details = summary.locator('..');
+  const selection = details.getByRole('combobox', { name: 'Routing scenario', exact: true });
+  await expect(selection.getByRole('option')).toHaveText(['Base scenario', scenario.name]);
+  const routerSummary = details.getByText(router.name, { exact: true });
+  await routerSummary.press('Enter');
+  const reviewedRouter = routerSummary.locator('..');
+  await expect(reviewedRouter).toContainText('first-match');
+  await expect(
+    reviewedRouter.getByRole('list', { name: 'Routing rules' }).getByRole('listitem'),
+  ).toHaveText([
+    /Primary path.*Attribute "service-grade" = "express"/s,
+    /Reserve path.*Queue for Reserve path ≥ 10/s,
+  ]);
+  const connections = reviewedRouter.getByRole('list', { name: 'Outgoing model connections' });
+  await expect(connections.getByRole('listitem').first()).toContainText('Particle types · Item');
+  await expect(connections.getByRole('listitem').first()).toContainText('Weight · 2');
+  await expect(reviewedRouter).toContainText('Fallback · Reserve path');
+
+  await selection.selectOption(scenario.id);
+  await expect(reviewedRouter).toHaveAttribute('open');
+  await expect(reviewedRouter).toContainText('weighted');
+  await expect(
+    reviewedRouter.getByRole('list', { name: 'Routing rules' }).getByRole('listitem'),
+  ).toHaveText([/Primary path.*Attribute "service-grade" = "express".*Weight · 0/s]);
+  await expect(connections.getByRole('listitem').first()).not.toContainText(
+    /Particle types|Weight/,
+  );
+  await expect(connections.getByRole('listitem').last()).toContainText('Travel time · 0.6 s');
+  await expect(reviewedRouter).toContainText('Fallback · Reserve path');
+  expect(await details.evaluate((section) => section.scrollWidth - section.clientWidth)).toBe(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const scenarioControl = player.getByRole('combobox', { name: 'Scenario', exact: true });
+  const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(scenarioControl).toHaveValue(scenario.id);
+  await button(player, 'Play').click();
+  await expect(readout).toContainText('Last route: Reserve route');
+  await button(player, 'Stop run').click();
+  await scenarioControl.selectOption('');
+  await button(player, 'Play').click();
+  await expect(readout).toContainText('Last route: Primary route');
+  const audience = await reviewedDigest(page);
+  await tab.close();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(audience.hash);
+  const files = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const packed = content.graph.simulation!;
+  expect(packed.scenarios).toEqual([scenario]);
+  expect(packed.nodes.find(({ id }) => id === router.id)).toEqual(router);
+  expect(packed.edges.find(({ id }) => id === primary.id)).toEqual(primary);
+  expect(writes).toEqual([]);
+});
+
 test('previews the complete included recordings before downloading the same original bytes', async ({
   context,
   page,

@@ -43,6 +43,7 @@ import {
   StudioPlayerScoreTimingReview,
 } from './StudioPlayerPlaybackReview';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
+import { StudioPlayerRoutingReview } from './StudioPlayerRoutingReview';
 import { StudioPlayerStageReview } from './StudioPlayerStageReview';
 import './player-export-dialog.css';
 
@@ -780,6 +781,7 @@ export function StudioPlayerExportDialog({
               </details>
             )}
             <PackageModelScenarios content={reviewed.content} />
+            {model && <StudioPlayerRoutingReview model={model} />}
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             {model && <StudioPlayerEconomicsReview model={model} />}
             {model && <StudioPlayerParticleAttributesReview model={model} />}

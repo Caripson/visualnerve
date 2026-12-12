@@ -198,6 +198,8 @@ Expand **Viewer controls** and **Internal controls** to read the Explore help te
 
 Expand **Included particle attributes** to see the Base values and scenario overrides carried in the ZIP, along with the source nodes that emit each particle type.
 
+Expand **Included model routing** to see the rules in the ZIP. Choose a **Routing scenario** and open a node to inspect its rules and reserve destination, or check which particle types can use a connection and how long it takes to travel.
+
 Expand **Included model budget and costs** to read the Base budget cap and cost rates in the saved currency, as well as included scenario overrides. A budget cap can end the run before the selected duration.
 
 Use **Start scenario** and **Additional model scenarios** to choose which model variants the audience can select in Free play. The audience can also run the Base scenario. Expand **Published model scenarios** to check those choices and see which variants the ZIP keeps for Explain steps.

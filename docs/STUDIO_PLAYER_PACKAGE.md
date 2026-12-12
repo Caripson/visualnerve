@@ -24,6 +24,8 @@ Expand **Included model budget and costs** to read the saved budget cap and cost
 
 Expand **Included Chart content** to see every Chart node and connection carried in the reviewed ZIP, along with their descriptions and the diagram description. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
 
+Expand **Included model routing** to inspect the connections and routing rules carried in the ZIP. Use **Routing scenario** to see the Base settings or the effective settings of any packaged scenario, including those used only by Explain. Open a node to inspect the order of its rules, conditions, weights and fallback destination. The review also shows connection filters and travel times, accepted particle types and overflow destinations at work nodes, and the paths and paired join of parallel branches.
+
 Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
