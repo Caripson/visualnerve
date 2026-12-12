@@ -207,6 +207,7 @@ const compiledAlphaCases = new RegExp(
     'keeps transport focus through playback, reset and completion in a reviewed offline Player',
     'keeps keyboard focus after enabling audio in a reviewed offline Player',
     'pauses and resets offline Player without waiting for an old Stage acknowledgement',
+    'plays a completed Explain run again from its captured opening in offline Player',
     'restarts markerless Explain from the package opening after a later reset in offline Player',
     'restarts markerless Studio Explain at the opening scenario after a later Score reset',
     'identifies the frame Behavior stopped by the Score budget and resets offline',

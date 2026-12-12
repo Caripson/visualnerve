@@ -34,6 +34,7 @@ interface ExplainCommand extends StudioExplainAuthority {
   waitFor(transition: Promise<PresentationRuntimeState>): void;
 }
 export interface StudioExplainHost {
+  hasCompletedRun?(): boolean;
   prepareStep?(
     step: PresentationStep,
     signal: AbortSignal,
@@ -424,7 +425,15 @@ export class PresentationPlayer {
   }
   async play(command?: ExplainCommand) {
     if (!this.state.open) this.open();
-    if (active.has(this.state.status)) return this.state;
+    if (
+      active.has(this.state.status) &&
+      !(
+        this.state.source === 'explain' &&
+        this.state.status === 'playing' &&
+        this.deps.explainHost?.()?.hasCompletedRun?.()
+      )
+    )
+      return this.state;
     if (this.state.source === 'explain') {
       if (!this.sequence.length) throw new StorageError(422, 'Add an Explain step before playing.');
       if (this.enteredExplain && this.enteredExplain.id === this.state.explainStepId)

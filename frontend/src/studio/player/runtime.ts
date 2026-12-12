@@ -354,10 +354,14 @@ export class StudioPlayerRuntime {
     });
   }
 
-  private queuePause(paused: boolean, signal?: AbortSignal) {
-    if (paused && !signal?.aborted) this.interruptInteractions();
+  private queuePause(paused: boolean, signal?: AbortSignal, replayCompleted = false) {
+    const shouldReplay = () => !paused && replayCompleted && this.view.live?.status === 'completed';
+    if (!signal?.aborted && (paused || shouldReplay())) this.interruptInteractions();
     return this.enqueue(async () => {
-      if (this.run) await this.setPaused(this.run, paused, signal);
+      const run = this.run;
+      if (!run) return;
+      if (shouldReplay()) await this.resetRun(run, signal);
+      await this.setPaused(run, paused, signal);
     }, signal);
   }
 
@@ -522,6 +526,7 @@ export class StudioPlayerRuntime {
   }
 
   readonly explainHost: StudioExplainHost = {
+    hasCompletedRun: () => this.view.live?.status === 'completed',
     enterStep: (step, signal, reason) => {
       if (!signal.aborted) this.interruptInteractions();
       return this.enqueue(async () => {
@@ -609,6 +614,6 @@ export class StudioPlayerRuntime {
         );
       }, signal);
     },
-    setPaused: (_step, paused, signal) => this.queuePause(paused, signal),
+    setPaused: (_step, paused, signal) => this.queuePause(paused, signal, true),
   };
 }

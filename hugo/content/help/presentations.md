@@ -168,7 +168,7 @@ In Studio, create the controls you need under **Edit Explore controls** and sele
 
 You can apply Explore values while an authored Score is **Ready** or paused. The frame, cues and physical sprites stay in place until you choose **Play**. A queued Explain jump and its experiment pause also wait for **Play**. A paused Score continues with the remaining time on its current frame.
 
-Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
+Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. After the run finishes, **Play** starts that run again with the same opening position and scenario and keeps the selected Explain step. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
 
 ## Link a Chart node to a Score marker
 

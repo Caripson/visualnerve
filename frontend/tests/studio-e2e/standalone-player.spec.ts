@@ -3976,6 +3976,95 @@ test('publishes explicit model scenarios and keeps Explain-only scenarios out of
   }
 });
 
+test('plays a completed Explain run again from its captured opening in offline Player', async ({
+  baseURL,
+  browser,
+  browserName,
+}) => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const opening = { id: 'public-queue', name: 'Public baseline', overrides: {} };
+  const guided = { id: 'guided-queue', name: 'Guided comparison', overrides: {} };
+  graph.simulation!.scenarios = [opening, guided];
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Guided timeline', frameCount: 150 });
+  project.markers = [{ id: markerId, sceneId, name: 'Guided opening', frame: 12 }];
+  const first: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Introduction',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+  };
+  const second: StudioExplainStep = {
+    ...first,
+    id: crypto.randomUUID(),
+    title: 'Compare the guided model',
+    score: { markerId, mode: 'reset', scenarioId: guided.id },
+  };
+  project.explainSteps = [first, second];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [sceneId], explainStepIds: [first.id, second.id], controlIds: [] },
+    { seed: 42, durationSeconds: 2, scenarioId: opening.id },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'explain-replay.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const scenario = player.getByLabel('Active scenario', { exact: true });
+    const frame = player.getByText(/^Live frame [0-9]+$/);
+    const play = playerButton(player, 'Play');
+    await playerButton(player, 'Explain').press('Enter');
+    await expect(step.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+    await playerButton(player, 'Next step').press('Enter');
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(guided.name);
+    await expect(player.getByText('Live frame 12', { exact: true })).toBeVisible();
+
+    await play.press('Enter');
+    await expect(status).toHaveText('Completed');
+    const finalFrame = await frame.innerText();
+    const [worker] = page.workers();
+    expect(worker).toBeDefined();
+    await expect(play).toBeEnabled();
+    await play.press('Enter');
+    await expect(status).toHaveText('Playing');
+    await expect(play).toBeFocused();
+    await expect(step.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+    await expect(scenario).toHaveText(guided.name);
+    await expect(player.getByLabel('Live scene', { exact: true })).toHaveText('Guided timeline');
+    await expect(status).toHaveText('Completed');
+    await expect(frame).toHaveText(finalFrame);
+    expect(page.workers()).toEqual([worker]);
+
+    await playerButton(player, 'Reset').press('Enter');
+    await expect(step.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(scenario).toHaveText(opening.name);
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('restarts markerless Explain from the package opening after a later reset in offline Player', async ({
   browser,
   browserName,
