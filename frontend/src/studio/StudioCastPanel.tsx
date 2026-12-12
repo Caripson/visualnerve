@@ -35,8 +35,10 @@ import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
 import {
+  reviewStudioBehaviorRemoval,
   studioBehaviorDefinitionRemovalBlocker,
   type StudioBehaviorTarget,
+  type StudioBehaviorRemovalReview,
 } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import {
@@ -178,7 +180,7 @@ interface StudioCastPanelProps {
   onRevealUsage?: (target: StudioCastUsageTarget) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onEditScript?: (id?: string) => void;
-  onRemoveBehavior?: (id: string) => void;
+  onRemoveBehavior?: (review: StudioBehaviorRemovalReview) => Promise<void>;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
   onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
@@ -287,7 +289,7 @@ export function StudioCastPanel({
   const [behaviorRemoval, setBehaviorRemoval] = useState<{
     documentSession: number;
     diagramId: string;
-    id: string;
+    review: StudioBehaviorRemovalReview;
   }>();
   const members = project?.cast ?? [];
   const behaviors = useMemo(
@@ -297,7 +299,7 @@ export function StudioCastPanel({
   const removingBehavior =
     behaviorRemoval?.documentSession === documentSession &&
     behaviorRemoval.diagramId === graph?.diagram.id
-      ? behaviors.find(({ definition }) => definition.id === behaviorRemoval.id)?.definition
+      ? behaviorRemoval
       : undefined;
   useEffect(() => {
     if (behaviorRemoval && (!removingBehavior || !onRemoveBehavior)) setBehaviorRemoval(undefined);
@@ -912,7 +914,11 @@ export function StudioCastPanel({
           onEditScript={onEditScript}
           requestRemoveBehavior={
             graph && onRemoveBehavior && !busy
-              ? (id) => setBehaviorRemoval({ documentSession, diagramId: graph.diagram.id, id })
+              ? (id) => {
+                  const review = reviewStudioBehaviorRemoval(graph, id);
+                  if (review)
+                    setBehaviorRemoval({ documentSession, diagramId: graph.diagram.id, review });
+                }
               : undefined
           }
           canCreateScript={!busy && behaviors.length < behaviorDocumentLimits.definitions}
@@ -1079,15 +1085,16 @@ export function StudioCastPanel({
         onRemoveBehavior &&
         createPortal(
           <CastBehaviorRemoval
-            key={removingBehavior.id}
+            key={removingBehavior.review.definition.id}
             graph={graph}
             project={project}
-            definition={removingBehavior}
+            review={removingBehavior.review}
             close={() => setBehaviorRemoval(undefined)}
-            remove={() => {
-              onRemoveBehavior(removingBehavior.id);
-              setBehaviorRemoval(undefined);
+            remove={() => onRemoveBehavior(removingBehavior.review)}
+            onDeleted={() => {
+              setBehaviorRemoval((current) => (current === removingBehavior ? undefined : current));
               requestAnimationFrame(() => {
+                if (document.activeElement !== document.body) return;
                 const focus =
                   castPanel.current?.querySelector<HTMLElement>(
                     '.studio-cast-behaviors > summary',
@@ -1105,54 +1112,69 @@ export function StudioCastPanel({
 function CastBehaviorRemoval({
   graph,
   project,
-  definition,
+  review,
   close,
   remove,
+  onDeleted,
 }: {
   graph: Graph;
   project?: StudioProjectV1;
-  definition: CastBehavior['definition'];
+  review: StudioBehaviorRemovalReview;
   close: () => void;
-  remove: () => void;
+  remove: () => Promise<void>;
+  onDeleted: () => void;
 }) {
+  const { definition } = review;
+  const pendingWrite = useRef(false);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const blocker = useMemo(
     () => studioBehaviorDefinitionRemovalBlocker(graph, project, definition.id),
     [graph, project, definition.id],
   );
   return (
-    <Modal title="Delete Behavior definition" close={close}>
+    <Modal title="Delete Behavior definition" close={close} dismissible={!pending}>
       <p>
         Delete <strong>{definition.name}</strong> and its attachments from this project?
       </p>
-      <StudioBehaviorRemovalImpact graph={graph} project={project} definitionId={definition.id} />
+      <StudioBehaviorRemovalImpact review={review} />
       {(blocker || error) && (
         <p className="studio-cast-error" role="alert">
           {blocker || error}
         </p>
       )}
       <div className="modal-actions">
-        <button type="button" data-modal-initial-focus onClick={close}>
+        <button type="button" data-modal-initial-focus disabled={pending} onClick={close}>
           Cancel
         </button>
         <button
           type="button"
           className="danger"
           disabled={!!blocker}
-          onClick={() => {
+          aria-disabled={pending || undefined}
+          onClick={async (event) => {
+            if (blocker || pendingWrite.current) return;
+            const button = event.currentTarget;
+            pendingWrite.current = true;
+            setPending(true);
             setError('');
             try {
-              remove();
+              await remove();
+              if (button.isConnected) onDeleted();
             } catch (issue) {
               setError(
                 issue instanceof Error ? issue.message : 'The Behavior could not be deleted.',
               );
+            } finally {
+              pendingWrite.current = false;
+              setPending(false);
             }
           }}
         >
           Delete definition
         </button>
       </div>
+      {pending && <p role="status">Deleting Behavior…</p>}
     </Modal>
   );
 }

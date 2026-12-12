@@ -188,7 +188,6 @@ import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definiti
 import {
   attachStudioBehavior,
   removeStudioBehaviorBinding,
-  removeStudioBehaviorDefinition,
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
   type StudioBehaviorTarget,
@@ -3598,10 +3597,7 @@ function StudioWorkspaceView({
       onEditScript={editable ? openCastScript : undefined}
       onRemoveBehavior={
         editable
-          ? (id) =>
-              edit('Delete Studio Behavior definition', (current) => ({
-                graph: removeStudioBehaviorDefinition(current, id),
-              }))
+          ? (review) => workspace.deleteStudioBehavior({ diagramId, documentSession }, review)
           : undefined
       }
       onOpenBehaviorLibrary={openBehaviorLibrary}

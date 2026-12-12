@@ -257,6 +257,74 @@ test('requires a new Cast Behavior removal confirmation after restoring the same
   ]);
 });
 
+test('requires a new Behavior deletion review after another tab attaches the source', async ({
+  page,
+  context,
+}) => {
+  const { envelope, spriteBehavior, spans } = fixture();
+  const password = await importProject(page, envelope);
+  const castPanel = (tab: Page) => tab.getByRole('region', { name: 'Cast panel', exact: true });
+  const cast = castPanel(page);
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const remove = cast.getByRole('button', {
+    name: `Delete Behavior definition · ${spriteBehavior.name}`,
+    exact: true,
+  });
+  const dialog = page.getByRole('dialog', { name: 'Delete Behavior definition', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Delete definition', exact: true });
+  await remove.click();
+  await expect(dialog.getByText('No saved attachments.', { exact: true })).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingCast = castPanel(sibling);
+    await siblingCast.getByText('Behaviors (2)', { exact: true }).click();
+    const picker = await openPicker(sibling, attachButton(siblingCast, spriteBehavior));
+    await picker.getByRole('combobox', { name: 'Attach target', exact: true }).selectOption({
+      label: 'Score span',
+    });
+    await picker
+      .getByRole('combobox', { name: 'Score span', exact: true })
+      .selectOption(spans[0].id);
+    await picker.getByRole('button', { name: 'Attach Behavior', exact: true }).press('Enter');
+    const saved = await exportStudio(sibling);
+    expect(authored(saved).behaviorInstances).toMatchObject([
+      { definitionId: spriteBehavior.id, spanId: spans[0].id },
+    ]);
+    await expect(
+      cast.getByRole('button', {
+        name: `Open in Span Behaviors · ${spriteBehavior.name}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await confirm.press('Enter');
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'The saved Behavior or its attachments changed. Reopen the deletion confirmation.',
+    );
+    await expect(dialog.getByText('No saved attachments.', { exact: true })).toBeVisible();
+    expect(await exportStudio(sibling)).toEqual(saved);
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await remove.click();
+    await expect(dialog.getByRole('list', { name: 'Behavior attachments to remove' })).toHaveText(
+      'Score spans (1)',
+    );
+    await confirm.press('Enter');
+    await expect(dialog).toBeHidden();
+    const removed = await exportStudio(page);
+    expect(removed.graph.diagram.version).toBe(saved.graph.diagram.version + 1);
+    expect(authored(removed).behaviorInstances).toEqual([]);
+    expect(removed.graph.diagram.settings.behaviors?.definitions).not.toContainEqual(
+      spriteBehavior,
+    );
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('opens Script directly for one of two Score spans of the same sprite', async ({ page }) => {
   const { envelope, spriteId, spans } = fixture();
   const [early, late] = spans;

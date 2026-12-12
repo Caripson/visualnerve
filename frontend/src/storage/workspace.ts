@@ -52,7 +52,10 @@ import {
 } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
-import type { StudioBehaviorTarget } from '../studio/behavior-authoring';
+import type {
+  StudioBehaviorRemovalReview,
+  StudioBehaviorTarget,
+} from '../studio/behavior-authoring';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
 import {
   emptyStudioProject,
@@ -170,6 +173,7 @@ interface StudioGraphEditWorkflow {
   recovery: string;
   action: string;
   conflict: string;
+  availableOutsidePreview?: boolean;
   retainBehaviorApprovals?: boolean;
 }
 
@@ -1466,6 +1470,35 @@ export class Workspace {
       },
     );
   }
+  async deleteStudioBehavior(
+    destination: StudioEditDestination,
+    expected: StudioBehaviorRemovalReview,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { reviewStudioBehaviorRemoval, removeStudioBehaviorDefinition } =
+      await import('../studio/behavior-authoring');
+    const { id } = expected.definition;
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Delete Studio Behavior definition',
+        recovery: 'Reopen the Behavior removal confirmation.',
+        action: 'deleting a Studio Behavior',
+        conflict:
+          'The Behavior was deleted while this project was being edited. Your unsaved local edits are preserved.',
+        availableOutsidePreview: true,
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (stableJson(reviewStudioBehaviorRemoval(graph, id)) !== stableJson(expected))
+          throw new StorageError(
+            409,
+            'The saved Behavior or its attachments changed. Reopen the deletion confirmation.',
+          );
+        return { graph: removeStudioBehaviorDefinition(graph, id), result: undefined };
+      },
+    );
+  }
   private async commitStudioGraphEdit<Result>(
     {
       workspaceIdentity,
@@ -1475,7 +1508,7 @@ export class Workspace {
     workflow: StudioGraphEditWorkflow,
     prepare: (graph: Graph) => { graph: Graph; result: Result },
   ): Promise<Result> {
-    if (!import.meta.env.DEV && !studioDevEnabled)
+    if (!import.meta.env.DEV && !studioDevEnabled && !workflow.availableOutsidePreview)
       throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
       await this.settled();

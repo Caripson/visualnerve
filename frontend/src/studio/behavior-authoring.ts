@@ -102,6 +102,26 @@ function withoutDefinitionAttachments(project: StudioProjectV1, definitionId: st
   };
 }
 
+export function reviewStudioBehaviorRemoval(graph: Graph, definitionId: string) {
+  const library = getBehaviorLibrary(graph);
+  const definition = library.definitions.find(({ id }) => id === definitionId);
+  if (definition?.version !== BEHAVIOR_STUDIO_VERSION) return;
+  const project = getStudioProject(graph);
+  return {
+    definition,
+    unsupportedProject: graph.diagram.settings.studio !== undefined && !project,
+    diagramBindings: library.bindings.filter((item) => item.definitionId === definitionId),
+    spriteBindings:
+      project?.behaviorInstances?.filter((item) => item.definitionId === definitionId) ?? [],
+    frameBindings:
+      project?.frameBehaviors?.filter((item) => item.definitionId === definitionId) ?? [],
+  };
+}
+
+export type StudioBehaviorRemovalReview = NonNullable<
+  ReturnType<typeof reviewStudioBehaviorRemoval>
+>;
+
 export function studioBehaviorDefinitionRemovalBlocker(
   graph: Graph,
   project: StudioProjectV1 | undefined,

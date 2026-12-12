@@ -10,6 +10,19 @@ import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-wri
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url));
 
+async function studioOnlyQueue(name: string): Promise<StudioEnvelope> {
+  const input = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const graph = blankGraph(name);
+  graph.diagram.settings.studio = authored(input);
+  graph.diagram.settings.behaviors = {
+    definitions: input.graph.diagram.settings.behaviors!.definitions.filter(
+      ({ version }) => version === 4,
+    ),
+    bindings: [],
+  };
+  return { ...input, graph };
+}
+
 function expectDefinitionDeleted(before: StudioEnvelope, next: StudioEnvelope, name: string) {
   const library = before.graph.diagram.settings.behaviors!;
   const target = library.definitions.find((definition) => definition.name === name)!;
@@ -195,6 +208,129 @@ test('Cast deletes a reusable source with sprite and span attachments in one und
   expectDefinitionDeleted(before, await exportStudio(page), name);
 });
 
+for (const surface of ['Cast', 'Behavior library'] as const) {
+  test(`keeps ${surface} deletion open and saved Behavior attachments intact after a write failure`, async ({
+    page,
+    context,
+  }) => {
+    const fromCast = surface === 'Cast';
+    const name = fromCast ? 'Checkout staff opacity' : 'Present the rush';
+    const input = await studioOnlyQueue('Studio · Behavior deletion');
+    const password = await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'studio-behavior-deletion.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(input)),
+    });
+    const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+    await cast.getByText('Behaviors (2)', { exact: true }).click();
+    const openSprite = cast.getByRole('button', {
+      name: 'Open in Inspector · Checkout staff opacity',
+      exact: true,
+    });
+    const openFrame = cast.getByRole('button', {
+      name: 'Open in Code · Present the rush',
+      exact: true,
+    });
+    const sprite = page.getByRole('region', { name: /^Sprite Behaviors for Checkout staff/ });
+    const frame = page.getByRole('region', { name: 'Frame Behaviors for Checkout · Frame 60' });
+    if (fromCast) {
+      await openFrame.click();
+      await frame.getByRole('button', { name: 'Review saved source', exact: true }).click();
+      await frame.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+      await openSprite.click();
+      await sprite.getByRole('button', { name: 'Review saved source', exact: true }).click();
+      await sprite.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+      await expect(
+        sprite.getByRole('button', { name: 'Review saved source', exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+    }
+    const before = await exportStudio(page);
+    const dialog = page.getByRole('dialog', {
+      name: fromCast ? 'Delete Behavior definition' : 'Behavior library menu',
+      exact: true,
+    });
+    if (fromCast)
+      await cast
+        .getByRole('button', { name: `Delete Behavior definition · ${name}`, exact: true })
+        .click();
+    else {
+      await cast.getByRole('button', { name: 'Open Behavior library', exact: true }).click();
+      await dialog.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+      await dialog.getByRole('button', { name: 'Delete definition', exact: true }).click();
+    }
+    const confirm = dialog.getByRole('button', {
+      name: fromCast ? 'Delete definition' : 'Confirm deletion',
+      exact: true,
+    });
+    const affected = dialog.getByRole('list', { name: 'Behavior attachments to remove' });
+    const counts = fromCast ? 'Stage sprites (2)' : 'Score frames (1)';
+    await expect(affected).toHaveText(counts);
+    for (const [fault, diagnostic] of [
+      ['abort', 'Encrypted workspace transaction aborted.'],
+      ['quota', 'Injected Studio write quota failure.'],
+    ] as const) {
+      await injectStudioWriteFault(page, fault, 'diagrams');
+      await confirm.press('Enter');
+      await expect
+        .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+        .toMatchObject({ aborted: true, committed: false, recordSucceeded: fault === 'abort' });
+      await expect(affected).toHaveText(counts);
+      await expect(dialog.getByRole('alert')).toHaveText(diagnostic);
+      await expect(confirm).toBeEnabled();
+      await expect(cast.getByText('Behaviors (2)', { exact: true })).toBeVisible();
+    }
+
+    const sibling = await context.newPage();
+    try {
+      await sibling.goto(page.url());
+      await unlockStudioWorkspace(sibling, password);
+      const saved = await exportStudio(sibling);
+      expect(saved).toEqual(before);
+    } finally {
+      await sibling.close();
+    }
+
+    await confirm.press('Enter');
+    await expect(confirm).toHaveCount(0);
+    if (!fromCast) {
+      await expect(dialog.getByRole('button', { name: 'New behavior', exact: true })).toBeFocused();
+      await page.keyboard.press('Escape');
+    }
+    await expect(dialog).toBeHidden();
+    await expect(cast.getByText('Behaviors (1)', { exact: true })).toBeVisible();
+    const after = await exportStudio(page);
+    expect(after.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+    expectDefinitionDeleted(before, after, name);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(cast.getByText('Behaviors (2)', { exact: true })).toBeVisible();
+    const undone = await exportStudio(page);
+    expect(undone.graph.diagram.settings.behaviors).toEqual(
+      before.graph.diagram.settings.behaviors,
+    );
+    expect(authored(undone)).toEqual(authored(before));
+    if (fromCast) {
+      await openSprite.click();
+      await expect(
+        sprite.getByRole('button', { name: 'Review saved source', exact: true }),
+      ).toBeVisible();
+      await openFrame.click();
+      await expect(
+        frame.getByRole('button', { name: 'Revoke execution trust', exact: true }),
+      ).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(cast.getByText('Behaviors (1)', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    await expect(cast.getByText('Behaviors (1)', { exact: true })).toBeVisible();
+    expectDefinitionDeleted(before, await exportStudio(page), name);
+  });
+}
+
 test('Cast creates and edits reusable Studio source with no scene or sprite', async ({ page }) => {
   await openWorkspace(page);
   await page
@@ -250,20 +386,12 @@ test('keeps a Cast script draft and its saved attachments after a failed write',
   context,
 }) => {
   const projectName = 'Studio · Shared Cast scripts';
-  const fixture = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
-  const graph = blankGraph(projectName);
-  graph.diagram.settings.studio = authored(fixture);
-  graph.diagram.settings.behaviors = {
-    definitions: fixture.graph.diagram.settings.behaviors!.definitions.filter(
-      ({ version }) => version === 4,
-    ),
-    bindings: [],
-  };
+  const fixture = await studioOnlyQueue(projectName);
   const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'shared-cast-scripts.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...fixture, graph })),
+    buffer: Buffer.from(JSON.stringify(fixture)),
   });
   const title = page.getByRole('heading', { name: projectName, exact: true });
   await expect(title).toBeVisible();

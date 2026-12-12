@@ -21,6 +21,8 @@ Version 3 also supports a [manual workflow](/help/visual-nerve-script/#run-a-man
 - Test an editor rule by drawing a new connection from the bound card. Opening or importing a diagram, writing graph data through REST/MCP, reconnecting an existing edge and pressing Undo or Redo do not rerun it. Test a simulator rule with **Play** or **MAX** and check **Replay and compare runs**.
 - A definition can be attached in several places. Each binding has its own parameters and simulator state. Disable a binding to keep its configuration for later. Conflicting title or status proposals for a new edge leave the previous value in place.
 
+To delete a Studio Behavior, choose **Delete definition** in Cast or in the Behavior library and review its Stage and Score attachments. If the save fails, the confirmation stays open for retry. If the source or its attachments have changed, reopen the confirmation to review the current version. **Undo** restores the definition and its attachments. Review its source again before running it.
+
 ## Recipes
 
 The following sources are built-in templates. Choose the stated **Template version** and **Copy as editable draft**, then use the recipe's test data to compare its output with the trace.

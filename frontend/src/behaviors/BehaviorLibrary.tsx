@@ -13,8 +13,9 @@ import { ToolbarMenu } from '../components/ToolbarMenu';
 import { useEditor } from '../state/editor';
 import type { Graph } from '../model/types';
 import {
-  removeStudioBehaviorDefinition,
+  reviewStudioBehaviorRemoval,
   studioBehaviorDefinitionRemovalBlocker,
+  type StudioBehaviorRemovalReview,
 } from '../studio/behavior-authoring';
 import { getStudioProject } from '../studio/document';
 import { StudioBehaviorRemovalImpact } from '../studio/StudioBehaviorRemovalImpact';
@@ -459,12 +460,22 @@ function BehaviorSourceEditor({
   onStudioRemoval: () => void;
 }) {
   const diagnosticId = useId();
+  const documentSession = useEditor((state) => state.documentSession);
+  const form = useRef<HTMLFormElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const codeEditor = useRef<BehaviorSourceEditorHandle>(null);
   useEffect(() => nameInput.current?.focus({ preventScroll: true }), []);
   const { name } = definition;
   const source = definition.draftSource ?? definition.source;
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<
+    true | { documentSession: number; review: StudioBehaviorRemovalReview }
+  >();
+  const reviewedRemoval =
+    confirmRemove !== true && confirmRemove?.documentSession === documentSession
+      ? confirmRemove.review
+      : undefined;
+  const deletion = useRef(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const keepDefinition = useRef<HTMLButtonElement>(null);
   const deleteDefinition = useRef<HTMLButtonElement>(null);
@@ -476,16 +487,12 @@ function BehaviorSourceEditor({
   const existing = getBehaviorLibrary(graph).definitions.find((item) => item.id === definition.id);
   const studioDefinition = existing?.version === BEHAVIOR_STUDIO_VERSION;
   const removal = useMemo(() => {
-    if (!confirmRemove || !studioDefinition) return;
-    const project = getStudioProject(graph);
-    return {
-      project,
-      blocker: studioBehaviorDefinitionRemovalBlocker(graph, project, definition.id),
-    };
-  }, [confirmRemove, studioDefinition, graph, definition.id]);
+    if (!reviewedRemoval) return;
+    return studioBehaviorDefinitionRemovalBlocker(graph, getStudioProject(graph), definition.id);
+  }, [reviewedRemoval, graph, definition.id]);
   useLayoutEffect(() => {
-    if (studioDefinition && confirmRemove) keepDefinition.current?.focus();
-  }, [studioDefinition, confirmRemove]);
+    if (reviewedRemoval) keepDefinition.current?.focus();
+  }, [reviewedRemoval]);
   const approved = useStore(behaviorTrust, () =>
     existing ? canRunBehavior(graph.diagram.id, existing) : false,
   );
@@ -501,7 +508,7 @@ function BehaviorSourceEditor({
     (binding) => binding.definitionId === definition.id,
   ).length;
   const save = (activate: boolean) => {
-    if (!name.trim() || (activate && !compiled.ok)) return;
+    if (deletion.current || !name.trim() || (activate && !compiled.ok)) return;
     const next: BehaviorDefinition = {
       id: definition.id,
       version: definition.version,
@@ -536,34 +543,35 @@ function BehaviorSourceEditor({
     event.preventDefault();
     save(false);
   };
-  const confirmDeletion = () => {
-    if (!studioDefinition) {
+  const confirmDeletion = async () => {
+    if (deletion.current || removal || !confirmRemove) return;
+    if (confirmRemove === true) {
       editBehaviors(graph.diagram.id, 'Delete behavior', (current) =>
         removeBehaviorDefinition(current, definition.id),
       );
       close();
       return;
     }
+    if (!reviewedRemoval) return;
+    deletion.current = true;
+    setRemoving(true);
     setError('');
     try {
-      editBehaviors(graph.diagram.id, 'Delete Studio Behavior definition', (current) =>
-        removeStudioBehaviorDefinition(current, definition.id),
+      const { workspace } = await import('../storage/workspace');
+      await workspace.deleteStudioBehavior(
+        { diagramId: graph.diagram.id, documentSession },
+        reviewedRemoval,
       );
-      const current = useEditor.getState();
-      if (
-        current.graph?.diagram.id !== graph.diagram.id ||
-        getBehaviorLibrary(current.graph).definitions.some(({ id }) => id === definition.id)
-      ) {
-        setError(current.commandError || 'The Behavior could not be deleted.');
-        return;
-      }
-      onStudioRemoval();
+      if (form.current?.isConnected) onStudioRemoval();
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'The Behavior could not be deleted.');
+    } finally {
+      deletion.current = false;
+      setRemoving(false);
     }
   };
   return (
-    <form className="behavior-source-form" onSubmit={submit}>
+    <form ref={form} className="behavior-source-form" onSubmit={submit}>
       <a href="/help/visual-nerve-script/#source-and-identifiers" target="_blank" rel="noreferrer">
         Visual Nerve Script reference
       </a>
@@ -606,6 +614,7 @@ function BehaviorSourceEditor({
         <input
           ref={nameInput}
           required
+          disabled={removing}
           value={name}
           maxLength={behaviorDocumentLimits.name}
           onChange={(event) => setDefinition({ ...definition, name: event.target.value })}
@@ -619,7 +628,9 @@ function BehaviorSourceEditor({
           version={definition.version}
           maxLength={behaviorDocumentLimits.source}
           diagnosticId={diagnostic ? diagnosticId : undefined}
-          onChange={(draftSource) => setDefinition({ ...definition, draftSource })}
+          onChange={(draftSource) => {
+            if (!deletion.current) setDefinition({ ...definition, draftSource });
+          }}
         />
       </div>
       <div id={diagnosticId} aria-live="polite">
@@ -640,8 +651,10 @@ function BehaviorSourceEditor({
         scope={scope}
         action={{
           editing: definition,
-          canSave: !!name.trim() && compiled.ok,
-          draft: (source) => setDefinition({ ...definition, draftSource: source }),
+          canSave: !removing && !!name.trim() && compiled.ok,
+          draft: (source) => {
+            if (!deletion.current) setDefinition({ ...definition, draftSource: source });
+          },
         }}
       />
       {existing?.source && (
@@ -651,6 +664,7 @@ function BehaviorSourceEditor({
           {savedRunnable && !approved && (
             <button
               type="button"
+              disabled={removing}
               onClick={() => {
                 if (allowReviewedBehaviorSource(graph.diagram.id, existing)) close();
                 else setError('The saved source changed. Open the definition and review it again.');
@@ -667,32 +681,33 @@ function BehaviorSourceEditor({
         </p>
       )}
       <div className="behavior-actions">
-        <button type="submit" disabled={!name.trim()}>
+        <button type="submit" disabled={removing || !name.trim()}>
           Save draft
         </button>
-        <button type="button" disabled={!name.trim() || !!diagnostic} onClick={() => save(true)}>
+        <button
+          type="button"
+          disabled={removing || !name.trim() || !!diagnostic}
+          onClick={() => save(true)}
+        >
           Activate source
         </button>
-        <button type="button" onClick={close}>
+        <button type="button" disabled={removing} onClick={close}>
           Cancel
         </button>
       </div>
       {existing &&
-        (confirmRemove ? (
+        (confirmRemove === true || reviewedRemoval ? (
           <div>
-            {studioDefinition ? (
+            {reviewedRemoval ? (
               <>
                 <p>
-                  Delete <strong>{existing.name}</strong> and its attachments from this project?
+                  Delete <strong>{reviewedRemoval.definition.name}</strong> and its attachments from
+                  this project?
                 </p>
-                <StudioBehaviorRemovalImpact
-                  graph={graph}
-                  project={removal?.project}
-                  definitionId={existing.id}
-                />
-                {removal?.blocker && (
+                <StudioBehaviorRemovalImpact review={reviewedRemoval} />
+                {removal && (
                   <p className="behavior-diagnostic" role="alert">
-                    {removal.blocker}
+                    {removal}
                   </p>
                 )}
               </>
@@ -700,29 +715,52 @@ function BehaviorSourceEditor({
               <p>Delete this definition and its {relatedBindings} bindings?</p>
             )}
             <div className="behavior-actions">
-              <button type="button" disabled={!!removal?.blocker} onClick={confirmDeletion}>
+              <button
+                type="button"
+                disabled={!!removal}
+                aria-disabled={removing || undefined}
+                onClick={confirmDeletion}
+              >
                 Confirm deletion
               </button>
               <button
                 ref={keepDefinition}
                 type="button"
+                disabled={removing}
                 onClick={() => {
-                  setConfirmRemove(false);
-                  if (studioDefinition)
+                  setConfirmRemove(undefined);
+                  setError('');
+                  if (reviewedRemoval)
                     requestAnimationFrame(() => deleteDefinition.current?.focus());
                 }}
               >
                 Keep definition
               </button>
             </div>
+            {removing && <p role="status">Deleting Behavior…</p>}
           </div>
         ) : (
-          <button ref={deleteDefinition} type="button" onClick={() => setConfirmRemove(true)}>
+          <button
+            ref={deleteDefinition}
+            type="button"
+            onClick={() => {
+              setError('');
+              if (!studioDefinition) setConfirmRemove(true);
+              else {
+                const review = reviewStudioBehaviorRemoval(graph, definition.id);
+                if (review) setConfirmRemove({ documentSession, review });
+              }
+            }}
+          >
             Delete definition
           </button>
         ))}
       {canRevoke && (
-        <button type="button" onClick={() => revokeBehaviorSource(graph.diagram.id, definition.id)}>
+        <button
+          type="button"
+          disabled={removing}
+          onClick={() => revokeBehaviorSource(graph.diagram.id, definition.id)}
+        >
           Revoke execution trust
         </button>
       )}
