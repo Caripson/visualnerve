@@ -589,7 +589,9 @@ export function StudioCastCollections({
                     ? submitting
                       ? 'Saving collection…'
                       : 'Save collection'
-                    : 'Import selected'}
+                    : submitting
+                      ? 'Importing…'
+                      : 'Import selected'}
                 </button>
               </div>
             </form>

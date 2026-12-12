@@ -16,6 +16,7 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   render-visibility.spec.ts \
   bridge-lifecycle.spec.ts \
   cast.spec.ts \
+  cast-collections.spec.ts \
   cast-behavior-attachments.spec.ts \
   cast-behavior-library.spec.ts \
   copy-behavior-references.spec.ts \

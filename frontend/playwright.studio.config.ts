@@ -86,6 +86,8 @@ const compiledAlphaCases = new RegExp(
     'places a Chart Cast member after its last sprite was removed',
     'pauses Cast audio when compact Score opens and resumes only on request',
     'rejects a stale Cast import after another tab replaces the same project from backup',
+    'keeps Cast collection import open after a failed save and retries it once',
+    'reuses selected Cast members and exact Behaviors across encrypted projects',
     'shows missing body and Explore command targets when reusing Cast scripts',
     'keeps a newer Cast original when a slower replacement finishes',
     'rejects an in-flight Cast image replacement after a sibling restores the same project',

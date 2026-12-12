@@ -5170,19 +5170,20 @@ function StudioWorkspaceView({
           project={project}
           selectedCastId={castId}
           close={() => setCastCollectionsOpen(false)}
-          onImport={(workspaceIdentity, collection, selection, markerTargets) =>
-            workspace.applyStudioCastCollectionImport(workspaceIdentity, () => {
-              edit('Import Cast collection', (current) => {
-                const copied = importStudioCastCollection(
-                  current,
-                  collection,
-                  selection,
-                  markerTargets,
-                );
-                return { graph: copied.graph, castId: copied.memberIds[0] };
-              });
-            })
-          }
+          onImport={async (workspaceIdentity, collection, selection, markerTargets) => {
+            const memberIds = await workspace.applyStudioCastCollectionImport(
+              { workspaceIdentity, diagramId, documentSession },
+              (current) =>
+                importStudioCastCollection(current, collection, selection, markerTargets),
+            );
+            const state = useEditor.getState();
+            if (
+              memberIds[0] &&
+              state.documentSession === documentSession &&
+              state.graph?.diagram.id === diagramId
+            )
+              setCastId(memberIds[0]);
+          }}
         />
       )}
       {editable && project && keyframeEditor && (

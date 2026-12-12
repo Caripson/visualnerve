@@ -136,6 +136,8 @@ In the local Studio preview, choose **Collections → Save selection** in Cast. 
 
 Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. If a selected button has a Score target, pick its destination marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
 
+If the encrypted save fails, the dialog stays open with your selection and the error. After resolving the issue, choose **Import selected** again to save a single copy of each entry.
+
 **References to review** lists known IDs used in physics and Explore commands and in Behavior event comparisons. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 
 If another tab replaces the workspace from a backup while **Collections** is open, close and reopen it to use the restored collection catalog.

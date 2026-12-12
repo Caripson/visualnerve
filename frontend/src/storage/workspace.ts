@@ -1083,7 +1083,9 @@ export class Workspace {
         const committed = await this.apiCommittedGraph(before, path, method, result, repo);
         await job.check();
         if (committed !== undefined)
-          this.acknowledgeApi(before, committed, graphReplacement, studioBatch);
+          this.acknowledgeGraphWrite(before, committed, graphReplacement, {
+            historyLabel: studioBatch ? 'Edit Studio project' : undefined,
+          });
       }
       return result;
     });
@@ -1175,11 +1177,14 @@ export class Workspace {
     // single commit is attributable; a newer unknown version belongs to another writer.
     return committed.diagram.version === expected ? committed : undefined;
   }
-  private acknowledgeApi(
+  private acknowledgeGraphWrite(
     before: Graph,
     committed: Graph | null,
     graphReplacement: boolean,
-    studioBatch = false,
+    {
+      historyLabel,
+      conflictMessage = 'The API changed this project while you were editing it. Your unsaved local edits are preserved.',
+    }: { historyLabel?: string; conflictMessage?: string } = {},
   ) {
     const id = before.diagram.id;
     const saves = [...this.queuedSaves].filter((save) => save.graph?.diagram.id === id);
@@ -1199,12 +1204,7 @@ export class Workspace {
       (current && !cameraOnly(before, current))
     ) {
       if (current && (graphReplacement || !committed)) resetBehaviorTrust();
-      this.error(
-        new StorageError(
-          409,
-          'The API changed this project while you were editing it. Your unsaved local edits are preserved.',
-        ),
-      );
+      this.error(new StorageError(409, conflictMessage));
       return;
     }
     for (const save of saves) {
@@ -1219,10 +1219,10 @@ export class Workspace {
       if (graphReplacement || !committed) resetBehaviorTrust(committed?.diagram.id);
       const graph = committed ? cameraRebased(before, current, committed) : null;
       const history =
-        studioBatch && graph
+        historyLabel && graph
           ? [
               ...state.history,
-              diffGraph({ ...graph, diagram: current.diagram }, graph, 'Edit Studio project'),
+              diffGraph({ ...graph, diagram: current.diagram }, graph, historyLabel),
             ].slice(-100)
           : [];
       useEditor.setState({
@@ -1290,24 +1290,66 @@ export class Workspace {
       });
     });
   }
-  async applyStudioCastCollectionImport(workspaceIdentity: string, apply: () => void) {
+  async applyStudioCastCollectionImport(
+    {
+      workspaceIdentity,
+      diagramId,
+      documentSession,
+    }: {
+      workspaceIdentity: string;
+      diagramId: string;
+      documentSession: number;
+    },
+    prepare: (graph: Graph) => { graph: Graph; memberIds: string[] },
+  ): Promise<string[]> {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
-    await this.withOperation((job) =>
-      job.operation.storage.atomic('r', ['settings'], async (scope) => {
+    return this.withOperation(async (job) => {
+      await this.settled();
+      const readDestination = () => {
+        const editor = useEditor.getState();
+        if (editor.documentSession !== documentSession || editor.graph?.diagram.id !== diagramId)
+          throw new StorageError(
+            409,
+            'The Studio project changed. Reopen Cast collections before importing.',
+          );
+        return { graph: editor.graph, owners: editor.owners };
+      };
+      const ensureDestination = async (scope: WorkspaceStorage) => {
         await this.requireStorageConsent(scope);
-        const current = await studioCastWorkspaceIdentity(scope);
+        const incarnation = await studioCastWorkspaceIdentity(scope);
         await job.check();
-        if (current !== workspaceIdentity || this.incarnation !== workspaceIdentity)
+        if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
           throw new StorageError(
             409,
             'The workspace changed. Reopen Cast collections before importing.',
           );
-        // The synchronous editor command queues a save with this same incarnation.
-        // Persistence checks it again in the graph write transaction.
-        apply();
-      }),
-    );
+        readDestination();
+      };
+      const pending = this.queue.then(async () => {
+        await job.operation.storage.atomic('r', ['settings'], ensureDestination);
+        const { graph, owners } = readDestination();
+        const before = ownersFor(graph, owners);
+        const imported = prepare(before);
+        const saved = await job.repo.saveGraph(
+          imported.graph,
+          before.diagram.version,
+          ensureDestination,
+        );
+        await job.check();
+        this.acknowledgeGraphWrite(before, saved, false, {
+          historyLabel: 'Import Cast collection',
+          conflictMessage:
+            'The Cast collection was saved while this project was being edited. Your unsaved local edits are preserved.',
+        });
+        return imported.memberIds;
+      });
+      this.queue = pending.then(
+        () => {},
+        () => {},
+      );
+      return pending;
+    });
   }
   async captureStudioAssetAuthoringOperation(
     diagramId: string,

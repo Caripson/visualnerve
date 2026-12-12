@@ -14,6 +14,7 @@ import {
 import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const sourceTitle = 'Cast collection source';
 const destinationTitle = 'Cast collection destination';
@@ -407,6 +408,89 @@ test('rejects a stale Cast import after another tab replaces the same project fr
   } finally {
     await sibling.close();
   }
+});
+
+test('keeps Cast collection import open after a failed save and retries it once', async ({
+  page,
+}) => {
+  const { source, destination, behavior } = projects();
+  const password = await openWorkspace(page);
+  const workspaceUrl = page.url();
+  await importProject(page, source.envelope);
+  const cast = castPanel(page);
+  const image = await whiteboard(page, imageName, '#215d68');
+  await cast.getByLabel('Import image to Cast', { exact: true }).setInputFiles(image);
+  await expect(cast.getByRole('button', { name: imageName, exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  const save = await openCollections(page);
+  await save.getByRole('button', { name: 'Save selection', exact: true }).click();
+  await save.getByRole('textbox', { name: 'Collection name', exact: true }).fill(collectionName);
+  await save.getByRole('checkbox', { name: `Include ${imageName}`, exact: true }).check();
+  await save.getByRole('checkbox', { name: `Include ${behavior.name}`, exact: true }).check();
+  await save.getByRole('button', { name: 'Save collection', exact: true }).click();
+  await expect(save.getByRole('status')).toHaveText(`Saved ${collectionName}.`);
+  await page.keyboard.press('Escape');
+  await importProject(page, destination.envelope);
+  const before = await exportStudio(page);
+  const picker = await openCollections(page);
+  const importSelected = picker.getByRole('button', { name: 'Import selected', exact: true });
+  const importedImage = cast.getByRole('button', { name: imageName, exact: true });
+  for (const [fault, diagnostic] of [
+    ['abort', 'Encrypted workspace transaction aborted.'],
+    ['quota', 'Injected Studio write quota failure.'],
+  ] as const) {
+    await injectStudioWriteFault(page, fault);
+    await importSelected.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({
+        aborted: true,
+        committed: false,
+        recordSucceeded: fault === 'abort',
+      });
+    await expect(picker.getByRole('alert')).toHaveText(diagnostic);
+    await expect(importSelected).toBeEnabled();
+    await expect(importedImage).toHaveCount(0);
+  }
+
+  const sibling = await page.context().newPage();
+  try {
+    await sibling.goto(workspaceUrl);
+    await sibling.getByLabel('Workspace password', { exact: true }).fill(password);
+    await sibling.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(sibling.getByRole('heading', { name: destinationTitle, level: 1 })).toBeVisible();
+    expect(await exportStudio(sibling)).toEqual(before);
+  } finally {
+    await sibling.close();
+  }
+
+  await importSelected.click();
+  await expect(picker).toBeHidden();
+  await expect(importedImage).toHaveCount(1);
+  const after = await exportStudio(page);
+  const saved = authored(after);
+  expect(saved.cast).toHaveLength(authored(before).cast.length + 1);
+  expect(saved.assets).toHaveLength(1);
+  expect(saved.assets[0].data).toBe(image.buffer.toString('base64'));
+  expect(getBehaviorLibrary(after.graph).definitions.map(({ name }) => name)).toEqual([
+    behavior.name,
+    `${behavior.name} (2)`,
+  ]);
+  const documentContent = (envelope: StudioEnvelope) => ({
+    cast: authored(envelope),
+    behaviors: getBehaviorLibrary(envelope.graph),
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(documentContent(await exportStudio(page))).toEqual(documentContent(before));
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(documentContent(await exportStudio(page))).toEqual(documentContent(after));
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(importedImage).toBeVisible();
+  expect(documentContent(await exportStudio(page))).toEqual(documentContent(after));
 });
 
 async function approveSource(editor: Locator, definition: BehaviorDefinition) {
