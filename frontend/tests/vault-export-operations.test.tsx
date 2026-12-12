@@ -321,11 +321,20 @@ describe('readable diagram downloads are bound to the original vault session', (
     'revokes an API SVG render at the %s wait and removes private DOM before a fresh unlock',
     async (stage) => {
       const waiting = gate<void>();
-      if (stage === 'viewport') fixture.setViewport.mockReturnValue(waiting.promise);
+      const entered = gate<void>();
+      const pauseRender = () => {
+        entered.resolve();
+        return waiting.promise;
+      };
+      if (stage === 'viewport') fixture.setViewport.mockImplementation(pauseRender);
       else
         Object.defineProperty(document, 'fonts', {
           configurable: true,
-          value: { ready: waiting.promise },
+          value: {
+            get ready() {
+              return pauseRender();
+            },
+          },
         });
       const pending = fixture.workspace.repo.request('/export', 'POST', {
         diagramId: original.diagram.id,
@@ -335,8 +344,10 @@ describe('readable diagram downloads are bound to the original vault session', (
         () => ({ status: 'unexpected completion' }),
         (error: unknown) => error,
       );
-      await waitFor(() => expect(document.querySelector('.export-canvas')).not.toBeNull());
-      await waitFor(() => expect(fixture.setViewport).toHaveBeenCalled());
+      expect(await Promise.race([entered.promise.then(() => 'render paused'), outcome])).toBe(
+        'render paused',
+      );
+      expect(document.querySelector('.export-canvas')).not.toBeNull();
       await reunlock();
       await waitFor(() => expect(document.querySelector('.export-canvas')).toBeNull());
       expect(await outcome).toMatchObject({ status: 423, code: 'WORKSPACE_LOCKED' });
