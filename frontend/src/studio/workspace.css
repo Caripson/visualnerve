@@ -77,7 +77,8 @@ button.studio-action-icon {
   gap: 6px;
 }
 
-.studio-audio-placement-notice {
+.studio-audio-placement-notice,
+.studio-keyframe-edit-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

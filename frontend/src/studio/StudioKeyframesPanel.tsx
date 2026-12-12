@@ -1,5 +1,6 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { DiamondPlus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import type { StudioKeyframeTarget } from './keyframe-authoring';
 import {
   isHexColor,
   isStudioKeyframeEasing,
@@ -15,6 +16,7 @@ import {
 } from './document';
 import { canAnimateStudioProperty, type StudioKeyframeInput } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
+import { useScoreDraftSave } from './StudioScoreEventForms';
 import './keyframes.css';
 
 export const studioKeyframePropertyLabels = {
@@ -36,13 +38,7 @@ interface StudioKeyframesPanelProps {
   project: StudioProjectV1;
   spanId: string;
   position?: StudioScorePosition;
-  onAddKeyframe: (
-    spanId: string,
-    property: StudioTrack['property'],
-    keyframe: StudioKeyframeInput,
-  ) => void;
-  onUpdateKeyframe: (trackId: string, keyframeId: string, keyframe: StudioKeyframeInput) => void;
-  onRemoveKeyframe: (trackId: string, keyframeId: string) => void;
+  onEditKeyframe: (target: StudioKeyframeTarget, input?: StudioKeyframeInput) => Promise<void>;
 }
 
 export function studioStaticKeyframeValue(
@@ -101,6 +97,7 @@ export function StudioKeyframeEditor({
   value,
   easing,
   maxFrame,
+  disabled,
   onSave,
   onRemove,
 }: {
@@ -109,6 +106,7 @@ export function StudioKeyframeEditor({
   value: StudioKeyframe['value'];
   easing?: StudioKeyframeEasing;
   maxFrame: number;
+  disabled?: boolean;
   onSave: (input: StudioKeyframeInput) => void;
   onRemove?: () => void;
 }) {
@@ -116,6 +114,7 @@ export function StudioKeyframeEditor({
   return (
     <form
       aria-label={onRemove ? 'Edit keyframe' : 'Add keyframe'}
+      aria-busy={disabled || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
@@ -146,83 +145,131 @@ export function StudioKeyframeEditor({
         });
       }}
     >
-      <label>
-        Frame offset
-        <input name="frame" type="number" min={0} max={maxFrame} defaultValue={frame} required />
-      </label>
-      {typeof value === 'object' ? (
-        <div className="studio-keyframe-coordinates">
+      <fieldset className="studio-keyframe-fields" disabled={disabled}>
+        <label>
+          Frame offset
+          <input name="frame" type="number" min={0} max={maxFrame} defaultValue={frame} required />
+        </label>
+        {typeof value === 'object' ? (
+          <div className="studio-keyframe-coordinates">
+            <label>
+              X position (px)
+              <input name="xPx" type="number" step="any" defaultValue={value.xPx} required />
+            </label>
+            <label>
+              Y position (px)
+              <input name="yPx" type="number" step="any" defaultValue={value.yPx} required />
+            </label>
+          </div>
+        ) : typeof value === 'string' ? (
           <label>
-            X position (px)
-            <input name="xPx" type="number" step="any" defaultValue={value.xPx} required />
+            Color
+            <input name="value" type="color" defaultValue={value} required />
           </label>
+        ) : (
           <label>
-            Y position (px)
-            <input name="yPx" type="number" step="any" defaultValue={value.yPx} required />
+            {property === 'rotation'
+              ? 'Rotation (rad)'
+              : property === 'scale'
+                ? 'Scale factor'
+                : 'Opacity'}
+            <input
+              name="value"
+              type="number"
+              min={property === 'rotation' ? undefined : 0}
+              max={property === 'opacity' ? 1 : undefined}
+              step="any"
+              defaultValue={value}
+              required
+            />
           </label>
+        )}
+        <label>
+          Easing to next keyframe
+          <select name="easing" defaultValue={easing ?? 'linear'}>
+            {studioKeyframeEasings.map((value) => (
+              <option key={value} value={value}>
+                {studioKeyframeEasingLabels[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {error && (
+          <p className="studio-keyframe-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="studio-keyframe-actions">
+          {onRemove ? (
+            <button type="submit">Save keyframe</button>
+          ) : (
+            <button
+              type="submit"
+              className="studio-action-icon"
+              aria-label="Add keyframe"
+              title="Add keyframe"
+            >
+              <DiamondPlus size={16} aria-hidden="true" />
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              className="studio-action-icon danger"
+              aria-label="Remove keyframe"
+              title="Remove keyframe"
+              onClick={onRemove}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
-      ) : typeof value === 'string' ? (
-        <label>
-          Color
-          <input name="value" type="color" defaultValue={value} required />
-        </label>
-      ) : (
-        <label>
-          {property === 'rotation'
-            ? 'Rotation (rad)'
-            : property === 'scale'
-              ? 'Scale factor'
-              : 'Opacity'}
-          <input
-            name="value"
-            type="number"
-            min={property === 'rotation' ? undefined : 0}
-            max={property === 'opacity' ? 1 : undefined}
-            step="any"
-            defaultValue={value}
-            required
-          />
-        </label>
-      )}
-      <label>
-        Easing to next keyframe
-        <select name="easing" defaultValue={easing ?? 'linear'}>
-          {studioKeyframeEasings.map((value) => (
-            <option key={value} value={value}>
-              {studioKeyframeEasingLabels[value]}
-            </option>
-          ))}
-        </select>
-      </label>
+      </fieldset>
+    </form>
+  );
+}
+
+function InspectorKeyframeEditor({
+  target,
+  frame,
+  value,
+  maxFrame,
+  onEditKeyframe,
+  onCommitted,
+}: {
+  target: StudioKeyframeTarget;
+  frame: number;
+  value: StudioKeyframe['value'];
+  maxFrame: number;
+  onEditKeyframe: StudioKeyframesPanelProps['onEditKeyframe'];
+  onCommitted: (input?: StudioKeyframeInput) => void;
+}) {
+  const [opened] = useState(target);
+  const { alert, error, save, saving } = useScoreDraftSave();
+  function commit(input?: StudioKeyframeInput) {
+    void save(
+      () => onEditKeyframe(opened, input),
+      () => onCommitted(input),
+    );
+  }
+  return (
+    <>
+      <StudioKeyframeEditor
+        property={opened.property}
+        frame={frame}
+        value={value}
+        easing={opened.original?.easing}
+        maxFrame={maxFrame}
+        disabled={saving}
+        onSave={commit}
+        onRemove={opened.original ? () => commit() : undefined}
+      />
       {error && (
-        <p className="studio-keyframe-error" role="alert">
+        <p className="studio-keyframe-error" role="alert" tabIndex={-1} ref={alert}>
           {error}
         </p>
       )}
-      <div className="studio-keyframe-actions">
-        <button type="submit">
-          {onRemove ? (
-            'Save keyframe'
-          ) : (
-            <>
-              <Plus size={14} aria-hidden="true" />
-              Add keyframe
-            </>
-          )}
-        </button>
-        {onRemove && (
-          <button
-            type="button"
-            className="studio-action-icon danger"
-            aria-label="Remove keyframe"
-            title="Remove keyframe"
-            onClick={onRemove}
-          >
-            <Trash2 size={16} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-    </form>
+    </>
   );
 }
 
@@ -230,13 +277,11 @@ export function StudioKeyframesPanel({
   project,
   spanId,
   position,
-  onAddKeyframe,
-  onUpdateKeyframe,
-  onRemoveKeyframe,
+  onEditKeyframe,
 }: StudioKeyframesPanelProps) {
   const heading = useId();
   const [requestedProperty, setProperty] = useState<StudioTrack['property']>('position');
-  const [selection, setSelection] = useState<{ spanId: string; keyframeId: string }>();
+  const [selection, setSelection] = useState<StudioKeyframeTarget>();
   const span = project.spans.find(({ id }) => id === spanId);
   const channel = span && project.channels.find(({ id }) => id === span.channelId);
   const sprite = span && project.sprites.find(({ id }) => id === span.spriteId);
@@ -255,10 +300,9 @@ export function StudioKeyframesPanel({
     (item) => item.spanId === spanId && item.property === property,
   );
   const keyframes = [...(track?.keyframes ?? [])].sort((a, b) => a.frame - b.frame);
-  const selected =
-    selection?.spanId === spanId
-      ? keyframes.find(({ id }) => id === selection.keyframeId)
-      : undefined;
+  const selectedTarget =
+    selection?.span.id === spanId && selection.property === property ? selection : undefined;
+  const selected = selectedTarget?.original;
   const offset =
     position?.sceneId === channel.sceneId &&
     span.firstFrame <= position.frame &&
@@ -300,14 +344,24 @@ export function StudioKeyframesPanel({
               Sprites linked to a physics body can animate color and opacity.
             </p>
           )}
-          {keyframes.length > 0 && (
+          {(keyframes.length > 0 || selected) && (
             <label>
               Keyframe
               <select
                 value={selected?.id ?? ''}
-                onChange={(event) => setSelection({ spanId, keyframeId: event.target.value })}
+                onChange={(event) => {
+                  const original = keyframes.find(({ id }) => id === event.target.value);
+                  setSelection(
+                    original && property
+                      ? { span, sceneId: channel.sceneId, property, trackId: track?.id, original }
+                      : undefined,
+                  );
+                }}
               >
                 <option value="">New keyframe</option>
+                {selected && !keyframes.some(({ id }) => id === selected.id) && (
+                  <option value={selected.id}>Offset {selected.frame} (removed)</option>
+                )}
                 {keyframes.map((keyframe) => (
                   <option key={keyframe.id} value={keyframe.id}>
                     Offset {keyframe.frame}
@@ -316,18 +370,23 @@ export function StudioKeyframesPanel({
               </select>
             </label>
           )}
-          <StudioKeyframeEditor
+          <InspectorKeyframeEditor
             key={`${spanId}/${property}/${key}`}
-            property={property}
+            target={selectedTarget ?? { span, sceneId: channel.sceneId, property }}
             frame={selected?.frame ?? offset ?? 0}
             value={selected?.value ?? studioStaticKeyframeValue(property, sprite)}
-            easing={selected?.easing}
             maxFrame={span.endFrame - span.firstFrame - 1}
-            onSave={(input) => {
-              if (selected && track) onUpdateKeyframe(track.id, selected.id, input);
-              else onAddKeyframe(spanId, property, input);
+            onEditKeyframe={onEditKeyframe}
+            onCommitted={(input) => {
+              if (!selectedTarget || !selected) return;
+              setSelection((current) =>
+                current === selectedTarget
+                  ? input
+                    ? { ...selectedTarget, original: { ...selected, ...input } }
+                    : undefined
+                  : current,
+              );
             }}
-            onRemove={selected && track ? () => onRemoveKeyframe(track.id, selected.id) : undefined}
           />
         </>
       ) : (

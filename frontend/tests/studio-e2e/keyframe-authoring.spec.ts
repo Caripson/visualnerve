@@ -10,6 +10,7 @@ import {
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const title = 'Direct keyframe authoring';
 const name = 'Motion card';
@@ -206,6 +207,70 @@ test('discards keyframe editing and Stage recording after restoring the same pro
   }
 });
 
+test('preserves a newer saved keyframe when another tab submits an old keyframe draft', async ({
+  context,
+  page,
+}) => {
+  const { spanId, spriteId, password } = await openKeyframeProject(page);
+  await selectSpan(page, spanId);
+  await seek(page, 10);
+  await positionKey(page, 10).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  const x = dialog.getByLabel('X position (px)', { exact: true });
+  await x.fill('112');
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await selectSpan(sibling, spanId);
+    await positionKey(sibling, 10).press('Enter');
+    const newer = sibling.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+    await newer.getByLabel('X position (px)', { exact: true }).fill('128');
+    await newer.getByRole('button', { name: 'Save keyframe', exact: true }).click();
+    await expect(newer).toBeHidden();
+    const saved = authored(await exportStudio(sibling));
+
+    await page.bringToFront();
+    await expect(page.locator(`.studio-dock-stage [data-sprite-id="${spriteId}"]`)).toHaveCSS(
+      'left',
+      '128px',
+    );
+    await expect(x).toHaveValue('112');
+    await dialog.getByRole('button', { name: 'Save keyframe', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('This keyframe changed');
+    await expect(x).toHaveValue('112');
+    await x.press('Escape');
+    expect(authored(await exportStudio(page))).toEqual(saved);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('retries the same Score keyframe retime after an encrypted save fails', async ({ page }) => {
+  const { spanId, middleKey } = await openKeyframeProject(page);
+  await selectSpan(page, spanId);
+  const initial = authored(await exportStudio(page));
+  const point = positionKey(page, 10);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await point.press('ArrowRight');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  const retry = page.getByRole('button', { name: 'Retry keyframe edit', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(point).toHaveAttribute('data-keyframe-id', middleKey);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  const cancel = page.getByRole('button', { name: 'Cancel keyframe edit', exact: true });
+  await expect(cancel).toHaveAttribute('title', 'Cancel keyframe edit');
+  await expect(cancel).toHaveText('');
+  await expect(cancel.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await retry.press('Enter');
+  await expect(positionKey(page, 11)).toHaveAttribute('data-keyframe-id', middleKey);
+  await expect(positionKey(page, 11)).toBeFocused();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
+
 test('authors and retimes Score diamonds while the captured run stays paused', async ({ page }) => {
   const { middleKey, spriteId, spanId, password } = await openKeyframeProject(page);
   const score = scorePanel(page);
@@ -240,7 +305,11 @@ test('authors and retimes Score diamonds while the captured run stays paused', a
   await expect(editor).toBeVisible();
   await expect(offset).toHaveValue('7');
   await editor.getByLabel('Opacity', { exact: true }).fill('0.65');
-  await editor.getByRole('button', { name: 'Add keyframe', exact: true }).click();
+  const add = editor.getByRole('button', { name: 'Add keyframe', exact: true });
+  await expect(add).toHaveAttribute('title', 'Add keyframe');
+  await expect(add).toHaveText('');
+  await expect(add.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await add.press('Enter');
   await expect(editor).toBeHidden();
   await expect(
     score.getByRole('button', { name: 'Edit Opacity keyframe at frame 12' }),
@@ -396,7 +465,16 @@ test('adds a Stage key and records a position without moving the authored sprite
     x: parseFloat(getComputedStyle(element).left),
     y: parseFloat(getComputedStyle(element).top),
   }));
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
   await drag(page, spriteControl, { x: 24, y: 12 });
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  const retry = page.getByRole('button', { name: 'Retry keyframe edit', exact: true });
+  await expect(retry).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(beforeRecord);
+  await retry.press('Enter');
+  await expect(positionKey(page, frame)).toBeVisible();
   await done.click();
   const recorded = authored(await exportStudio(page));
   const key = recorded.tracks

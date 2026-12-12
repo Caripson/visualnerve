@@ -135,6 +135,7 @@ import {
 import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
+import type { StudioKeyframeTarget } from './keyframe-authoring';
 import type { StudioStageMotionWaypoint } from './StudioStageMotionPath';
 import { StudioStageSprites, type StageActivationInput } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
@@ -213,7 +214,11 @@ import {
   type StudioLayoutSet,
 } from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
-import { canAnimateStudioProperty, projectStudioKeyframes } from './keyframes';
+import {
+  canAnimateStudioProperty,
+  projectStudioKeyframes,
+  type StudioKeyframeInput,
+} from './keyframes';
 import {
   captureStudioStageChart,
   captureStudioStageFrameExport,
@@ -246,18 +251,15 @@ import {
 } from './placement-preferences';
 import {
   addStudioChannel,
-  addStudioKeyframe,
   addStudioScene,
   addStudioSpan,
   ensureStudioScene,
   placeStudioMember,
   placeStudioSpriteAtPlayhead,
-  removeStudioKeyframe,
   removeStudioSprite,
   reorderStudioSprite,
   scaleStudioSpanRanges,
   studioSpriteCastMemberChoices,
-  updateStudioKeyframe,
   updateStudioSpan,
   updateStudioSpanVolume,
   updateStudioSpanRanges,
@@ -295,6 +297,16 @@ type StageMemberDraft = StageDraftLocation & {
   settingsOpen?: boolean;
 };
 type StageShapeDraft = StageDraftLocation & { id: string; shape: StudioShape };
+type StudioKeyframeMovement = {
+  label: string;
+  target: StudioKeyframeTarget;
+  input: StudioKeyframeInput;
+  documentSession: number;
+  stageMode?: 'motion' | 'recording';
+  trigger?: HTMLElement;
+  onCommitted?: () => void;
+  error?: string;
+};
 type StudioAudioPlacementDraft = {
   documentSession: number;
   castId: string;
@@ -646,6 +658,8 @@ function StudioWorkspaceView({
   const [stillDurationFrames, setStillDurationFrames] = useState<number>();
   const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
   const [keyframeEditorRequest, setKeyframeEditor] = useState<StudioKeyframeSessionRequest>();
+  const [keyframeMovement, setKeyframeMovement] = useState<StudioKeyframeMovement>();
+  const keyframeMovementWrite = useRef<StudioKeyframeMovement>(undefined);
   const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeSessionRequest>();
   const stageKeyframesButton = useRef<HTMLButtonElement>(null);
   const [chartPreview, setChartPreview] = useState(false);
@@ -1151,14 +1165,21 @@ function StudioWorkspaceView({
     editable && audioPlacementDraft?.documentSession === documentSession
       ? audioPlacementDraft
       : undefined;
+  const activeKeyframeMovement =
+    editable && keyframeMovement?.documentSession === documentSession
+      ? keyframeMovement
+      : undefined;
   useEffect(() => {
     if (stageKeyboardOutline && !retainedStageOutline) setStageKeyboardOutline(undefined);
     if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
     if (stageShapeDraft && !retainedStageShapeDraft) setStageShapeDraft(undefined);
     if (audioPlacementDraft && !activeAudioPlacement) setAudioPlacementDraft(undefined);
+    if (keyframeMovement && !activeKeyframeMovement) setKeyframeMovement(undefined);
   }, [
     activeAudioPlacement,
+    activeKeyframeMovement,
     audioPlacementDraft,
+    keyframeMovement,
     retainedStageMemberDraft,
     retainedStageOutline,
     retainedStageShapeDraft,
@@ -2083,70 +2104,152 @@ function StudioWorkspaceView({
       });
   }
 
-  function moveStageMotionWaypoint(waypoint: StudioStageMotionWaypoint, position: StagePosition) {
+  function editKeyframe(target: StudioKeyframeTarget, input?: StudioKeyframeInput) {
+    const label = input ? (target.original ? 'Edit keyframe' : 'Add keyframe') : 'Remove keyframe';
+    return workspace.editStudioKeyframe({ diagramId, documentSession }, label, target, input);
+  }
+
+  function requestKeyframeMovement(
+    label: string,
+    target: StudioKeyframeTarget,
+    input: StudioKeyframeInput,
+    stageMode?: StudioKeyframeMovement['stageMode'],
+    onCommitted?: () => void,
+  ) {
     if (
-      editAndReport(
-        'Move Stage position keyframe',
-        (current) => {
-          const target = readStageMotionWaypoint(current, waypoint);
-          if (
-            !target ||
-            target.currentSprite.locked ||
-            typeof target.keyframe.value !== 'object' ||
-            target.keyframe.value.xPx !== waypoint.value.xPx ||
-            target.keyframe.value.yPx !== waypoint.value.yPx
-          )
-            throw new Error('Choose an editable point on the current Stage motion path.');
-          return {
-            graph: updateStudioKeyframe(current, target.currentTrack.id, target.keyframe.id, {
-              ...target.keyframe,
-              value: position,
-            }),
-          };
-        },
-        setStageArrangementError,
-      )
+      activeKeyframeMovement ||
+      keyframeMovementWrite.current?.documentSession === documentSession
     )
-      chooseStageMotionWaypoint(waypoint);
+      return;
+    const focus = document.activeElement;
+    void saveKeyframeMovement({
+      label,
+      target,
+      input,
+      documentSession,
+      stageMode,
+      onCommitted,
+      trigger: focus instanceof HTMLElement ? focus : undefined,
+    });
+  }
+
+  async function saveKeyframeMovement(draft: StudioKeyframeMovement) {
+    const isCurrent = () => useEditor.getState().documentSession === draft.documentSession;
+    if (!isCurrent() || keyframeMovementWrite.current?.documentSession === draft.documentSession)
+      return;
+    keyframeMovementWrite.current = draft;
+    setKeyframeMovement({ ...draft, error: undefined });
+    try {
+      await workspace.editStudioKeyframe(
+        { diagramId, documentSession: draft.documentSession },
+        draft.label,
+        draft.target,
+        draft.input,
+        draft.stageMode
+          ? () => {
+              const run = simulationService.studioView(diagramId);
+              if (run && (draft.stageMode === 'motion' || run.state?.status === 'running'))
+                throw new Error('Stop or pause the run before editing the Stage position.');
+            }
+          : undefined,
+      );
+    } catch (issue) {
+      if (isCurrent()) {
+        if (issue instanceof StorageError && issue.status === 422) {
+          setKeyframeMovement(undefined);
+          (draft.stageMode ? setStageArrangementError : setScoreEditError)(issue.message);
+        } else {
+          setKeyframeMovement({
+            ...draft,
+            error: issue instanceof Error ? issue.message : 'The keyframe edit could not be saved.',
+          });
+        }
+      }
+      return;
+    } finally {
+      if (keyframeMovementWrite.current === draft) keyframeMovementWrite.current = undefined;
+    }
+    if (isCurrent()) {
+      setKeyframeMovement(undefined);
+      draft.onCommitted?.();
+    }
+  }
+
+  function moveStageMotionWaypoint(waypoint: StudioStageMotionWaypoint, position: StagePosition) {
+    const current = useEditor.getState().graph;
+    const target = current?.diagram.id === diagramId && readStageMotionWaypoint(current, waypoint);
+    if (
+      !target ||
+      target.currentSprite.locked ||
+      typeof target.keyframe.value !== 'object' ||
+      target.keyframe.value.xPx !== waypoint.value.xPx ||
+      target.keyframe.value.yPx !== waypoint.value.yPx
+    ) {
+      setStageArrangementError('Choose an editable point on the current Stage motion path.');
+      return;
+    }
+    setStageArrangementError('');
+    requestKeyframeMovement(
+      'Move Stage position keyframe',
+      {
+        span: target.currentSpan,
+        sceneId: target.sceneId,
+        property: 'position',
+        trackId: target.currentTrack.id,
+        original: target.keyframe,
+        stagePosition: true,
+      },
+      { ...target.keyframe, value: position },
+      'motion',
+      () => chooseStageMotionWaypoint(waypoint),
+    );
   }
 
   function moveSprite(id: string, position: StagePosition) {
     if (recording && selectedSpan) {
-      editAndReport('Record Stage position keyframe', (current) => {
-        const saved = getStudioProject(current);
-        const span = saved?.spans.find(({ id: spanId }) => spanId === recording.spanId);
-        const sprite = saved?.sprites.find(({ id: spriteId }) => spriteId === id);
-        const channel = saved?.channels.find(({ id }) => id === span?.channelId);
-        const status = simulationService.studioView(diagramId)?.state?.status;
-        if (
-          !saved ||
-          !sprite ||
-          sprite.locked ||
-          span?.spriteId !== id ||
-          span.firstFrame !== selectedSpan.firstFrame ||
-          span.endFrame !== selectedSpan.endFrame ||
-          channel?.sceneId !== recording.sceneId ||
-          status === 'running' ||
-          !canAnimateStudioProperty(saved, sprite, 'position')
-        )
-          throw new Error('Choose an editable position at the Score playhead.');
-        const frame = recording.sceneFrame - span.firstFrame;
-        const track = saved.tracks?.find(
-          ({ spanId, property }) => spanId === span.id && property === 'position',
-        );
-        const keyframe = track?.keyframes.find((key) => key.frame === frame);
-        const input = { frame, value: position };
-        return {
-          graph:
-            track && keyframe
-              ? updateStudioKeyframe(current, track.id, keyframe.id, input)
-              : addStudioKeyframe(current, span.id, 'position', input),
-        };
-      });
+      const current = useEditor.getState().graph;
+      const saved = current?.diagram.id === diagramId ? getStudioProject(current) : undefined;
+      const span = saved?.spans.find(({ id: spanId }) => spanId === recording.spanId);
+      const sprite = saved?.sprites.find(({ id: spriteId }) => spriteId === id);
+      const channel = saved?.channels.find(({ id }) => id === span?.channelId);
+      const status = simulationService.studioView(diagramId)?.state?.status;
+      if (
+        !saved ||
+        !sprite ||
+        sprite.locked ||
+        span?.spriteId !== id ||
+        span.firstFrame !== selectedSpan.firstFrame ||
+        span.endFrame !== selectedSpan.endFrame ||
+        channel?.sceneId !== recording.sceneId ||
+        status === 'running' ||
+        !canAnimateStudioProperty(saved, sprite, 'position')
+      ) {
+        setError('Choose an editable position at the Score playhead.');
+        return;
+      }
+      const frame = recording.sceneFrame - span.firstFrame;
+      const track = saved.tracks?.find(
+        ({ spanId, property }) => spanId === span.id && property === 'position',
+      );
+      const original = track?.keyframes.find((key) => key.frame === frame);
+      setError('');
+      requestKeyframeMovement(
+        'Record Stage position keyframe',
+        {
+          span,
+          sceneId: recording.sceneId,
+          property: 'position',
+          trackId: track?.id,
+          original,
+          stagePosition: true,
+        },
+        { frame, value: position },
+        'recording',
+      );
       return;
     }
     editAndReport('Move sprite', (current) => {
-      const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
+      const sprite = getStudioProject(current)?.sprites.find(({ id: spriteId }) => spriteId === id);
       if (!sprite || sprite.locked) return { graph: current };
       return {
         graph: updateStudioSpriteWithBody(current, id, {
@@ -2162,24 +2265,27 @@ function StudioWorkspaceView({
   }
 
   function retimeScoreKeyframe(trackId: string, keyframeId: string, frame: number) {
-    editAndReport(
+    const current = useEditor.getState().graph;
+    const saved = current?.diagram.id === diagramId ? getStudioProject(current) : undefined;
+    const track = saved?.tracks?.find(({ id }) => id === trackId);
+    const original = track?.keyframes.find(({ id }) => id === keyframeId);
+    const span = saved?.spans.find(({ id }) => id === track?.spanId);
+    const channel = saved?.channels.find(({ id }) => id === span?.channelId);
+    if (!track || !original || !span || !channel) {
+      setScoreEditError('Choose a keyframe on this Score track.');
+      return;
+    }
+    setScoreEditError('');
+    requestKeyframeMovement(
       'Move Score keyframe',
-      (current) => {
-        const saved = getStudioProject(current);
-        const track = saved?.tracks?.find(({ id }) => id === trackId);
-        const keyframe = track?.keyframes.find(({ id }) => id === keyframeId);
-        if (!track || !keyframe) throw new Error('Choose a keyframe on this Score track.');
-        const span = saved?.spans.find(({ id }) => id === track.spanId);
-        if (
-          span &&
-          track.keyframes.some(({ id, frame: occupied }) => id !== keyframeId && occupied === frame)
-        )
-          throw new Error(`This track already has a keyframe at frame ${span.firstFrame + frame}.`);
-        return {
-          graph: updateStudioKeyframe(current, trackId, keyframeId, { ...keyframe, frame }),
-        };
+      {
+        span,
+        sceneId: channel.sceneId,
+        property: track.property,
+        trackId,
+        original,
       },
-      setScoreEditError,
+      { ...original, frame },
     );
   }
 
@@ -3988,21 +4094,7 @@ function StudioWorkspaceView({
             project={project}
             spanId={selectedSpan.id}
             position={livePosition}
-            onAddKeyframe={(spanId, property, input) =>
-              editAndReport('Add keyframe', (current) => ({
-                graph: addStudioKeyframe(current, spanId, property, input),
-              }))
-            }
-            onUpdateKeyframe={(trackId, keyframeId, input) =>
-              editAndReport('Edit keyframe', (current) => ({
-                graph: updateStudioKeyframe(current, trackId, keyframeId, input),
-              }))
-            }
-            onRemoveKeyframe={(trackId, keyframeId) =>
-              editAndReport('Remove keyframe', (current) => ({
-                graph: removeStudioKeyframe(current, trackId, keyframeId),
-              }))
-            }
+            onEditKeyframe={editKeyframe}
           />
         )}
       </>
@@ -5088,6 +5180,36 @@ function StudioWorkspaceView({
           {stageArrangementError}
         </p>
       )}
+      {activeKeyframeMovement?.error && (
+        <div className="notice studio-keyframe-edit-notice">
+          <span role="alert">
+            Frame{' '}
+            {activeKeyframeMovement.target.span.firstFrame + activeKeyframeMovement.input.frame}.{' '}
+            {activeKeyframeMovement.error}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              activeKeyframeMovement.trigger?.focus({ preventScroll: true });
+              void saveKeyframeMovement(activeKeyframeMovement);
+            }}
+          >
+            Retry keyframe edit
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Cancel keyframe edit"
+            title="Cancel keyframe edit"
+            onClick={() => {
+              activeKeyframeMovement.trigger?.focus({ preventScroll: true });
+              setKeyframeMovement(undefined);
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {!behaviorFault && !stageOnly && (chartPreview || stagePreview) && runError && (
         <p className="notice" role="alert">
           {runError}
@@ -5237,21 +5359,7 @@ function StudioWorkspaceView({
           project={project}
           request={keyframeEditor}
           close={() => setKeyframeEditor(undefined)}
-          add={(spanId, property, input) =>
-            edit('Add keyframe', (current) => ({
-              graph: addStudioKeyframe(current, spanId, property, input),
-            }))
-          }
-          update={(trackId, keyframeId, input) =>
-            edit('Edit keyframe', (current) => ({
-              graph: updateStudioKeyframe(current, trackId, keyframeId, input),
-            }))
-          }
-          remove={(trackId, keyframeId) =>
-            edit('Remove keyframe', (current) => ({
-              graph: removeStudioKeyframe(current, trackId, keyframeId),
-            }))
-          }
+          edit={editKeyframe}
           record={
             keyframeEditor.origin === 'stage' &&
             canRecordPosition &&

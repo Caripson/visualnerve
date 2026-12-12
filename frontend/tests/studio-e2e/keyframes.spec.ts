@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const countdown = fileURLToPath(
   new URL('../../src/studio/template-fixtures/countdown.json', import.meta.url),
@@ -16,6 +17,86 @@ async function openCountdown(page: Page) {
 function countdownCard(page: Page) {
   return page.locator('.studio-stage [data-sprite-id="daa20000-0000-4000-8000-000000000028"]');
 }
+
+test('keeps a Score keyframe dialog draft after an encrypted save fails', async ({ page }) => {
+  const password = await openCountdown(page);
+  const initial = authored(await exportStudio(page));
+  const track = initial.tracks!.find(({ property }) => property === 'position')!;
+  const span = initial.spans.find(({ id }) => id === track.spanId)!;
+  const [original] = track.keyframes;
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score.locator(`[data-span-id="${span.id}"]`).getByRole('button').press('Enter');
+  const point = score.locator(`[data-keyframe-id="${original.id}"]`);
+  await point.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  const x = dialog.getByLabel('X position (px)', { exact: true });
+  const easing = dialog.getByRole('combobox', { name: /Easing to next keyframe/ });
+  const save = dialog.getByRole('button', { name: 'Save keyframe', exact: true });
+  await x.fill('-71');
+  await easing.selectOption('ease-in-out');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(x).toHaveValue('-71');
+  await expect(easing).toHaveValue('ease-in-out');
+  await expect(point).toHaveCount(1);
+
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(point).toBeFocused();
+  const saved = authored(await exportStudio(page));
+  expect(saved.tracks?.find(({ id }) => id === track.id)?.keyframes).toEqual([
+    {
+      ...original,
+      value: { ...(original.value as { xPx: number; yPx: number }), xPx: -71 },
+      easing: 'ease-in-out',
+    },
+    ...track.keyframes.slice(1),
+  ]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('keeps a keyframe and Inspector selection after its removal fails to save', async ({
+  page,
+}) => {
+  await openCountdown(page);
+  const initial = authored(await exportStudio(page));
+  const track = initial.tracks!.find(({ property }) => property === 'position')!;
+  const [original] = track.keyframes;
+  await page
+    .getByRole('combobox', { name: 'Stage sprite' })
+    .selectOption({ label: 'Countdown card' });
+  const editor = page.getByRole('region', { name: 'Keyframes', exact: true });
+  const choices = editor.getByRole('combobox', { name: 'Keyframe', exact: true });
+  await choices.selectOption(original.id);
+  const remove = editor.getByRole('button', { name: 'Remove keyframe', exact: true });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await remove.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(editor.getByRole('alert')).toBeVisible({ timeout: 3500 });
+  await expect(choices).toHaveValue(original.id);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await remove.press('Enter');
+  await expect(editor.getByRole('alert')).toBeHidden();
+  await expect(choices).toHaveValue('');
+  expect(
+    authored(await exportStudio(page)).tracks?.find(({ id }) => id === track.id)?.keyframes,
+  ).toEqual(track.keyframes.slice(1));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
 
 test('previews and plays the countdown, including the animated card in Stage fullscreen', async ({
   page,

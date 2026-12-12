@@ -8,6 +8,7 @@ import {
 } from '../../src/studio/document';
 import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const title = 'Edit Stage motion path';
 const motionName = 'Moving card';
@@ -279,6 +280,31 @@ test('moves a position key in world coordinates with one Undo and can abandon it
   expect(authored(await exportStudio(page))).toEqual(nudged);
   await undo.click();
   expect(authored(await exportStudio(page))).toEqual(original);
+});
+
+test('retries a Stage position keyframe move after a failed encrypted save', async ({ page }) => {
+  const { artwork, middleKey, point, ruler, score } = await openMotionProject(page);
+  const initial = authored(await exportStudio(page));
+  const key = point(middleFrame);
+  await key.press('Enter');
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(middleFrame));
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await key.press('Shift+ArrowRight');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  const retry = page.getByRole('button', { name: 'Retry keyframe edit', exact: true });
+  await expect(retry).toBeVisible({ timeout: 3500 });
+  await expect(artwork).toHaveCSS('left', '160px');
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(artwork).toHaveCSS('left', '170px');
+  await expect(scoreKey(score, middleKey)).toHaveAttribute('aria-pressed', 'true');
+  expect(authored(await exportStudio(page))).toEqual(updatedMiddle(initial, middleKey, 170, 112));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
 });
 
 test('keeps a locked path read-only and leaves physics-driven sprites outside point editing', async ({

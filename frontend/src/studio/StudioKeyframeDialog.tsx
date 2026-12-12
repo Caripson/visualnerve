@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '../components/Modal';
 import { studioTrackProperties, type StudioProjectV1, type StudioTrack } from './document';
+import type { StudioKeyframeTarget } from './keyframe-authoring';
 import {
   canAnimateStudioProperty,
   evaluateStudioTrack,
@@ -11,6 +12,7 @@ import {
   studioKeyframePropertyLabels,
   studioStaticKeyframeValue,
 } from './StudioKeyframesPanel';
+import { useScoreDraftSave } from './StudioScoreEventForms';
 
 export interface StudioKeyframeRequest {
   origin: 'score' | 'stage';
@@ -25,23 +27,20 @@ interface StudioKeyframeDialogProps {
   project: StudioProjectV1;
   request: StudioKeyframeRequest;
   close: () => void;
-  add: (spanId: string, property: StudioTrack['property'], input: StudioKeyframeInput) => void;
-  update: (trackId: string, keyframeId: string, input: StudioKeyframeInput) => void;
-  remove: (trackId: string, keyframeId: string) => void;
+  edit: (target: StudioKeyframeTarget, input?: StudioKeyframeInput) => Promise<void>;
   record?: () => void;
 }
 
 export function StudioKeyframeDialog({
-  project,
+  project: currentProject,
   request,
   close,
-  add,
-  update,
-  remove,
+  edit,
   record,
 }: StudioKeyframeDialogProps) {
   const [picked, setPicked] = useState<StudioTrack['property']>(request.property ?? 'position');
-  const [error, setError] = useState('');
+  const [project] = useState(currentProject);
+  const { alert, error, save, saving } = useScoreDraftSave();
   const span = project.spans.find(({ id }) => id === request.spanId);
   const channel = span && project.channels.find(({ id }) => id === span.channelId);
   const sprite = span && project.sprites.find(({ id }) => id === span.spriteId);
@@ -84,18 +83,16 @@ export function StudioKeyframeDialog({
     (track && evaluateStudioTrack(track, frame)) ??
     studioStaticKeyframeValue(property, sprite, cast?.content);
 
-  function perform(action: () => void) {
-    setError('');
-    try {
-      action();
-      close();
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'The keyframe edit could not be saved.');
-    }
-  }
+  const target = {
+    span,
+    sceneId: request.sceneId,
+    property,
+    trackId: track?.id,
+    original: keyframe,
+  };
 
   return (
-    <Modal title={title} close={close}>
+    <Modal title={title} close={close} dismissible={!saving}>
       <div className="studio-keyframes studio-keyframes-dialog">
         <div className="studio-keyframe-heading">
           <strong>{sprite.name}</strong>
@@ -106,10 +103,8 @@ export function StudioKeyframeDialog({
             Animated property
             <select
               value={property}
-              onChange={(event) => {
-                setPicked(event.currentTarget.value as StudioTrack['property']);
-                setError('');
-              }}
+              disabled={saving}
+              onChange={(event) => setPicked(event.currentTarget.value as StudioTrack['property'])}
             >
               {allowed.map((kind) => (
                 <option key={kind} value={kind}>
@@ -126,23 +121,17 @@ export function StudioKeyframeDialog({
           value={value}
           easing={keyframe?.easing}
           maxFrame={ends}
-          onSave={(input) =>
-            perform(() => {
-              if (track && keyframe) update(track.id, keyframe.id, input);
-              else add(span.id, property, input);
-            })
-          }
-          onRemove={
-            track && keyframe ? () => perform(() => remove(track.id, keyframe.id)) : undefined
-          }
+          disabled={saving}
+          onSave={(input) => void save(() => edit(target, input), close)}
+          onRemove={keyframe ? () => void save(() => edit(target), close) : undefined}
         />
         {record && property === 'position' && (
-          <button type="button" onClick={record}>
+          <button type="button" onClick={record} disabled={saving}>
             Record position on Stage
           </button>
         )}
         {error && (
-          <p className="studio-keyframe-error" role="alert">
+          <p className="studio-keyframe-error" role="alert" tabIndex={-1} ref={alert}>
             {error}
           </p>
         )}

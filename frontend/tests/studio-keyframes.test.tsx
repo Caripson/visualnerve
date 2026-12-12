@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import {
   emptyStudioProject,
@@ -247,13 +247,11 @@ function panelProps() {
   return {
     project: fixture(),
     spanId,
-    onAddKeyframe: vi.fn(),
-    onUpdateKeyframe: vi.fn(),
-    onRemoveKeyframe: vi.fn(),
+    onEditKeyframe: vi.fn().mockResolvedValue(undefined),
   };
 }
 
-it('adds a position key at the span-relative offset and leaves edits stable while playback moves', () => {
+it('adds a position key at the span-relative offset and leaves edits stable while playback moves', async () => {
   const props = panelProps();
   const { rerender } = render(
     <StudioKeyframesPanel {...props} position={{ sceneId, frame: 13 }} />,
@@ -272,14 +270,19 @@ it('adds a position key at the span-relative offset and leaves edits stable whil
   });
   rerender(<StudioKeyframesPanel {...props} position={{ sceneId, frame: 21 }} />);
   expect(add.getByRole('spinbutton', { name: 'Frame offset' })).toHaveValue(6);
-  fireEvent.click(add.getByRole('button', { name: 'Add keyframe' }));
-  expect(props.onAddKeyframe).toHaveBeenCalledExactlyOnceWith(spanId, 'position', {
-    frame: 6,
-    value: { xPx: -13.5, yPx: 18.5 },
+  await act(async () => {
+    fireEvent.click(add.getByRole('button', { name: 'Add keyframe' }));
   });
+  expect(props.onEditKeyframe).toHaveBeenCalledExactlyOnceWith(
+    { span: expect.objectContaining({ id: spanId }), sceneId, property: 'position' },
+    {
+      frame: 6,
+      value: { xPx: -13.5, yPx: 18.5 },
+    },
+  );
 });
 
-it('edits and removes stable keyframe IDs', () => {
+it('edits and removes stable keyframe IDs', async () => {
   const props = panelProps();
   render(<StudioKeyframesPanel {...props} position={{ sceneId, frame: 15 }} />);
   const choices = screen.getByRole('combobox', { name: 'Keyframe' });
@@ -293,20 +296,33 @@ it('edits and removes stable keyframe IDs', () => {
   fireEvent.change(edit.getByRole('spinbutton', { name: 'Frame offset' }), {
     target: { value: '0' },
   });
-  fireEvent.click(edit.getByRole('button', { name: 'Save keyframe' }));
-  expect(props.onUpdateKeyframe).toHaveBeenCalledExactlyOnceWith(
-    'position-track',
-    'position-first',
-    { frame: 0, value: { xPx: -20, yPx: 10 } },
+  await act(async () => {
+    fireEvent.click(edit.getByRole('button', { name: 'Save keyframe' }));
+  });
+  const target = {
+    span: expect.objectContaining({ id: spanId }),
+    sceneId,
+    property: 'position',
+    trackId: 'position-track',
+  };
+  const value = { xPx: -20, yPx: 10 };
+  expect(props.onEditKeyframe).toHaveBeenNthCalledWith(
+    1,
+    { ...target, original: { id: 'position-first', frame: 2, value } },
+    { frame: 0, value },
   );
-  fireEvent.click(edit.getByRole('button', { name: 'Remove keyframe' }));
-  expect(props.onRemoveKeyframe).toHaveBeenCalledExactlyOnceWith(
-    'position-track',
-    'position-first',
+  const updated = within(screen.getByRole('form', { name: 'Edit keyframe' }));
+  await act(async () => {
+    fireEvent.click(updated.getByRole('button', { name: 'Remove keyframe' }));
+  });
+  expect(props.onEditKeyframe).toHaveBeenNthCalledWith(
+    2,
+    { ...target, original: { id: 'position-first', frame: 0, value } },
+    undefined,
   );
 });
 
-it('uses typed color and numeric inputs and rejects invalid offsets and scale factors', () => {
+it('uses typed color and numeric inputs and rejects invalid offsets and scale factors', async () => {
   const props = panelProps();
   render(<StudioKeyframesPanel {...props} />);
   const property = screen.getByRole('combobox', { name: 'Animated property' });
@@ -322,18 +338,23 @@ it('uses typed color and numeric inputs and rejects invalid offsets and scale fa
   });
   fireEvent.submit(add);
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole frame offset from 0 to 15.');
-  expect(props.onAddKeyframe).not.toHaveBeenCalled();
+  expect(props.onEditKeyframe).not.toHaveBeenCalled();
   fireEvent.change(property, { target: { value: 'color' } });
   add = screen.getByRole('form', { name: 'Add keyframe' });
   fireEvent.change(within(add).getByLabelText('Color'), { target: { value: '#123456' } });
-  fireEvent.submit(add);
-  expect(props.onAddKeyframe).toHaveBeenCalledExactlyOnceWith(spanId, 'color', {
-    frame: 0,
-    value: '#123456',
+  await act(async () => {
+    fireEvent.submit(add);
   });
+  expect(props.onEditKeyframe).toHaveBeenCalledExactlyOnceWith(
+    { span: expect.objectContaining({ id: spanId }), sceneId, property: 'color' },
+    {
+      frame: 0,
+      value: '#123456',
+    },
+  );
 });
 
-it('authors signed rotation and eases from the selected key, while protecting a body-linked sprite', () => {
+it('authors signed rotation and eases from the selected key, while protecting a body-linked sprite', async () => {
   const props = panelProps();
   props.project.sprites[0].transform.rotationRad = -0.5;
   const { rerender } = render(<StudioKeyframesPanel {...props} />);
@@ -346,12 +367,17 @@ it('authors signed rotation and eases from the selected key, while protecting a 
   fireEvent.change(within(add).getByRole('combobox', { name: 'Easing to next keyframe' }), {
     target: { value: 'ease-out' },
   });
-  fireEvent.submit(add);
-  expect(props.onAddKeyframe).toHaveBeenCalledExactlyOnceWith(spanId, 'rotation', {
-    frame: 0,
-    value: -6.25,
-    easing: 'ease-out',
+  await act(async () => {
+    fireEvent.submit(add);
   });
+  expect(props.onEditKeyframe).toHaveBeenCalledExactlyOnceWith(
+    { span: expect.objectContaining({ id: spanId }), sceneId, property: 'rotation' },
+    {
+      frame: 0,
+      value: -6.25,
+      easing: 'ease-out',
+    },
+  );
 
   props.project.sprites[0].bodyId = 'physical';
   rerender(<StudioKeyframesPanel {...props} />);

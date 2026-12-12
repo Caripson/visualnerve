@@ -152,6 +152,8 @@ Drag a keyframe or focus it and press Left or Right Arrow to move it by one fram
 
 To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose the **Finish recording position** checkmark to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
 
+In Inspector, the diamond with a plus adds a keyframe and the trash icon removes the selected keyframe. Score, Stage and Inspector show saved changes once the encrypted write completes. If a form fails to save, your entered values stay available for another attempt. After a failed move or Stage recording, choose **Retry keyframe edit** to save the same move, or use the × icon to dismiss it. Reopen the keyframe editor if another tab changed the saved keyframe while you were editing it.
+
 ## Edit Score markers and cues
 
 Under **Scene settings** in Score, use the up and down arrows to change the order of the selected scene. The trash icon opens the removal confirmation.

@@ -66,8 +66,17 @@
   min-width: 0;
 }
 
-.studio-keyframes form {
+.studio-keyframes form,
+.studio-keyframe-fields {
   gap: 0.5rem;
+}
+
+.studio-keyframe-fields {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .studio-keyframes label {

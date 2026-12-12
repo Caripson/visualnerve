@@ -69,6 +69,8 @@ import {
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
+import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
+import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { StudioScoreEntryChange } from '../studio/score-authoring';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
@@ -1423,6 +1425,31 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyStudioScoreEntryEdit(graph, change), result: undefined }),
+    );
+  }
+  async editStudioKeyframe(
+    destination: StudioEditDestination,
+    label: string,
+    target: StudioKeyframeTarget,
+    input?: StudioKeyframeInput,
+    verify?: () => void,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioKeyframeEdit } = await import('../studio/keyframe-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Reopen the Score keyframe before editing again.',
+        action: 'editing a Score keyframe',
+        conflict:
+          'The keyframe was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        verify?.();
+        return { graph: applyStudioKeyframeEdit(graph, target, input), result: undefined };
+      },
     );
   }
   async placeStudioScoreAudio(
