@@ -177,6 +177,7 @@ test('preserves both Stage sprites until a failed group opacity edit is retried'
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect(authored(await exportStudio(page))).toEqual(original);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await unlockStudioWorkspace(page, password);
   expect(authored(await exportStudio(page))).toEqual(changed);
