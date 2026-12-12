@@ -9360,13 +9360,15 @@ async function observeStudioResetPublication(page: Page) {
   });
 }
 
-test('rejects live Score and physics commands while Reset is awaiting publication', async ({
+test('rejects live inputs while Studio Reset is awaiting publication', async ({
   page,
   playwright,
 }) => {
   await observeStudioResetPublication(page);
   await openWorkspace(page);
-  const drawn = drawStudioShape(blankGraph('Reset a paused Score'), 'circle', {
+  const example = createStudioExploreExample('queue');
+  example.diagram.name = 'Reset a paused Score';
+  const drawn = drawStudioShape(example, 'circle', {
     xPx: 20,
     yPx: 20,
     widthPx: 40,
@@ -9374,9 +9376,32 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
   });
   const graph = enableStudioSpritePhysics(drawn.graph, drawn.spriteId);
   const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const [chartNode] = graph.nodes;
   const [body] = project.bodies!;
   const scene = { ...project.scenes[0], name: 'Opening', frameCount: 60 };
   const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
+  const member = {
+    id: randomUUID(),
+    name: 'Jump button',
+    content: { kind: 'button', text: 'Jump', action: { kind: 'goto', markerId: marker.id } },
+  } as const;
+  const sprite = {
+    ...project.sprites[0],
+    id: randomUUID(),
+    castId: member.id,
+    name: member.name,
+    transform: { ...project.sprites[0].transform, xPx: 90 },
+  };
+  const step = {
+    id: randomUUID(),
+    title: 'Review the next section',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    score: { markerId: marker.id, mode: 'continue' as const },
+  };
   const envelope: StudioEnvelope = {
     format: 'visual-nerve-studio',
     formatVersion: 1,
@@ -9384,6 +9409,17 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
       ...project,
       scenes: [scene],
       markers: [marker],
+      cast: [...project.cast, member],
+      sprites: [...project.sprites, sprite],
+      explainSteps: [step],
+      chartBindings: [
+        {
+          id: randomUUID(),
+          nodeId: chartNode.id,
+          trigger: 'activate',
+          action: { kind: 'goto', markerId: marker.id },
+        },
+      ],
       cues: [
         {
           id: randomUUID(),
@@ -9427,6 +9463,12 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
       kind: 'physics-command',
       command: { kind: 'impulse', bodyId: body.id, x: 3, y: 0 },
     };
+    const explore = { kind: 'explore-set', controlId: load.id, value: 5400 };
+    const chart = { kind: 'chart-activate', nodeId: chartNode.id };
+    const stage = { kind: 'sprite-activate', spriteId: sprite.id };
+    const explain = { source: 'explain', diagramId: graph.diagram.id, stepId: step.id };
+    const resetError =
+      'Studio is resetting. Wait for the rebuilt run before sending another input.';
     await play.click();
     await expect(opening).toBeVisible();
     const { activeRunId } = await rest<StudioDocument>(studio);
@@ -9467,7 +9509,17 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
           error:
             'Studio is resetting. Wait for the current physics state before sending another command.',
         });
+        for (const command of [explore, chart, stage]) {
+          expect(await transport(controls, 'POST', command, 409)).toMatchObject({
+            error: resetError,
+          });
+        }
       }
+      expect(await mcp('/presentation/open', 'POST', explain)).toMatchObject({
+        status: 'error',
+        message: resetError,
+      });
+      await rest('/presentation/close', 'POST', {});
       expect(await rest<Run>(run)).toEqual(before);
     } finally {
       await page.evaluate(() =>
@@ -9477,7 +9529,14 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
     await expect(score.getByText('Ready', { exact: true })).toBeVisible();
     expect(await mcp<Run>(run)).toMatchObject({
       resetRevision,
-      state: { tick: 0, pendingInputs: 0, inputs: [], trace: [], score: { started: false } },
+      state: {
+        tick: 0,
+        pendingInputs: 0,
+        inputs: [],
+        trace: [],
+        score: { started: false },
+        explore: { values: { [load.id]: load.input.initial } },
+      },
     });
     await play.click();
     await expect(opening).toBeVisible();
@@ -9494,6 +9553,29 @@ test('rejects live Score and physics commands while Reset is awaiting publicatio
       await reset.click();
       await expect(score.getByText('Ready', { exact: true })).toBeVisible();
     }
+    await rest(controls, 'POST', explore);
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.explore?.values[load.id])
+      .toBe(5400);
+    for (const activation of [chart, stage]) {
+      await mcp(controls, 'POST', activation);
+      await play.click();
+      await expect(score.getByText('Waiting for arrived', { exact: true })).toBeVisible();
+      expect((await rest<Run>(run)).state?.inputs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ intent: expect.objectContaining(activation) }),
+        ]),
+      );
+      await reset.click();
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    }
+    expect(await mcp('/presentation/open', 'POST', explain)).toMatchObject({
+      status: 'paused',
+      explainStepId: step.id,
+    });
+    await rest('/presentation/close', 'POST', {});
+    await reset.click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
     await mcp(controls, 'POST', impulse);
     await play.click();
     await expect
@@ -10509,6 +10591,115 @@ test('REST and MCP author ordered experiment controls and change the same paused
       });
     expect(await rest('/presentation')).toMatchObject(runState);
     expect(await rest<Graph>(diagramPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('makes Explain controls available after Reset interrupts an Explore value awaiting publication', async ({
+  page,
+  playwright,
+}) => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const previousValue = 5400;
+  const nextValue = 1800;
+  const step = {
+    id: randomUUID(),
+    title: 'Try the offered load',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    exploreControlIds: [load.id],
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [step];
+  await page.addInitScript(
+    ({ controlId, value }) => {
+      const observed = window as Window & { releaseExploreStates?: () => void };
+      class ObservedStudioWorker extends Worker {
+        override set onmessage(listener: Worker['onmessage']) {
+          const held: MessageEvent[] = [];
+          super.onmessage = listener
+            ? (event: MessageEvent<StudioWorkerUpdate>) => {
+                const update = event.data;
+                if (
+                  update.kind === 'studio-state' &&
+                  update.resetRevision === 0 &&
+                  update.state.explore?.values[controlId] === value
+                ) {
+                  held.push(event);
+                  observed.releaseExploreStates ??= () => {
+                    observed.releaseExploreStates = undefined;
+                    for (const state of held.splice(0)) listener.call(this, state);
+                  };
+                  return;
+                }
+                listener.call(this, event);
+              }
+            : null;
+        }
+      }
+      window.Worker = ObservedStudioWorker;
+    },
+    { controlId: load.id, value: previousValue },
+  );
+  await openWorkspace(page);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-explore-reset.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    await bridgeAccess(page, request, 'write', bridge);
+    await rest('/presentation/open', 'POST', { source: 'explain' });
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    const run = `${studio}/runs/${activeRunId}`;
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const value = player.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+    const apply = player.getByRole('button', { name: 'Apply Offered load', exact: true });
+    await value.fill(String(previousValue));
+    await apply.click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => !!(window as Window & { releaseExploreStates?: () => void }).releaseExploreStates,
+        ),
+      )
+      .toBe(true);
+    await expect(value).toBeDisabled();
+    await mcp(`${run}/controls`, 'POST', { kind: 'reset' });
+    expect(await rest<Run>(run)).toMatchObject({
+      resetRevision: 1,
+      state: { inputs: [], explore: { values: { [load.id]: load.input.initial } } },
+    });
+    await expect(value).toBeEnabled({ timeout: 2000 });
+    await expect(value).toHaveValue(String(load.input.initial));
+    await value.fill(String(nextValue));
+    await apply.click();
+    await expect(player.getByText('1800 items/hour', { exact: true })).toBeVisible();
+    await page.evaluate(() =>
+      (window as Window & { releaseExploreStates?: () => void }).releaseExploreStates?.(),
+    );
+    expect(await rest<Run>(run)).toMatchObject({
+      resetRevision: 1,
+      state: {
+        inputs: [{ intent: { kind: 'explore-set', controlId: load.id, value: nextValue } }],
+        explore: { values: { [load.id]: nextValue } },
+      },
+    });
   } finally {
     await request.dispose();
   }

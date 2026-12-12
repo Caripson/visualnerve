@@ -310,28 +310,37 @@ export function useStudioExplainPlayback(
             },
           );
         }),
-      setControl: (runId, intent, signal) =>
-        enqueue(signal, undefined, async ({ control, wait }) => {
-          const captured = simulationService.studioView(diagramId);
-          if (!captured || captured.id !== runId || !captured.state)
-            throw new StorageError(409, 'The Explain run changed. Use the current step controls.');
-          const sequence = captured.state.inputs.at(-1)?.sequence ?? 0;
-          const paused = captured.state.status === 'paused';
-          await control(runId, { kind: 'studio-input', intent });
-          await wait(
-            runId,
-            captured.snapshotId,
-            (state) =>
-              (!paused || state.status === 'paused') &&
-              state.inputs.some(
-                (entry) =>
-                  entry.sequence > sequence &&
-                  entry.intent.kind === 'explore-set' &&
-                  entry.intent.controlId === intent.controlId &&
-                  entry.intent.value === intent.value,
-              ),
-          );
-        }),
+      setControl: (runId, intent, signal) => {
+        const resetScope = simulationService.studioControlSignal(diagramId, runId);
+        return enqueue(
+          AbortSignal.any([signal, resetScope]),
+          undefined,
+          async ({ control, wait }) => {
+            const captured = simulationService.studioView(diagramId);
+            if (!captured || captured.id !== runId || !captured.state)
+              throw new StorageError(
+                409,
+                'The Explain run changed. Use the current step controls.',
+              );
+            const sequence = captured.state.inputs.at(-1)?.sequence ?? 0;
+            const paused = captured.state.status === 'paused';
+            await control(runId, { kind: 'studio-input', intent });
+            await wait(
+              runId,
+              captured.snapshotId,
+              (state) =>
+                (!paused || state.status === 'paused') &&
+                state.inputs.some(
+                  (entry) =>
+                    entry.sequence > sequence &&
+                    entry.intent.kind === 'explore-set' &&
+                    entry.intent.controlId === intent.controlId &&
+                    entry.intent.value === intent.value,
+                ),
+            );
+          },
+        );
+      },
       setPaused: (_step, paused, signal, authority) => {
         const replay = paused ? undefined : completedRun();
         return enqueue(signal, authority, async (operation) => {

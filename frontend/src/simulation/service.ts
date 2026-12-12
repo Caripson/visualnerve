@@ -1123,6 +1123,19 @@ export class SimulationService {
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
     if (command.kind === 'studio-play' && isStudioRunTerminal(live.view.state?.status))
       throw new StorageError(409, studioTerminalPlayMessage);
+    const resetting = client.hasPendingReset();
+    if (
+      resetting &&
+      (command.kind === 'studio-explain-marker' ||
+        (command.kind === 'studio-input' &&
+          (command.intent.kind === 'explore-set' ||
+            command.intent.kind === 'chart-activate' ||
+            command.intent.kind === 'sprite-activate')))
+    )
+      throw new StorageError(
+        409,
+        'Studio is resetting. Wait for the rebuilt run before sending another input.',
+      );
     if (
       command.kind === 'studio-pause' ||
       command.kind === 'studio-preview' ||
@@ -1155,7 +1168,7 @@ export class SimulationService {
         client.sendPlay,
       );
     if (
-      (confirmProjection || !live.view.state?.score.started || client.hasPendingReset()) &&
+      (confirmProjection || !live.view.state?.score.started || resetting) &&
       (command.kind === 'studio-pause' ||
         command.kind === 'studio-preview' ||
         command.kind === 'studio-leave-preview')
@@ -1195,7 +1208,7 @@ export class SimulationService {
     if (command.kind === 'studio-input') {
       const { intent } = command;
       if (intent.kind === 'physics-command') {
-        if (client.hasPendingReset())
+        if (resetting)
           throw new StorageError(
             409,
             'Studio is resetting. Wait for the current physics state before sending another command.',
@@ -1229,7 +1242,7 @@ export class SimulationService {
             throw new StorageError(422, 'Choose a marker captured by this Studio run.');
           if (live.view.state?.preview) throw new StorageError(409, studioPreviewScoreInputMessage);
           if (
-            client.hasPendingReset() ||
+            resetting ||
             (scoreResetRevision !== undefined && live.view.resetRevision !== scoreResetRevision)
           )
             throw new StorageError(
