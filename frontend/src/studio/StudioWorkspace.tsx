@@ -250,7 +250,6 @@ import {
 import {
   reorderStudioSprite,
   studioSpriteCastMemberChoices,
-  updateStudioSpriteGroup,
   withStudioProject,
   type StudioSpritePropertyValues,
   type StudioSpriteOrder,
@@ -4173,17 +4172,11 @@ function StudioWorkspaceView({
         sprites={inspectedSprites}
         editable={editable}
         captured={!!run}
-        onUpdate={(changes, reportError) =>
-          editAndReport(
-            'Edit selected sprites',
-            (current) => ({
-              graph: updateStudioSpriteGroup(
-                current,
-                inspectedSprites.map(({ id }) => id),
-                changes,
-              ),
-            }),
-            reportError,
+        onUpdate={(reviewed, changes) =>
+          workspace.saveStudioSpriteGroupProperties(
+            { diagramId, documentSession },
+            reviewed,
+            changes,
           )
         }
       />

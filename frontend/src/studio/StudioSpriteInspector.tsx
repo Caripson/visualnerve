@@ -6,9 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
 import { Field } from '../components/Field';
@@ -194,7 +192,12 @@ function EditField<T extends string | number>({
   max?: number;
   step?: number;
 }) {
-  const [draft, setDraft] = useState<{ text: string; original: T | undefined }>();
+  const [draft, setDraft] = useState<{
+    text: string;
+    original: T | undefined;
+    // The callback retains the source values reviewed when typing began.
+    onCommit: typeof onCommit;
+  }>();
   const [error, setError] = useState(false);
   const errorId = useId();
   const commit = (input: HTMLInputElement) => {
@@ -206,7 +209,7 @@ function EditField<T extends string | number>({
     }
     setDraft(undefined);
     setError(false);
-    if (next !== draft.original) onCommit(next, draft.original);
+    if (next !== draft.original) draft.onCommit(next, draft.original);
   };
 
   return (
@@ -225,7 +228,7 @@ function EditField<T extends string | number>({
           aria-describedby={error ? errorId : undefined}
           onChange={(event) => {
             const text = event.currentTarget.value;
-            setDraft(draft ? { ...draft, text } : { text, original: value });
+            setDraft(draft ? { ...draft, text } : { text, original: value, onCommit });
             setError(false);
           }}
           onBlur={(event) => commit(event.currentTarget)}
@@ -344,107 +347,9 @@ function SpriteColorField({
   );
 }
 
-export function StudioSpriteGroupInspector({
-  sprites,
-  editable,
-  captured,
-  onUpdate,
-}: {
-  sprites: readonly SpriteInstance[];
-  editable: boolean;
-  captured: boolean;
-  onUpdate: (
-    changes: StudioSpriteGroupChanges,
-    reportError: Dispatch<SetStateAction<string>>,
-  ) => void;
-}) {
-  const heading = useId();
-  const [error, setError] = useState('');
-  const commonOpacity = sprites[0]?.opacity;
-  const mixedOpacity = sprites.some(({ opacity }) => opacity !== commonOpacity);
-  const allLocked = sprites.every(({ locked }) => locked === true);
-  const mixedLock = !allLocked && sprites.some(({ locked }) => locked === true);
-
-  return (
-    <aside className="studio-sprite-inspector" aria-labelledby={heading}>
-      <header className="studio-inspector-heading">
-        <h2 id={heading}>Sprite group Inspector</h2>
-        <p>{sprites.length} sprites selected</p>
-      </header>
-      <section>
-        <EditField
-          label="Opacity"
-          type="number"
-          value={mixedOpacity ? undefined : commonOpacity}
-          placeholder={mixedOpacity ? 'Mixed' : undefined}
-          disabled={!editable}
-          min={0}
-          max={1}
-          step={0.01}
-          invalid="Enter an opacity from 0 to 1."
-          parse={(input) => {
-            const value = input.valueAsNumber;
-            return value >= 0 && value <= 1 ? value : undefined;
-          }}
-          onCommit={(opacity) => onUpdate({ opacity }, setError)}
-        />
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={allLocked}
-            aria-checked={mixedLock ? 'mixed' : allLocked}
-            ref={(control) => {
-              if (control) control.indeterminate = mixedLock;
-            }}
-            disabled={!editable}
-            onChange={(event) => onUpdate({ locked: event.currentTarget.checked }, setError)}
-          />
-          Lock geometry
-        </label>
-        {error && (
-          <small className="studio-inspector-error" role="alert">
-            {error}
-          </small>
-        )}
-        {captured && <p role="status">Saved changes apply to the next run.</p>}
-      </section>
-    </aside>
-  );
-}
-
-export function StudioSpriteInspector({
-  sprite,
-  member,
-  alternateCastMembers,
-  node,
-  onUpdate,
-  onRevealNode,
-  onAddToScore,
-  scorePlacementPending,
-  onRemove,
-  instances,
-  definitions,
-  stageLayers,
-  behaviorEditor,
-  propertyBindings,
-  renderedProperties,
-  disabled = false,
-}: StudioSpriteInspectorProps) {
-  const { t } = useI18n();
-  const heading = useId();
-  const locked = sprite.locked === true;
+function useSpritePropertySaves(disabled: boolean) {
   const [propertySaves, setPropertySaves] = useState(new Map<SpriteProperty, SpritePropertySave>());
   const saving = useRef(new Set<SpriteProperty>());
-  const linkedId = sprite.nodeId;
-  const linked = node?.id === linkedId ? node : undefined;
-  const attachments = instances?.filter(({ spriteId }) => spriteId === sprite.id) ?? [];
-  const castChoices = useMemo(
-    () =>
-      alternateCastMembers?.length
-        ? [member, ...alternateCastMembers].sort((a, b) => castNameOrder.compare(a.name, b.name))
-        : undefined,
-    [alternateCastMembers, member],
-  );
 
   function showSave(property: SpriteProperty, edit?: SpritePropertySave) {
     setPropertySaves((current) => {
@@ -481,20 +386,6 @@ export function StudioSpriteInspector({
     }
   }
 
-  function changeProperty<Property extends SpriteProperty>(
-    property: Property,
-    label: string,
-    value: StudioSpritePropertyValues[Property],
-    original: StudioSpritePropertyValues[Property],
-    displayValue: string = String(value),
-  ) {
-    void saveProperty(property, {
-      label,
-      value: displayValue,
-      write: () => onUpdate(property, value, original),
-    });
-  }
-
   function propertySaveError(property: SpriteProperty) {
     const edit = propertySaves.get(property);
     if (!edit?.error) return null;
@@ -527,6 +418,135 @@ export function StudioSpriteInspector({
         </button>
       </div>
     );
+  }
+
+  return { isSaving, saveProperty, propertySaveError };
+}
+
+export function StudioSpriteGroupInspector({
+  sprites,
+  editable,
+  captured,
+  onUpdate,
+}: {
+  sprites: readonly SpriteInstance[];
+  editable: boolean;
+  captured: boolean;
+  onUpdate: (
+    reviewed: readonly SpriteInstance[],
+    changes: StudioSpriteGroupChanges,
+  ) => Promise<void>;
+}) {
+  const heading = useId();
+  const { isSaving, saveProperty, propertySaveError } = useSpritePropertySaves(!editable);
+  const commonOpacity = sprites[0]?.opacity;
+  const mixedOpacity = sprites.some(({ opacity }) => opacity !== commonOpacity);
+  const allLocked = sprites.every(({ locked }) => locked === true);
+  const mixedLock = !allLocked && sprites.some(({ locked }) => locked === true);
+
+  return (
+    <aside className="studio-sprite-inspector" aria-labelledby={heading}>
+      <header className="studio-inspector-heading">
+        <h2 id={heading}>Sprite group Inspector</h2>
+        <p>{sprites.length} sprites selected</p>
+      </header>
+      <section>
+        <EditField
+          label="Opacity"
+          type="number"
+          value={mixedOpacity ? undefined : commonOpacity}
+          placeholder={mixedOpacity ? 'Mixed' : undefined}
+          disabled={!editable}
+          saving={isSaving('opacity')}
+          min={0}
+          max={1}
+          step={0.01}
+          invalid="Enter an opacity from 0 to 1."
+          parse={(input) => {
+            const value = input.valueAsNumber;
+            return value >= 0 && value <= 1 ? value : undefined;
+          }}
+          onCommit={(opacity) =>
+            void saveProperty('opacity', {
+              label: 'Opacity',
+              value: String(opacity),
+              write: () => onUpdate(sprites, { opacity }),
+            })
+          }
+        />
+        {propertySaveError('opacity')}
+        <label className="check-field">
+          <input
+            type="checkbox"
+            checked={allLocked}
+            aria-checked={mixedLock ? 'mixed' : allLocked}
+            ref={(control) => {
+              if (control) control.indeterminate = mixedLock;
+            }}
+            disabled={!editable || isSaving('locked')}
+            onChange={(event) => {
+              const { checked: locked } = event.currentTarget;
+              void saveProperty('locked', {
+                label: 'Lock geometry',
+                value: locked ? 'On' : 'Off',
+                write: () => onUpdate(sprites, { locked }),
+              });
+            }}
+          />
+          Lock geometry
+        </label>
+        {propertySaveError('locked')}
+        {captured && <p role="status">Saved changes apply to the next run.</p>}
+      </section>
+    </aside>
+  );
+}
+
+export function StudioSpriteInspector({
+  sprite,
+  member,
+  alternateCastMembers,
+  node,
+  onUpdate,
+  onRevealNode,
+  onAddToScore,
+  scorePlacementPending,
+  onRemove,
+  instances,
+  definitions,
+  stageLayers,
+  behaviorEditor,
+  propertyBindings,
+  renderedProperties,
+  disabled = false,
+}: StudioSpriteInspectorProps) {
+  const { t } = useI18n();
+  const heading = useId();
+  const locked = sprite.locked === true;
+  const { isSaving, saveProperty, propertySaveError } = useSpritePropertySaves(disabled);
+  const linkedId = sprite.nodeId;
+  const linked = node?.id === linkedId ? node : undefined;
+  const attachments = instances?.filter(({ spriteId }) => spriteId === sprite.id) ?? [];
+  const castChoices = useMemo(
+    () =>
+      alternateCastMembers?.length
+        ? [member, ...alternateCastMembers].sort((a, b) => castNameOrder.compare(a.name, b.name))
+        : undefined,
+    [alternateCastMembers, member],
+  );
+
+  function changeProperty<Property extends SpriteProperty>(
+    property: Property,
+    label: string,
+    value: StudioSpritePropertyValues[Property],
+    original: StudioSpritePropertyValues[Property],
+    displayValue: string = String(value),
+  ) {
+    void saveProperty(property, {
+      label,
+      value: displayValue,
+      write: () => onUpdate(property, value, original),
+    });
   }
 
   return (

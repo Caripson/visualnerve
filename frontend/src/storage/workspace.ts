@@ -55,6 +55,7 @@ import type { StudioCastCollection } from '../studio/cast-collections';
 import type { addStudioStageMember } from '../studio/cast-authoring';
 import type {
   StudioSpriteChanges,
+  StudioSpriteGroupChanges,
   StudioSpritePropertyValues,
   StudioStageScoreTarget,
 } from '../studio/authoring';
@@ -70,6 +71,7 @@ import {
   studioCastOriginalKey,
   type CastContent,
   type CastMember,
+  type SpriteInstance,
   type StudioProjectExtension,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
@@ -1837,6 +1839,57 @@ export class Workspace {
           ? { transform: { ...transform, [property]: value } }
           : { [property]: value };
         return { graph: updateStudioSpriteWithBody(graph, spriteId, changes), result: undefined };
+      },
+    );
+  }
+  async saveStudioSpriteGroupProperties(
+    destination: StudioEditDestination,
+    reviewed: readonly Pick<SpriteInstance, 'id' | 'opacity' | 'locked'>[],
+    changes: StudioSpriteGroupChanges,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { updateStudioSpriteGroup } = await import('../studio/authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Edit selected sprites',
+        recovery: 'Select the sprites again before editing.',
+        action: 'editing selected sprite properties',
+        conflict:
+          'The sprite group was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const sprites = new Map(
+          getStudioProject(graph)?.sprites.map((sprite) => [sprite.id, sprite]),
+        );
+        for (const previous of reviewed) {
+          const current = sprites.get(previous.id);
+          if (!current)
+            throw new StorageError(
+              409,
+              'One or more selected sprites are gone. Select them again.',
+            );
+          const opacityChanged =
+            changes.opacity !== undefined && current.opacity !== previous.opacity;
+          const lockChanged =
+            changes.locked !== undefined && !!current.locked !== !!previous.locked;
+          if (opacityChanged || lockChanged) {
+            const property = opacityChanged ? 'opacity' : 'geometry lock';
+            throw new StorageError(
+              409,
+              `The saved ${property} of “${current.name}” changed. Discard this draft before editing the saved values.`,
+            );
+          }
+        }
+        return {
+          graph: updateStudioSpriteGroup(
+            graph,
+            reviewed.map(({ id }) => id),
+            changes,
+          ),
+          result: undefined,
+        };
       },
     );
   }
