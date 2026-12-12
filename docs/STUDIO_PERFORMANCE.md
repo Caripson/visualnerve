@@ -337,6 +337,8 @@ Samma viewport- och offlineprov passerade efter att Player fick stöd för spara
 
 Den återanvändbara matrisen kördes även med det nya köpaketet från `6d269a7`. ZIP-filens SHA-256 matchade den granskade publikförhandsvisningen. Samtliga 24 kombinationer av webbläsare och vy passerade. De åtta Axe-kontrollerna gav noll WCAG A/AA-träffar. De fyra separata ZIP-importerna spelade upp och återställde kön utan HTTP eller IndexedDB. [Mätserie från `6d269a7`](acceptance/studio-player-browser-matrix-6d269a7.json)
 
+Matrisen från `efa78bd` verifierade även att Player har en tillgänglig Score-status när uppspelning börjar och ett kövärde som kan läsas vid behov. Det separata offlineprovet verifierade att väntemeddelandet ändras när en signal släpper fram Score, med tangentbordsfokus kvar på spriten. [Matris från `efa78bd`](acceptance/studio-player-browser-matrix-efa78bd.json) · [Offlineprov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
 Ett tidigare Firefox-prov kördes med Playwright 1.63.0 på Apple M5 Pro, 24 GiB minne och macOS 27.0.1. En tillfällig, isolerad katalog för webbläsarens appdata lät Firefox starta sin testprofil. Den testade Player-runtimens ID `a70f59494d951794eda93574965a52ac7f24515bccc1a3a48ca149aaa2e5eb9c` matchade produktionsbygget från `54d33db`. Sju browserfall passerade, däribland kö, nedräkning, nätverksredundans och fysik i fristående offlinepaket.
 
 I ett tidigare prov öppnade installerad Safari redundanspaketet med Player-runtime från `54d33db` på en lokal testadress. Öppningsvyn vid 390×844 visade **Ready**, den erbjudna belastningen på 3 600 objekt per timme och status för båda rutterna. Safari rapporterade sidan som `hidden` under den körningen.
