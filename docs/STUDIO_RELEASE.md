@@ -324,6 +324,12 @@ Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox o
 
 SVG-proven fick timeout i den första parallella körningen. I `793e6b83` väntar de på att renderingen har nått den spärrade viewport- eller fontoperationen före låsningen. Alla 25 prov i filen passerade separat. Samtliga 5 731 frontendtester passerade i nästa parallella körning. [SVG- och låsprov](../frontend/tests/vault-export-operations.test.tsx)
 
+Revision `8d8bb1b436ca0b27a245b592f7e36e9b7c5b9dad` sparar markörer och cues genom samma krypterade skrivning från tidslinjen och Score-panelen. Vid skrivavbrott låg markörens namn och bildruta kvar i utkastet. Vid ett kvotfel i Score-panelen behöll cue-formuläret signal, bildruta och destination. En misslyckad borttagning lämnade den sparade cuen i listan. **Retry move** behöll målbildrutan när spelhuvudet flyttades och återförde fokus till punkten. Tidslinjens äldre markörutkast avvisades efter att en annan flik sparat ett nyare namn i Score-panelen. Tolv källprov passerade i Chromium, Firefox och WebKit. [Score-prov](../frontend/tests/studio-e2e/score-timeline.spec.ts) · [Score i Linear](https://linear.app/caripson/issue/CAR-345/studio-scener-score-och-nyckelbilder-med-tva-tydliga-klockor)
+
+Genererat OpenAPI matchade filen i repot. Player-runtimens filer var byte-identiska med `4722ea4a`. Lokal återgång till arkiverade `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. [Återställningsprov](acceptance/studio-release-rollback.md)
+
+Tio prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. Proven verifierade redigering med tangentbord och touch, återställning från krypterad backup, väntsignaler och att en pausad körning behåller sina fångade markörer. REST och MCP provades över TLS. Player-granskningen visade paketets sparade markörer och cues. Typkontrollen, samtliga 5 731 frontendtester, Go-sviten och byggkontrollerna passerade. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Player-granskning](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
