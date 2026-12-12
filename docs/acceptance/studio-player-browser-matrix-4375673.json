@@ -1,0 +1,293 @@
+{
+  "formatVersion": 1,
+  "recordedAt": "2026-12-12T11:18:50.194Z",
+  "artifact": {
+    "revision": "43756737fabbfd9d5b86f180393ddb55af6a7be0",
+    "archiveSHA256": "adf77b115b4a18c4236c891ec2e11f65db1b4508e7c4beace972f2465f965563",
+    "archiveBytes": 1309511,
+    "contentSHA256": "39041bf8ea4556da885375dcfe91be78750bff3fe1ae545b697f9a311d6e73b8",
+    "runtime": {
+      "format": "visual-nerve-player-runtime",
+      "formatVersion": 1,
+      "id": "ee1f90b519dc45c71d93b7cd660d0182a6c0a0994d72e923e8305a4fd0d50029",
+      "files": [
+        {
+          "path": "assets/index-DMmRniAU.js",
+          "bytes": 1265819,
+          "sha256": "4413c64c4fdd45da0caf580ffd9d4c3289c97c1a6e81477047ab91c2abec59f4"
+        },
+        {
+          "path": "assets/style-3JBZ7-N9.css",
+          "bytes": 34771,
+          "sha256": "3f478966ebbc6b102279cd4ba750a5d27735ceb02aaab2eaca3f21a491d38022"
+        },
+        {
+          "path": "index.html",
+          "bytes": 776,
+          "sha256": "3f4ade821a51b59f7c0c0d365bd6cd6fe55cfc402ae2778af2c7f35c051992c9"
+        }
+      ]
+    },
+    "sourceDirty": false,
+    "audiencePreviewArchiveSHA256": "adf77b115b4a18c4236c891ec2e11f65db1b4508e7c4beace972f2465f965563"
+  },
+  "environment": {
+    "os": "macOS 27.2.1 (26B131)",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 25769803776,
+    "playwright": "1.63.0",
+    "axeCore": "4.14.0",
+    "headless": true
+  },
+  "checks": {
+    "hosted": [
+      "exact build runtime and archive entry SHA-256",
+      "keyboard tab order and visible focus",
+      "Play, Pause and Reset",
+      "live Queue length accessible by label",
+      "prefers-reduced-motion and no initial animations",
+      "no horizontal overflow",
+      "no off-origin requests"
+    ],
+    "offline": [
+      "actual reviewed ZIP selected from disk",
+      "Play, Pause and Reset with no post-bootstrap HTTP",
+      "no IndexedDB"
+    ]
+  },
+  "results": [
+    {
+      "browser": "Google Chrome",
+      "engine": "chromium",
+      "version": "158.0.8127.109",
+      "hosted": {
+        "status": "passed",
+        "durationMs": 2072,
+        "viewports": [
+          {
+            "width": 360,
+            "height": 800,
+            "durationMs": 340,
+            "status": "passed"
+          },
+          {
+            "width": 390,
+            "height": 844,
+            "durationMs": 369,
+            "status": "passed",
+            "colorScheme": "dark",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 768,
+            "height": 1024,
+            "durationMs": 262,
+            "status": "passed"
+          },
+          {
+            "width": 844,
+            "height": 390,
+            "durationMs": 456,
+            "status": "passed",
+            "emulatedTouch": "passed"
+          },
+          {
+            "width": 1280,
+            "height": 800,
+            "durationMs": 345,
+            "status": "passed",
+            "colorScheme": "light",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 1920,
+            "height": 1080,
+            "durationMs": 261,
+            "status": "passed"
+          }
+        ]
+      },
+      "offline": {
+        "status": "passed",
+        "durationMs": 235,
+        "httpRequestsAfterFilePick": 0,
+        "indexedDBs": 0
+      }
+    },
+    {
+      "browser": "Microsoft Edge",
+      "engine": "chromium",
+      "version": "158.0.4370.61",
+      "hosted": {
+        "status": "passed",
+        "durationMs": 2976,
+        "viewports": [
+          {
+            "width": 360,
+            "height": 800,
+            "durationMs": 934,
+            "status": "passed"
+          },
+          {
+            "width": 390,
+            "height": 844,
+            "durationMs": 430,
+            "status": "passed",
+            "colorScheme": "dark",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 768,
+            "height": 1024,
+            "durationMs": 282,
+            "status": "passed"
+          },
+          {
+            "width": 844,
+            "height": 390,
+            "durationMs": 493,
+            "status": "passed",
+            "emulatedTouch": "passed"
+          },
+          {
+            "width": 1280,
+            "height": 800,
+            "durationMs": 441,
+            "status": "passed",
+            "colorScheme": "light",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 1920,
+            "height": 1080,
+            "durationMs": 361,
+            "status": "passed"
+          }
+        ]
+      },
+      "offline": {
+        "status": "passed",
+        "durationMs": 299,
+        "httpRequestsAfterFilePick": 0,
+        "indexedDBs": 0
+      }
+    },
+    {
+      "browser": "Playwright WebKit",
+      "engine": "webkit",
+      "version": "26.6",
+      "hosted": {
+        "status": "passed",
+        "durationMs": 2818,
+        "viewports": [
+          {
+            "width": 360,
+            "height": 800,
+            "durationMs": 810,
+            "status": "passed"
+          },
+          {
+            "width": 390,
+            "height": 844,
+            "durationMs": 423,
+            "status": "passed",
+            "colorScheme": "dark",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 768,
+            "height": 1024,
+            "durationMs": 378,
+            "status": "passed"
+          },
+          {
+            "width": 844,
+            "height": 390,
+            "durationMs": 465,
+            "status": "passed",
+            "emulatedTouch": "passed"
+          },
+          {
+            "width": 1280,
+            "height": 800,
+            "durationMs": 405,
+            "status": "passed",
+            "colorScheme": "light",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 1920,
+            "height": 1080,
+            "durationMs": 308,
+            "status": "passed"
+          }
+        ]
+      },
+      "offline": {
+        "status": "passed",
+        "durationMs": 303,
+        "httpRequestsAfterFilePick": 0,
+        "indexedDBs": 0
+      }
+    },
+    {
+      "browser": "Playwright Firefox",
+      "engine": "firefox",
+      "version": "155.0",
+      "hosted": {
+        "status": "passed",
+        "durationMs": 2756,
+        "viewports": [
+          {
+            "width": 360,
+            "height": 800,
+            "durationMs": 779,
+            "status": "passed"
+          },
+          {
+            "width": 390,
+            "height": 844,
+            "durationMs": 418,
+            "status": "passed",
+            "colorScheme": "dark",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 768,
+            "height": 1024,
+            "durationMs": 344,
+            "status": "passed"
+          },
+          {
+            "width": 844,
+            "height": 390,
+            "durationMs": 436,
+            "status": "passed",
+            "emulatedTouch": "passed"
+          },
+          {
+            "width": 1280,
+            "height": 800,
+            "durationMs": 413,
+            "status": "passed",
+            "colorScheme": "light",
+            "axeWcagAAViolations": 0
+          },
+          {
+            "width": 1920,
+            "height": 1080,
+            "durationMs": 338,
+            "status": "passed"
+          }
+        ]
+      },
+      "offline": {
+        "status": "passed",
+        "durationMs": 295,
+        "httpRequestsAfterFilePick": 0,
+        "indexedDBs": 0
+      }
+    }
+  ]
+}

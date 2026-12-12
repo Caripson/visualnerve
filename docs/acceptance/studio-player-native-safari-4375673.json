@@ -1,0 +1,394 @@
+{
+  "formatVersion": 1,
+  "environment": {
+    "os": "macOS 27.2.1 (26B131)",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 25769803776,
+    "application": "Safari 27.2 (22625.2.8.11.9)",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "headless": false,
+    "privateWindow": true,
+    "documentVisibility": "visible",
+    "devicePixelRatio": 2,
+    "hostViewport": {
+      "width": 1324,
+      "height": 888
+    },
+    "reducedMotion": false
+  },
+  "artifact": {
+    "revision": "43756737fabbfd9d5b86f180393ddb55af6a7be0",
+    "archiveSHA256": "adf77b115b4a18c4236c891ec2e11f65db1b4508e7c4beace972f2465f965563",
+    "archiveBytes": 1309511,
+    "contentSHA256": "39041bf8ea4556da885375dcfe91be78750bff3fe1ae545b697f9a311d6e73b8",
+    "runtime": {
+      "format": "visual-nerve-player-runtime",
+      "formatVersion": 1,
+      "id": "ee1f90b519dc45c71d93b7cd660d0182a6c0a0994d72e923e8305a4fd0d50029",
+      "files": [
+        {
+          "path": "assets/index-DMmRniAU.js",
+          "bytes": 1265819,
+          "sha256": "4413c64c4fdd45da0caf580ffd9d4c3289c97c1a6e81477047ab91c2abec59f4"
+        },
+        {
+          "path": "assets/style-3JBZ7-N9.css",
+          "bytes": 34771,
+          "sha256": "3f478966ebbc6b102279cd4ba750a5d27735ceb02aaab2eaca3f21a491d38022"
+        },
+        {
+          "path": "index.html",
+          "bytes": 776,
+          "sha256": "3f4ade821a51b59f7c0c0d365bd6cd6fe55cfc402ae2778af2c7f35c051992c9"
+        }
+      ]
+    },
+    "sourceDirty": false,
+    "audiencePreviewArchiveSHA256": "adf77b115b4a18c4236c891ec2e11f65db1b4508e7c4beace972f2465f965563"
+  },
+  "hosted": {
+    "method": "Unmodified package files in fixed-size same-origin iframes. Scripted activation in installed Safari.",
+    "checks": [
+      "matching reviewed content hash",
+      "all transport targets at least 44 CSS px",
+      "no horizontal overflow",
+      "queue readout and Rush artwork",
+      "clock advances before pause and remains constant during pause",
+      "Ready with clock at zero after reset"
+    ],
+    "viewports": [
+      {
+        "width": 360,
+        "height": 800,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.206 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.202 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      },
+      {
+        "width": 768,
+        "height": 1024,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.205 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.201 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      },
+      {
+        "width": 1280,
+        "height": 800,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.206 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "status": "passed",
+        "queueLength": 23,
+        "pausedClock": "Simulation 0.204 s",
+        "resetClock": "Simulation 0.000 s",
+        "controls": [
+          {
+            "label": "Play",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Pause",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Reset",
+            "width": 44,
+            "height": 44
+          },
+          {
+            "label": "Stop run",
+            "width": 44,
+            "height": 44
+          }
+        ]
+      }
+    ],
+    "recordedAt": "2026-12-12T11:26:08.905735+00:00"
+  },
+  "keyboard": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "clicks": [
+      {
+        "label": "Play",
+        "trusted": true,
+        "detail": 0
+      },
+      {
+        "label": "Pause",
+        "trusted": true,
+        "detail": 0
+      },
+      {
+        "label": "Reset",
+        "trusted": true,
+        "detail": 0
+      }
+    ],
+    "focus": [
+      {
+        "label": "Open Player package",
+        "trusted": true,
+        "outlineStyle": "auto",
+        "outlineWidth": "3px"
+      },
+      {
+        "label": "Play",
+        "trusted": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px"
+      },
+      {
+        "label": "Pause",
+        "trusted": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px"
+      },
+      {
+        "label": "Reset",
+        "trusted": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px"
+      }
+    ],
+    "transitions": [
+      {
+        "status": "Ready",
+        "clock": "Simulation 0.000 s",
+        "queue": null
+      },
+      {
+        "status": "Preparing",
+        "clock": "Simulation 0.000 s",
+        "queue": null
+      },
+      {
+        "status": "Ready",
+        "clock": "Simulation 0.000 s",
+        "queue": 0
+      },
+      {
+        "status": "Playing",
+        "clock": "Simulation 0.000 s",
+        "queue": 0
+      },
+      {
+        "status": "Paused",
+        "clock": "Simulation 6.172 s",
+        "queue": 0
+      },
+      {
+        "status": "Ready",
+        "clock": "Simulation 0.000 s",
+        "queue": 0
+      }
+    ],
+    "input": [
+      {
+        "key": "Enter",
+        "label": "Play",
+        "trusted": true
+      },
+      {
+        "key": "Enter",
+        "label": "Pause",
+        "trusted": true
+      },
+      {
+        "key": " ",
+        "label": "Reset",
+        "trusted": true
+      }
+    ],
+    "recordedAt": "2026-12-12T11:22:29.961705+00:00"
+  },
+  "localFile": {
+    "method": "Manually selected the reviewed ZIP in Safari\u2019s file picker. The local host served the runtime but withheld the package manifest and content.",
+    "status": "passed",
+    "savedRevision": 2,
+    "displayedContentSHA256": "39041bf8ea4556da885375dcfe91be78750bff3fe1ae545b697f9a311d6e73b8",
+    "observations": [
+      {
+        "status": "Ready",
+        "clock": "Simulation 0.000 s"
+      },
+      {
+        "status": "Playing",
+        "clock": "Simulation 0.502 s"
+      },
+      {
+        "status": "Paused",
+        "clock": "Simulation 7.438 s"
+      },
+      {
+        "status": "Ready",
+        "clock": "Simulation 0.000 s"
+      }
+    ],
+    "recordedLoopbackRequests": [
+      {
+        "method": "GET",
+        "path": "/offline/",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/offline/assets/index-DMmRniAU.js",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/offline/assets/style-3JBZ7-N9.css",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/offline/runtime.json",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/offline/manifest.json",
+        "status": 404
+      }
+    ]
+  }
+}
