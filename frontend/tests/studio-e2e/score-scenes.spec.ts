@@ -33,8 +33,21 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   await panel.getByLabel('Scene length in frames', { exact: true }).fill(String(second.frameCount));
   await panel.getByRole('button', { name: 'Save scene', exact: true }).click();
   await expect(timeline.getByText(second.name, { exact: true })).toBeVisible();
-  const moveEarlier = panel.getByRole('button', { name: 'Move scene earlier', exact: true });
-  await moveEarlier.click();
+  const sceneOrder = panel.getByRole('group', { name: 'Scene order', exact: true });
+  const moveEarlier = sceneOrder.getByRole('button', { name: 'Move scene earlier', exact: true });
+  const moveLater = sceneOrder.getByRole('button', { name: 'Move scene later', exact: true });
+  const removeScene = sceneOrder.getByRole('button', { name: 'Remove scene', exact: true });
+  for (const [control, title] of [
+    [moveEarlier, 'Move scene earlier'],
+    [moveLater, 'Move scene later'],
+    [removeScene, 'Remove scene'],
+  ] as const) {
+    await expect(control).toHaveAttribute('title', title);
+    await expect(control).toHaveText('');
+    await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
+  await expect(moveLater).toBeDisabled();
+  await moveEarlier.press('Enter');
   await expect(moveEarlier).toBeDisabled();
   const ordered = authored(await exportStudio(page));
   expect(ordered.scenes).toEqual([second, first]);
@@ -63,8 +76,9 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   await expect(controls.getByText('Ready', { exact: true })).toBeVisible();
 
   await scene.selectOption(second.id);
-  await panel.getByRole('button', { name: 'Remove scene', exact: true }).click();
+  await removeScene.press('Enter');
   const confirmation = panel.getByRole('group', { name: `Remove ${second.name}`, exact: true });
+  await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await expect(timeline.getByText(second.name, { exact: true })).toBeVisible();
   await confirmation.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
   await expect(timeline.getByText(first.name, { exact: true })).toBeVisible();

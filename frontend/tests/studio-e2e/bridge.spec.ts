@@ -6449,9 +6449,24 @@ test('presentation bindings report real source values without changing the saved
     await form.getByLabel('Output from', { exact: true }).fill('0');
     await form.getByLabel('Output to', { exact: true }).fill('1');
     await form.getByRole('button', { name: 'Save binding', exact: true }).click();
-    await expect(
-      bindings.getByRole('button', { name: 'Edit Opacity binding', exact: true }),
-    ).toBeVisible();
+    const editOpacity = bindings.getByRole('button', { name: 'Edit Opacity binding', exact: true });
+    const removeOpacity = bindings.getByRole('button', {
+      name: 'Remove Opacity binding',
+      exact: true,
+    });
+    for (const [control, title] of [
+      [editOpacity, 'Edit Opacity binding'],
+      [removeOpacity, 'Remove Opacity binding'],
+    ] as const) {
+      await expect(control).toHaveAttribute('title', title);
+      await expect(control).toHaveText('');
+      await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+    }
+    await editOpacity.press('Enter');
+    const editForm = bindings.getByRole('form', { name: 'Edit property binding', exact: true });
+    await expect(editForm.getByLabel('Source maximum', { exact: true })).toHaveValue('24');
+    await editForm.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(editOpacity).toBeFocused();
     await expect(bindings.getByText('Waiting for a run', { exact: true })).toBeVisible();
     await expect(property('Opacity').getByRole('cell')).toHaveText(['85%', 'Static']);
     await expect(queueSprite).toHaveCSS('opacity', '0.85');

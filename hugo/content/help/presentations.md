@@ -150,6 +150,8 @@ To edit at the current playhead from Stage, select **Edit Stage keyframes** in t
 
 ## Edit Score markers and cues
 
+Under **Scene settings** in Score, use the up and down arrows to change the order of the selected scene. The trash icon opens the removal confirmation.
+
 Click or tap an empty frame on the **Markers** or **Cues** track to open its dialog at that frame. The plus icon opens the dialog at the playhead. Select a saved marker or cue to preview its frame and open the dialog for edits. Use the trash icon to remove it. To delete a marker that another item uses, update or remove that reference first.
 
 To play from a previewed frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.

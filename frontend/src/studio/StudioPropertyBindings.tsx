@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -387,19 +388,23 @@ export function StudioPropertyBindings({
                   <div className="studio-property-binding-actions">
                     <button
                       type="button"
+                      className="studio-action-icon"
                       aria-label={`Edit ${name} binding`}
+                      title={`Edit ${name} binding`}
                       disabled={disabled || active?.id === id}
                       onClick={(event) => begin(event, binding)}
                     >
-                      Edit
+                      <Pencil size={16} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
+                      className="studio-action-icon danger"
                       aria-label={`Remove ${name} binding`}
+                      title={`Remove ${name} binding`}
                       disabled={disabled}
                       onClick={() => remove(binding)}
                     >
-                      Remove
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
                   </div>
                 </header>

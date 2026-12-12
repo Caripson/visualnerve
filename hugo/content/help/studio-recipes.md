@@ -109,7 +109,7 @@ Removing the last saved scene leaves the current run's Score controls available.
 2. Set **Source value** to **Work · Queue length** and **Target property** to **Opacity**. Set **Source minimum** to `0`, **Source maximum** to `24`, **Output from** to `0.25` and **Output to** to `1`. Choose **Save binding**.
 3. Choose **Rush hour** and **Play**. Watch **Current source value**, **Current output** and the **Binding** source under **Rendered properties**. At 12 waiting items the opacity is **62.5%**. When the queue is empty it is **25%**.
 
-Pause and preview a different Score frame. The binding still reads the paused model's published value. Choose **Return to live Score** to resume inspection. Choose **Stop run** before changing a range for the next run. In **Property bindings**, choose **Remove** on the saved opacity binding to restore the ordinary property sources. Use a sprite with no opacity track for this recipe. [Studio properties and sources](/help/visual-nerve-script/#studio-property-ownership)
+Pause and preview a different Score frame. The binding still reads the paused model's published value. Choose **Return to live Score** to resume inspection. Choose **Stop run** before using the pencil icon to change the range for the next run. To restore the ordinary property sources, use the trash icon on the saved opacity binding in **Property bindings**. Use a sprite with no opacity track for this recipe. [Studio properties and sources](/help/visual-nerve-script/#studio-property-ownership)
 
 ## Physics for drawn objects
 

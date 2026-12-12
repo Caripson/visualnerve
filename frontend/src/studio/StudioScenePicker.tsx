@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scene } from './document';
 
@@ -94,19 +95,35 @@ export function StudioScenePicker({
           <button type="submit">Save scene</button>
         </form>
         <div className="studio-scene-order" role="group" aria-label="Scene order">
-          <button type="button" disabled={index <= 0} onClick={() => onMove(scene.id, index - 1)}>
-            Move scene earlier
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Move scene earlier"
+            title="Move scene earlier"
+            disabled={index <= 0}
+            onClick={() => onMove(scene.id, index - 1)}
+          >
+            <ArrowUp size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label="Move scene later"
+            title="Move scene later"
             disabled={index >= scenes.length - 1}
             onClick={() => onMove(scene.id, index + 1)}
           >
-            Move scene later
+            <ArrowDown size={16} aria-hidden="true" />
           </button>
           {confirmId !== scene.id && (
-            <button type="button" onClick={() => setConfirmId(scene.id)}>
-              Remove scene
+            <button
+              type="button"
+              className="studio-action-icon danger"
+              aria-label="Remove scene"
+              title="Remove scene"
+              onClick={() => setConfirmId(scene.id)}
+            >
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           )}
         </div>
