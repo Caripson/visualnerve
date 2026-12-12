@@ -222,6 +222,10 @@ Revision `6d7aac67274c06b6b0ce7e0fd08aa9de3a466356` kasserar Stage- och Charts-a
 
 Sju prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. De verifierade också Charts med mus, touch och tangentbord. Chromium körde dessutom 100 Play-, Pause- och Reset-cykler med en aktivering per cykel. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Charts-prov](../frontend/tests/studio-e2e/chart-interactions.spec.ts) · [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+Revision `cddbbd9de425550b2ab390d7ea00716bef692093` låter Stop från REST och MCP avbryta väntande Stage- och Charts-aktiveringar och Explore-ändringar i redigeraren. Före rättningen öppnade en äldre Stage-aktivering en ny Worker efter Stop. Provet höll tillbaka en pausuppdatering, köade ett Stage-tryck och stoppade körningen genom bryggan. På kandidaten svarade den gamla körningen 404 och ett nytt klick startade en körning med en enda aktivering. [Bryggprov](../frontend/tests/studio-e2e/bridge-lifecycle.spec.ts)
+
+Åtta prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit via lokal Go-brygga över TLS. Chromium körde dessutom 100 Play-, Pause- och Reset-cykler med fysik och en Stage-aktivering per cykel. Samtliga 5 728 frontendtester, Go-sviten och typkontrollen passerade. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
