@@ -10103,6 +10103,93 @@ async function readGraphAfterGrant(request: APIRequestContext, path: string): Pr
   return graph!;
 }
 
+test('Stop lets Explain Play start the selected step again through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { graph, normal, rush, start, compare } = await importExplainFixture(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const diagramId = graph.diagram.id;
+    const graphPath = `/diagrams/${diagramId}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const current = player.locator('.presentation-current');
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    await bridgeAccess(page, request, 'write', bridge);
+    const saved = await rest<Graph>(graphPath);
+    await rest('/presentation/open', 'POST', { diagramId, source: 'explain', stepId: compare.id });
+    await expect(current).toHaveText(compare.title);
+    await expect(player).toHaveAttribute('data-status', 'paused');
+    const activeRunId = async () => (await rest<StudioDocument>(studio)).activeRunId;
+    let active = (await activeRunId())!;
+
+    for (const transport of ['rest', 'mcp', 'editor'] as const) {
+      await test.step(`Stop and play again from the same step (${transport})`, async () => {
+        if (transport === 'editor')
+          await score.getByRole('button', { name: 'Stop run', exact: true }).press('Enter');
+        else
+          await client(request, transport)(`${runs}/${active}/controls`, 'POST', { kind: 'stop' });
+        await expect(current).toHaveText(compare.title);
+        await expect(player).toHaveAttribute('data-status', 'paused');
+        await expect(player.getByText('Experiment paused', { exact: true })).toBeHidden();
+        await expect(
+          player.getByText('Run stopped. Choose Play to start this step again.', { exact: true }),
+        ).toBeVisible();
+        expect(await mcp('/presentation')).toMatchObject({
+          explainStepId: compare.id,
+          status: 'paused',
+        });
+        expect(await activeRunId()).toBeUndefined();
+        expect((await request.get(`/api/v1${runs}/${active}`)).status()).toBe(404);
+
+        if (transport === 'editor')
+          await player
+            .getByRole('button', { name: 'Play presentation', exact: true })
+            .press('Enter');
+        else
+          expect(
+            await client(request, transport === 'rest' ? 'mcp' : 'rest')(
+              '/presentation/play',
+              'POST',
+              {},
+            ),
+          ).toMatchObject({ explainStepId: compare.id, status: 'playing' });
+        await expect(player).toHaveAttribute('data-status', 'playing');
+        const fresh = await activeRunId();
+        expect(fresh).toBeTruthy();
+        expect(fresh).not.toBe(active);
+        active = fresh!;
+        const run = await mcp<Run>(`${runs}/${active}`);
+        expect(run).toMatchObject({ resetRevision: 0, status: 'running' });
+        expect(
+          run.state?.trace.filter((entry) => entry.kind === 'arrival' && entry.via === 'start'),
+        ).toEqual([expect.objectContaining({ via: 'start', markerId: rush.id, tick: 0 })]);
+        expect(run.state?.inputs).toEqual([]);
+      });
+    }
+
+    await player.getByRole('button', { name: 'Restart Explain', exact: true }).press('Enter');
+    await expect(current).toHaveText(start.title);
+    await expect(player).toHaveAttribute('data-status', 'paused');
+    expect(await mcp<Run>(`${runs}/${await activeRunId()}`)).toMatchObject({
+      status: 'paused',
+      state: { tick: 0, score: { position: { sceneId: normal.sceneId, frame: normal.frame } } },
+    });
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('plays a completed Studio Explain run again through the editor, REST and MCP', async ({
   page,
   playwright,

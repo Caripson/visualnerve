@@ -576,6 +576,8 @@ Each step temporarily shows its Charts or Stage view in the connected browser. T
 
 After a completed Score run, `POST /presentation/play` plays the same run again from its captured opening and scenario and keeps the selected Explain step. Read the Studio run for its completion status and reset revision.
 
+After a Studio Stop leaves the Explain experiment open with no active run, `POST /presentation/play` starts a new run for the selected step. Stop cancels pending entry into that step. `POST /presentation/restart` returns to the first step.
+
 An `explainStep.upsert` action can include `step.exploreControlIds` to select and order the step’s saved experiment controls. Read the list through `GET /studio` and use `explore-set` on the active run to change the captured value. Before deleting a referenced control, retarget or remove the step’s reference. The package review applies the explicit export selection to the step’s list. [Explain step authoring](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 When `capabilities.exploreAdmission` is true, `explore-set` returns the worker’s `acceptedExploreTick`. An identical retry with the same reserved `operationId` returns the original result. Poll the run for applied values and the input journal. A paused or Ready run with an authored Score applies Explore values while its Score cursor and cues wait for Play. [Explore run controls](STUDIO_DEV_MCP.md#edit-saved-studio-objects)

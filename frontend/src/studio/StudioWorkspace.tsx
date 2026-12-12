@@ -860,8 +860,10 @@ function StudioWorkspaceView({
     [],
   );
   useEffect(() => {
-    const unsubscribe = simulationService.subscribeStudioStop((stoppedDiagramId) => {
-      if (stoppedDiagramId === diagramId) interruptPlayback();
+    const unsubscribe = simulationService.subscribeStudioStop((stoppedDiagramId, reason) => {
+      if (stoppedDiagramId !== diagramId) return;
+      interruptPlayback();
+      if (reason === 'controls') presentation.explainRunStopped(diagramId);
     });
     return () => {
       unsubscribe();
@@ -2661,10 +2663,9 @@ function StudioWorkspaceView({
 
   function stopRun() {
     if (!run) return;
-    interruptPlayback();
     setRunError('');
     if (behaviorFault && explainAudience) presentation.close();
-    simulationService.stopStudio(diagramId, run.id);
+    simulationService.endStudioPlayback(diagramId, run.id);
   }
 
   async function sendPlaybackInput(

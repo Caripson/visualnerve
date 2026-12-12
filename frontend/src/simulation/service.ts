@@ -380,6 +380,8 @@ class SimulationCurrencyError extends StorageError {
   }
 }
 
+type StudioPlaybackEndReason = 'controls' | 'explain-restart';
+
 /** One authoritative runtime shared by UI and Repository/API commands. */
 export class SimulationService {
   private runs = new Map<string, LiveRun>();
@@ -387,7 +389,9 @@ export class SimulationService {
   private studioStarts = new Map<string, AbortController>();
   private activeRuns = new Map<string, string>();
   private listeners = new Set<() => void>();
-  private studioStopListeners = new Set<(diagramId: string) => void>();
+  private studioStopListeners = new Set<
+    (diagramId: string, reason: StudioPlaybackEndReason) => void
+  >();
   private revision = 0;
   private observer?: () => void;
   private behaviorObserver?: () => void;
@@ -405,7 +409,7 @@ export class SimulationService {
       this.listeners.delete(listener);
     };
   };
-  subscribeStudioStop(listener: (diagramId: string) => void) {
+  subscribeStudioStop(listener: (diagramId: string, reason: StudioPlaybackEndReason) => void) {
     this.studioStopListeners.add(listener);
     return () => {
       this.studioStopListeners.delete(listener);
@@ -1055,7 +1059,10 @@ export class SimulationService {
   async controlStudio(
     diagramId: string,
     id: string,
-    command: StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' },
+    command:
+      | StudioControlCommand
+      | { kind: 'studio-stop'; reason?: 'explain-restart' }
+      | { kind: 'studio-replay' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
     {
@@ -1271,8 +1278,7 @@ export class SimulationService {
       }
     }
     if (command.kind === 'studio-stop') {
-      for (const listener of this.studioStopListeners) listener(diagramId);
-      this.stopStudio(diagramId, id);
+      this.endStudioPlayback(diagramId, id, command.reason);
       return;
     }
     this.cancelStudioStart(diagramId);
@@ -1320,6 +1326,12 @@ export class SimulationService {
 
   private cancelStudioStart(diagramId: string) {
     this.studioStarts.get(diagramId)?.abort(studioStartCancelled());
+  }
+
+  endStudioPlayback(diagramId: string, id: string, reason: StudioPlaybackEndReason = 'controls') {
+    if (this.studioRuns.get(diagramId)?.view.id !== id) return;
+    for (const listener of this.studioStopListeners) listener(diagramId, reason);
+    this.stopStudio(diagramId, id);
   }
 
   stopStudio(diagramId: string, id?: string) {

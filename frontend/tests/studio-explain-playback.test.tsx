@@ -225,7 +225,7 @@ it('stops the later run under the Explain grant when restarting at a static open
   expect(control).toHaveBeenCalledExactlyOnceWith(
     existing.diagramId,
     existing.id,
-    { kind: 'studio-stop' },
+    { kind: 'studio-stop', reason: 'explain-restart' },
     expect.any(Function),
     expect.any(AbortSignal),
   );

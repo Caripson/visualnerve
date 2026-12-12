@@ -71,12 +71,16 @@ function ExplainStepDetails({
   );
   const explain = step.explain;
   if (!explain) return null;
+  const experimentPaused =
+    explain.pauseForExperiment &&
+    paused &&
+    (!!state || (!explain.score && !explain.exploreControlIds?.length));
   return (
     <div className="presentation-explain-details">
       {explain.instruction && (
         <p className="presentation-explain-instruction">{explain.instruction}</p>
       )}
-      {explain.pauseForExperiment && paused && <p role="status">Experiment paused</p>}
+      {experimentPaused && <p role="status">Experiment paused</p>}
       <div className="presentation-explain-options">
         {explain.view && <span>Saved {explain.view.mode.toUpperCase()} view</span>}
         {explain.score && (
@@ -164,7 +168,7 @@ function ExplainStepControls({
             ? 'Some selected controls are newer than this run. Stop the run and reopen this step.'
             : ready && state?.status === 'completed'
               ? 'Choose Replay to start this run again.'
-              : ready && (!run || ended)
+              : ready && ended
                 ? 'Restart Explain to start the experiment again.'
                 : undefined)
         }

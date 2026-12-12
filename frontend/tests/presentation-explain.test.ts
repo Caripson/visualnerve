@@ -143,6 +143,35 @@ function deferred() {
 
 afterEach(() => vi.useRealTimers());
 
+it('cancels a pending Explain step on Stop and re-enters it only on a fresh Play', async () => {
+  const { player, host, graph, steps } = explainFixture();
+  player.open('explain');
+  await settle();
+  player.explainRunStopped(graph.diagram.id);
+  expect(player.getState()).toMatchObject({ explainStepId: steps[0].id, status: 'playing' });
+
+  const preparation = deferred();
+  host.prepareStep.mockReturnValueOnce(preparation.promise);
+  player.skip(1);
+  await settle();
+  const [, pendingSignal] = host.prepareStep.mock.lastCall!;
+  expect(player.getState()).toMatchObject({ explainStepId: steps[1].id, status: 'moving' });
+
+  player.explainRunStopped(graph.diagram.id);
+  expect(pendingSignal.aborted).toBe(true);
+  preparation.resolve();
+  await settle();
+  expect(host.enterStep).toHaveBeenCalledOnce();
+  expect(player.getState()).toMatchObject({ explainStepId: steps[1].id, status: 'paused' });
+
+  await player.play();
+  expect(host.enterStep).toHaveBeenCalledTimes(2);
+  expect(host.enterStep).toHaveBeenLastCalledWith(steps[1], expect.any(AbortSignal), 'initial');
+  expect(host.setPaused).toHaveBeenCalledExactlyOnceWith(steps[1], false, expect.any(AbortSignal));
+  expect(player.getState()).toMatchObject({ explainStepId: steps[1].id, status: 'playing' });
+  player.close();
+});
+
 it('enters a selected step once and uses manual navigation and explicit restart', async () => {
   vi.useFakeTimers();
   const { player, host, deps, steps } = explainFixture();

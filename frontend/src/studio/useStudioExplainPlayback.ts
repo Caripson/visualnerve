@@ -131,8 +131,16 @@ export function useStudioExplainPlayback(
         check,
         beforeWrite,
         signal: combined,
-        control: (runId: string, command: StudioControlCommand | { kind: 'studio-stop' }) =>
+        control: (runId: string, command: StudioControlCommand) =>
           simulationService.controlStudio(diagramId, runId, command, beforeWrite, combined),
+        endRunForRestart: (runId: string) =>
+          simulationService.controlStudio(
+            diagramId,
+            runId,
+            { kind: 'studio-stop', reason: 'explain-restart' },
+            beforeWrite,
+            combined,
+          ),
         wait: (
           runId: string,
           afterSnapshotId: number,
@@ -198,7 +206,7 @@ export function useStudioExplainPlayback(
       },
       enterStep: (step, signal, reason, authority) =>
         enqueue(signal, authority, async (operation) => {
-          const { check, beforeWrite, control, wait, signal } = operation;
+          const { check, beforeWrite, control, endRunForRestart, wait, signal } = operation;
           const existing = simulationService.studioView(diagramId);
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
@@ -208,7 +216,7 @@ export function useStudioExplainPlayback(
             if (existing && reason !== 'restart')
               return applyMarkerlessPlayback(existing.id, step, operation);
             if (!interactive) {
-              if (existing) await control(existing.id, { kind: 'studio-stop' });
+              if (existing) await endRunForRestart(existing.id);
               return;
             }
           }

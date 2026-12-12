@@ -306,6 +306,21 @@ export class PresentationPlayer {
     await host.setControl(runId, intent, signal);
     signal.throwIfAborted();
   }
+  explainRunStopped(diagramId: string) {
+    if (!this.state.open || this.state.source !== 'explain' || this.state.diagramId !== diagramId)
+      return;
+    const graph = this.deps.graph();
+    if (graph?.diagram.id !== diagramId) return;
+    const step = this.steps(graph)[this.state.index]?.explain;
+    if (!step?.score && !step?.exploreControlIds?.length) return;
+    this.cancel(false);
+    this.enteredExplain = undefined;
+    this.explainReason = 'initial';
+    this.update({
+      status: 'paused',
+      message: 'Run stopped. Choose Play to start this step again.',
+    });
+  }
   close() {
     this.cancel();
     this.clearClips();

@@ -137,6 +137,8 @@ When you export a Player package, choose **Start physics scenario** and select *
 
 In **Explain**, choose a Score marker and **Reset to scenario** to start a fresh run at that step. Under **Physics scenario**, choose a saved variant, **All bodies** or **Use playback selection**. **Continue current run** goes to the marker in the same run and keeps the world's current bodies. An exported Explain step includes the variant it needs.
 
+Choose **Stop run** to end the current Studio run. When Explain stays open, **Play** starts the selected step again with its saved settings. **Restart Explain** goes back to the first step.
+
 ### Add and remove a body with a Behavior
 
 Open **Window → Physics examples → Open add and remove body example**. Select **Toggle ball** and review and allow its **Toggle ball membership** Behavior. Choose **Preview Stage** and **Play**, then activate **Toggle ball**. The first activation removes the ball at a physics step boundary. Activate it again to restore the ball to its captured starting position. **Reset** restores the ball and the Behavior state. The live world uses zero gravity. To share the same controls in Player, export with **Include saved model Behaviors** and review the script in the audience preview.

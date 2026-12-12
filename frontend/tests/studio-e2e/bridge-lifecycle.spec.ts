@@ -576,6 +576,39 @@ test('keeps paused Explore live while an admitted Explain marker waits for Play'
       status: 200,
       body: { state: resumed },
     });
+
+    expect(await mcp({ ...control, data: { kind: 'stop' } })).toMatchObject({ status: 200 });
+    expect(await read()).toMatchObject({ status: 404 });
+    expect(await rest({ path: '/presentation' })).toMatchObject({
+      status: 200,
+      body: { explainStepId: second.id, status: 'paused' },
+    });
+    expect(await rest({ path: '/presentation/play', method: 'POST', data: {} })).toMatchObject({
+      status: 200,
+      body: { explainStepId: second.id, status: 'playing' },
+    });
+    const restarted = (await rest<StudioDocument>({ path: studio })).body.activeRunId;
+    expect(restarted).toBeTruthy();
+    expect(restarted).not.toBe(activeRunId);
+    expect(await mcp<Run>({ path: `${studio}/runs/${restarted}` })).toMatchObject({
+      status: 200,
+      body: {
+        state: {
+          status: 'running',
+          pendingInputs: 0,
+          inputs: [],
+          explore: { values: { [staffing.id]: staffing.input.initial } },
+          trace: expect.arrayContaining([
+            expect.objectContaining({
+              kind: 'arrival',
+              via: 'start',
+              markerId: marker.id,
+              tick: 0,
+            }),
+          ]),
+        },
+      },
+    });
   } finally {
     await request.dispose();
   }
