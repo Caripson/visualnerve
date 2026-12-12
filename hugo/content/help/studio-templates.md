@@ -42,7 +42,7 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 
-The Score transport uses icons for **Play**, **Pause**, **Reset**, **Stop run** and **Next frame**. In the Score timeline toolbar, the pencil opens **Edit Score** and the dashed selection icon switches on **Select multiple spans**. The trash can in Cast deletes the selected unused member. Hover over an icon to see its name.
+The Score transport uses icons for **Play**, **Pause**, **Reset**, **Stop run** and **Next frame**. In the timeline toolbar, the pencil opens **Edit Score**, the dashed selection icon switches on **Select multiple spans**, the speedometer adds a tempo point and the list with a plus adds a channel. The trash can in Cast deletes the selected unused member. Hover over an icon to see its name.
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 

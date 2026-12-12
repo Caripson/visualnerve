@@ -7,6 +7,7 @@ import {
   Flag,
   Focus,
   Gauge,
+  ListPlus,
   Pencil,
   Plus,
   SquareDashedMousePointer,
@@ -2834,9 +2835,15 @@ export function StudioScore({
           </button>
         )}
         {onUpsertTempoPoint && (
-          <button ref={addTempoButton} type="button" onClick={() => addPoint('tempo')}>
-            <Plus size={15} aria-hidden="true" />
-            Add tempo point
+          <button
+            ref={addTempoButton}
+            type="button"
+            className="studio-action-icon"
+            aria-label="Add tempo point"
+            title="Add tempo point"
+            onClick={() => addPoint('tempo')}
+          >
+            <Gauge size={16} aria-hidden="true" />
           </button>
         )}
         {onEditKeyframe && selectedSpan && selectedSprite && !selectedAudio && (
@@ -2850,9 +2857,15 @@ export function StudioScore({
             onEdit={openKeyframe}
           />
         )}
-        <button type="button" onClick={onAddChannel}>
-          <Plus size={15} aria-hidden="true" />
-          Add channel
+        <button
+          type="button"
+          className={channels.length ? 'studio-action-icon' : undefined}
+          aria-label="Add channel"
+          title="Add channel"
+          onClick={onAddChannel}
+        >
+          <ListPlus size={16} aria-hidden="true" />
+          {channels.length === 0 && 'Add channel'}
         </button>
       </header>
       {selectionError && (

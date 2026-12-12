@@ -100,6 +100,52 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('uses compact Score icons with touch and keyboard', async ({ page }) => {
+  const { envelope } = scoreFixture();
+  await page.setViewportSize({ width: 430, height: 850 });
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  if (!(await score.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+  }
+
+  const firstSpan = authored(envelope).spans[0];
+  await score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button').press('Enter');
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('Home');
+  const tempo = score.getByRole('button', { name: 'Add tempo point', exact: true });
+  const channel = score.getByRole('button', { name: 'Add channel', exact: true });
+  const key = score.getByRole('button', { name: 'Add keyframe at frame 0', exact: true });
+  for (const [control, label] of [
+    [tempo, 'Add tempo point'],
+    [channel, 'Add channel'],
+    [key, 'Add keyframe at frame 0'],
+  ] as const) {
+    await expect(control).toHaveAttribute('title', label);
+    await expect(control).toHaveText('');
+    await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  }
+
+  await tempo.press('Enter');
+  const tempoEditor = score.getByRole('form', { name: 'Tempo point', exact: true });
+  await expect(tempoEditor.getByRole('spinbutton', { name: 'Tempo frame' })).toBeFocused();
+  await tempoEditor.getByRole('button', { name: 'Cancel tempo edit', exact: true }).press('Enter');
+  await expect(tempo).toBeFocused();
+
+  await key.tap();
+  const keyEditor = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  await expect(keyEditor.getByLabel('Frame offset', { exact: true })).toHaveValue('0');
+  await keyEditor.getByRole('button', { name: 'Add keyframe', exact: true }).tap();
+  const edit = score.getByRole('button', { name: 'Edit keyframe at frame 0', exact: true });
+  await expect(edit).toHaveAttribute('title', 'Edit keyframe at frame 0');
+
+  await channel.tap();
+  await expect(
+    score.getByRole('button', { name: 'Select channel Channel 3', exact: true }),
+  ).toBeVisible();
+});
+
 test('places an existing untimed Stage sprite at the playhead with Score closed', async ({
   page,
 }) => {

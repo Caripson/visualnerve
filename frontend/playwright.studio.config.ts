@@ -47,6 +47,7 @@ const compiledAlphaCases = new RegExp(
   [
     'starts a blank Studio with the Stage, Cast and Score',
     'starts on Stage and keeps the compact Charts and Score switches',
+    'uses compact Score icons with touch and keyboard',
     'draws Stage shapes on visible Score channels and releases an occupied solo',
     'drawing on Stage creates a selected Score layer at the editing playhead',
     'reveals a newly drawn Stage sprite in the visible Score timeline',

@@ -1,4 +1,4 @@
-import { Diamond, Plus } from 'lucide-react';
+import { Diamond, DiamondPlus } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -56,6 +56,7 @@ export function StudioScoreKeyframeAdd({
     ?.keyframes.find((key) => key.frame + span.firstFrame === frame);
   const inSpan = frame >= span.firstFrame && frame < span.endFrame;
   if (!properties.length) return null;
+  const label = `${keyframe ? 'Edit' : 'Add'} keyframe at frame ${frame}`;
   return (
     <div className="studio-score-keyframe-add">
       <select
@@ -73,16 +74,17 @@ export function StudioScoreKeyframeAdd({
       </select>
       <button
         type="button"
+        className="studio-action-icon"
+        aria-label={label}
         disabled={!inSpan}
-        title={inSpan ? undefined : 'Move the playhead inside the selected span.'}
+        title={inSpan ? label : 'Move the playhead inside the selected span.'}
         onClick={() => onEdit(span.id, property, keyframe?.id, frame)}
       >
         {keyframe ? (
-          <Diamond size={14} aria-hidden="true" />
+          <Diamond size={16} aria-hidden="true" />
         ) : (
-          <Plus size={14} aria-hidden="true" />
+          <DiamondPlus size={16} aria-hidden="true" />
         )}
-        {keyframe ? 'Edit' : 'Add'} keyframe at frame {frame}
       </button>
     </div>
   );

@@ -144,7 +144,7 @@ If another tab replaces the workspace from a backup while **Collections** is ope
 
 In the local Studio development preview, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.
 
-Drag a keyframe or focus it and press Left or Right Arrow to move it by one frame. Hold Shift with an arrow key to move it by ten frames. To add a key, move the playhead within the span, choose **Score keyframe property**, and select **Add keyframe at frame** for that position. Choose the value and save the key.
+Drag a keyframe or focus it and press Left or Right Arrow to move it by one frame. Hold Shift with an arrow key to move it by ten frames. To add a key, move the playhead within the span and choose **Score keyframe property**. Select the diamond with a plus for **Add keyframe at frame**, choose the value and save the key. If the property already has a key at that frame, the plain diamond opens it for editing.
 
 To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose **Done** to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
 
