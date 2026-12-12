@@ -1711,6 +1711,21 @@ test('copies animated Score sprites as one undoable paste while retaining shared
       expect(source.keyframes.some((keyframe) => keyframe.id === id)).toBe(false);
   }
 
+  const timeline = score.getByRole('region', { name: 'Score channels and frames', exact: true });
+  await expect
+    .poll(() =>
+      timeline.evaluate((port) => {
+        const ruler = port.querySelector('.studio-score-ruler')!.getBoundingClientRect();
+        const rows = [...port.querySelectorAll('.studio-score-row:has([data-channel-id])')];
+        const channelHeight = rows.reduce(
+          (height, row) => height + row.getBoundingClientRect().height,
+          0,
+        );
+        return port.clientHeight - Math.ceil(ruler.height + channelHeight);
+      }),
+    )
+    .toBeGreaterThanOrEqual(0);
+
   const artwork = stageArtwork(page, primaryCopy.id);
   await expect(artwork).toHaveCSS('left', '42px');
   await expect(artwork).toHaveCSS('opacity', '0.4');
@@ -1727,10 +1742,6 @@ test('copies animated Score sprites as one undoable paste while retaining shared
   await expect(artwork).toHaveCount(0);
   expect(authored(await exportStudio(page))).toEqual(initial);
 
-  await score.getByRole('button', { name: 'Maximize Score panel', exact: true }).press('Enter');
-  await expect(
-    score.getByRole('button', { name: 'Restore Score panel', exact: true }),
-  ).toBeVisible();
   const lane = score.locator(`[data-channel-id="${concurrent.channelId}"]`);
   const rightClickFrame = async (frame: number) => {
     const position = await lane.evaluate(

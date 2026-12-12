@@ -1,11 +1,12 @@
 .studio-score {
   --score-channel-width: 8rem;
+  --score-ruler-height: 1.5rem;
+  --score-row-height: 2rem;
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  max-height: min(46vh, 20rem);
   border-top: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -91,7 +92,10 @@
   --score-scroll-end-gutter: 20px;
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
+  /* Keep the ruler and two complete rows available when the span editor grows. */
+  min-height: calc(
+    var(--score-ruler-height) + 2 * var(--score-row-height) + var(--score-scroll-end-gutter)
+  );
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--canvas);
@@ -120,7 +124,7 @@
   position: sticky;
   z-index: 4;
   top: 0;
-  min-height: 1.5rem;
+  min-height: var(--score-ruler-height);
   background: var(--surface-alt);
 }
 
@@ -131,7 +135,7 @@
 }
 
 .studio-score-row {
-  min-height: 2rem;
+  min-height: var(--score-row-height);
 }
 
 .studio-score-track-label,

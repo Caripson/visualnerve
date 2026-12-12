@@ -109,13 +109,10 @@ button.studio-action-icon {
 
 .studio-score-workspace {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-}
-
-.studio-score-workspace > .studio-score {
-  flex-shrink: 0;
 }
 
 .studio-score-workspace .studio-score-header h2 {

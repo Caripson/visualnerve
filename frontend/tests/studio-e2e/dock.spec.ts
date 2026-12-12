@@ -300,6 +300,15 @@ test('opens other panels and Stage from Window while Score is maximized', async 
   await score.getByRole('button', { name: 'Maximize Score panel', exact: true }).press('Enter');
   await expect(score).toHaveAttribute('data-expanded', 'true');
   await expect(code).toBeHidden();
+  const timeline = score.getByRole('region', { name: 'Score channels and frames', exact: true });
+  await expect
+    .poll(() =>
+      timeline.evaluate((port) => {
+        const content = port.closest('.studio-dock-panel-content')!.getBoundingClientRect();
+        return Math.abs(content.bottom - port.getBoundingClientRect().bottom);
+      }),
+    )
+    .toBeLessThan(2);
   await selectWindowItem('Open Code');
   await expect(code).toHaveAttribute('data-expanded', 'true');
   await expect(frame).toBeVisible();

@@ -32,6 +32,8 @@ Open the panels you need from **Window**. Drag a panel's title bar to a marked e
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. On Mac, use **Option** for **Alt**. Add **Shift** to move the entire tab group. Use **Left** and **Right** on a side-docked panel grip to move its panel or group along the dock. **Window → Arrange panels** offers the same left and right moves when panels share a side dock. With focus on a tab, use **Shift + Left** or **Shift + Right** to reorder it within the group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
+Resize or maximize Score to see more tracks at a time. In a short Score panel, scroll the panel to reach the exact range fields below the timeline.
+
 Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement.
 
 Open a panel from **Window** to show its contents again when its tab group is folded. Maximize a folded panel from its header to fill the workspace. Restoring it returns to the saved fold with the panel's draft intact.
