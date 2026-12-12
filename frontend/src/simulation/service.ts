@@ -387,6 +387,7 @@ export class SimulationService {
   private studioStarts = new Map<string, AbortController>();
   private activeRuns = new Map<string, string>();
   private listeners = new Set<() => void>();
+  private studioStopListeners = new Set<(diagramId: string) => void>();
   private revision = 0;
   private observer?: () => void;
   private behaviorObserver?: () => void;
@@ -404,6 +405,12 @@ export class SimulationService {
       this.listeners.delete(listener);
     };
   };
+  subscribeStudioStop(listener: (diagramId: string) => void) {
+    this.studioStopListeners.add(listener);
+    return () => {
+      this.studioStopListeners.delete(listener);
+    };
+  }
   version = () => this.revision;
   /** A restart may retain archives, but cannot silently discard running work. */
   async settleBeforeAppUpdate() {
@@ -1264,6 +1271,7 @@ export class SimulationService {
       }
     }
     if (command.kind === 'studio-stop') {
+      for (const listener of this.studioStopListeners) listener(diagramId);
       this.stopStudio(diagramId, id);
       return;
     }

@@ -27,7 +27,7 @@ The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. C
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Original import and replacement actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
-| `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Reset waits for the rebuilt run to be published. Poll the matching GET for later projections. Stop releases the worker and subsequent reads of that run return 404. |
+| `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Reset waits for the rebuilt run to be published. Poll the matching GET for later projections. Stop releases the worker and discards queued Stage and Chart activations and Explore changes for this project. Subsequent reads of that run return 404. |
 | `POST /studio/player-packages/prepare` | Prepare a Player ZIP from the selected saved revision. Returns a package summary for review in the connected tab. |
 | `POST /studio/frame-exports` | Start a Stage SVG or PNG export job from a saved Score position or a published run snapshot. Returns 201 with the job status. |
 | `GET /studio/frame-exports/{jobId}` | Read a retained Stage frame export job's status, dimensions and outcome. |

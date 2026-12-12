@@ -807,6 +807,10 @@ function StudioWorkspaceView({
   const pendingForceStarts = useRef<Map<string, AbortController>>(undefined);
   useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions, prepareExplainView);
   const playbackSession = useRef(Symbol());
+  const interruptPlayback = useCallback(() => {
+    playbackSession.current = Symbol();
+    playbackConfirmation.current?.abort();
+  }, []);
   const previewRevision = useRef(0);
   const scorePreviewRevision = useRef(0);
   const previewStartRequest = useRef<StudioPreviewStartRequest>(undefined);
@@ -853,16 +857,18 @@ function StudioWorkspaceView({
     },
     [],
   );
-  useEffect(
-    () => () => {
-      playbackSession.current = Symbol();
-      playbackConfirmation.current?.abort();
+  useEffect(() => {
+    const unsubscribe = simulationService.subscribeStudioStop((stoppedDiagramId) => {
+      if (stoppedDiagramId === diagramId) interruptPlayback();
+    });
+    return () => {
+      unsubscribe();
+      interruptPlayback();
       previewStartRequest.current?.controller.abort();
       previewStartRequest.current = undefined;
       simulationService.stopStudio(diagramId);
-    },
-    [diagramId],
-  );
+    };
+  }, [diagramId, interruptPlayback]);
   useEffect(() => {
     let active = true;
     void workspace.repo.db.settings
@@ -2657,11 +2663,6 @@ function StudioWorkspaceView({
     setRunError('');
     if (behaviorFault && explainAudience) presentation.close();
     simulationService.stopStudio(diagramId, run.id);
-  }
-
-  function interruptPlayback() {
-    playbackSession.current = Symbol();
-    playbackConfirmation.current?.abort();
   }
 
   async function sendPlaybackInput(

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+  type PlaywrightWorkerArgs,
+} from '@playwright/test';
 import { blankGraph, type Graph } from '../../src/model/types';
 import type {
   StudioRunState,
@@ -245,7 +251,12 @@ test('a later confirmed bridge Pause keeps a queued Stage activation paused afte
   }
 });
 
-test('discards Stage activations queued before and during Reset', async ({ page, playwright }) => {
+async function checkStageActivationAfterInterruption(
+  page: Page,
+  requests: PlaywrightWorkerArgs['playwright']['request'],
+  interruption: 'reset' | 'stop',
+  transport: 'rest' | 'mcp' = 'mcp',
+) {
   const bridge = new URL(bridgeOrigin!);
   const fixture = scriptedStageFixture();
   const { graph } = fixture.envelope;
@@ -295,7 +306,7 @@ test('discards Stage activations queued before and during Reset', async ({ page,
       },
     };
   });
-  const request = await playwright.request.newContext({
+  const request = await requests.newContext({
     baseURL: bridge.origin,
     ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
@@ -329,26 +340,40 @@ test('discards Stage activations queued before and during Reset', async ({ page,
       score: { started: true },
     });
     await activation.press('Enter');
-    const resetting = mcp<Run>({
+    const interrupting = (transport === 'rest' ? rest : mcp)<Run>({
       path: `${path}/controls`,
       method: 'POST',
-      data: { kind: 'reset' },
+      data: { kind: interruption },
     });
-    await expect.poll(() => gate.evaluate((hold) => hold.resetHeld())).toBe(true);
-    await activation.press('Enter');
-    await gate.evaluate((hold) => hold.release());
-    const reset = await resetting;
-    expect(reset).toMatchObject({
-      status: 200,
-      body: { id: activeRunId, resetRevision: 1, state: { status: 'paused', tick: 0 } },
-    });
+    if (interruption === 'reset') {
+      await expect.poll(() => gate.evaluate((hold) => hold.resetHeld())).toBe(true);
+      await activation.press('Enter');
+      await gate.evaluate((hold) => hold.release());
+      expect(await interrupting).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, resetRevision: 1, state: { status: 'paused', tick: 0 } },
+      });
+    } else {
+      expect(await interrupting).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, status: 'stopped' },
+      });
+      await gate.evaluate((hold) => hold.release());
+      expect((await read()).status).toBe(404);
+    }
+
     // A fresh click serializes behind any older activation left in the editor's queue.
     await activation.click();
     const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${fixture.spriteId}"]`);
     await expect(sprite).toHaveCSS('opacity', '0.31');
-    expect((await read()).body).toMatchObject({
-      id: activeRunId,
-      resetRevision: 1,
+    const active = (await rest<StudioDocument>({ path: studio })).body.activeRunId;
+    expect(active).toBeDefined();
+    if (interruption === 'stop') expect(active).not.toBe(activeRunId);
+    else expect(active).toBe(activeRunId);
+    const result = await rest<Run>({ path: `${studio}/runs/${active}` });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      resetRevision: interruption === 'reset' ? 1 : 0,
       state: {
         pendingInputs: 0,
         inputs: [
@@ -364,7 +389,20 @@ test('discards Stage activations queued before and during Reset', async ({ page,
     await request.dispose();
     await gate.dispose();
   }
+}
+
+test('discards Stage activations queued before and during Reset', async ({ page, playwright }) => {
+  await checkStageActivationAfterInterruption(page, playwright.request, 'reset');
 });
+
+for (const transport of ['rest', 'mcp'] as const) {
+  test(`keeps a stopped run closed when a Stage activation was queued (${transport.toUpperCase()} Stop)`, async ({
+    page,
+    playwright,
+  }) => {
+    await checkStageActivationAfterInterruption(page, playwright.request, 'stop', transport);
+  });
+}
 
 test('keeps paused Explore live while an admitted Explain marker waits for Play', async ({
   page,
