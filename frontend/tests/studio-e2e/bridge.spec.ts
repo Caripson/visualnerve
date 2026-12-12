@@ -4882,10 +4882,11 @@ test('REST and MCP remove Studio spans, channels and sprites as undoable edits',
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
