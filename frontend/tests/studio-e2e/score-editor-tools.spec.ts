@@ -1727,6 +1727,10 @@ test('copies animated Score sprites as one undoable paste while retaining shared
   await expect(artwork).toHaveCount(0);
   expect(authored(await exportStudio(page))).toEqual(initial);
 
+  await score.getByRole('button', { name: 'Maximize Score panel', exact: true }).press('Enter');
+  await expect(
+    score.getByRole('button', { name: 'Restore Score panel', exact: true }),
+  ).toBeVisible();
   const lane = score.locator(`[data-channel-id="${concurrent.channelId}"]`);
   const rightClickFrame = async (frame: number) => {
     const position = await lane.evaluate(
