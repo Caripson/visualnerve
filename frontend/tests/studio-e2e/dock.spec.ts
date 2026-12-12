@@ -538,6 +538,29 @@ test('cancels a panel resize when the workspace changes bounds and keeps the sav
   }
   await expect.poll(height).toBe(savedHeight);
 
+  const narrowed = (await handle.boundingBox())!;
+  const nextX = narrowed.x + narrowed.width / 2;
+  const nextY = narrowed.y + narrowed.height / 2;
+  await page.mouse.move(nextX, nextY);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(nextX, nextY - 44, { steps: 4 });
+    await expect.poll(height).toBeGreaterThan(savedHeight);
+    await dock.evaluate((element: HTMLElement) => {
+      // Resize during pointer-up so the new bounds precede the ResizeObserver callback.
+      element.addEventListener(
+        'pointerup',
+        () => {
+          element.style.width = `${element.getBoundingClientRect().width - 80}px`;
+        },
+        { once: true, capture: true },
+      );
+    });
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(height).toBe(savedHeight);
+
   await page.reload();
   await page.getByLabel('Workspace password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();

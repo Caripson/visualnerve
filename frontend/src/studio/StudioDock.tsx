@@ -1479,6 +1479,12 @@ export function StudioDock({
     if (!active || active.pointerId !== event.pointerId) return;
     if (done) cancelDrag();
     if (!apply) return;
+    if (done) {
+      // The drop can arrive before ResizeObserver reports the changed bounds.
+      const bounds = body.current?.getBoundingClientRect();
+      if (!bounds || bounds.width !== dimensions.width || bounds.height !== dimensions.height)
+        return;
+    }
     const deltaX = event.clientX - active.startX;
     const deltaY = event.clientY - active.startY;
     if (active.kind === 'surface-size') {
