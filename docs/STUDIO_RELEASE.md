@@ -280,6 +280,12 @@ Revision `efa78bd8973b376211471c485160bfb3ecaab743` visar signalerna som kan fri
 
 Det granskade köpaketet använde Player-runtime `24dd4a5c2658e7bedb73b981f09151276dd22a7dd6aa3544580250f6c2e9ce76`. Förhandsvisning och nedladdning gav samma ZIP med SHA-256 `d30c7a285541d6ac9709010b15f5e75eee3b11811d4b7a56a94e9bb5f87f91ef`. Chrome, Edge, Playwright WebKit och Firefox passerade 24 värdprov och fyra offlineprov. Åtta Axe-skanningar gav noll WCAG A/AA-träffar i de provade vyerna. [Player-matris](acceptance/studio-player-browser-matrix-efa78bd.json)
 
+Revision `69b38ddbd63dac9ae562ac0699d7fc7eb8a4f4e8` spärrar Play, Stage, Charts och Explore medan Player väntar på att Reset ska publicera en ny körning. Spärren ligger kvar om bekräftelsen dröjer och Stop går att använda under väntan. När den återställda vyn visas blir nästa avsiktliga handling den första i journalen. Uppspelning av avslutad Explain återgår till samma sparade start. [Reset och samtidighet i Linear](https://linear.app/caripson/issue/CAR-354/qa-determinism-replay-reset-och-samtidiga-studio-kommandon)
+
+Åtta prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade bland annat fördröjd Reset i ett offlinepaket, samtidiga Stage-tryck genom TLS-bryggan och publicering på en separat HTTPS-värd. Samtliga 5 731 frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot. [Offlineprov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge-lifecycle.spec.ts)
+
+Det granskade köpaketet använde Player-runtime `cbce469fbce1b305ab3b03509869e55530ea320c4aa8624b92d6358dac879175`. Förhandsvisning och nedladdning gav samma ZIP med SHA-256 `2dce5e01fd5c09116f041a087e65ba964fee5b7343760778fc768847f2a5cb52`. Chrome, Edge, Playwright WebKit och Firefox passerade 24 värdprov och fyra offlineprov. Återställning till den arkiverade editorn `b1b1c21` och tillbaka passerade i Chromium, Firefox och WebKit. [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
