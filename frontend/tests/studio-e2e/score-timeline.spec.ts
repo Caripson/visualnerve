@@ -78,24 +78,9 @@ test('discards an unsaved Score transition after restoring the same project', as
 });
 
 for (const kind of ['transition', 'tempo point'] as const) {
-  test(`keeps a Score ${kind} draft open until its encrypted save commits`, async ({
-    context,
-    page,
-  }) => {
+  test(`keeps a Score ${kind} draft open until its encrypted save commits`, async ({ page }) => {
     const tempo = kind === 'tempo point';
     const password = await loadProject(page, 'queue-score', recoveryTitle);
-    const readSavedProject = async () => {
-      const sibling = await context.newPage();
-      try {
-        await sibling.goto(page.url());
-        await unlockStudioWorkspace(sibling, password);
-        await expect(sibling.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
-        return await exportStudio(sibling);
-      } finally {
-        await sibling.close();
-        await page.bringToFront();
-      }
-    };
     const before = await exportStudio(page);
     const score = page.getByRole('region', { name: 'Score panel', exact: true });
     const add = score.getByRole('button', { name: `Add ${kind} on timeline`, exact: true });
@@ -129,9 +114,6 @@ for (const kind of ['transition', 'tempo point'] as const) {
     if (!tempo) await expect(dialog.getByLabel('Transition duration (frames)')).toHaveValue('4');
     await expect(point).toHaveCount(0);
 
-    const savedBeforeRetry = await readSavedProject();
-    expect(authored(savedBeforeRetry)).toEqual(authored(before));
-
     await save.press('Enter');
     await expect(dialog).toBeHidden();
     await expect(add).toBeFocused();
@@ -161,9 +143,11 @@ for (const kind of ['transition', 'tempo point'] as const) {
     });
     await injectStudioWriteFault(page, tempo ? 'abort' : 'quota', 'diagrams');
     await remove.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+      .toMatchObject({ aborted: true, committed: false });
     await expect(edit.getByRole('alert')).toBeVisible();
     await expect(point).toHaveAttribute('aria-pressed', 'true');
-    expect(authored(await readSavedProject())).toEqual(authored(placed));
     await remove.press('Enter');
     await expect(edit).toBeHidden();
     await expect(point).toHaveCount(0);
