@@ -260,6 +260,10 @@ Revision `ce191ab06b81d13abf6fdc850adc1f13b83db8ea` visar CPU-pooler, minnesrese
 
 Fem prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även scenariostyrd routing, ankomster och kapacitet, en dold kolliderare samt manuell publicering, ersättning och borttagning på den separata lokala HTTPS-värden. Alla 20 Player-granskningar i källbyggets Chromium, 65 riktade frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+Revision `972f8abe304228a0a9bc7ac8a3fcd7a0eb920eb2` visar de artikeltyper, utfall och förbättringar som följer med i Player-paketet. Vid 390 × 844 visade granskningen hur scenariot ändrade prioritet, maximal köväntan, intäktsregel och inspektionens status. I publikspelaren levererade basscenariot en order och scenariot med aktiv inspektion avvisade den. Förhandsvisningen och nedladdningen hade samma SHA-256. Granskningen gjorde inga skrivande nätverksanrop. [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
+Fem prov vardera passerade på det rena kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även inkluderade infrastrukturvillkor, budget, artikelattribut och manuell publicering på en separat lokal HTTPS-värd. Alla 21 Player-granskningar i källbyggets Chromium, 122 riktade frontendtester, typkontrollen och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot, och Player-runtimens filer var byte-identiska med föregående bygge.
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
