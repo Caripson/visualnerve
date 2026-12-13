@@ -5785,6 +5785,26 @@ test('keeps the active Player on rejected ZIP replacement and opens only the lat
     await expect(checking).toBeHidden();
     await assertPausedPlayer();
 
+    const manifest = JSON.parse(Buffer.from(replacement.files['manifest.json']).toString('utf8'));
+    const future = {
+      ...replacement.files,
+      'manifest.json': Buffer.from(JSON.stringify({ ...manifest, formatVersion: 2 })),
+    };
+    const incomplete = { ...replacement.files };
+    const asset = Object.keys(incomplete).find((path) => path.startsWith('assets/'));
+    expect(asset, 'The reviewed package includes a runtime asset').toBeDefined();
+    delete incomplete[asset!];
+
+    for (const [file, entries, diagnostic] of [
+      ['future.zip', future, 'Unsupported Player package or execution contract version.'],
+      ['incomplete.zip', incomplete, 'Player package does not contain its declared files.'],
+    ] as const) {
+      await loadZip(file, Buffer.from(zipSync(entries)));
+      await expect(error).toHaveText(diagnostic);
+      await expect(checking).toBeHidden();
+      await assertPausedPlayer();
+    }
+
     await play.click();
     await expect(clock).not.toHaveText(pausedAt);
     expect(standalone.workers()).toEqual([originalWorker]);

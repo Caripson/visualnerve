@@ -420,6 +420,7 @@ const compiledAlphaCases = new RegExp(
     'restarts markerless Explain from the package opening after a later reset in offline Player',
     'restarts markerless Studio Explain at the opening scenario after a later Score reset',
     'identifies the frame Behavior stopped by the Score budget and resets offline',
+    'keeps the active Player on rejected ZIP replacement and opens only the latest valid ZIP',
     'compares both saved Checkout queue workloads',
     'scrubs the Countdown example',
     'reviews, runs and resets a contact Behavior in the Bouncing ball example',
