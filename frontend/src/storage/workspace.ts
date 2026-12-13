@@ -477,6 +477,8 @@ export class Workspace {
     resetBehaviorTrust();
     this.incarnation = undefined;
     this.lifecycle++;
+    // Reserve the automatic reopen before publishing diagrams for manual selection.
+    const navigation = ++this.navigation;
     this.stopped = false;
     this.unsubscribe?.();
     this.observer?.();
@@ -557,10 +559,11 @@ export class Workspace {
       const last = await db.settings.get('last-diagram');
       await job.check();
       if (
+        navigation === this.navigation &&
         typeof last?.value === 'string' &&
         useEditor.getState().diagrams.some((diagram) => diagram.id === last.value)
       )
-        await this.openCaptured(job, last.value, ++this.navigation);
+        await this.openCaptured(job, last.value, navigation);
       await job.check();
       this.observer = db.subscribe((change) => {
         if (lifecycle !== this.lifecycle || this.stopped) return;

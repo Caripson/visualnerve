@@ -42,6 +42,50 @@ async function observeChangesManually() {
   return () => dispatch({ stores: ['diagrams'] });
 }
 
+it('keeps an explicit diagram selection while startup reads the previously open diagram', async () => {
+  const previous = useEditor.getState().graph!.diagram.id;
+  const selected = await repo.importGraph(blankGraph('Selected during unlock'));
+  workspace.stop();
+  useEditor.getState().setGraph(null);
+
+  let notifyReading!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    notifyReading = resolve;
+  });
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const capture = repo.db.captureOperation.bind(repo.db);
+  vi.spyOn(repo.db, 'captureOperation').mockImplementationOnce(async () => {
+    const operation = await capture();
+    const settings = operation.storage.settings;
+    const get = settings.get.bind(settings);
+    vi.spyOn(settings, 'get').mockImplementation(async (key) => {
+      const setting = await get(key);
+      if (key === 'last-diagram') {
+        expect(setting?.value).toBe(previous);
+        notifyReading();
+        await paused;
+      }
+      return setting;
+    });
+    return operation;
+  });
+
+  const starting = workspace.start();
+  try {
+    expect(await Promise.race([reading.then(() => true), starting.then(() => false)])).toBe(true);
+    await workspace.open(selected.diagram.id);
+    expect(useEditor.getState().graph?.diagram.id).toBe(selected.diagram.id);
+  } finally {
+    resume();
+    await starting;
+  }
+  expect(useEditor.getState().graph?.diagram.id).toBe(selected.diagram.id);
+  expect((await db.settings.get('last-diagram'))?.value).toBe(selected.diagram.id);
+});
+
 it('combines storage notifications received while the local save queue drains', async () => {
   const notify = await observeChangesManually();
   const refresh = vi.spyOn(workspace, 'refresh');
