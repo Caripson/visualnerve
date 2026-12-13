@@ -452,7 +452,7 @@ function PackageChartContent({ graph }: { graph: Graph }) {
               <ul aria-label="Included Chart nodes">
                 {nodes.map(({ id, title, description }) => (
                   <li key={id}>
-                    <strong>{title}</strong>
+                    <strong>{title}</strong> · <code>{id}</code>
                     {description?.trim() && <p>{description}</p>}
                   </li>
                 ))}
@@ -982,7 +982,7 @@ export function StudioPlayerExportDialog({
               graph={reviewed.content.graph}
             />
             <Suspense fallback={<p role="status">Loading Stage details…</p>}>
-              <StudioPlayerStageReview project={prepared} />
+              <StudioPlayerStageReview project={prepared} nodes={reviewed.content.graph.nodes} />
             </Suspense>
             <StudioPlayerImageReview project={prepared} />
             <StudioPlayerMediaReview project={prepared} />

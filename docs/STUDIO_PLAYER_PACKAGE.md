@@ -44,6 +44,8 @@ Expand **Included Stage text** to read the exact Cast text, saved typography and
 
 Expand **Included Stage artwork** to inspect shapes, images, video sprites and Chart objects by Cast member. Review the saved position, rotation, size, opacity, fill or tint and outline on each placement. A placement at 0% opacity can still carry artwork in the ZIP. The review shows where a placement is scheduled or whether it is untimed, and flags saved positions outside the Stage frame.
 
+A placement linked to a Chart node shows its published title and node ID. Match that ID in **Included Chart content** to distinguish nodes with the same title or placements that share a Cast member.
+
 Compare **Saved layer** numbers to see the order back to front in the reviewed package. When Stage uses **Score channels**, the review also lists each scheduled placement's **Score row** in its scene. Active sprites in lower Score rows appear in front of those in higher rows. Untimed sprites keep their saved layers.
 
 Open **Animation tracks** under an included Stage placement to read its position, scale, rotation, color and opacity keyframes. The review shows each key at its zero-based Score frame, with its saved value and interpolation to the next key. Long tracks can be read one page at a time.

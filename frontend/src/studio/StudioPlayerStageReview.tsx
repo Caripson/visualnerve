@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { GraphNode } from '../model/types';
 import {
   getStudioStageLayerOrder,
   type CastContent,
@@ -25,7 +26,8 @@ type Placement = {
   channelRow?: number;
   tracks?: StudioTrack[];
 };
-type SavedStageLayer = { sprite: SpriteInstance; layer: number };
+type SavedStageLayer = { sprite: SpriteInstance; layer: number; nodeTitle?: string };
+type ChartNodeTitle = Pick<GraphNode, 'id' | 'title'>;
 
 const opacityPercent = new Intl.NumberFormat(undefined, {
   style: 'percent',
@@ -40,9 +42,10 @@ function isArtworkMember(member: CastMember): member is ArtworkMember {
   return !isTextMember(member);
 }
 
-function stagePlacements(project: StudioProjectV1) {
+function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitle[]) {
   const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
   const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
+  const nodeTitles = new Map(nodes.map(({ id, title }) => [id, title]));
   const rows = new Map<string, number>();
   if (getStudioStageLayerOrder(project) === 'score') {
     const sceneRows = new Map<string, number>();
@@ -61,7 +64,11 @@ function stagePlacements(project: StudioProjectV1) {
   const sprites = new Map<string, SavedStageLayer[]>();
   for (const [index, sprite] of project.sprites.entries()) {
     const current = sprites.get(sprite.castId);
-    const placement = { sprite, layer: index + 1 };
+    const placement = {
+      sprite,
+      layer: index + 1,
+      nodeTitle: sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined,
+    };
     if (current) current.push(placement);
     else sprites.set(sprite.castId, [placement]);
   }
@@ -170,7 +177,7 @@ function StagePlacement({
   spans?: Placement[];
   artwork?: ArtworkMember['content'];
 }) {
-  const { sprite, layer } = saved;
+  const { sprite, layer, nodeTitle } = saved;
   const { xPx, yPx, widthPx, heightPx, rotationRad } = sprite.transform;
   const outside = frame && !stageSpriteIntersectsFrame(frame, sprite.transform, 1);
   const shape = artwork?.kind === 'shape' ? artwork : undefined;
@@ -179,6 +186,12 @@ function StagePlacement({
   return (
     <li>
       <strong>{sprite.name}</strong>
+      {sprite.nodeId && (
+        <p>
+          Linked Chart node · {nodeTitle && `${nodeTitle} · `}
+          <code>{sprite.nodeId}</code>
+        </p>
+      )}
       <p>
         Saved size · {widthPx} × {heightPx} px
         {color && ` · ${shape ? 'Fill' : 'Tint'} ${color}`}
@@ -269,7 +282,13 @@ function ArtworkCastReview({
   );
 }
 
-export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 }) {
+export function StudioPlayerStageReview({
+  project,
+  nodes,
+}: {
+  project: StudioProjectV1;
+  nodes: readonly ChartNodeTitle[];
+}) {
   const [textOpen, setTextOpen] = useState(false);
   const [artworkOpen, setArtworkOpen] = useState(false);
   const members = project.cast.filter(isTextMember);
@@ -279,8 +298,8 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
   }, [project.cast, project.sprites]);
   const reviewOpen = textOpen || artworkOpen;
   const placements = useMemo(
-    () => (reviewOpen ? stagePlacements(project) : undefined),
-    [reviewOpen, project],
+    () => (reviewOpen ? stagePlacements(project, nodes) : undefined),
+    [reviewOpen, project, nodes],
   );
   const frame = project.stageFrame;
   const scoreLayers = getStudioStageLayerOrder(project) === 'score';

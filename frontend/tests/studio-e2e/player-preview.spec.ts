@@ -963,6 +963,106 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   await tab.close();
 });
 
+test('discloses the Chart target of each published Stage sprite', async ({ context, page }) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const graph = blankGraph('Stage Chart links');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const scene = { id: crypto.randomUUID(), name: 'Opening', frameCount: 48 };
+  const privateScene = { id: crypto.randomUUID(), name: 'Outtake', frameCount: 48 };
+  project.scenes.push(scene, privateScene);
+  const firstLayer = { id: crypto.randomUUID(), name: 'First row', sceneId: scene.id };
+  const secondLayer = { id: crypto.randomUUID(), name: 'Second row', sceneId: scene.id };
+  const privateLayer = { id: crypto.randomUUID(), name: 'Outtake row', sceneId: privateScene.id };
+  project.channels.push(firstLayer, secondLayer, privateLayer);
+  const member = {
+    id: crypto.randomUUID(),
+    name: 'Work card',
+    content: { kind: 'chartNode' as const },
+  };
+  project.cast.push(member);
+  const targets = [
+    newNode(graph.diagram.id, { title: 'Review', description: 'Intake process' }),
+    newNode(graph.diagram.id, { title: 'Review', description: 'Approval process', x: 275 }),
+    newNode(graph.diagram.id, { title: 'Internal access review', x: 550 }),
+  ];
+  graph.nodes.push(...targets);
+  const sprites = ['Intake card', 'Approval card', 'Internal card'].map((name, index) => ({
+    id: crypto.randomUUID(),
+    castId: member.id,
+    nodeId: targets[index].id,
+    name,
+    opacity: 1,
+    transform: { xPx: 20 + 150 * index, yPx: 40, widthPx: 120, heightPx: 65, rotationRad: 0 },
+  }));
+  project.sprites.push(...sprites);
+  project.spans.push(
+    ...[firstLayer, secondLayer, privateLayer].map(({ id: channelId }, index) => ({
+      id: crypto.randomUUID(),
+      channelId,
+      spriteId: sprites[index].id,
+      firstFrame: 0,
+      endFrame: 30,
+    })),
+  );
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-chart-links.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await included.getByText('Included Stage artwork (1)', { exact: true }).press('Enter');
+  const artwork = included.getByText(`Chart object · ${member.name}`, { exact: true });
+  await artwork.press('Enter');
+  for (const [index, sprite] of sprites.slice(0, 2).entries()) {
+    const placement = artwork.locator('..').getByText(sprite.name, { exact: true }).locator('..');
+    await expect(placement.getByText(/Linked Chart node · Review/)).toBeVisible();
+    await expect(placement.locator('code')).toHaveText(targets[index].id);
+  }
+  await included.getByText('Included Chart content', { exact: true }).press('Enter');
+  const chartNodes = included.getByRole('list', { name: 'Included Chart nodes', exact: true });
+  for (const node of targets.slice(0, 2)) {
+    const entry = chartNodes.getByRole('listitem').filter({ hasText: node.description! });
+    await expect(entry.locator('code')).toHaveText(node.id);
+  }
+  await expect(included.getByText(sprites[2].name, { exact: true })).toHaveCount(0);
+  await expect(chartNodes.getByText(targets[2].title, { exact: true })).toHaveCount(0);
+  const bounds = await included.evaluate(({ clientWidth, scrollWidth }) => ({
+    clientWidth,
+    scrollWidth,
+  }));
+  expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const stage = player.getByRole('region', { name: 'Stage', exact: true });
+  for (const sprite of sprites.slice(0, 2))
+    await expect(stage.locator(`[data-sprite-id="${sprite.id}"]`)).toHaveText('Review');
+  await expect(stage.locator(`[data-sprite-id="${sprites[2].id}"]`)).toHaveCount(0);
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const data = JSON.parse(
+    new TextDecoder().decode(unzipSync(bytes)['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(data.graph)?.sprites).toEqual(sprites.slice(0, 2));
+  expect(data.graph.nodes.map(({ id }) => id)).toEqual(targets.slice(0, 2).map(({ id }) => id));
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
 test('discloses the reviewed queue contract and how included Explain steps enter playback', async ({
   context,
   page,

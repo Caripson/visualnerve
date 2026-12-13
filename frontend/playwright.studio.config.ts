@@ -374,6 +374,7 @@ const compiledAlphaCases = new RegExp(
     'discloses a hidden collider that changes the packaged physics outcome',
     'shows the packaged budget and cost rates that limit the same audience run',
     'discloses off-frame and later Stage artwork in a reviewed Player package',
+    'discloses the Chart target of each published Stage sprite',
     'discloses packaged Cast text outside the frame and before its Score placement is visible',
     'discloses the published animation played by the reviewed Player ZIP',
     'reviews and previews the selected Explore controls and readout for each Explain step',
