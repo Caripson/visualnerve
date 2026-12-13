@@ -1,19 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { getStudioProject } from '../src/studio/document';
-import { projectStudioPlayer, type StudioPlayerContent } from '../src/studio/player/document';
-import {
-  buildStudioPlayerPackage,
-  validateStudioPlayerRuntime,
-} from '../src/studio/player/package';
+import { projectStudioPlayer } from '../src/studio/player/document';
 import { openWorkspace, routeCompiledStudio } from '../tests/studio-e2e/fixtures';
+import {
+  buildPerformancePackage,
+  hostPlayerFiles,
+  performanceBuildHashes,
+} from './browser-package';
 import {
   collectRendererHeap,
   measureAction,
@@ -70,63 +69,6 @@ async function seedStudio(browser: Browser, baseURL: string, buffer: Buffer, tit
     return { password, state: await context.storageState({ indexedDB: true }) };
   } finally {
     await context.close();
-  }
-}
-
-const mimeTypes: Record<string, string> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.wasm': 'application/wasm',
-};
-
-async function hostPackage(files: Record<string, Uint8Array>) {
-  const server = createServer((request, response) => {
-    const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname.slice(1) || 'index.html';
-    const file = Object.hasOwn(files, path) && files[path];
-    if (!file) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, {
-      'Cache-Control': 'no-store',
-      'Content-Length': file.byteLength,
-      'Content-Type': mimeTypes[extname(path)] ?? 'application/octet-stream',
-    });
-    response.end(file);
-  });
-  await new Promise<void>((ready, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', ready);
-  });
-  return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    close: () => {
-      server.close();
-      server.closeAllConnections();
-    },
-  };
-}
-
-async function buildBenchmarkPackage(content: StudioPlayerContent, baseURL: string) {
-  const signal = AbortSignal.timeout(90_000);
-  if (!compiledBuild)
-    return buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL), signal);
-
-  const runtimeDirectory = join(compiledBuild, 'player-runtime');
-  const descriptor = await readFile(join(runtimeDirectory, 'runtime.json'));
-  const runtime = await validateStudioPlayerRuntime(JSON.parse(descriptor.toString('utf8')));
-  const files = await Promise.all(
-    runtime.files.map(
-      async ({ path }) => [path, await readFile(join(runtimeDirectory, path))] as const,
-    ),
-  );
-  const host = await hostPackage({ ...Object.fromEntries(files), 'runtime.json': descriptor });
-  try {
-    return await buildStudioPlayerPackage(content, new URL(host.url), signal);
-  } finally {
-    host.close();
   }
 }
 
@@ -331,15 +273,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
     error: string;
   }[] = [];
   const harnessRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const build = compiledBuild
-    ? {
-        editorSha256: digest(await readFile(join(compiledBuild, 'editor/app.js'))),
-        appShellSha256: digest(await readFile(join(compiledBuild, 'app/index.html'))),
-        playerDescriptorSha256: digest(
-          await readFile(join(compiledBuild, 'player-runtime/runtime.json')),
-        ),
-      }
-    : undefined;
+  const build = await performanceBuildHashes(compiledBuild);
   const report = {
     formatVersion: 1,
     capturedAt: new Date().toISOString(),
@@ -400,7 +334,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
       },
       { seed: studioPerfSeed, durationSeconds: studioPerfDurationSeconds },
     );
-    const { archive, manifest } = await buildBenchmarkPackage(content, baseURL);
+    const { archive, manifest } = await buildPerformancePackage(content, baseURL, compiledBuild);
     fixtures.push({
       profile,
       sourceSha256: digest(buffer),
@@ -410,7 +344,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
       edges: load.edges,
       sprites: load.sprites,
     });
-    const player = await hostPackage(unzipSync(new Uint8Array(await archive.arrayBuffer())));
+    const player = await hostPlayerFiles(unzipSync(new Uint8Array(await archive.arrayBuffer())));
     try {
       const seeded = await seedStudio(browser, baseURL, buffer, load.title);
       for (let attempt = 1; attempt <= attempts; attempt++) {

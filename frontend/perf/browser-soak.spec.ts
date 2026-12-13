@@ -1,20 +1,22 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
-import { dirname, extname, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test, type Page, type Worker } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { validateGraph } from '../src/model/validation';
 import { getStudioProject } from '../src/studio/document';
 import { projectStudioPlayer } from '../src/studio/player/document';
-import { buildStudioPlayerPackage } from '../src/studio/player/package';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from '../src/studio/score-tempo';
 import { openWorkspace } from '../tests/studio-e2e/fixtures';
 import { collectRendererHeap, measureAction, type Surface } from './browser-metrics';
+import {
+  buildPerformancePackage,
+  hostPlayerFiles,
+  performanceBuildHashes,
+} from './browser-package';
 import {
   createStudioPerfProject,
   studioPerfProfiles,
@@ -26,13 +28,7 @@ const framesPerSecond = studioScoreTicksPerSecond / studioScoreFrameTicks;
 const minimumSimulationPerWallSecond = 0.9;
 const samplingGraceSeconds = 0.5;
 const surfaces: readonly Surface[] = ['editor', 'player'];
-const mimeTypes: Record<string, string> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.wasm': 'application/wasm',
-};
+const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
 const selectors = {
   editor: {
     status: '.studio-score-position [role="status"]',
@@ -97,38 +93,8 @@ async function buildPackage(
     },
     { seed: studioPerfSeed, durationSeconds },
   );
-  const { archive, manifest } = await buildStudioPlayerPackage(
-    content,
-    new URL('/player-runtime/', baseURL),
-    AbortSignal.timeout(90_000),
-  );
+  const { archive, manifest } = await buildPerformancePackage(content, baseURL, compiledBuild);
   return { bytes: Buffer.from(await archive.arrayBuffer()), manifest };
-}
-
-async function hostPackage(archive: Buffer) {
-  const files = unzipSync(archive);
-  const server = createServer((request, response) => {
-    const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname.slice(1) || 'index.html';
-    const file = Object.hasOwn(files, path) && files[path];
-    if (!file) return response.writeHead(404).end();
-    response.writeHead(200, {
-      'Cache-Control': 'no-store',
-      'Content-Length': file.byteLength,
-      'Content-Type': mimeTypes[extname(path)] ?? 'application/octet-stream',
-    });
-    response.end(file);
-  });
-  await new Promise<void>((ready, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', ready);
-  });
-  return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    close: () => {
-      server.close();
-      server.closeAllConnections();
-    },
-  };
 }
 
 async function openEditor(page: Page, fixture: Buffer, title: string, idleMinutes: number) {
@@ -181,6 +147,7 @@ type Checkpoint = Awaited<ReturnType<typeof viewState>> & {
     simulationPerWallSecond: number;
   } | null;
   rendererHeapUsedBytes: number;
+  rendererDomCounters: { documents: number; nodes: number; jsEventListeners: number };
   workers: number;
   originalRunWorkerAlive: boolean | null;
 };
@@ -192,7 +159,8 @@ for (const surface of surfaces) {
     context,
     baseURL,
   }, testInfo) => {
-    if (!baseURL) throw new Error('The Studio soak needs its loopback Vite server.');
+    if (!baseURL)
+      throw new Error('The Studio soak needs a compiled build or loopback Vite server.');
     const wallSeconds = integerSetting('VN_SOAK_SECONDS', 1800, 5, 7200);
     const intervalSeconds = integerSetting('VN_SOAK_SAMPLE_SECONDS', 60, 1, 60);
     const profileName = process.env.VN_SOAK_PROFILE ?? 'reference';
@@ -212,6 +180,8 @@ for (const surface of surfaces) {
     const fixture = Buffer.from(JSON.stringify(envelope));
     const checkpoints: Checkpoint[] = [];
     const pageErrors: string[] = [];
+    const harnessRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const build = await performanceBuildHashes(compiledBuild);
     const report = {
       formatVersion: 1,
       startedAt,
@@ -219,7 +189,9 @@ for (const surface of surfaces) {
       finishedAt: null as string | null,
       status: 'preparing' as 'preparing' | 'playing' | 'passed' | 'failed',
       error: null as string | null,
-      revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+      revision: compiledBuild ? process.env.VN_STUDIO_ALPHA_REVISION : harnessRevision,
+      harnessRevision,
+      build,
       trackedEditsAtStart: execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
         encoding: 'utf8',
       }).trim(),
@@ -266,14 +238,14 @@ for (const surface of surfaces) {
     console.log(`Studio ${surface} soak report: ${output}`);
     page.on('pageerror', (issue) => pageErrors.push(issue.message));
     page.on('crash', () => pageErrors.push('Chromium reported that the page crashed.'));
-    let playerHost: Awaited<ReturnType<typeof hostPackage>> | undefined;
+    let playerHost: Awaited<ReturnType<typeof hostPlayerFiles>> | undefined;
     try {
       if (surface === 'editor') await openEditor(page, fixture, load.title, idleMinutes);
       else {
         const { bytes, manifest } = await buildPackage(envelope.graph, durationSeconds, baseURL);
         report.fixture.playerRuntimeId = manifest.runtime.id;
         report.fixture.playerContentSha256 = manifest.content.sha256;
-        playerHost = await hostPackage(bytes);
+        playerHost = await hostPlayerFiles(unzipSync(bytes));
         await page.goto(playerHost.url);
       }
       await expect(
@@ -295,6 +267,7 @@ for (const surface of surfaces) {
       let playbackOrigin: { wallSeconds: number; simulationSeconds: number } | undefined;
       const checkpoint = async (phase: Checkpoint['phase'], start?: number) => {
         const rendererHeapUsedBytes = await collectRendererHeap(cdp);
+        const rendererDomCounters = await cdp.send('Memory.getDOMCounters');
         const workers = page.workers();
         const view = await viewState(page, surface);
         const wallSeconds = start === undefined ? 0 : (performance.now() - start) / 1000;
@@ -319,6 +292,7 @@ for (const surface of surfaces) {
           wallSeconds,
           playbackProgress,
           rendererHeapUsedBytes,
+          rendererDomCounters,
           workers: workers.length,
           originalRunWorkerAlive: runWorker === undefined ? null : workers.includes(runWorker),
           ...view,
@@ -342,7 +316,13 @@ for (const surface of surfaces) {
       expect(first.visibility).toBe('visible');
       let previousSimulation = first.simulationSeconds!;
       playbackOrigin = { wallSeconds: first.wallSeconds, simulationSeconds: previousSimulation };
-      const observedFrames = new Set([first.scoreFrame]);
+      // Periodic samples can coincide with the same frame of a repeating Score.
+      await expect
+        .poll(async () => {
+          const { scoreFrame } = await viewState(page, surface);
+          return scoreFrame !== null && scoreFrame !== first.scoreFrame;
+        })
+        .toBe(true);
       for (let seconds = Math.min(intervalSeconds, wallSeconds); ; ) {
         await sleep(Math.max(0, start + seconds * 1000 - performance.now()));
         const point = await checkpoint('playing', start);
@@ -363,7 +343,6 @@ for (const surface of surfaces) {
         expect(point.spritesInDom).toBe(load.sprites);
         expect(point.workers).toBe(baselineWorkers.size + 1);
         expect(point.originalRunWorkerAlive).toBe(true);
-        observedFrames.add(point.scoreFrame);
         previousSimulation = point.simulationSeconds!;
         if (seconds === wallSeconds) {
           expect(point.wallSeconds).toBeGreaterThanOrEqual(wallSeconds);
@@ -371,7 +350,6 @@ for (const surface of surfaces) {
         }
         seconds = Math.min(wallSeconds, seconds + intervalSeconds);
       }
-      expect(observedFrames.size, 'Score should show more than one live frame').toBeGreaterThan(1);
       expect(recordedRunWorkers.size, 'One execution worker should cover the full run').toBe(1);
 
       if (surface === 'editor') await measureAction(page, surface, 'Stop run', 'Ready');
