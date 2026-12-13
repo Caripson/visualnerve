@@ -62,6 +62,13 @@ export type StudioPhysicsBodyChange = Partial<{
 export type StudioPhysicsSettingsChange = Partial<
   Pick<StudioPhysicsSettings, 'gravityMps2' | 'impactThresholdNs'>
 >;
+export interface StudioPhysicsScenarioEdit {
+  kind: 'scenario';
+  worldId: string;
+  expected?: StudioPhysicsScenario;
+  scenario: StudioPhysicsScenario;
+}
+
 export type StudioPhysicsEdit =
   | {
       kind: 'body';
@@ -73,7 +80,8 @@ export type StudioPhysicsEdit =
       kind: 'world';
       expected: StudioPhysicsSettings;
       changes: StudioPhysicsSettingsChange;
-    };
+    }
+  | StudioPhysicsScenarioEdit;
 export type StudioPhysicsMaterialChange = Pick<
   StudioPhysicsBodyChange,
   'massKg' | 'restitution' | 'friction' | 'linearDamping'
@@ -385,6 +393,27 @@ function physicsBodyEditValues(
 
 export function applyReviewedStudioPhysicsEdit(graph: Graph, edit: StudioPhysicsEdit): Graph {
   const project = projectOf(graph);
+  if (edit.kind === 'scenario') {
+    const { scenario, worldId, expected } = edit;
+    if (project.physics?.id !== worldId)
+      throw new StorageError(409, 'The saved physics world changed. Reopen the scenario editor.');
+    const saved = stableJson(project.physicsScenarios?.find(({ id }) => id === scenario.id));
+    if (
+      saved !== stableJson(expected) &&
+      saved !== stableJson({ ...scenario, name: scenario.name.trim() })
+    )
+      throw new StorageError(
+        409,
+        'The saved physics scenario changed. Reopen it to review the saved starting set.',
+      );
+    const bodies = new Set(project.bodies?.map(({ id }) => id));
+    if (scenario.initialBodyIds.some((id) => !bodies.has(id)))
+      throw new StorageError(
+        409,
+        'A selected starting body was removed. Clear its checkbox before saving.',
+      );
+    return upsertStudioPhysicsScenario(graph, scenario);
+  }
   if (edit.kind === 'world') {
     const world = project.physics;
     const values = (settings: StudioPhysicsSettings) =>

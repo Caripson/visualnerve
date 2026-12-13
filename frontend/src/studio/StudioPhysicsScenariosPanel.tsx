@@ -1,18 +1,21 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { StudioProjectV1 } from './document';
+import type { StudioPhysicsScenarioEdit } from './physics-authoring';
 import {
   studioPhysicsScenarioLimit,
   studioPhysicsScenarioNameLimit,
   type StudioPhysicsBody,
   type StudioPhysicsScenario,
 } from './physics-definition';
+import { useStudioDraftSave } from './useStudioDraftSave';
 
 interface StudioPhysicsScenariosPanelProps {
   project: StudioProjectV1;
   editable: boolean;
   picker: RefObject<HTMLSelectElement | null>;
   formatBodyLabel: (project: StudioProjectV1, body: StudioPhysicsBody) => string;
-  onSave: (scenario: StudioPhysicsScenario) => void;
+  onSave: (scenario: StudioPhysicsScenarioEdit) => Promise<void>;
   onRemove: (id: string) => void;
 }
 
@@ -26,31 +29,61 @@ export function StudioPhysicsScenariosPanel({
 }: StudioPhysicsScenariosPanelProps) {
   const heading = useId();
   const [selectedId, setSelectedId] = useState('');
-  const [draft, setDraft] = useState<StudioPhysicsScenario>();
-  const [error, setError] = useState('');
+  const [draft, setDraft] = useState<StudioPhysicsScenarioEdit>();
+  const { alert, clearError, error, save, saving } = useStudioDraftSave(
+    'The physics scenario could not be saved.',
+  );
   const name = useRef<HTMLInputElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<RefObject<HTMLElement | null>>(undefined);
   const scenarios = project.physicsScenarios ?? [];
   const selected = scenarios.find(({ id }) => id === selectedId) ?? scenarios[0];
-  const bodies = project.bodies ?? [];
-  const editing = editable && draft;
-  const editingId = editing ? editing.id : undefined;
-  const bodyChoices = useMemo(
-    () =>
-      editingId
-        ? project.bodies?.map((body) => ({ id: body.id, label: formatBodyLabel(project, body) }))
-        : undefined,
-    [editingId, formatBodyLabel, project],
-  );
+  const editing = editable ? draft : undefined;
+  const editingId = editing?.scenario.id;
+  const startingBodies = editing?.scenario.initialBodyIds;
+  const bodyChoices = useMemo(() => {
+    if (!startingBodies) return [];
+    const saved = (project.bodies ?? []).map((body) => ({
+      id: body.id,
+      label: formatBodyLabel(project, body),
+      removed: false,
+    }));
+    const savedIds = new Set(saved.map(({ id }) => id));
+    const missing = startingBodies
+      .filter((id) => !savedIds.has(id))
+      .map((id) => ({ id, label: `Removed body · ${id.slice(-8)}`, removed: true }));
+    return [...saved, ...missing];
+  }, [formatBodyLabel, project, startingBodies]);
 
   useLayoutEffect(() => {
     if (editingId) name.current?.focus();
-  }, [editingId]);
+    else if (returnFocus.current) {
+      (returnFocus.current.current ?? picker.current)?.focus({ preventScroll: true });
+      returnFocus.current = undefined;
+    }
+  }, [editingId, picker]);
 
-  function begin(scenario: StudioPhysicsScenario) {
-    setError('');
-    setDraft(scenario);
+  function begin(expected?: StudioPhysicsScenario) {
+    if (!project.physics) return;
+    clearError();
+    setDraft({
+      kind: 'scenario',
+      worldId: project.physics.id,
+      expected,
+      scenario: expected ?? {
+        id: crypto.randomUUID(),
+        name: '',
+        initialBodyIds: (project.bodies ?? []).map(({ id }) => id),
+      },
+    });
+  }
+
+  function close(focus: RefObject<HTMLElement | null>) {
+    returnFocus.current = focus;
+    setDraft(undefined);
+    clearError();
   }
 
   return (
@@ -59,7 +92,7 @@ export function StudioPhysicsScenariosPanel({
       aria-labelledby={heading}
     >
       <h3 id={heading}>Physics scenarios</h3>
-      {!project.physics && !scenarios.length ? (
+      {!project.physics && !editing ? (
         <p className="studio-physics-help">Enable physics on a Stage sprite to create scenarios.</p>
       ) : (
         <>
@@ -90,27 +123,30 @@ export function StudioPhysicsScenariosPanel({
           {editable && !editing && (
             <div className="studio-physics-scenario-actions">
               {scenarios.length < studioPhysicsScenarioLimit && (
-                <button
-                  ref={add}
-                  type="button"
-                  onClick={() =>
-                    begin({
-                      id: crypto.randomUUID(),
-                      name: '',
-                      initialBodyIds: bodies.map(({ id }) => id),
-                    })
-                  }
-                >
+                <button ref={add} type="button" onClick={() => begin()}>
                   Add physics scenario
                 </button>
               )}
               {selected && (
                 <>
-                  <button ref={edit} type="button" onClick={() => begin(selected)}>
-                    Edit physics scenario
+                  <button
+                    ref={edit}
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Edit physics scenario"
+                    title="Edit physics scenario"
+                    onClick={() => begin(selected)}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
                   </button>
-                  <button type="button" onClick={() => onRemove(selected.id)}>
-                    Remove physics scenario
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Remove physics scenario"
+                    title="Remove physics scenario"
+                    onClick={() => onRemove(selected.id)}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </>
               )}
@@ -120,18 +156,21 @@ export function StudioPhysicsScenariosPanel({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                setError('');
-                try {
-                  const available = new Set(bodies.map(({ id }) => id));
-                  onSave({
-                    ...editing,
-                    initialBodyIds: editing.initialBodyIds.filter((id) => available.has(id)),
-                  });
-                  setSelectedId(editing.id);
-                  setDraft(undefined);
-                  requestAnimationFrame(() => picker.current?.focus({ preventScroll: true }));
-                } catch (cause) {
-                  setError(cause instanceof Error ? cause.message : String(cause));
+                if (!saving) {
+                  void save(
+                    () => onSave(editing),
+                    () => {
+                      setSelectedId(editing.scenario.id);
+                      close(picker);
+                    },
+                  );
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!saving) close(editing.expected ? edit : add);
                 }
               }}
             >
@@ -139,30 +178,43 @@ export function StudioPhysicsScenariosPanel({
                 Scenario name
                 <input
                   ref={name}
-                  value={editing.name}
-                  onChange={(event) => setDraft({ ...editing, name: event.currentTarget.value })}
+                  value={editing.scenario.name}
+                  onChange={(event) =>
+                    setDraft({
+                      ...editing,
+                      scenario: { ...editing.scenario, name: event.currentTarget.value },
+                    })
+                  }
                   maxLength={studioPhysicsScenarioNameLimit}
                   required
+                  disabled={saving}
                 />
               </label>
-              <fieldset>
+              <fieldset disabled={saving}>
                 <legend>Starting bodies</legend>
-                {bodyChoices?.length ? (
-                  bodyChoices.map(({ id, label }) => {
-                    const checked = editing.initialBodyIds.includes(id);
+                {bodyChoices.length ? (
+                  bodyChoices.map(({ id, label, removed }) => {
+                    const { scenario } = editing;
+                    const checked = scenario.initialBodyIds.includes(id);
                     return (
                       <label key={id} className="studio-physics-check">
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const include = event.currentTarget.checked;
+                            if (removed) saveButton.current?.focus({ preventScroll: true });
+                            clearError();
                             setDraft({
                               ...editing,
-                              initialBodyIds: event.currentTarget.checked
-                                ? [...editing.initialBodyIds, id]
-                                : editing.initialBodyIds.filter((candidate) => candidate !== id),
-                            })
-                          }
+                              scenario: {
+                                ...scenario,
+                                initialBodyIds: include
+                                  ? [...scenario.initialBodyIds, id]
+                                  : scenario.initialBodyIds.filter((candidate) => candidate !== id),
+                              },
+                            });
+                          }}
                         />
                         {label}
                       </label>
@@ -173,22 +225,22 @@ export function StudioPhysicsScenariosPanel({
                 )}
               </fieldset>
               {error && (
-                <p className="studio-physics-error" role="alert">
+                <p ref={alert} className="studio-physics-error" role="alert" tabIndex={-1}>
                   {error}
                 </p>
               )}
               <div className="studio-physics-scenario-actions">
-                <button type="submit">Save physics scenario</button>
+                <button ref={saveButton} type="submit" disabled={saving}>
+                  Save physics scenario
+                </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const opener = scenarios.some(({ id }) => id === editing.id) ? edit : add;
-                    setDraft(undefined);
-                    requestAnimationFrame(() => (opener.current ?? picker.current)?.focus());
-                  }}
+                  disabled={saving}
+                  onClick={() => close(editing.expected ? edit : add)}
                 >
                   Cancel
                 </button>
+                {saving && <span role="status">Saving physics scenario…</span>}
               </div>
             </form>
           )}

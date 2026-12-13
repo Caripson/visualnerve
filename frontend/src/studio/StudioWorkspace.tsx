@@ -182,7 +182,6 @@ import {
   setStudioSpritePhysicsBody,
   studioShapeContent,
   studioSpriteResizeKeepsSquare,
-  upsertStudioPhysicsScenario,
   type StudioPhysicsEdit,
   type StudioShape,
 } from './physics-authoring';
@@ -4793,11 +4792,7 @@ function StudioWorkspaceView({
             editable={editable}
             picker={physicsScenarioPicker}
             formatBodyLabel={(project, body) => physicsBodyLabel(project.sprites, body)}
-            onSave={(scenario) =>
-              edit('Save physics scenario', (current) => ({
-                graph: upsertStudioPhysicsScenario(current, scenario),
-              }))
-            }
+            onSave={savePhysics}
             onRemove={(id) => requestRemoval({ kind: 'physics-scenario', id, origin: 'physics' })}
           />
           {renderPhysicsInspector({

@@ -133,7 +133,7 @@ To share one body across two sprites, select the second sprite and select the fi
 
 In **Inspector → Physics world**, choose **Add physics scenario**, enter a name and check the bodies that should start active. An empty selection starts with all bodies absent. Save, then choose the new **Physics scenario** in Score and press **Play**. **Reset** restores that run's starting set. To start a different scenario in Studio, choose **Stop run** and change the selector. **All bodies** starts the complete saved world.
 
-If another tab restores the project from a backup, reopen the saved scenario before editing its name or starting bodies.
+Use the pencil icon to edit the saved scenario and the trash icon to remove it. If saving fails, the name and selected bodies stay in the draft. Press **Save physics scenario** to try again, or **Escape** to discard it. If a starting body was removed while you were creating a scenario, clear its **Removed body** checkbox to save the remaining selection. If another tab saves changes to the same scenario or restores the project from a backup, reopen the saved scenario before editing.
 
 When you export a Player package, choose **Start physics scenario** and select **Additional physics scenarios** for the audience. Review the included bodies and variants before sharing. Viewers can switch variants in **Free play** and reset from their own Player.
 

@@ -1995,7 +1995,11 @@ export class Workspace {
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
-        label: edit.kind === 'body' ? 'Edit physics body' : 'Edit physics world',
+        label: {
+          body: 'Edit physics body',
+          world: 'Edit physics world',
+          scenario: 'Save physics scenario',
+        }[edit.kind],
         recovery: 'Open the Physics Inspector again before editing.',
         action: 'editing saved physics',
         conflict:

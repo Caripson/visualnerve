@@ -34,6 +34,184 @@ async function openPhysicsScenarioProject(page: Page) {
   return { graph, password, author };
 }
 
+test('keeps a Physics scenario draft until the encrypted save commits', async ({ page }) => {
+  const { author } = await openPhysicsScenarioProject(page);
+  const initial = await exportStudio(page);
+  const lightId = authored(initial).sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
+  const heavyId = authored(initial).sprites.find(({ name }) => name === 'Heavy ball')!.bodyId!;
+  const name = author.getByRole('textbox', { name: 'Scenario name', exact: true });
+  const save = author.getByRole('button', { name: 'Save physics scenario', exact: true });
+  const savedChoice = author.getByRole('combobox', { name: 'Saved physics scenario' });
+  const scoreChoice = page.getByRole('combobox', { name: 'Physics scenario', exact: true });
+  const heavy = author.getByRole('checkbox', { name: /Heavy ball/ });
+  const light = author.getByRole('checkbox', { name: /Light ball/ });
+  const alert = author.getByRole('alert');
+
+  await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
+  await name.fill('Light starts');
+  await heavy.uncheck();
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect(alert).toContainText('Encrypted workspace transaction aborted.');
+  await expect(alert).toBeFocused();
+  await expect(name).toHaveValue('Light starts');
+  await expect(heavy).not.toBeChecked();
+  await expect(savedChoice).toHaveCount(0);
+  await expect(scoreChoice.getByRole('option', { name: 'Light starts', exact: true })).toHaveCount(
+    0,
+  );
+  expect((await exportStudio(page)).graph).toEqual(initial.graph);
+
+  await save.press('Enter');
+  await expect(savedChoice).toBeFocused();
+  const created = await exportStudio(page);
+  const [scenario] = authored(created).physicsScenarios!;
+  expect(scenario).toEqual({
+    id: await savedChoice.inputValue(),
+    name: 'Light starts',
+    initialBodyIds: [lightId],
+  });
+  expect(created.graph.diagram.version).toBe(initial.graph.diagram.version + 1);
+  await scoreChoice.selectOption(scenario.id);
+
+  await author.getByRole('button', { name: 'Edit physics scenario', exact: true }).click();
+  await name.fill('Heavy starts');
+  await light.uncheck();
+  await heavy.check();
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await save.click();
+  await expect(alert).toContainText('Injected Studio write quota failure.');
+  await expect(name).toHaveValue('Heavy starts');
+  await expect(light).not.toBeChecked();
+  await expect(heavy).toBeChecked();
+  await expect(scoreChoice).toHaveValue(scenario.id);
+  await expect(scoreChoice.getByRole('option', { name: 'Light starts', exact: true })).toHaveCount(
+    1,
+  );
+  expect((await exportStudio(page)).graph).toEqual(created.graph);
+
+  await save.click();
+  await expect(savedChoice).toBeFocused();
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.version).toBe(created.graph.diagram.version + 1);
+  expect(authored(saved).physicsScenarios).toEqual([
+    { ...scenario, name: 'Heavy starts', initialBodyIds: [heavyId] },
+  ]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page)).physicsScenarios).toEqual([scenario]);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(authored(await exportStudio(page)).physicsScenarios).toEqual(
+    authored(saved).physicsScenarios,
+  );
+});
+
+test('preserves a newer Physics scenario when another tab submits an old draft', async ({
+  page,
+  context,
+}) => {
+  const { password, author } = await openPhysicsScenarioProject(page);
+  const name = author.getByRole('textbox', { name: 'Scenario name', exact: true });
+  const save = author.getByRole('button', { name: 'Save physics scenario', exact: true });
+  const edit = author.getByRole('button', { name: 'Edit physics scenario', exact: true });
+  const heavy = author.getByRole('checkbox', { name: /Heavy ball/ });
+  const light = author.getByRole('checkbox', { name: /Light ball/ });
+  await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
+  await name.fill('Both start');
+  await save.click();
+  const [original] = authored(await exportStudio(page)).physicsScenarios!;
+  await edit.click();
+  await name.fill('Earlier draft');
+  await heavy.uncheck();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.getByRole('button', { name: 'Physics world', exact: true }).click();
+    const siblingAuthor = sibling.getByRole('region', { name: 'Physics scenarios', exact: true });
+    await siblingAuthor.getByRole('button', { name: 'Edit physics scenario', exact: true }).click();
+    await siblingAuthor
+      .getByRole('textbox', { name: 'Scenario name', exact: true })
+      .fill('Heavy from another tab');
+    await siblingAuthor.getByRole('checkbox', { name: /Light ball/ }).uncheck();
+    await siblingAuthor.getByRole('button', { name: 'Save physics scenario', exact: true }).click();
+    const newer = await exportStudio(sibling);
+
+    await expect(
+      author.getByRole('option', { name: 'Heavy from another tab', exact: true }),
+    ).toHaveCount(1);
+    await save.click();
+    await expect(author.getByRole('alert')).toContainText('The saved physics scenario changed.');
+    await expect(name).toHaveValue('Earlier draft');
+    await expect(heavy).not.toBeChecked();
+    expect((await exportStudio(page)).graph).toEqual(newer.graph);
+
+    await name.press('Escape');
+    await expect(edit).toBeFocused();
+    await edit.press('Enter');
+    await expect(name).toHaveValue('Heavy from another tab');
+    await expect(light).not.toBeChecked();
+    await expect(heavy).toBeChecked();
+    await name.fill('Reviewed heavy start');
+    await save.press('Enter');
+    const reviewed = await exportStudio(page);
+    expect(authored(reviewed).physicsScenarios).toEqual([
+      { ...authored(newer).physicsScenarios![0], id: original.id, name: 'Reviewed heavy start' },
+    ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('requires a choice when a starting body disappears from a new Physics scenario draft', async ({
+  page,
+  context,
+}) => {
+  const { graph, password, author } = await openPhysicsScenarioProject(page);
+  const project = getStudioProject(graph)!;
+  const heavyId = project.sprites.find(({ name }) => name === 'Heavy ball')!.bodyId!;
+  const lightId = project.sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
+  const name = author.getByRole('textbox', { name: 'Scenario name', exact: true });
+  const save = author.getByRole('button', { name: 'Save physics scenario', exact: true });
+  await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
+  await name.fill('Reviewed lineup');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.getByRole('button', { name: 'Physics world', exact: true }).click();
+    await sibling
+      .getByRole('combobox', { name: 'Physics body', exact: true })
+      .selectOption(heavyId);
+    await sibling.getByRole('button', { name: 'Remove saved body', exact: true }).click();
+    await sibling.getByRole('button', { name: 'Confirm saved body removal', exact: true }).click();
+    const removed = await exportStudio(sibling);
+
+    await expect(author.getByRole('checkbox', { name: /Heavy ball/ })).toHaveCount(0);
+    await save.click();
+    await expect(author.getByRole('alert')).toContainText('A selected starting body was removed.');
+    await expect(name).toHaveValue('Reviewed lineup');
+    const missing = author.getByRole('checkbox', {
+      name: `Removed body · ${heavyId.slice(-8)}`,
+      exact: true,
+    });
+    await expect(missing).toBeChecked();
+    expect((await exportStudio(page)).graph).toEqual(removed.graph);
+    await missing.click();
+    await expect(missing).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await expect(author.getByRole('alert')).toHaveCount(0);
+    await save.press('Enter');
+    const reviewed = await exportStudio(page);
+    expect(authored(reviewed).physicsScenarios).toMatchObject([
+      { name: 'Reviewed lineup', initialBodyIds: [lightId] },
+    ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('requires reopening a Physics scenario after restoring the same project', async ({
   page,
   context,

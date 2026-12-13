@@ -599,6 +599,8 @@ Use `{"type":"physics.body.remove","bodyId":"<body UUID>"}` in an authoring batc
 
 Send `physics.scenario.upsert` with `scenario: {id, name, initialBodyIds}` in a Studio authoring batch. Use a new UUID to create the scenario and reuse that ID to edit it. Each starting body UUID must appear once and belong to the same saved physics world. An empty list starts with all bodies absent. The document may contain up to 64 physics scenarios. Use `physics.scenario.remove` with `scenarioId` to remove one. A referencing Explain reset step returns `422 STUDIO_PHYSICS_SCENARIO_IN_USE`. Retarget or remove the step first, including earlier in the same batch if needed. Deleting a saved body removes its ID from saved scenarios in the same edit.
 
+The batch checks `baseVersion` when committing and uses the same scenario validation as Inspector. Inspector keeps a failed draft available for retry and asks for a fresh review when the saved scenario changes.
+
 Read `project.physicsScenarios` from `GET /studio` and send `physicsScenarioId` on `POST /studio/runs` to start the named variant. The run response reports its selected `physicsScenarioId`. An unknown ID returns 422. Omit the field for **All bodies**. The optional native `scenarioId` can be used in the same request. Reset and verified replay use the captured membership. Runtime `add` still accepts the ID of an initially absent body from the same capture.
 
 To prepare a Player package use `options.physicsScenarioId` for the default and `selection.physicsScenarioIds` for additional variants that the audience may select. The named default is included automatically. The package can always start with **All bodies**. [Player scope and review](STUDIO_PLAYER_PACKAGE.md#review-and-download)
