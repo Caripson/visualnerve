@@ -221,6 +221,7 @@ interface LiveRun {
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
 const studioStartupTimeoutMs = 10_000;
+const stageNodeReadBatchSize = 16;
 
 type BehaviorAuthority = () => boolean;
 
@@ -775,11 +776,20 @@ export class SimulationService {
           // Admission compares the Score, simulation and captured Stage labels.
           // Unlinked Charts, edges and datasets are not part of this capture.
           const linkedIds = [...studioStageLinkedNodeIds(capture.project)];
-          const nodes = linkedIds.length
-            ? (await scope.nodes.bulkGet(linkedIds)).flatMap((node) =>
-                node?.diagramId === diagramId ? [node] : [],
-              )
-            : [];
+          const nodes: Graph['nodes'] = [];
+          for (let offset = 0; offset < linkedIds.length; offset += stageNodeReadBatchSize) {
+            // Let this batch settle before a failed read can close the shared transaction.
+            const batch = await Promise.allSettled(
+              linkedIds
+                .slice(offset, offset + stageNodeReadBatchSize)
+                .map((id) => scope.nodes.get(id)),
+            );
+            for (const result of batch) {
+              if (result.status === 'rejected') throw result.reason;
+              const node = result.value;
+              if (node?.diagramId === diagramId) nodes.push(node);
+            }
+          }
           return { diagram, simulation, nodes };
         },
       );
