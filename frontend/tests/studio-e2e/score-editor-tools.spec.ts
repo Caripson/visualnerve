@@ -453,6 +453,13 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   await expect(sceneName).toBeVisible();
   await sceneSettings.press('Space');
   await expect(sceneName).toBeHidden();
+  await expect(sceneSettings).toBeFocused();
+  await sceneSettings.press('Enter');
+  await expect(sceneName).toBeVisible();
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(sceneName).toBeHidden();
 
   const firstSpan = authored(envelope).spans[0];
   await score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button').press('Enter');

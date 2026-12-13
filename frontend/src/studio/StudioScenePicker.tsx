@@ -159,8 +159,11 @@ export function StudioScenePicker({
           aria-label="Scene settings"
           title="Scene settings"
           onKeyDown={(event) => {
-            // Let the disclosure use Space before the canvas handles it as a pan shortcut.
-            if (event.key === ' ') event.stopPropagation();
+            if (event.key !== ' ') return;
+            // Handle Space directly when switching from touch to keyboard.
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) event.currentTarget.click();
           }}
           onClick={(event) => {
             if (saving) event.preventDefault();
