@@ -775,6 +775,8 @@ for (const shape of ['rectangle', 'circle'] as const) {
 
     const retry = stage.getByRole('button', { name: 'Retry save', exact: true });
     await expect(retry).toBeVisible();
+    await expect(retry).toHaveAttribute('title', 'Retry save');
+    await expect(retry.locator('svg[aria-hidden="true"]')).toBeVisible();
     await expect(stage.getByRole('alert')).toHaveText(
       circle ? 'Injected Studio write quota failure.' : 'Encrypted workspace transaction aborted.',
     );
@@ -807,7 +809,7 @@ for (const shape of ['rectangle', 'circle'] as const) {
       await sibling.close();
     }
 
-    if (circle) await drawing.press('Enter');
+    if (circle) await retry.press('Enter');
     else await retry.click();
     await expect(retry).toBeHidden();
     await expect(ruler).toHaveAttribute('aria-valuenow', '10');
@@ -865,7 +867,13 @@ test('discards the outline of a shape whose save failed', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(drawing).toBeVisible();
 
-  await drawing.press('Escape');
+  const cancel = stage.getByRole('button', { name: 'Cancel drawing', exact: true });
+  await expect(cancel).toHaveAttribute('title', 'Cancel drawing');
+  await expect(cancel.locator('svg[aria-hidden="true"]')).toBeVisible();
+  const bounds = (await cancel.boundingBox())!;
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  await cancel.press('Enter');
   await expect(drawing).toBeHidden();
   await expect(stage.getByRole('alert')).toHaveCount(0);
   expect(authored(await exportStudio(page))).toEqual(before);

@@ -52,7 +52,7 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 If the encrypted save fails after you drop an image file, choose **Retry Stage image import** to use the original drop position and Score frame. Use the **Cancel Stage image import** icon to discard the pending image.
 
-If saving a rectangle or circle fails, the outline stays on Stage. Use **Retry save** or **Enter** to save it at the original frame and size. If the selected channel has become occupied, Studio uses the usual placement rules to find a free one. Press **Escape** or choose **Cancel drawing** to discard the draft.
+If saving a rectangle or circle fails, the outline stays on Stage. Select the circular arrow (**Retry save**) or press **Enter** to save it at the original frame and size. If the selected channel has become occupied, Studio uses the usual placement rules to find a free one. Select the X (**Cancel drawing**) or press **Escape** to discard the draft.
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 

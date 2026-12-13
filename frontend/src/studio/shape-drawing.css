@@ -64,6 +64,14 @@
   position: absolute;
 }
 
+.studio-shape-drawing-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
 .studio-shape-drawing-controls [role='alert'] {
   color: var(--danger, var(--text));
 }

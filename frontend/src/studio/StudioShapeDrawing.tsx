@@ -1,5 +1,5 @@
 import { useStore } from '@xyflow/react';
-import { X } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import {
   useId,
   useLayoutEffect,
@@ -312,17 +312,24 @@ export function StudioShapeDrawing({
         {submission && !submission.saving && (
           <button
             type="button"
+            aria-label="Retry save"
+            title="Retry save"
             onClick={() => {
               surface.current?.focus({ preventScroll: true });
               submission.retry();
             }}
           >
-            Retry save
+            <RotateCcw size={16} aria-hidden="true" />
           </button>
         )}
-        <button type="button" disabled={submission?.saving} onClick={onCancel}>
-          <X size={14} aria-hidden="true" />
-          Cancel drawing
+        <button
+          type="button"
+          aria-label="Cancel drawing"
+          title="Cancel drawing"
+          disabled={submission?.saving}
+          onClick={onCancel}
+        >
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
     </div>
