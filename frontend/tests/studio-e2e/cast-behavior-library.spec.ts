@@ -358,7 +358,14 @@ test('Cast creates and edits reusable Studio source with no scene or sprite', as
   await page.getByRole('button', { name: 'Open Cast', exact: true }).click();
   const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
   await cast.getByText('Behaviors (0)', { exact: true }).click();
-  await cast.getByRole('button', { name: 'New Cast script', exact: true }).click();
+  const tools = cast.getByRole('group', { name: 'Cast script tools' });
+  const newScript = tools.getByRole('button', { name: 'New Cast script', exact: true });
+  await expect(newScript.locator('svg')).toBeVisible();
+  await expect(newScript).toHaveAttribute('title', 'New Cast script');
+  await expect(
+    tools.getByRole('button', { name: 'Open Behavior library' }).locator('svg'),
+  ).toBeVisible();
+  await newScript.press('Enter');
   const create = page.getByRole('dialog', { name: 'New Cast script', exact: true });
   await expect(create.getByLabel('Name', { exact: true })).toBeFocused();
   await create.getByLabel('Script scope').selectOption({ label: 'Score frame' });

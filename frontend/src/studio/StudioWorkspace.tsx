@@ -6049,11 +6049,11 @@ function StudioWorkspaceView({
           project={project}
           selectedCastId={castId}
           close={() => setCastCollectionsOpen(false)}
-          onImport={async (workspaceIdentity, collection, selection, markerTargets) => {
+          onImport={async (workspaceIdentity, collection, selection, markerTargets, reviewed) => {
             const memberIds = await workspace.applyStudioCastCollectionImport(
               { workspaceIdentity, diagramId, documentSession },
               (current) =>
-                importStudioCastCollection(current, collection, selection, markerTargets),
+                importStudioCastCollection(current, collection, selection, markerTargets, reviewed),
             );
             const state = useEditor.getState();
             if (

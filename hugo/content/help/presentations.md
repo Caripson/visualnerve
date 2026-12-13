@@ -140,6 +140,8 @@ Open the destination project and choose **Collections → Import from collection
 
 If the encrypted save fails, the dialog stays open with your selection and the error. After resolving the issue, choose **Import selected** again to save a single copy of each entry.
 
+If the proposed names or references change during an import, review the updated preview and choose **Import selected** again.
+
 **References to review** lists known IDs used in physics and Explore commands and in Behavior event comparisons. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 
 If another tab replaces the workspace from a backup while **Collections** is open, close and reopen it to use the restored collection catalog.

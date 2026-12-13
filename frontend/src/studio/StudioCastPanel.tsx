@@ -2,9 +2,11 @@ import {
   ArrowRight,
   Check,
   Circle,
+  FilePlus2,
   FolderOpen,
   Image,
   ImagePlus,
+  Library,
   List,
   LocateFixed,
   MousePointerClick,
@@ -1316,15 +1318,32 @@ function CastBehaviors({
     >
       <summary>Behaviors ({behaviors.length})</summary>
       <div className="studio-cast-behaviors-content">
-        {onEditScript && (
-          <button type="button" disabled={!canCreateScript} onClick={() => onEditScript()}>
-            New Cast script
-          </button>
-        )}
-        {onOpenBehaviorLibrary && (
-          <button type="button" onClick={onOpenBehaviorLibrary}>
-            Open Behavior library
-          </button>
+        {(onEditScript || onOpenBehaviorLibrary) && (
+          <div className="studio-cast-behavior-actions" role="group" aria-label="Cast script tools">
+            {onEditScript && (
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="New Cast script"
+                title="New Cast script"
+                disabled={!canCreateScript}
+                onClick={() => onEditScript()}
+              >
+                <FilePlus2 size={16} aria-hidden="true" />
+              </button>
+            )}
+            {onOpenBehaviorLibrary && (
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Open Behavior library"
+                title="Open Behavior library"
+                onClick={onOpenBehaviorLibrary}
+              >
+                <Library size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
         {behaviors.length ? (
           <ul aria-label="Behavior definitions" className="studio-cast-behaviors-list">

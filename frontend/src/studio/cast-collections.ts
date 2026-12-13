@@ -11,6 +11,7 @@ import {
   compileStudioBehavior,
   type BehaviorProgram,
 } from '../behaviors/language';
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
@@ -79,6 +80,23 @@ export interface StudioCastCollectionImportPreview {
     references: StudioCastCollectionBehaviorReference[];
   }[];
 }
+
+export function studioCastCollectionImportReview(preview: StudioCastCollectionImportPreview) {
+  return {
+    members: preview.members.map(({ source, name, marker }) => ({
+      id: source.id,
+      name,
+      ...(marker ? { marker } : {}),
+    })),
+    behaviors: preview.behaviors.map(({ source, name, references }) => ({
+      id: source.id,
+      name,
+      references,
+    })),
+  };
+}
+
+export type StudioCastCollectionImportReview = ReturnType<typeof studioCastCollectionImportReview>;
 
 export const studioCastCollectionLimits = { name: 120 } as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -522,6 +540,7 @@ export function importStudioCastCollection(
   selection: StudioCastCollectionSelection,
   // The editor passes reviewed markers. Bridge callers pass IDs at a checked baseVersion.
   markerTargets: Readonly<Record<string, string | StudioMarker>> = {},
+  reviewed?: StudioCastCollectionImportReview,
 ): { graph: Graph; memberIds: string[]; behaviorIds: string[] } {
   validateStudioCastCollection(collection);
   const project = supportedProject(graph);
@@ -551,6 +570,11 @@ export function importStudioCastCollection(
     Object.keys(markerTargets).every((id) => assignedMarkers.has(id)),
     'Map destination markers only for selected Cast buttons with a source Score marker.',
   );
+  if (reviewed && stableJson(reviewed) !== stableJson(studioCastCollectionImportReview(preview)))
+    throw new StorageError(
+      409,
+      'The Cast import preview changed. Review the current names and references before importing.',
+    );
 
   const used = readDependencyIds(preview.members.map(({ source }) => source));
   const ids = new Set(

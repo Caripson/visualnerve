@@ -14,6 +14,7 @@ import {
   importStudioCastCollection,
   previewStudioCastCollectionImport,
   readStudioCastCollections,
+  studioCastCollectionImportReview,
   validateStudioCastCollection,
 } from '../src/studio/cast-collections';
 import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
@@ -212,11 +213,35 @@ end`,
       { kind: 'scene', name: sceneId, value: sceneId, draft: true, missing: true },
     ]),
   );
-  expect(
-    previewStudioCastCollectionImport(source, collection, selection).behaviors[0].references,
-  ).toEqual(references.map(({ missing: _missing, ...reference }) => reference));
+  const reviewedSource = studioCastCollectionImportReview(
+    previewStudioCastCollectionImport(source, collection, selection),
+  );
+  expect(reviewedSource.behaviors[0].references).toEqual(
+    references.map(({ missing: _missing, ...reference }) => reference),
+  );
+  expect(reviewedSource.behaviors[0].name).toBe(preview.behaviors[0].name);
+  expect(() =>
+    importStudioCastCollection(destination, collection, selection, {}, reviewedSource),
+  ).toThrow(
+    expect.objectContaining({ status: 409, message: expect.stringContaining('preview changed') }),
+  );
 
-  const imported = importStudioCastCollection(destination, collection, selection);
+  const renamed = {
+    ...destination,
+    diagram: {
+      ...destination.diagram,
+      name: 'Renamed destination',
+      version: destination.diagram.version + 1,
+    },
+  };
+  const imported = importStudioCastCollection(
+    renamed,
+    collection,
+    selection,
+    {},
+    studioCastCollectionImportReview(preview),
+  );
+  expect(imported.graph.diagram.name).toBe('Renamed destination');
   expect(getBehaviorLibrary(imported.graph).definitions.at(-1)).toEqual({
     ...definition,
     id: imported.behaviorIds[0],

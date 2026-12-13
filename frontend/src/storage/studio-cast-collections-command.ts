@@ -6,6 +6,7 @@ import {
   createStudioCastCollection,
   importStudioCastCollection,
   previewStudioCastCollectionImport,
+  studioCastCollectionImportReview,
   type StudioCastCollection,
 } from '../studio/cast-collections';
 import { getStudioProject } from '../studio/document';
@@ -117,16 +118,7 @@ export function studioCastCollectionsCommand(
       return {
         diagramId,
         baseVersion,
-        members: preview.members.map(({ source, name, marker }) => ({
-          id: source.id,
-          name,
-          ...(marker ? { marker } : {}),
-        })),
-        behaviors: preview.behaviors.map(({ source, name, references }) => ({
-          id: source.id,
-          name,
-          references,
-        })),
+        ...studioCastCollectionImportReview(preview),
         destinationMarkers: getStudioProject(graph)?.markers ?? [],
       };
     }

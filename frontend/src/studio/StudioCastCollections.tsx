@@ -9,8 +9,10 @@ import {
   createStudioCastCollection,
   matchesStudioCastMarker,
   previewStudioCastCollectionImport,
+  studioCastCollectionImportReview,
   studioCastCollectionLimits,
   type StudioCastCollection,
+  type StudioCastCollectionImportReview,
   type StudioCastCollectionSelection,
 } from './cast-collections';
 import type { CastMember, StudioMarker, StudioProjectV1 } from './document';
@@ -37,6 +39,7 @@ interface StudioCastCollectionsProps {
     collection: StudioCastCollection,
     selection: StudioCastCollectionSelection,
     markerTargets: Readonly<Record<string, StudioMarker>>,
+    reviewed: StudioCastCollectionImportReview,
   ) => Promise<void>;
   close: () => void;
 }
@@ -470,7 +473,13 @@ export function StudioCastCollections({
     setError('');
     setSubmitting(true);
     try {
-      await onImport(catalog.workspaceIdentity, collection, selection, reviewedTargets);
+      await onImport(
+        catalog.workspaceIdentity,
+        collection,
+        selection,
+        reviewedTargets,
+        studioCastCollectionImportReview(preview),
+      );
       close();
     } catch (issue) {
       setError(issueText(issue));

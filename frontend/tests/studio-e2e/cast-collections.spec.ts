@@ -13,7 +13,13 @@ import {
 } from '../../src/studio/document';
 import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
-import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import {
+  authored,
+  exportStudio,
+  openWorkspace,
+  unlockStudioWorkspace,
+  whiteboard,
+} from './fixtures';
 import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const sourceTitle = 'Cast collection source';
@@ -405,6 +411,102 @@ test('rejects a stale Cast import after another tab replaces the same project fr
     expect(byName(imported.cast, `${memberName} (2)`).content).toEqual(studio.cast[0].content);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     expect(authored(await exportStudio(page))).toEqual(studio);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('requires a new Cast import review when destination names change during submission', async ({
+  page,
+  context,
+}) => {
+  const { source, destination } = projects();
+  const password = await openWorkspace(page);
+  await importProject(page, source.envelope);
+  const save = await openCollections(page);
+  await save.getByRole('button', { name: 'Save selection', exact: true }).click();
+  await save.getByRole('textbox', { name: 'Collection name', exact: true }).fill(collectionName);
+  await save.getByRole('checkbox', { name: `Include ${shapeName}`, exact: true }).check();
+  await save.getByRole('button', { name: 'Save collection', exact: true }).click();
+  await expect(save.getByRole('status')).toHaveText(`Saved ${collectionName}.`);
+  await page.keyboard.press('Escape');
+  await importProject(page, destination.envelope);
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingCast = castPanel(sibling);
+    await expect(sibling.getByRole('heading', { name: destinationTitle, level: 1 })).toBeVisible();
+    await siblingCast.getByRole('button', { name: shapeName, exact: true }).click();
+    await siblingCast.getByRole('button', { name: 'Rename', exact: true }).click();
+    await siblingCast
+      .getByRole('textbox', { name: 'Cast member name' })
+      .fill('Local workshop card');
+
+    const picker = await openCollections(page);
+    const proposedName = picker.getByText(`Imports as ${shapeName} (2)`, { exact: true });
+    await expect(proposedName).toBeVisible();
+    const importSelected = picker.getByRole('button', { name: 'Import selected', exact: true });
+    const commit = await page.evaluateHandle(() => {
+      const prototype = IDBObjectStore.prototype;
+      const get = prototype.get;
+      let held: (() => void) | undefined;
+      return {
+        arm() {
+          prototype.get = function (key) {
+            const request = get.call(this, key);
+            const transaction = this.transaction;
+            if (this.name !== 'metadata' || key !== 'control' || transaction.mode !== 'readonly')
+              return request;
+            prototype.get = get;
+            // Let the lease check finish in IndexedDB and hold its result before the import reads the graph.
+            const complete = transaction.oncomplete;
+            transaction.oncomplete = (event) => {
+              held = () => complete?.call(transaction, event);
+            };
+            return request;
+          };
+        },
+        held: () => !!held,
+        release() {
+          prototype.get = get;
+          held?.();
+          held = undefined;
+        },
+      };
+    });
+    try {
+      await importSelected.evaluate((button, gate) => {
+        gate.arm();
+        (button as HTMLButtonElement).click();
+      }, commit);
+      await expect.poll(() => commit.evaluate((gate) => gate.held())).toBe(true);
+      await expect(picker.getByRole('button', { name: 'Importing…', exact: true })).toBeVisible();
+      await siblingCast.getByRole('button', { name: 'Save name', exact: true }).press('Enter');
+      await expect(siblingCast.getByRole('button', { name: 'Local workshop card' })).toBeVisible();
+      await expect(picker).toBeVisible();
+      await expect(proposedName).toBeHidden();
+    } finally {
+      await commit.evaluate((gate) => gate.release());
+      await commit.dispose();
+    }
+
+    const rejection = picker.getByRole('alert');
+    await expect
+      .poll(async () => (await rejection.isVisible()) || !(await picker.isVisible()))
+      .toBe(true);
+    const before = authored(await exportStudio(sibling));
+    expect(before.cast.map(({ name }) => name)).toEqual(['Local workshop card']);
+    await expect(rejection).toHaveText(
+      'The Cast import preview changed. Review the current names and references before importing.',
+    );
+    await expect(importSelected).toBeEnabled();
+    await importSelected.click();
+    await expect(picker).toBeHidden();
+    expect(authored(await exportStudio(page)).cast).toMatchObject([
+      { name: 'Local workshop card' },
+      { name: shapeName, content: source.project.cast[0].content },
+    ]);
   } finally {
     await sibling.close();
   }
