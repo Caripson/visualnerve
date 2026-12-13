@@ -32,6 +32,8 @@ With Hugo 0.140 or later on your PATH, **Guide** in the local editor opens Help 
 
 Open the panels you need from **Window**. Drag a panel's title bar to a marked edge to dock it. Drop it where the outline appears to float it, including over **Score** or **Inspector**. To swap Stage and Charts, drop one on the other's docked title bar. Drag a floating window along an edge to move it. To dock it at that same edge, move the pointer away and back until the dock marker lights up. To group utility panels as tabs, drop one panel on another's title bar. Drag the free area of a grouped header to move the whole group, or use **Move tab group** in a wide touch workspace. The **Move panel** grip moves the active tab.
 
+Press **Alt + W** (**Option + W** on Mac) from a canvas or panel header to open **Window**. Use **Tab** to move through the menu and **Enter** or **Space** to open a section. **Escape** closes the menu and returns focus to the control you came from when it is still visible.
+
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. On Mac, use **Option** for **Alt**. Add **Shift** to move the entire tab group. Use **Left** and **Right** on a side-docked panel grip to move its panel or group along the dock. **Window → Arrange panels** offers the same left and right moves when panels share a side dock. With focus on a tab, use **Shift + Left** or **Shift + Right** to reorder it within the group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
 Resize or maximize Score to see more tracks at a time. In a short Score panel, scroll past the timeline to reach the exact range fields and, during a run, **Behavior trace** and **Physics contacts** when available.
@@ -104,7 +106,7 @@ Use **Edit Score → Placement Preferences** to set a duration in frames for new
 
 When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use the connected nodes icon (**Charts**) or the clapperboard icon (**Stage**) to switch canvases. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
-In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target. Press **Escape** to close the menu and return focus to **Window**.
+In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target.
 
 When the workspace changes between compact and desktop layouts, **Window** keeps focus on the current control while it is available. If the control disappears in the new layout, focus moves to the **Window** button. Press **Escape** to close the open menu.
 

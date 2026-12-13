@@ -203,7 +203,7 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
 
   const window = page.getByRole('button', { name: 'Window', exact: true });
   await window.press('Enter');
-  await page.getByText('Arrange surfaces', { exact: true }).press('Enter');
+  await page.getByText('Arrange surfaces', { exact: true }).press('Space');
   const placement = page.getByRole('combobox', { name: 'Stage placement', exact: true });
   const size = page.getByRole('slider', { name: 'Stage split percentage', exact: true });
   await expect(placement).toHaveValue('top');
@@ -964,6 +964,66 @@ test('maximizes Stage and Charts inside Studio and restores the original surface
   await stageGrip.press('Alt+ArrowLeft');
   await expectBefore(stage, charts, 'x');
   expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(split);
+});
+
+test('opens Window from the workspace with Alt+W and returns keyboard focus', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const zoom = stage.getByRole('button', { name: /^zoom in$/i });
+  const menu = page.getByRole('button', { name: 'Window', exact: true });
+  const menuItems = page.locator('.studio-dock-window-menu');
+  const chartsOption = menuItems.getByRole('button', { name: 'Close Charts', exact: true });
+  await zoom.focus();
+  await page.keyboard.press('Alt+w');
+  await expect(menu).toHaveAttribute('aria-keyshortcuts', 'Alt+W');
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(chartsOption).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toBeFocused();
+  const arrangePanels = menuItems.getByText('Arrange panels', { exact: true });
+  await arrangePanels.focus();
+  await page.keyboard.press('Tab');
+  await expect(menuItems.getByText('Arrange surfaces', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(zoom).toBeFocused();
+
+  const sprite = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  await sprite.focus();
+  await page.keyboard.press('Alt+w');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(sprite).toBeFocused();
+
+  await zoom.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const compactWindow = page.locator('.studio-compact-menu-bar').getByRole('button', {
+    name: 'Window',
+    exact: true,
+  });
+  await expect(compactWindow).toBeVisible();
+  await expect(zoom).toBeFocused();
+  await page.keyboard.press('Alt+w');
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'true');
+  await expect(compactWindow).toBeFocused();
+  await page.keyboard.press('Alt+w');
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'false');
+  await expect(zoom).toBeFocused();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const stageGrip = stage.getByRole('button', { name: 'Move Stage panel', exact: true });
+  await stageGrip.focus();
+  await page.keyboard.press('Alt+w');
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(stageGrip).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'false');
+  await expect(compactWindow).toBeFocused();
 });
 
 test('keeps Window keyboard focus between compact and desktop Studio layouts', async ({ page }) => {

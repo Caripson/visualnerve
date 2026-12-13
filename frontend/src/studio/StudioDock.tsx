@@ -530,6 +530,7 @@ export function StudioDock({
   const tabToFocus = useRef<StudioPanelId>(undefined);
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
+  const windowShortcutOrigin = useRef<HTMLElement>(undefined);
   const windowSlot = useRef<HTMLDivElement>(null);
   const panelPlacementField = useRef<HTMLSelectElement>(null);
   const arrangementFocus = useRef<HTMLElement>(undefined);
@@ -576,6 +577,18 @@ export function StudioDock({
   const [raised, setRaised] = useState<StudioPanelId | SurfaceId>();
   const [windowOpen, setWindowOpen] = useState(false);
 
+  const dismissWindow = useCallback((focus: 'window' | 'origin' | 'none' = 'window') => {
+    const origin = windowShortcutOrigin.current;
+    windowShortcutOrigin.current = undefined;
+    setWindowOpen(false);
+    if (focus === 'none') return;
+    if (focus === 'origin' && origin?.isConnected && !origin.closest('[inert]')) {
+      origin.focus({ preventScroll: true });
+      if (origin.ownerDocument.activeElement === origin) return;
+    }
+    windowButton.current?.focus({ preventScroll: true });
+  }, []);
+
   const cancelDrag = useCallback(() => {
     const active = drag.current;
     const target = captureTarget.current;
@@ -593,11 +606,11 @@ export function StudioDock({
     if (!windowOpen) return;
     const dismissOutside = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Node && !windowPicker.current?.contains(event.target))
-        setWindowOpen(false);
+        dismissWindow('none');
     };
     document.addEventListener('pointerdown', dismissOutside, true);
     return () => document.removeEventListener('pointerdown', dismissOutside, true);
-  }, [windowOpen]);
+  }, [dismissWindow, windowOpen]);
 
   useLayoutEffect(() => {
     maximizedPanel.current = maximized;
@@ -732,6 +745,47 @@ export function StudioDock({
   const castSidebarHost = (cast: StudioPanelStateV1) =>
     desk && cast.open && cast.placement === 'left' && !groupOf('cast') ? castHost : null;
   const inlineHost = regular ? castSidebarHost(view.cast) : null;
+
+  useEffect(() => {
+    if (!windowVisible) return;
+    const doc = windowMount?.ownerDocument;
+    if (!doc) return;
+    const windowShortcut = (event: globalThis.KeyboardEvent) => {
+      if (
+        (event.code !== 'KeyW' && event.key.toLowerCase() !== 'w') ||
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.defaultPrevented
+      )
+        return;
+      const focused = doc.activeElement;
+      if (
+        focused?.closest('input, textarea, select, [role="dialog"]') ||
+        (focused instanceof HTMLElement && focused.isContentEditable) ||
+        doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+      )
+        return;
+      const trigger = windowButton.current;
+      if (!trigger?.getClientRects().length || trigger.closest('[inert]')) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (windowOpen) {
+        dismissWindow('origin');
+      } else {
+        windowShortcutOrigin.current =
+          focused instanceof HTMLElement && !windowPicker.current?.contains(focused)
+            ? focused
+            : undefined;
+        trigger.focus({ preventScroll: true });
+        setWindowOpen(true);
+      }
+    };
+    doc.addEventListener('keydown', windowShortcut);
+    return () => doc.removeEventListener('keydown', windowShortcut);
+  }, [dismissWindow, windowMount, windowOpen, windowVisible]);
 
   useLayoutEffect(() => {
     const target = inlineHost ?? castSlot.current;
@@ -1940,11 +1994,6 @@ export function StudioDock({
 
   const reset = () => applyLayout(defaultStudioPanelLayout());
 
-  const dismissWindow = () => {
-    setWindowOpen(false);
-    windowButton.current?.focus({ preventScroll: true });
-  };
-
   const runWindowAction = (action: () => void) => {
     action();
     dismissWindow();
@@ -1963,7 +2012,7 @@ export function StudioDock({
   };
 
   const toggleSurfaceMaximize = (id: SurfaceId, fromWindow = false) => {
-    if (fromWindow) setWindowOpen(false);
+    if (fromWindow) dismissWindow('none');
     if (surfaceOverlay === id) {
       restoreSurface();
       return;
@@ -2151,22 +2200,56 @@ export function StudioDock({
             onBlur={(event) => {
               // Some browsers blur a select without focusing the menu button clicked next.
               if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-                setWindowOpen(false);
+                dismissWindow('none');
             }}
             onKeyDown={(event) => {
-              if (windowOpen && event.key === 'Escape') {
+              const target = event.target;
+              if (
+                !windowOpen ||
+                !(target instanceof HTMLElement) ||
+                !event.currentTarget.contains(target)
+              )
+                return;
+              if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
-                dismissWindow();
+                dismissWindow('origin');
+                return;
+              }
+              // Preserve native disclosure activation when the canvas also handles Space.
+              if (event.key === ' ' && target.closest('summary')) event.stopPropagation();
+              if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+
+              // Keep the open menu's controls in reach on browsers that skip buttons with Tab.
+              const controls = Array.from(
+                event.currentTarget.querySelectorAll<HTMLElement>(
+                  'button:not(:disabled), summary, select:not(:disabled), input:not(:disabled), a[href]',
+                ),
+              ).filter(
+                (item) =>
+                  item.tabIndex >= 0 &&
+                  item.getClientRects().length &&
+                  !item.closest('[inert], details:not([open]) > :not(summary)'),
+              );
+              const current = controls.indexOf(target);
+              const next = controls[current + (event.shiftKey ? -1 : 1)];
+              if (current >= 0 && next) {
+                event.preventDefault();
+                next.focus();
               }
             }}
           >
             <button
               type="button"
               ref={windowButton}
+              title="Window (Alt+W)"
+              aria-keyshortcuts="Alt+W"
               aria-expanded={windowOpen}
               aria-controls={`${idPrefix}-window`}
-              onClick={() => setWindowOpen(!windowOpen)}
+              onClick={() => {
+                if (windowOpen) dismissWindow('none');
+                else setWindowOpen(true);
+              }}
             >
               Window <ChevronDown size={14} aria-hidden="true" />
             </button>
