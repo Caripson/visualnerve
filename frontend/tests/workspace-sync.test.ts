@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceDatabase } from '../src/storage/database';
+import type { WorkspaceChange } from '../src/storage/contracts';
 import { Repository } from '../src/storage/repository';
 import { Workspace } from '../src/storage/workspace';
 import { useEditor } from '../src/state/editor';
@@ -28,6 +29,72 @@ afterEach(async () => {
   useEditor.getState().setGraph(null);
   vi.restoreAllMocks();
   await db.delete();
+});
+
+async function observeChangesManually() {
+  workspace.stop();
+  let dispatch!: (change: WorkspaceChange) => void;
+  vi.spyOn(repo.db, 'subscribe').mockImplementation((listener) => {
+    dispatch = listener;
+    return () => {};
+  });
+  await workspace.start();
+  return () => dispatch({ stores: ['diagrams'] });
+}
+
+it('combines storage notifications received while the local save queue drains', async () => {
+  const notify = await observeChangesManually();
+  const refresh = vi.spyOn(workspace, 'refresh');
+  const graph = useEditor.getState().graph!;
+  const persist = Repository.prototype.saveGraph;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const save = vi.spyOn(Repository.prototype, 'saveGraph').mockImplementation(async function (
+    this: Repository,
+    ...args
+  ) {
+    await gate;
+    return persist.apply(this, args);
+  });
+  useEditor.getState().updateNode(graph.nodes[0].id, { title: 'Saved before refresh' });
+  try {
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    notify();
+    notify();
+    notify();
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await workspace.settled();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  await refresh.mock.results[0].value;
+  expect(useEditor.getState().graph!.nodes[0].title).toBe('Saved before refresh');
+});
+
+it('reads again for an external revision committed during an observed refresh', async () => {
+  const notify = await observeChangesManually();
+  const before = useEditor.getState().graph!;
+  const snapshot = holdRefreshRead(db);
+  const refresh = vi.spyOn(workspace, 'refresh');
+  notify();
+  await snapshot.entered;
+  try {
+    const changed = structuredClone(before);
+    changed.nodes[0].title = 'Newer external revision';
+    await repo.saveGraph(changed, before.diagram.version);
+    notify();
+    notify();
+    expect(refresh).toHaveBeenCalledOnce();
+  } finally {
+    snapshot.release();
+  }
+  await vi.waitFor(() =>
+    expect(useEditor.getState().graph!.nodes[0].title).toBe('Newer external revision'),
+  );
+  expect(refresh).toHaveBeenCalledTimes(2);
 });
 
 it('serializes an editor save appended after an MCP read begins waiting for the old queue', async () => {

@@ -414,6 +414,7 @@ export class Workspace {
   private queue: Promise<void> = Promise.resolve();
   private unsubscribe?: () => void;
   private observer?: () => void;
+  private observedRefresh?: { lifecycle: number; dirty: boolean };
   private lifecycle = 0;
   private incarnation?: string;
   private bridgeIncarnation?: string;
@@ -562,11 +563,8 @@ export class Workspace {
       await job.check();
       this.observer = db.subscribe((change) => {
         if (lifecycle !== this.lifecycle || this.stopped) return;
-        if (change.stores.some((store) => ['diagrams', 'owners', 'settings'].includes(store))) {
-          void this.refresh().catch((error) => {
-            if (lifecycle === this.lifecycle && !this.stopped) this.error(error);
-          });
-        }
+        if (change.stores.some((store) => ['diagrams', 'owners', 'settings'].includes(store)))
+          void this.refreshAfterStorageChange(lifecycle);
       });
       if (this.repo === repository) {
         await job.check();
@@ -881,6 +879,39 @@ export class Workspace {
   async refresh(existing?: WorkspaceJob) {
     if (this.stopped) return;
     return this.withOperation((job) => this.refreshCaptured(job), existing);
+  }
+  private async refreshAfterStorageChange(lifecycle: number) {
+    const active = () => !this.stopped && lifecycle === this.lifecycle;
+    if (!active()) return;
+    if (this.observedRefresh?.lifecycle === lifecycle) {
+      this.observedRefresh.dirty = true;
+      return;
+    }
+    const refresh = { lifecycle, dirty: true };
+    this.observedRefresh = refresh;
+    try {
+      await this.withOperation(async (job) => {
+        while (active()) {
+          const tail = this.queue;
+          await tail;
+          if (!active()) return;
+          if (tail !== this.queue) continue;
+          // One snapshot covers notices received while waiting for local saves.
+          // A notice received during the read needs a fresh snapshot.
+          refresh.dirty = false;
+          try {
+            await this.refresh(job);
+          } catch (error) {
+            if (active()) this.error(error);
+          }
+          if (!refresh.dirty && tail === this.queue) return;
+        }
+      });
+    } catch (error) {
+      if (active()) this.error(error);
+    } finally {
+      if (this.observedRefresh === refresh) this.observedRefresh = undefined;
+    }
   }
   private async refreshCaptured(job: WorkspaceJob) {
     const lifecycle = job.lifecycle;
@@ -2590,17 +2621,11 @@ export class Workspace {
       if (lifecycle === this.lifecycle) {
         this.preferenceWrites--;
         if (changingConnection) this.connectionWrites--;
-        if (refreshAfterConflict) {
-          void this.refresh().catch((error) => {
-            if (lifecycle === this.lifecycle && !this.stopped) this.error(error);
-          });
-        }
+        if (refreshAfterConflict) void this.refreshAfterStorageChange(lifecycle);
       }
     }
     // Do not delay access revocation on the graph queue it cancels.
-    void this.refresh().catch((error) => {
-      if (lifecycle === this.lifecycle && !this.stopped) this.error(error);
-    });
+    void this.refreshAfterStorageChange(lifecycle);
   }
   async external<T>(
     path: string,
