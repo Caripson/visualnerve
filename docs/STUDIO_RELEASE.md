@@ -506,6 +506,12 @@ På `d697e7d9` visade Sprite Inspector den sparade länken men saknade ett val f
 
 Sex riktade prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. I ZIP-filen ingick den nya Chart-noden och samma sprite och Score-spann. Provets tidigare nod saknades i paketet. En separat offlineprofil vid 390 × 844 visade den nya noden utan nätanrop eller sparad arbetsyta. Tre Chromiumprov över den lokala TLS-bryggan täckte REST och MCP. TypeScript, 89 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen var byte-identisk med föregående bygge. Alpha-konfigurationen innehåller totalt 355 prov. [Cast-prov](../frontend/tests/studio-e2e/cast.spec.ts) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
 
+### Granska Chart-markeringar per Explain-steg
+
+I `2874becdaa0b7e9f72d66e6f5068e013ec3f19c2` visar **Explain steps and Explore controls → Chart highlights** noder och kopplingar som Player lyfter fram i varje publicerat steg. Kopplingens båda ändnoder visas också. Provet på baslinjen `85717a2b` hittade hela paketets Chart-innehåll men saknade listan för steget. [Exportguiden](STUDIO_PLAYER_PACKAGE.md#review-and-download)
+
+Fyra riktade prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. De jämförde stegmarkeringarna i granskningen, förhandsvisningen och samma nedladdade ZIP offline. Ett TLS-prov per webbläsare verifierade att REST och MCP förberedde identiskt innehåll och att båda paketen kunde granskas före nedladdning. TypeScript, 75 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Den nya Player-runtimen passerade 24 visningsprov och fyra offlineprov i Chrome, Edge, WebKit och Firefox. Åtta Axe-skanningar vid 390 och 1 280 px gav noll WCAG A/AA-träffar. [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Player-matris](acceptance/studio-player-browser-matrix-2874bec.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
