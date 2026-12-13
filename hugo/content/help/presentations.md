@@ -166,6 +166,8 @@ Under **Scene settings** in Score, use the up and down arrows to change the orde
 
 Click or tap an empty frame on the **Markers** or **Cues** track to open its dialog at that frame. The plus icon opens the dialog at the playhead. Select a saved marker or cue to preview its frame and open the dialog for edits. Use the trash icon to remove it. To delete a marker that another item uses, update or remove that reference first.
 
+The toolbar shows **Saving…** while Studio saves the edit. If you choose **Play** to start a new run during a Score save, playback waits for the saved version. An edit that fails stays available for retry in Score.
+
 To inspect a frame, enter its number in **Preview frame** and choose the eye icon. To play from that frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
 
 Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.

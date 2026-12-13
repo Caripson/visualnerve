@@ -236,6 +236,8 @@ interface StudioGraphEditWorkflow {
   retainBehaviorApprovals?: boolean;
 }
 
+type PrepareStudioGraphEdit<Result> = (graph: Graph) => { graph: Graph; result: Result };
+
 const studioCastEdits = {
   collection: {
     label: 'Import Cast collection',
@@ -1658,7 +1660,10 @@ export class Workspace {
     change: StudioScoreEntryChange,
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
-    const { applyStudioScoreEntryEdit } = await import('../studio/score-authoring');
+    const prepare = import('../studio/score-authoring').then(
+      ({ applyStudioScoreEntryEdit }) =>
+        (graph: Graph) => ({ graph: applyStudioScoreEntryEdit(graph, change), result: undefined }),
+    );
     const item = {
       audio: 'audio clip',
       cue: 'cue',
@@ -1678,7 +1683,7 @@ export class Workspace {
           'The Score entry was saved while this project was being edited. Your unsaved local edits are preserved.',
         retainBehaviorApprovals: true,
       },
-      (graph) => ({ graph: applyStudioScoreEntryEdit(graph, change), result: undefined }),
+      prepare,
     );
   }
   async editStudioKeyframe(
@@ -2310,53 +2315,70 @@ export class Workspace {
       documentSession,
     }: StudioEditDestination & { workspaceIdentity: string | undefined },
     workflow: StudioGraphEditWorkflow,
-    prepare: (graph: Graph) => { graph: Graph; result: Result },
+    prepare: PrepareStudioGraphEdit<Result> | Promise<PrepareStudioGraphEdit<Result>>,
   ): Promise<Result> {
     if (!import.meta.env.DEV && !studioDevEnabled && !workflow.availableOutsidePreview)
       throw new StorageError(404, 'Open the Studio development workspace.');
-    return this.withOperation(async (job) => {
-      await this.settled();
-      const readDestination = () => {
-        const editor = useEditor.getState();
-        if (editor.documentSession !== documentSession || editor.graph?.diagram.id !== diagramId)
-          throw new StorageError(409, `The Studio project changed. ${workflow.recovery}`);
-        if (collaborationPermissions.role(diagramId))
-          throw new StorageError(403, 'Open an editable Studio diagram first.');
-        return { graph: editor.graph, owners: editor.owners };
-      };
-      const ensureDestination = async (scope: WorkspaceStorage) => {
-        await this.requireStorageConsent(scope);
-        const incarnation = await studioEditWorkspaceIdentity(scope, workflow.action);
-        await job.check();
-        if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
-          throw new StorageError(409, `The workspace changed. ${workflow.recovery}`);
-        readDestination();
-      };
-      const pending = this.queue.then(async () => {
-        const { graph, owners } = readDestination();
-        const before = ownersFor(graph, owners);
-        await job.operation.storage.atomic('r', ['settings'], ensureDestination);
-        const edited = prepare(before);
-        if (edited.graph === before) return edited.result;
-        const saved = await job.repo.saveGraph(
-          edited.graph,
-          before.diagram.version,
-          ensureDestination,
-        );
-        await job.check();
-        this.acknowledgeGraphWrite(before, saved, false, {
-          historyLabel: workflow.label,
-          conflictMessage: workflow.conflict,
-          retainBehaviorApprovals: workflow.retainBehaviorApprovals,
+    const isCurrentSession = () => {
+      const { graph, documentSession: currentSession } = useEditor.getState();
+      return currentSession === documentSession && graph?.diagram.id === diagramId;
+    };
+    const tracked = isCurrentSession();
+    if (tracked)
+      useEditor.setState(({ pendingStudioWrites }) => ({
+        pendingStudioWrites: pendingStudioWrites + 1,
+      }));
+    try {
+      const prepareGraph = await prepare;
+      return await this.withOperation(async (job) => {
+        await this.settled();
+        const readDestination = () => {
+          const editor = useEditor.getState();
+          if (editor.documentSession !== documentSession || editor.graph?.diagram.id !== diagramId)
+            throw new StorageError(409, `The Studio project changed. ${workflow.recovery}`);
+          if (collaborationPermissions.role(diagramId))
+            throw new StorageError(403, 'Open an editable Studio diagram first.');
+          return { graph: editor.graph, owners: editor.owners };
+        };
+        const ensureDestination = async (scope: WorkspaceStorage) => {
+          await this.requireStorageConsent(scope);
+          const incarnation = await studioEditWorkspaceIdentity(scope, workflow.action);
+          await job.check();
+          if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
+            throw new StorageError(409, `The workspace changed. ${workflow.recovery}`);
+          readDestination();
+        };
+        const pending = this.queue.then(async () => {
+          const { graph, owners } = readDestination();
+          const before = ownersFor(graph, owners);
+          await job.operation.storage.atomic('r', ['settings'], ensureDestination);
+          const edited = prepareGraph(before);
+          if (edited.graph === before) return edited.result;
+          const saved = await job.repo.saveGraph(
+            edited.graph,
+            before.diagram.version,
+            ensureDestination,
+          );
+          await job.check();
+          this.acknowledgeGraphWrite(before, saved, false, {
+            historyLabel: workflow.label,
+            conflictMessage: workflow.conflict,
+            retainBehaviorApprovals: workflow.retainBehaviorApprovals,
+          });
+          return edited.result;
         });
-        return edited.result;
+        this.queue = pending.then(
+          () => {},
+          () => {},
+        );
+        return pending;
       });
-      this.queue = pending.then(
-        () => {},
-        () => {},
-      );
-      return pending;
-    });
+    } finally {
+      if (tracked && isCurrentSession())
+        useEditor.setState(({ pendingStudioWrites }) => ({
+          pendingStudioWrites: pendingStudioWrites - 1,
+        }));
+    }
   }
   async captureStudioAssetAuthoringOperation(
     diagramId: string,

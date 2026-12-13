@@ -76,6 +76,7 @@ interface Editor {
   future: Delta[];
   editRevision: number;
   documentSession: number;
+  pendingStudioWrites: number;
   status: SaveStatus;
   message: string;
   commandError: string;
@@ -158,6 +159,7 @@ export const useEditor = create<Editor>((set, get) => ({
   future: [],
   editRevision: 0,
   documentSession: 0,
+  pendingStudioWrites: 0,
   status: 'saved',
   message: '',
   commandError: '',
@@ -193,6 +195,7 @@ export const useEditor = create<Editor>((set, get) => ({
     set({
       graph,
       documentSession: get().documentSession + 1,
+      pendingStudioWrites: 0,
       selectedNodes: [],
       selectedEdges: [],
       history: [],

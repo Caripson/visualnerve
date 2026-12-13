@@ -314,6 +314,71 @@ test('keeps a Score controls cue edit and removal available after a failed write
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+test('shows Saving and starts Play with the new cue after its encrypted edit commits', async ({
+  page,
+}) => {
+  await loadProject(page, 'project', spanProjectTitle);
+  const before = await exportStudio(page);
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByText('Markers and cues', { exact: true }).click();
+  const cue = controls.getByRole('form', { name: 'Add Score cue', exact: true });
+  await cue.getByLabel('Cue frame', { exact: true }).fill('0');
+  await cue.getByLabel('Signal name', { exact: true }).fill('pending-review');
+
+  const encryption = await page.evaluateHandle(() => {
+    const subtle = crypto.subtle;
+    const encrypt = subtle.encrypt;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    subtle.encrypt = async function (algorithm, key, data) {
+      const context =
+        typeof algorithm === 'object' && 'additionalData' in algorithm
+          ? new TextDecoder().decode((algorithm as AesGcmParams).additionalData)
+          : '';
+      if (context.includes('"visualnerve-record"') && context.includes('"diagrams"')) {
+        subtle.encrypt = encrypt;
+        held = true;
+        await gate;
+      }
+      return encrypt.call(this, algorithm, key, data);
+    };
+    return { held: () => held, release };
+  });
+  const status = page.locator('.save-status[role="status"]');
+  const play = controls.getByRole('button', { name: 'Play', exact: true });
+  const save = cue.getByRole('button', { name: 'Add cue', exact: true });
+  const savedCue = controls.getByRole('button', {
+    name: 'Edit cue at frame 0, Wait for pending-review',
+    exact: true,
+  });
+  await expect(status).toHaveText('Saved');
+  try {
+    const playButton = (await play.elementHandle())!;
+    await save.evaluate((add, start) => {
+      (add as HTMLButtonElement).click();
+      (start as HTMLButtonElement).click();
+    }, playButton);
+    await expect.poll(() => encryption.evaluate(({ held }) => held())).toBe(true);
+    await expect(status).toHaveText('Saving…');
+    await expect(savedCue).toHaveCount(0);
+    await expect(controls.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
+  } finally {
+    await encryption.evaluate(({ release }) => release());
+    await encryption.dispose();
+  }
+  await expect(savedCue).toBeVisible();
+  await expect(status).toHaveText('Saved');
+  await expect(controls.getByText('Waiting for pending-review', { exact: true })).toBeVisible();
+  const committed = await exportStudio(page);
+  expect(committed.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  expect(authored(committed).cues).toMatchObject([
+    { frame: 0, action: { kind: 'wait', signal: 'pending-review' } },
+  ]);
+});
+
 test('retries a failed keyboard move at its original Score frame', async ({ page }) => {
   await loadProject(page, 'queue-score', recoveryTitle);
   const before = authored(await exportStudio(page));

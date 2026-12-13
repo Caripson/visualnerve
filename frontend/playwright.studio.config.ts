@@ -84,6 +84,7 @@ const compiledAlphaCases = new RegExp(
     'creates the first Score layer from Cast by keyboard',
     'requires a new Cast placement after another tab changes its original',
     'uses the opening Score frame in idle Stage Preview',
+    'shows Saving and starts Play with the new cue after its encrypted edit commits',
     'uses native Stage fullscreen and restores focus and selection on exit',
     'plays, pauses and resets an unframed Score from native Stage fullscreen',
     'draws a timed Stage button without automatically linking an existing marker',

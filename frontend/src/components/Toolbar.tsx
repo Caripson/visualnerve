@@ -78,7 +78,9 @@ export function Toolbar({
   const history = useEditor((s) => s.history);
   const future = useEditor((s) => s.future);
   const selectionCount = useEditor((s) => s.selectedNodes.length);
-  const status = useEditor((s) => s.status);
+  const status = useEditor((s) =>
+    s.status === 'saved' && s.pendingStudioWrites > 0 ? 'saving' : s.status,
+  );
   const focusMap = useEditor((s) => s.focusMap);
   const compact = useCompactLayout();
   const [kind, setKind] = useState<NodeKind>('generic');

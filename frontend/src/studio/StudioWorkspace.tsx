@@ -4870,7 +4870,9 @@ function StudioWorkspaceView({
   const scorePhysicsScenarioId = run?.physicsScenarioId ?? (run ? '' : requestedPhysicsScenarioId);
   const editScoreEntry = editable
     ? (change: StudioScoreEntryChange) =>
-        workspace.editStudioScoreEntry({ diagramId, documentSession }, change)
+        trackPlaybackAuthoringWrite(
+          workspace.editStudioScoreEntry({ diagramId, documentSession }, change),
+        )
     : undefined;
   const scoreControlProject = scene ? project : run?.project;
   const scoreControlScene =
