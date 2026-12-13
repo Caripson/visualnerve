@@ -636,6 +636,12 @@ I WebKit kunde både `f8a20111` och `cc2f6627` återöppna det tidigare diagramm
 
 Sju prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte ikonerna i Score, import efter återställning, krypterad återställning av media och avbrott eller kvotfel i IndexedDB. Typkontrollen, 56 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Score-prov](../frontend/tests/studio-e2e/score-editor-tools.spec.ts) · [Importprov](../frontend/tests/studio-e2e/workspace-replacement.spec.ts)
 
+### Sök och bläddra i Chart-innehållet i Player-granskningen
+
+I `679a7c64139854e609447d9550b3a647815c4141` går båda listorna under **Included Chart content** att söka på namn, beskrivning och ID. Varje lista visar upp till 100 poster i taget. Kopplingar med samma namn och ändpunkter visas med sina egna ID:n. På `4784ed7d` renderade provpaketet alla 500 noder på en gång. Det nya provet bläddrade och sökte vid 390 × 844, verifierade synligt tangentbordsfokus och kontrollerade att den nedladdade ZIP-filen fortfarande innehöll de valda 500 noderna och 750 kopplingarna. [Granskningsprov](../frontend/tests/studio-e2e/player-preview.spec.ts) · [Player-delning i Linear](https://linear.app/caripson/issue/CAR-350)
+
+På det kompilerade bygget passerade sex prov i Chrome och fem vardera i WebKit och Firefox. Fokusprovet kördes om i alla tre med Tab till listan efter att programmatisk fokusering i det första Firefox-provet hade lämnat fokusringen dold. Det separata REST- och MCP-provet sökte i den förberedda versionen efter att noden döpts om i arbetsprojektet. Typkontrollen, 28 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade `4784ed7d` byte för byte. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.

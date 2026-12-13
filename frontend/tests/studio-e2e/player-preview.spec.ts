@@ -110,12 +110,15 @@ test('searches and pages the exact Chart content of a large reviewed Player pack
   await summary.press('Enter');
   await expect(nodeRows).toHaveCount(100);
   await expect(edgeRows).toHaveCount(100);
-  await nodeList.press('ArrowDown');
-  await expect(nodeList).toHaveCSS('outline-style', 'solid');
-  await expect.poll(() => nodeList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
-
   const nodePage = inventory.getByRole('combobox', { name: 'Chart node page' });
   const edgePage = inventory.getByRole('combobox', { name: 'Chart connection page' });
+  await nodePage.focus();
+  await page.keyboard.press('Tab');
+  await expect(nodeList).toBeFocused();
+  await expect(nodeList).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => nodeList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+
   await nodePage.selectOption({ label: '401–500 of 500' });
   await edgePage.selectOption({ label: '701–750 of 750' });
   await expect(nodeList).toHaveJSProperty('scrollTop', 0);
