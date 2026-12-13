@@ -311,6 +311,7 @@ const compiledAlphaCases = new RegExp(
     'keeps a stopped run closed when a Stage activation was queued',
     'a saved Chart click action selects in Build and activates Studio Score',
     'creates and links the first Score marker from a Chart node in one undoable edit',
+    'deletes a Chart node with its click action and preserves linked Stage sprites',
     'retries Chart click actions after encrypted write failures and preserves newer selections',
     'shares saved Chart click actions across Inspector, REST, MCP and the running Score',
     'Stop lets Explain Play start the selected step again through Studio, REST and MCP',

@@ -64791,7 +64791,7 @@
     },
     "/diagrams/{diagramId}/graph": {
       "put": {
-        "description": "Replace the graph at its current version. Studio node references must remain valid. The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library.",
+        "description": "Replace the graph at its current version. The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library. Removing a Chart node also removes its click action in the same revision and retains its destination Score marker. If any Stage sprite uses the node, the write returns 422 STUDIO_CHART_NODE_IN_USE and identifies the linked sprite.",
         "operationId": "put_diagrams_diagramId_graph",
         "parameters": [
           {
@@ -78936,6 +78936,7 @@
     },
     "/nodes/{nodeId}": {
       "delete": {
+        "description": "Delete the node and incident connections with Read + write access. Removing a Chart node also removes its click action in the same revision and retains its destination Score marker. If any Stage sprite uses the node, the write returns 422 STUDIO_CHART_NODE_IN_USE and identifies the linked sprite.",
         "operationId": "delete_nodes_nodeId",
         "parameters": [
           {

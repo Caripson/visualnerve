@@ -44,6 +44,72 @@ vi.mock(import('../src/studio/feature'), async (load) => ({
 
 let db: WorkspaceDatabase;
 let repo: Repository;
+
+it('reconciles Chart node deletions in graph replacement while preserving Stage sprite links', async () => {
+  const graph = JSON.parse(fixture).graph as Graph;
+  const project = getStudioProject(graph)!;
+  const [intake, review] = graph.nodes;
+  const marker = {
+    id: crypto.randomUUID(),
+    sceneId: project.scenes[0].id,
+    frame: 30,
+    name: 'Review complete',
+  };
+  const binding = {
+    id: crypto.randomUUID(),
+    nodeId: review.id,
+    trigger: 'activate' as const,
+    action: { kind: 'goto' as const, markerId: marker.id },
+  };
+  project.chartBindings = [binding];
+  project.markers = [marker];
+  const saved = await repo.importGraph(withStudioProject(graph, project));
+  await db.settings.put({ key: 'mcp-access', value: 'write' });
+  const path = `/diagrams/${saved.diagram.id}/graph`;
+  await expect(
+    repo.request(path, 'PUT', {
+      baseVersion: saved.diagram.version,
+      graph: { ...saved, nodes: [], edges: [] },
+    }),
+  ).rejects.toMatchObject({ status: 422, code: 'STUDIO_CHART_NODE_IN_USE' });
+  expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+
+  const dropped = { ...saved, nodes: [saved.nodes[0]], edges: [] };
+  await expect(repo.importGraph(dropped)).rejects.toMatchObject({
+    code: 'STUDIO_INVALID',
+    issues: [expect.objectContaining({ path: 'diagram.settings.studio.chartBindings.0.nodeId' })],
+  });
+  await expect(
+    repo.request(path, 'PUT', {
+      baseVersion: saved.diagram.version,
+      graph: dropped,
+    }),
+  ).rejects.toThrow('The node for "recipient" is unavailable.');
+  expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+
+  const attachment = project.behaviorInstances!.find(
+    ({ parameters }) => parameters.recipient === review.id,
+  )!;
+  await repo.request(`/diagrams/${saved.diagram.id}/studio/commands`, 'POST', {
+    baseVersion: saved.diagram.version,
+    actions: [
+      {
+        type: 'behavior.binding.remove',
+        target: { spriteId: attachment.spriteId },
+        bindingId: attachment.id,
+      },
+    ],
+  });
+  const detached = await repo.getGraph(saved.diagram.id);
+  const replacement = await repo.request<Graph>(path, 'PUT', {
+    baseVersion: detached.diagram.version,
+    graph: { ...detached, nodes: dropped.nodes, edges: [] },
+  });
+  expect(replacement.diagram.version).toBe(detached.diagram.version + 1);
+  expect(replacement.nodes.map(({ id }) => id)).toEqual([intake.id]);
+  const { chartBindings: _, ...expected } = getStudioProject(detached)!;
+  expect(getStudioProject(replacement)).toEqual(expected);
+});
 beforeEach(async () => {
   db = new WorkspaceDatabase(`studio-project-${crypto.randomUUID()}`);
   repo = new Repository(db);
@@ -413,9 +479,6 @@ it('preserves one Chart binding through REST retargeting, template cloning and h
     action: { markerId: markers[1].id },
     id: initial.results[0].id,
   });
-  await expect(repo.request(`/nodes/${node.id}`, 'DELETE')).rejects.toThrow('remove its binding');
-  expect(await repo.getGraph(diagramId)).toEqual(current);
-
   const template = instantiate('signing', 'Copy of signing workflow', current);
   const templateProject = getStudioProject(template)!;
   expect(templateProject.chartBindings).toEqual([

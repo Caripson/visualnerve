@@ -112,7 +112,7 @@ function client(request: APIRequestContext, transport: 'rest' | 'mcp') {
         data,
         ...(operationId ? { headers: { [operationHeader]: operationId } } : {}),
       });
-      const body = await response.json();
+      const body = response.status() === 204 ? undefined : await response.json();
       expect(response.status(), `${description} ${response.ok() ? '' : JSON.stringify(body)}`).toBe(
         expected,
       );
@@ -671,6 +671,67 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
     expect(replay.lastReplay).toMatchObject({ tick: completed.tick, inputCount: 1 });
     expect((await rest<Run>(run)).state).toEqual(completed);
     expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    const linkedNode = `/nodes/${unbound.id}`;
+    const dependency = await rest(linkedNode, 'DELETE', undefined, 422);
+    expect(dependency).toMatchObject({
+      code: 'STUDIO_CHART_NODE_IN_USE',
+      error: expect.stringContaining('Intake front'),
+      issues: [
+        {
+          code: 'STUDIO_CHART_NODE_IN_USE',
+          path: 'diagram.settings.studio.sprites.0.nodeId',
+          message: expect.any(String),
+        },
+      ],
+    });
+    expect(await mcp(linkedNode, 'DELETE', undefined, 422)).toEqual(dependency);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    const boundNode = `/nodes/${bound.id}`;
+    expect(await mcp(boundNode, 'DELETE', undefined, 422)).toMatchObject({
+      code: 'STUDIO_INVALID',
+      error: 'The node for "recipient" is unavailable.',
+    });
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    const attachment = project.behaviorInstances!.find(
+      ({ parameters }) => parameters.recipient === bound.id,
+    )!;
+    const detached = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: projection.baseVersion,
+      actions: [
+        {
+          type: 'behavior.binding.remove',
+          target: { spriteId: attachment.spriteId },
+          bindingId: attachment.id,
+        },
+      ],
+    });
+    await mcp(boundNode, 'DELETE', undefined, 204);
+    const removed = await rest<StudioDocument>(studio);
+    expect(removed.baseVersion).toBe(detached.baseVersion + 1);
+    expect(removed.project?.chartBindings).toBeUndefined();
+    expect(removed.project?.markers).toEqual([marker, alternate]);
+    expect(removed.project?.sprites).toEqual(project.sprites);
+    expect(await mcp<StudioDocument>(studio)).toEqual(removed);
+    expect((await rest<Run>(run)).state).toEqual(completed);
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).lastReplay).toMatchObject({
+      tick: completed.tick,
+      inputCount: 1,
+    });
+
+    await rest(`${graphPath}/nodes`, 'POST', { id: bound.id, title: 'New review' }, 201);
+    const replaced = await mcp<StudioDocument>(studio);
+    expect(replaced.project?.chartBindings).toBeUndefined();
+    const rebound = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: replaced.baseVersion,
+      actions: [{ type: 'chartBinding.set', nodeId: bound.id, markerId: alternate.id }],
+    });
+    await rest(boundNode, 'DELETE', undefined, 204);
+    const removedByRest = await mcp<StudioDocument>(studio);
+    expect(removedByRest.baseVersion).toBe(rebound.baseVersion + 1);
+    expect(removedByRest.project).toEqual(removed.project);
+    await rest(controls, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }

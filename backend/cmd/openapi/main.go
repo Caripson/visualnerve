@@ -352,16 +352,18 @@ func main() {
 	add("GET", "/diagrams/{diagramId}", "Get complete canonical graph", "", "Graph", "200")
 	add("PATCH", "/diagrams/{diagramId}", "Update diagram using its version", "DiagramPatch", "Diagram", "200")
 	studioSettingsPolicy := " The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library."
+	studioChartDeletionPolicy := " Removing a Chart node also removes its click action in the same revision and retains its destination Score marker. If any Stage sprite uses the node, the write returns 422 STUDIO_CHART_NODE_IN_USE and identifies the linked sprite."
 	paths["/diagrams/{diagramId}"].(object)["patch"].(object)["description"] = "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin." + studioSettingsPolicy
 	add("DELETE", "/diagrams/{diagramId}", "Delete diagram and graph; retain owners", "", "", "204")
 	add("PUT", "/diagrams/{diagramId}/graph", "Replace graph transactionally at baseVersion", "Replacement", "Graph", "200")
-	paths["/diagrams/{diagramId}/graph"].(object)["put"].(object)["description"] = "Replace the graph at its current version. Studio node references must remain valid." + studioSettingsPolicy
+	paths["/diagrams/{diagramId}/graph"].(object)["put"].(object)["description"] = "Replace the graph at its current version." + studioSettingsPolicy + studioChartDeletionPolicy
 	add("POST", "/diagrams/{diagramId}/bulk", "Populate or upsert nodes, edges and owners atomically", "Bulk", "Graph", "200")
 	add("GET", "/diagrams/{diagramId}/nodes", "List nodes", "", "Node[]", "200")
 	add("POST", "/diagrams/{diagramId}/nodes", "Create a node with sensible default position", "NodeInput", "Node", "201")
 	add("GET", "/nodes/{nodeId}", "Get a node", "", "Node", "200")
 	add("PATCH", "/nodes/{nodeId}", "Update node; append metadata keys; require version", "NodePatch", "Node", "200")
 	add("DELETE", "/nodes/{nodeId}", "Delete node and incident edges; detach children", "", "", "204")
+	paths["/nodes/{nodeId}"].(object)["delete"].(object)["description"] = "Delete the node and incident connections with Read + write access." + studioChartDeletionPolicy
 	add("POST", "/nodes/{nodeId}/children", "Create child and hierarchy relationship", "NodeInput", "Node", "201")
 	add("GET", "/diagrams/{diagramId}/edges", "List relationships", "", "Edge[]", "200")
 	add("POST", "/diagrams/{diagramId}/edges", "Create relationship", "EdgeInput", "Edge", "201")

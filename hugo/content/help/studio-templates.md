@@ -120,6 +120,8 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 To open a Score frame from a Chart node, select the node in Build and use **Inspector → Behaviors → On click**. Choose a saved marker or **Create marker at playhead…**. Name the marker and confirm its frame. **Add marker** saves the marker and links the node in one Undo step. Use **Preview interactions** and activate the node to try the jump.
 
+Deleting a Chart node also removes its click action. **Undo** restores both, and the destination marker stays available in Score. When a Stage sprite uses the node, Studio names that sprite and keeps the project as saved. Review the sprite's Score placements before removing it from Stage. If a separate Behavior targets the node, retarget or detach that Behavior before deleting the node.
+
 After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline and keyframe dialogs and shows the restored span ranges at your current zoom. Stage ends position recording. Reopen **Markers and cues**, **Scene settings** or a keyframe to edit the restored values.
 
 In Score, open the **Scene settings** sliders icon beside **Add scene** to change the scene name, length or order. In Code, the **Use playhead** crosshair sets **Frame for code** to the current Score frame.

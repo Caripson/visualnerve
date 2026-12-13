@@ -16,7 +16,12 @@ import {
   revokeBehaviorSource,
 } from '../behaviors/trust';
 import { reconcileSimulationGraph } from '../simulation/document';
-import { getStudioProject, StudioDocumentError, validateStudioGraph } from '../studio/document';
+import {
+  getStudioProject,
+  reconcileDeletedStudioChartNodes,
+  StudioDocumentError,
+  validateStudioGraph,
+} from '../studio/document';
 import { addConnectedNode, type ConnectedNodeType } from '../nodes/connected-node';
 import { createEditorConnection, createEditorNode } from '../nodes/graph-edits';
 import { create } from 'zustand';
@@ -231,7 +236,10 @@ export const useEditor = create<Editor>((set, get) => ({
           'Update Visual Nerve to edit this Studio project version.',
         );
       collaborationPermissions.assertWrite(s.graph.diagram.id, s.graph, changed);
-      reconciled = reconcileSimulationGraph(s.graph, changed);
+      reconciled = reconcileDeletedStudioChartNodes(
+        reconcileSimulationGraph(s.graph, changed),
+        s.graph,
+      );
       validateStudioGraph(reconciled);
       if (
         reconciled.diagram.notation ||

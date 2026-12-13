@@ -88,7 +88,11 @@ import { remapNotationGraph } from '../notation/remap';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
-import { createStudioIdMap, getStudioProject } from '../studio/document';
+import {
+  createStudioIdMap,
+  getStudioProject,
+  reconcileDeletedStudioChartNodes,
+} from '../studio/document';
 import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
 import { studioDevEnabled } from '../studio/feature';
 import {
@@ -494,7 +498,10 @@ export class Repository {
         )
           throw new StorageError(403, 'Studio projects require a local editable workspace.');
         input = reconcileSimulationGraph(old, input);
-        if (old) input = pruneBehaviorBindings(input, old);
+        if (old) {
+          input = reconcileDeletedStudioChartNodes(input, old);
+          input = pruneBehaviorBindings(input, old);
+        }
         // Apply API/graph-replacement 2D moves in the same transaction as their 3D placement.
         // Editor commands that already updated both positions are unchanged by this helper.
         if (old && !canonicalPositions) input = syncSpatialPositions(old, input);

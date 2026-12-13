@@ -2205,6 +2205,57 @@ export function validateStudioGraph(graph: Graph): void {
   if (value?.schemaVersion === 1) validateStudioProject(value, graph);
 }
 
+/** Remove node-owned actions during a Chart edit and protect separately authored Stage sprites. */
+export function reconcileDeletedStudioChartNodes(graph: Graph, previous: Graph): Graph {
+  const project = graph.diagram.settings.studio;
+  const saved = previous.diagram.settings.studio;
+  if (project?.schemaVersion !== 1 || saved?.schemaVersion !== 1 || graph.nodes === previous.nodes)
+    return graph;
+  const sprites = Array.isArray(project.sprites) ? project.sprites : [];
+  const bindings = Array.isArray(project.chartBindings) ? project.chartBindings : [];
+  if (!sprites.length && !bindings.length) return graph;
+
+  const nodes = new Set(graph.nodes.map(({ id }) => id));
+  const removed = new Map(
+    previous.nodes.filter(({ id }) => !nodes.has(id)).map((node) => [node.id, node]),
+  );
+  if (!removed.size) return graph;
+
+  for (const [index, sprite] of sprites.entries()) {
+    if (!record(sprite) || typeof sprite.nodeId !== 'string') continue;
+    const node = removed.get(sprite.nodeId);
+    if (node)
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_CHART_NODE_IN_USE',
+        `${projectPath}.sprites.${index}.nodeId`,
+        `“${node.title}” is used on Stage by “${sprite.name}”. Remove its linked sprites from Stage before deleting this Chart node.`,
+      );
+  }
+
+  if (!bindings.length || !Array.isArray(saved.chartBindings)) return graph;
+  const deletedBindings = new Map(
+    saved.chartBindings
+      .filter(
+        (entry) => record(entry) && typeof entry.nodeId === 'string' && removed.has(entry.nodeId),
+      )
+      .map((entry) => [entry.id, entry]),
+  );
+  if (!deletedBindings.size) return graph;
+  const retained = bindings.filter((entry) => {
+    const binding = record(entry) && deletedBindings.get(entry.id);
+    return !binding || (entry !== binding && JSON.stringify(entry) !== JSON.stringify(binding));
+  });
+  if (retained.length === bindings.length) return graph;
+  const studio = { ...project };
+  if (retained.length) studio.chartBindings = retained;
+  else delete studio.chartBindings;
+  return {
+    ...graph,
+    diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, studio } },
+  };
+}
+
 export type StudioIdMap = Record<(typeof studioIdentityCollections)[number], Map<UUID, UUID>>;
 
 export function createStudioIdMap(): StudioIdMap {

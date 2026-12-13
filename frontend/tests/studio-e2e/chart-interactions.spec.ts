@@ -20,6 +20,68 @@ async function reviewActions(page: Page) {
   return page.getByRole('region', { name: 'Behaviors for Review' });
 }
 
+test('deletes a Chart node with its click action and preserves linked Stage sprites', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  const studio = authored(envelope);
+  const [scene] = studio.scenes;
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 30, name: 'Review complete' };
+  studio.markers = [marker];
+  studio.chartBindings = [intakeNodeId, reviewNodeId].map((nodeId) => ({
+    id: randomUUID(),
+    nodeId,
+    trigger: 'activate',
+    action: { kind: 'goto', markerId: marker.id },
+  }));
+  studio.behaviorInstances = studio.behaviorInstances?.filter(
+    ({ parameters }) => parameters.recipient !== reviewNodeId,
+  );
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'delete-chart-node.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(await reviewActions(page)).toBeVisible();
+  const original = await exportStudio(page);
+  const charts = page.locator('.studio-charts');
+  const node = (nodeId: string) => charts.locator(`.react-flow__node[data-id="${nodeId}"]`);
+  await node(reviewNodeId).click();
+  await page.keyboard.press('Delete');
+  await expect(node(reviewNodeId)).toHaveCount(0);
+  const deleted = await exportStudio(page);
+  expect(deleted.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(deleted.graph.nodes.map(({ id }) => id)).toEqual([intakeNodeId]);
+  expect(deleted.graph.edges).toEqual([]);
+  expect(authored(deleted)).toEqual({ ...studio, chartBindings: [studio.chartBindings[0]] });
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const undone = await exportStudio(page);
+  expect(undone.graph.nodes.map(({ id }) => id)).toEqual([intakeNodeId, reviewNodeId]);
+  expect(undone.graph.edges.map(({ id }) => id)).toEqual(envelope.graph.edges.map(({ id }) => id));
+  expect(authored(undone)).toEqual(studio);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  const redone = await exportStudio(page);
+  expect(authored(redone)).toEqual(authored(deleted));
+
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
+  await expect(node(reviewNodeId)).toHaveCount(0);
+  const beforeBlockedDelete = await exportStudio(page);
+  await node(intakeNodeId).click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('alert').filter({ hasText: 'Intake front' }).first()).toContainText(
+    'Remove its linked sprites from Stage before deleting this Chart node.',
+  );
+  await expect(node(intakeNodeId)).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss edit error', exact: true }).click();
+  const protectedProject = await exportStudio(page);
+  expect(protectedProject.graph.diagram.version).toBe(beforeBlockedDelete.graph.diagram.version);
+  expect(authored(protectedProject)).toEqual(authored(deleted));
+});
+
 test('creates and links the first Score marker from a Chart node in one undoable edit', async ({
   page,
 }) => {
