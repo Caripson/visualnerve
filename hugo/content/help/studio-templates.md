@@ -174,7 +174,7 @@ Tempo and transition dialogs stay open if the save or removal fails. Use **Save*
 - **Wait for a signal.** Choose **Wait for signal** when adding a Score cue. Use the same name in the cue and the script, including any leading or trailing spaces.
 - **Frame scripts.** Double-click a frame on **Frame code** to edit its existing script or start a draft. If the frame has several scripts, choose the one to edit. With a single click or the keyboard, select the frame. Use the document with a plus for **New Behavior** or the pencil for **Edit source**. Use **Save and attach** to attach a new script to that frame.
 - **Object scripts.** Right-click a Stage sprite or a Score span and choose **Script**. Inspector opens the selected sprite's Behaviors or the exact span's Behaviors. With either item focused, **Shift + F10** opens the same menu.
-- **Reusable scripts.** Open **Behaviors** in Cast and choose the document icon with a plus sign (**New Cast script**). Click a saved script's name to edit its source. Drag it to a sprite, span or frame, or choose **Attach Behavior**.
+- **Reusable scripts.** Open **Behaviors** in Cast and choose the document icon with a plus sign (**New Cast script**). Click a saved script's name to edit its source. Drag the chain-link icon to a sprite, span or frame, or choose it to open **Attach Behavior**.
 - **Retry an attachment.** If the save fails, submit **Attach Behavior** again with your selection still in the picker. For a failed drop, the circular arrow (**Retry Behavior attachment**) uses the original drop target. If the saved script changed, start a new attachment from Cast.
 - **Retry a Behavior edit.** In Inspector or Code, use the circular arrow (**Retry Behavior edit**) to retry a parameter change, enable, disable or removal. Use the cross (**Discard Behavior edit**) to return to the saved settings. If another tab changed the same parameter or edited the source, discard the older edit and check the saved settings before editing again.
 - **Save a script.** Choose **Save source** to update the shared source. Use **Save and attach** in Inspector or Code to save a new script and its attachment together. If the save fails, the editor keeps the draft and shows the error. After you change the source, review the saved version before using it in a new run.
@@ -187,7 +187,7 @@ For a sprite, Score span or channel, saved body, or physics scenario, the confir
 
 If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
 
-In **Cast → Behaviors**, use the arrow in a script's list of uses to open the corresponding attachment. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
+In **Cast → Behaviors**, use the arrow beside a script to go to its editor. If a script has several uses, expand the list of uses and choose the arrow beside the attachment you want to open. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
 
 ## Pick an example
 

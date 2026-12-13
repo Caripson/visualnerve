@@ -408,6 +408,10 @@ test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', as
   await cast.getByText('Behaviors (2)', { exact: true }).click();
   const spriteAttach = attachButton(cast, spriteBehavior);
   const frameAttach = attachButton(cast, frameBehavior);
+  await expect(spriteAttach).toHaveAttribute('title', 'Attach Behavior');
+  await expect(spriteAttach.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(spriteAttach).toHaveText('');
+  await expect(spriteAttach).toHaveAttribute('draggable', 'true');
   const sprite = page.locator(`.studio-stage-sprite[data-sprite-id="${spriteId}"]`);
   const spriteEditor = page.getByRole('region', {
     name: `Sprite Behaviors for ${spriteName}`,
@@ -732,7 +736,14 @@ test('keeps a Code parameter edit available after an encrypted save fails', asyn
   await importProject(page, envelope);
   const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
   await cast.getByText('Behaviors (2)', { exact: true }).click();
-  await cast.getByRole('button', { name: `Open in Code · ${frameBehavior.name}` }).click();
+  const openCode = cast.getByRole('button', {
+    name: `Open in Code · ${frameBehavior.name}`,
+    exact: true,
+  });
+  await expect(openCode).toHaveAttribute('title', 'Open in Code');
+  await expect(openCode.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(openCode).toHaveText('');
+  await openCode.press('Enter');
   const editor = page.getByRole('region', {
     name: `Frame Behaviors for ${sceneName} · Frame ${targetFrame}`,
     exact: true,

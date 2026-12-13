@@ -7,6 +7,7 @@ import {
   Image,
   ImagePlus,
   Library,
+  Link2,
   List,
   LocateFixed,
   MousePointerClick,
@@ -1400,10 +1401,12 @@ function CastBehaviors({
                       definition.version !== BEHAVIOR_STUDIO_VERSION) && (
                       <button
                         type="button"
+                        className="studio-action-icon"
                         aria-label={`${behaviorActions[target.kind]} · ${definition.name}`}
+                        title={behaviorActions[target.kind]}
                         onClick={() => onOpenBehavior(definition.id, target)}
                       >
-                        {behaviorActions[target.kind]}
+                        <ArrowRight size={16} aria-hidden="true" />
                       </button>
                     )}
                   {diagramId && onAttachBehavior && attachScopes.length > 0 && (
@@ -1411,15 +1414,16 @@ function CastBehaviors({
                       type="button"
                       draggable
                       data-behavior-definition-id={definition.id}
-                      className="studio-cast-behavior-attach"
+                      className="studio-action-icon studio-cast-behavior-attach"
                       aria-label={`Attach Behavior · ${definition.name}`}
+                      title="Attach Behavior"
                       onClick={() => onAttachBehavior(definition.id, attachScopes)}
                       onDragStart={(event) => {
                         event.stopPropagation();
                         writeStudioBehaviorDrag(event.dataTransfer, diagramId, definition.id);
                       }}
                     >
-                      Attach Behavior
+                      <Link2 size={16} aria-hidden="true" />
                     </button>
                   )}
                   {requestRemoveBehavior && definition.version === BEHAVIOR_STUDIO_VERSION && (
