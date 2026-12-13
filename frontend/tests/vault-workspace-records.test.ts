@@ -262,6 +262,38 @@ describe('one encrypted typed store for the complete workspace', () => {
     expect((await records.table('nodes').get('race'))?.externalId).toBe('new-external');
   });
 
+  it('reads diagram nodes in bounded batches and preserves query order', async () => {
+    const nodes = records.table('nodes');
+    const ids = Array.from({ length: 12 }, (_, index) => `node-${index + 10}`);
+    await nodes.bulkPut([...ids].reverse().map((id) => node(id)));
+    await nodes.put({ ...node('other-node'), diagramId: 'other-diagram' });
+    let resume!: () => void;
+    const holdFirst = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const original = logical.read.bind(logical);
+    const reads = vi.spyOn(logical, 'read').mockImplementation(async function <T>(
+      ...args: Parameters<typeof logical.read>
+    ): Promise<VaultLogicalRead<T>> {
+      if (args[3] === ids[0]) await holdFirst;
+      return original<T>(...args);
+    });
+    const diagramNodes = nodes.where('diagramId').equals('private-diagram');
+    const pending = diagramNodes.toArray();
+    try {
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(8));
+    } finally {
+      resume();
+      const loaded = await pending;
+      expect(loaded.map(({ id }) => id)).toEqual(ids);
+    }
+    reads.mockClear();
+    expect((await diagramNodes.reverse().limit(2).toArray()).map(({ id }) => id)).toEqual(
+      ids.slice(-2).reverse(),
+    );
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
   it('totals encrypted history metadata without fetching or decrypting archived row chunks', async () => {
     await records.table('historyRows').put(archivedRows());
     const read = vi.spyOn(storage, 'read');

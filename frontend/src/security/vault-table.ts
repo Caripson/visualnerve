@@ -52,6 +52,38 @@ function validateId(id: string) {
   if (typeof id !== 'string' || !id) invalid('Invalid workspace record identifier.');
 }
 
+export function isDiagramTopologyIndex(store: WorkspaceStoreName, index: string) {
+  return index === 'diagramId' && (store === 'nodes' || store === 'edges');
+}
+
+/** Bound work queued to WebCrypto and drain each batch before ending its storage scope. */
+export async function readDiagramRecords<T, R>(
+  records: readonly T[],
+  read: (record: T) => Promise<R>,
+): Promise<R[]> {
+  const batchSize = 8;
+  const values: R[] = [];
+  for (let offset = 0; offset < records.length; offset += batchSize) {
+    const batch = await Promise.allSettled(records.slice(offset, offset + batchSize).map(read));
+    for (const result of batch) {
+      if (result.status === 'rejected') throw result.reason;
+      values.push(result.value);
+    }
+  }
+  return values;
+}
+
+async function indexedRecord<T>(access: VaultTableAccess<T>, id: string): Promise<T> {
+  const record = await access.get(id);
+  if (record === undefined)
+    throw new VaultStorageError(
+      422,
+      'INVALID_WORKSPACE_INDEX',
+      'A workspace index is inconsistent.',
+    );
+  return record;
+}
+
 class VaultWorkspaceQuery<T> implements WorkspaceQuery<T> {
   constructor(
     private readonly store: WorkspaceStoreName,
@@ -100,19 +132,20 @@ class VaultWorkspaceQuery<T> implements WorkspaceQuery<T> {
       (a, b) => compareWorkspaceIndexKeys(a.key, b.key) || compareWorkspaceIndexKeys(a.id, b.id),
     );
     if (reversed) entries.reverse();
-    if (!withRecords && !predicates.length) return entries.slice(0, limit);
+    if (!predicates.length) {
+      if (!withRecords) return entries.slice(0, limit);
+      if (equality !== undefined && isDiagramTopologyIndex(this.store, index))
+        return readDiagramRecords(entries.slice(0, limit), async (entry) => ({
+          ...entry,
+          record: await indexedRecord(access, entry.id),
+        }));
+    }
     const selected: SelectedEntry<T>[] = [];
     const records = new Map<string, T>();
     for (const entry of entries) {
       let record = records.get(entry.id);
       if (record === undefined) {
-        record = await access.get(entry.id);
-        if (record === undefined)
-          throw new VaultStorageError(
-            422,
-            'INVALID_WORKSPACE_INDEX',
-            'A workspace index is inconsistent.',
-          );
+        record = await indexedRecord(access, entry.id);
         records.set(entry.id, record);
       }
       if (predicates.every((predicate) => predicate(record))) {
