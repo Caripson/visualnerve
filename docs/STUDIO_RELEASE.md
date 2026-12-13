@@ -544,6 +544,12 @@ Revision `6d5e4673cecdf28502f0fde49226ecdfce146ae9` visar målets namn och ID f�
 
 Tre riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De jämförde de visade målen med den exakta ZIP-filen, kontrollerade granskning av paket förberedda genom REST och MCP över lokal TLS och provade publicering, ersättning och borttagning på en separat lokal HTTPS-värd. Typkontroll, 42 riktade frontendprov och Go-sviten passerade. OpenAPI och Player-runtimen matchade föregående bygge byte för byte. [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+### Kontrollera ett Cast-val efter att en Score-markör ändras
+
+På `6d5e4673` låg det tidigare markörvalet kvar när en annan flik flyttade markören från bildruta 16 till 22. Samma baslinje gav `201` för en REST-import med en överflödig markörmappning för en bild. I `0466a3c55598298ce04a7ade234360efe3f6f945` rensas det visade valet när markören flyttas, döps om eller tas bort. Ett nytt val behövs före import och även sparningen kontrollerar den granskade markören. REST och MCP svarar med `422` för en mappning som inte hör till en vald knapp med källmarkör. [Cast i Linear](https://linear.app/caripson/issue/CAR-343) · [Studio-hjälp](STUDIO_DEV_DEMOS.md)
+
+Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte markörbytet mellan flikar, REST/MCP över lokal TLS, avbrutna skrivningar, återförsök och arbetsyteåterställning. Typkontroll, 15 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cast-prov](../frontend/tests/studio-e2e/cast-collections.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
