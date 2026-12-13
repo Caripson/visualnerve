@@ -108,7 +108,7 @@ function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
   };
 }
 
-function containStageDraft(
+function containStageBounds(
   current: Viewport,
   { width, height }: StageSize,
   { xPx, yPx, widthPx, heightPx }: StudioStageBounds,
@@ -156,6 +156,7 @@ function StageFrameSurface({ background }: Pick<StudioStageFrame, 'background'>)
 export function StudioStageViewport({
   coordinates,
   sprites = emptySprites,
+  focusSprite,
   stageOnly,
   drawing,
   draftBounds,
@@ -167,6 +168,7 @@ export function StudioStageViewport({
 }: {
   coordinates: Ref<StudioStageCoordinates>;
   sprites?: readonly SpriteInstance[];
+  focusSprite?: { spriteId: string };
   stageOnly: boolean;
   drawing: boolean;
   draftBounds?: StudioStageBounds;
@@ -179,6 +181,8 @@ export function StudioStageViewport({
   const flow = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
+  const stage = useRef<HTMLDivElement>(null);
+  const focused = useRef<typeof focusSprite>(undefined);
   const camera = useRef<StageCamera>({ automatic: true });
   const fitTargets = useRef({ sprites, collider });
   const frameWidth = frame?.widthPx;
@@ -220,7 +224,7 @@ export function StudioStageViewport({
       const current = flow.getViewport();
       const resized = state.draftSize?.width !== width || state.draftSize.height !== height;
       const preferred = resized ? (state.beforeDraftFit ?? preview ?? current) : current;
-      const viewport = containStageDraft(preferred, nextSize, draftBounds);
+      const viewport = containStageBounds(preferred, nextSize, draftBounds);
       state.draftSize = nextSize;
       if (resized) state.beforeDraftFit = viewport === preferred ? undefined : preferred;
       else if (viewport !== current) state.beforeDraftFit ??= current;
@@ -254,6 +258,48 @@ export function StudioStageViewport({
     void flow.setViewport(viewport);
   }, [audience, draftBounds, drawing, fixedCamera, flow, frameHeight, frameWidth, height, width]);
 
+  useLayoutEffect(() => {
+    if (!focusSprite || focusSprite === focused.current) return;
+    if (fixedCamera || authoring) {
+      focused.current = focusSprite;
+      return;
+    }
+    if (!width || !height || !flow.viewportInitialized) return;
+    const frame = requestAnimationFrame(() => {
+      const viewport = stage.current;
+      // Reopening Stage can transiently give it the width of the previous dock layout.
+      if (viewport?.offsetWidth !== width || viewport.offsetHeight !== height) return;
+      focused.current = focusSprite;
+      const sprite = viewport?.querySelector<HTMLElement>(
+        `[data-sprite-id="${CSS.escape(focusSprite.spriteId)}"]`,
+      );
+      const artwork = sprite?.closest('.react-flow__viewport');
+      if (!sprite || !artwork || viewport.closest('[inert]')) return;
+      const origin = artwork.getBoundingClientRect();
+      const zoom = new DOMMatrixReadOnly(getComputedStyle(artwork).transform).a;
+      const { left, top, right, bottom } = sprite.getBoundingClientRect();
+      const current = flow.getViewport();
+      const next = containStageBounds(
+        current,
+        { width, height },
+        {
+          xPx: (left - origin.left) / zoom,
+          yPx: (top - origin.top) / zoom,
+          widthPx: (right - left) / zoom,
+          heightPx: (bottom - top) / zoom,
+        },
+      );
+      if (next !== current) {
+        camera.current.automatic = false;
+        void flow.setViewport(next);
+      }
+      sprite
+        .querySelector<HTMLElement>('.studio-stage-sprite-control')
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [authoring, fixedCamera, flow, focusSprite, height, width]);
+
   const fit = () => {
     if (!width || !height || !flow.viewportInitialized) return;
     const size = { width, height };
@@ -270,6 +316,7 @@ export function StudioStageViewport({
 
   return (
     <ReactFlow
+      ref={stage}
       className="studio-stage-viewport"
       data-stage-frame-mode={frame ? (audience ? 'presentation' : 'build') : undefined}
       style={

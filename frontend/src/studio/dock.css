@@ -335,6 +335,11 @@
   display: none;
 }
 
+:is(.studio-dock-charts, .studio-dock-stage):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .studio-dock-body[data-surface-floats='true']
   .studio-dock-panel:not([data-dock='floating']):focus-within,
 .studio-dock-body:is(

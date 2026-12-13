@@ -53,6 +53,7 @@ const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 export type StudioPanelId = (typeof panelIds)[number];
 export type StudioPanelPlacement = (typeof placements)[number];
 type SurfaceId = keyof typeof surfaceNames;
+export type StudioSurfaceRequest = { id: SurfaceId; onVisible: () => void };
 type SurfacePlacement = (typeof surfacePlacements)[number];
 type SurfaceFocus = SurfaceId | 'window';
 
@@ -307,6 +308,7 @@ interface StudioDockProps {
     id: 'inspector' | 'code' | 'score' | 'diagnostics';
     focus?: 'cast-usage';
   };
+  surfaceRequest?: StudioSurfaceRequest;
   toolbar?: ReactNode;
   chartsOnly?: boolean;
   stageOnly?: boolean;
@@ -509,6 +511,7 @@ export function StudioDock({
   windowHost,
   windowOptions,
   panelRequest,
+  surfaceRequest,
   toolbar,
   chartsOnly = false,
   stageOnly = false,
@@ -541,6 +544,7 @@ export function StudioDock({
     return mount;
   });
   const focusedPanelRequest = useRef<StudioDockProps['panelRequest']>(undefined);
+  const focusedSurfaceRequest = useRef<StudioSurfaceRequest>(undefined);
   const castSlot = useRef<HTMLDivElement>(null);
   const [castMount] = useState(() => {
     if (typeof document === 'undefined') return null;
@@ -1291,24 +1295,29 @@ export function StudioDock({
     }
   };
 
-  const showWorkspace = (surface?: 'charts' | 'stage') => {
-    const previous = overlay;
-    setMaximizedSurface(undefined);
-    setMaximized(undefined);
-    if (compact) {
-      if (surface) setCompactSurface(surface);
-      setCompactPanel(undefined);
-    }
-    // The narrow surface switcher stays visible after closing the overlay.
-    const keepSwitcherFocus =
-      narrow && surface && surfaceSwitchers.current[surface] === document.activeElement;
-    if (previous && !keepSwitcherFocus) focusWindow(previous);
-  };
+  const focusWindow = useCallback(
+    (id: StudioPanelId) => {
+      const target = desk ? windowButton.current : switchers.current.get(id);
+      target?.focus({ preventScroll: true });
+    },
+    [desk],
+  );
 
-  const focusWindow = (id: StudioPanelId) => {
-    const target = desk ? windowButton.current : switchers.current.get(id);
-    target?.focus({ preventScroll: true });
-  };
+  const showWorkspace = useCallback(
+    (surface?: SurfaceId) => {
+      setMaximizedSurface(undefined);
+      setMaximized(undefined);
+      if (compact) {
+        if (surface) setCompactSurface(surface);
+        setCompactPanel(undefined);
+      }
+      // The narrow surface switcher stays visible after closing the overlay.
+      const keepSwitcherFocus =
+        narrow && surface && surfaceSwitchers.current[surface] === document.activeElement;
+      if (overlay && !keepSwitcherFocus) focusWindow(overlay);
+    },
+    [compact, focusWindow, narrow, overlay],
+  );
 
   const close = (id: StudioPanelId) => {
     const group = groupOf(id);
@@ -1956,6 +1965,30 @@ export function StudioDock({
   const chartsCovered = surfaceOverlay
     ? surfaceOverlay !== 'charts'
     : !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
+  useEffect(() => {
+    if (!surfaceRequest || surfaceRequest === focusedSurfaceRequest.current) return;
+    const charts = surfaceRequest.id === 'charts';
+    if (surfaceOnly || audience || !(charts ? chartsOpen : stageOpen)) {
+      focusedSurfaceRequest.current = surfaceRequest;
+      return;
+    }
+    if (charts ? chartsCovered : stageCovered) {
+      showWorkspace(surfaceRequest.id);
+      return;
+    }
+    focusedSurfaceRequest.current = surfaceRequest;
+    (charts ? chartsPane : stagePane).current?.focus({ preventScroll: true });
+    surfaceRequest.onVisible();
+  }, [
+    audience,
+    chartsCovered,
+    chartsOpen,
+    showWorkspace,
+    stageCovered,
+    stageOpen,
+    surfaceOnly,
+    surfaceRequest,
+  ]);
   const stageFloating = !!stageFloat;
   const chartsFloating = !!chartsFloat;
   useLayoutEffect(() => {
@@ -2564,6 +2597,9 @@ export function StudioDock({
             ref={chartsPane}
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
+            role="region"
+            aria-label="Charts panel"
+            tabIndex={-1}
             data-audience-target={audience === 'charts' || undefined}
             data-covered={chartsCovered}
             data-expanded={surfaceOverlay === 'charts'}
@@ -2599,6 +2635,9 @@ export function StudioDock({
           ref={stagePane}
           id={`${idPrefix}-stage`}
           className="studio-dock-stage"
+          role="region"
+          aria-label="Stage panel"
+          tabIndex={-1}
           data-audience-target={audience === 'stage' || undefined}
           data-covered={stageCovered}
           data-expanded={surfaceOverlay === 'stage'}

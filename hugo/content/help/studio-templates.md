@@ -82,6 +82,8 @@ Select a sprite and choose **Inspector → Sprite appearance → Cast member** t
 
 For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. You can also select a sprite on Stage and choose the **Edit Cast content** pencil icon in Inspector. Choose **Save content** in Inspector to update all placements. If the save fails, Inspector keeps the draft so you can correct it or retry.
 
+Select a linked sprite and choose **Locate node** in Inspector to open Charts at its node. Select a node and choose **Find sprite for node** in the Studio toolbar to open its sprite on Stage. When the node has several placements, choose by sprite, scene, channel and frame. If a placement falls outside the current run's frame or is hidden by a channel filter, its span opens in Score.
+
 **Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
 
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.

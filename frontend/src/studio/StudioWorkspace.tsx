@@ -109,6 +109,7 @@ import {
 } from './StudioCastContentEditor';
 import { StudioChartInteractions } from './StudioChartInteractions';
 import { StudioDuplicateDialog } from './StudioDuplicateDialog';
+import type { StudioLinkedSpritePlacement } from './StudioLinkedSprites';
 import {
   StudioScore,
   type StudioScoreKeyframeSelection,
@@ -190,6 +191,7 @@ import {
   parseStudioPanelLayout,
   StudioDock,
   type StudioPanelLayoutV1,
+  type StudioSurfaceRequest,
 } from './StudioDock';
 import { StudioLayoutSets } from './StudioLayoutSets';
 import {
@@ -376,6 +378,11 @@ const layoutPreference = 'studio-panel-layout';
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioLinkedSprites = lazy(() =>
+  import('./StudioLinkedSprites').then(({ StudioLinkedSprites }) => ({
+    default: StudioLinkedSprites,
+  })),
+);
 const StudioPhysicsInspector = lazy(() =>
   import('./StudioPhysicsInspector').then(({ StudioPhysicsInspector }) => ({
     default: StudioPhysicsInspector,
@@ -827,6 +834,10 @@ function StudioWorkspaceView({
       }
     | undefined
   >(() => (openedFromExplore ? { id: 'inspector' } : undefined));
+  const [surfaceNavigation, setSurfaceNavigation] = useState<
+    StudioSurfaceRequest & { documentSession: number }
+  >();
+  const [stageFocus, setStageFocus] = useState<{ spriteId: string; documentSession: number }>();
   const [behaviorNavigation, setBehaviorRequest] = useState<
     (
       | ({ definitionId: string } & StudioCastBehaviorTarget)
@@ -1093,9 +1104,6 @@ function StudioWorkspaceView({
     () => new Set(behaviorFault ? [] : previewBindings?.map(({ nodeId }) => nodeId)),
     [behaviorFault, previewBindings],
   );
-  const linkedSprite = selectedNodeId
-    ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
-    : undefined;
   const scene =
     editingScene ??
     project?.scenes.find(({ id }) => id === livePosition?.sceneId) ??
@@ -2890,7 +2898,44 @@ function StudioWorkspaceView({
 
   function revealChartNode(id: string) {
     useEditor.getState().select([id]);
-    useEditor.setState({ focusNode: id });
+    revealSurface('charts', () => useEditor.setState({ focusNode: id }));
+  }
+
+  function revealSurface(id: StudioSurfaceRequest['id'], onVisible: () => void) {
+    const saved = currentLayout.current;
+    const open = id === 'charts' ? 'chartsOpen' : 'stageOpen';
+    if (!saved[open]) rearrangePanels({ ...saved, [open]: true });
+    setSurfaceNavigation({ id, onVisible, documentSession });
+  }
+
+  function revealLinkedSprite({ spriteId, score }: StudioLinkedSpritePlacement) {
+    const drawn = stageProject?.sprites.some(({ id }) => id === spriteId);
+    if (score) {
+      const { sceneId, span } = score;
+      const atPlacement = drawn && stagePose?.get(spriteId)?.spanId === span.id;
+      const view = stagePlacementVisibility(sceneId);
+      const filtered = view?.soloChannelId
+        ? view.soloChannelId !== span.channelId
+        : view?.hiddenChannelIds.has(span.channelId);
+      if (filtered || ((run || recording) && !atPlacement)) {
+        revealCastUsage({ kind: 'span', spanId: span.id });
+        return;
+      }
+      if (!run && !recording) {
+        chooseScoreScene(sceneId);
+        if (!atPlacement || !stageEditPosition)
+          changeEditorPreview({
+            sceneId,
+            frame: (atPlacement ? renderedStagePosition?.frame : undefined) ?? span.firstFrame,
+          });
+      }
+    } else if (!drawn) {
+      chooseSprite(spriteId);
+      revealPanel('inspector');
+      return;
+    }
+    chooseSprite(spriteId, score?.span.id, 'sprite');
+    revealSurface('stage', () => setStageFocus({ spriteId, documentSession }));
   }
 
   function revealPanel(id: 'inspector' | 'score' | 'code', scoreUsage?: StudioScoreUsageRequest) {
@@ -4052,6 +4097,7 @@ function StudioWorkspaceView({
           <StudioStageViewport
             coordinates={coordinates}
             sprites={project?.sprites}
+            focusSprite={stageFocus?.documentSession === documentSession ? stageFocus : undefined}
             stageOnly={stageOnly}
             frame={stageFrame}
             collider={stageCollider}
@@ -5441,17 +5487,21 @@ function StudioWorkspaceView({
           {stageSpriteOptions}
         </select>
       )}
-      {studioToolsOpen && linkedSprite && (
-        <button
-          type="button"
-          className="studio-action-icon"
-          aria-label="Find sprite for node"
-          title="Find sprite for node"
-          onClick={() => chooseSprite(linkedSprite.id)}
-        >
-          <LocateFixed size={16} aria-hidden="true" />
-        </button>
-      )}
+      {project &&
+        selectedNodeId &&
+        editable &&
+        !spatial &&
+        !stageAudience &&
+        project.sprites.some(({ nodeId }) => nodeId === selectedNodeId) && (
+          <Suspense fallback={null}>
+            <StudioLinkedSprites
+              key={`${documentSession}:${selectedNodeId}`}
+              project={project}
+              nodeId={selectedNodeId}
+              onLocate={revealLinkedSprite}
+            />
+          </Suspense>
+        )}
       {!!project?.tracks?.length && (
         <label className="check-field">
           <input
@@ -6181,6 +6231,9 @@ function StudioWorkspaceView({
           </>
         )}
         panelRequest={panelRequest}
+        surfaceRequest={
+          surfaceNavigation?.documentSession === documentSession ? surfaceNavigation : undefined
+        }
         onChange={rearrangePanels}
         charts={
           <>

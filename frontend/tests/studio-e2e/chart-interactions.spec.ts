@@ -353,6 +353,132 @@ test('a saved Chart click action selects in Build and activates Studio Score by 
   await expect(find).toHaveText('');
   await expect(find.locator('svg[aria-hidden="true"]')).toBeVisible();
   await find.press('Enter');
+  const chooser = page.getByRole('dialog', { name: 'Find sprite for node', exact: true });
+  const placements = chooser.getByRole('combobox', { name: 'Sprite placement', exact: true });
+  await expect(placements).toBeFocused();
+  await expect(chooser.getByRole('button', { name: 'Locate sprite' })).toBeDisabled();
+  await placements.press('Escape');
+  await expect(chooser).toBeHidden();
+  await expect(find).toBeFocused();
+  await find.press('Enter');
+  await placements.selectOption({ label: 'Intake front · Intake walkthrough · Intake · frame 0' });
+  await chooser.getByRole('button', { name: 'Locate sprite' }).press('Enter');
   await expect(stageSprite.locator('option:checked')).toHaveText('Intake front');
   expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('locates linked Charts and exact sprite placements with closed panels and a paused run', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  const studio = authored(envelope);
+  const followUp = { id: randomUUID(), name: 'Follow-up', frameCount: 48 };
+  const channel = { id: randomUUID(), sceneId: followUp.id, name: 'Close-up' };
+  const span = {
+    id: randomUUID(),
+    channelId: channel.id,
+    spriteId: secondSpriteId,
+    firstFrame: 11,
+    endFrame: 24,
+  };
+  studio.scenes.push(followUp);
+  studio.channels.push(channel);
+  studio.spans.push(span);
+  studio.sprites.find(({ id }) => id === secondSpriteId)!.transform.xPx = 950;
+  studio.cues = [
+    {
+      id: randomUUID(),
+      sceneId: studio.scenes[0].id,
+      frame: 0,
+      action: { kind: 'wait', signal: 'continue' },
+    },
+  ];
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-linked-placements.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const stageSprite = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  await stageSprite.selectOption(secondSpriteId);
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const toggle = async (label: string) => {
+    await window.press('Enter');
+    await page.getByRole('button', { name: label, exact: true }).press('Enter');
+  };
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const locate = page.getByRole('button', { name: 'Locate node', exact: true });
+  const find = page.getByRole('button', { name: 'Find sprite for node', exact: true });
+  const choose = async (label: string) => {
+    await find.press('Enter');
+    const chooser = page.getByRole('dialog', { name: 'Find sprite for node', exact: true });
+    await chooser.getByRole('combobox', { name: 'Sprite placement' }).selectOption({ label });
+    await chooser.getByRole('button', { name: 'Locate sprite' }).press('Enter');
+    await expect(chooser).toBeHidden();
+  };
+  const followUpPlacement = 'Intake detail · Follow-up · Close-up · frame 11';
+  await toggle('Close Charts');
+  await expect(charts).toHaveAttribute('data-covered', 'true');
+  await locate.press('Enter');
+  await expect(charts).toHaveAttribute('data-covered', 'false');
+  await expect(charts).toBeFocused();
+  await expect(charts.locator(`.react-flow__node[data-id="${intakeNodeId}"]`)).toHaveClass(
+    /selected/,
+  );
+
+  const detail = stage.getByRole('button', { name: 'Select sprite Intake detail', exact: true });
+  const zoomIn = stage.getByRole('button', { name: 'Zoom In', exact: true });
+  for (let step = 0; step < 6; step++) await zoomIn.press('Enter');
+  await expect(detail).not.toBeInViewport();
+  await toggle('Close Stage');
+  await toggle('Close Inspector');
+  await expect(stage).toHaveAttribute('data-covered', 'true');
+  await choose(followUpPlacement);
+  await expect(stage).toHaveAttribute('data-covered', 'false');
+  await expect(stage.locator(`[data-span-id="${span.id}"]`)).toHaveAttribute(
+    'data-selected',
+    'true',
+  );
+  await expect(detail).toBeFocused();
+  await expect(detail).toBeInViewport();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await expect(score.getByRole('combobox', { name: 'Scene to edit' })).toHaveValue(followUp.id);
+  await expect(score.getByRole('slider', { name: 'Score playhead' })).toHaveAttribute(
+    'aria-valuenow',
+    '11',
+  );
+  const spanButton = score.locator(`[data-span-id="${span.id}"] button`);
+  const hide = score.getByRole('button', { name: 'Hide channel Close-up', exact: true });
+  await hide.press('Enter');
+  await choose(followUpPlacement);
+  await expect(spanButton).toBeFocused();
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail).toHaveCount(0);
+  await hide.press('Enter');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await toggle('Open Inspector');
+  await locate.tap();
+  await expect(stage).toHaveAttribute('data-covered', 'true');
+  await expect(charts).toBeFocused();
+  await choose('Intake front · Intake walkthrough · Intake · frame 0');
+  await expect(charts).toHaveAttribute('data-covered', 'true');
+  await expect(stage.getByRole('button', { name: 'Select sprite Intake front' })).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).press('Enter');
+  await score.getByRole('button', { name: 'Play', exact: true }).press('Enter');
+  await expect(score.getByText('Waiting for continue', { exact: true })).toBeVisible();
+  await score.getByRole('button', { name: 'Pause', exact: true }).press('Enter');
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  const simulation = score.getByText(/^Simulation /);
+  const pausedTime = await simulation.innerText();
+  await choose(followUpPlacement);
+  await expect(score.getByRole('combobox', { name: 'Scene to edit' })).toHaveValue(followUp.id);
+  await expect(score.getByText('Live frame 0 · Intake walkthrough', { exact: true })).toBeVisible();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(simulation).toHaveText(pausedTime);
+  await expect(spanButton).toBeFocused();
+  expect(authored(await exportStudio(page))).toEqual(studio);
 });
