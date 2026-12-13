@@ -34,7 +34,7 @@ The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. C
 | `DELETE /studio/frame-exports/{jobId}` | Cancel a Stage frame export job and discard its result. Returns the cancelled status. |
 | `GET /studio/frame-exports/{jobId}/result` | Read one independently encoded base64 chunk from a successful job. |
 
-GET and the exact Stage frame export start and cancellation routes permit Read only or Read + write. Studio authoring, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. The Go bridge forwards commands to the opted-in Studio workspace that owns the project and run. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+GET and the exact Stage frame and native project export routes permit Read only or Read + write. Studio authoring, native project upload, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. The Go bridge forwards commands to the opted-in Studio workspace that owns the project and run. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
 ## Go payload types
 
@@ -103,6 +103,20 @@ Read `GET /diagrams/{diagramId}/studio` for `capabilities.castCollections`, the 
 Studio uses the same preview and import rules as **Cast → Collections**. Import gives members and definitions fresh IDs, reuses matching originals in the destination and retains the copied saved and draft source. Review copied Behavior source in the destination before allowing it to run. The open destination records the import as one Undo action.
 
 A missing revision returns `428 VERSION_REQUIRED`, a stale revision returns `409 VERSION_CONFLICT` and a duplicate collection name returns `409`. Unknown selections or invalid destination marker mappings return `422`. An identical retry with the same retained operation ID recovers the original creation or import result. [Operation receipts](../API.md#recover-writes-after-a-timeout)
+
+## Transfer a native Studio project
+
+Read `GET /diagrams/{diagramId}/studio` for `capabilities.projectTransfers` and the saved `baseVersion`. The transferred file is UTF-8 JSON with `format: "visual-nerve-studio"`, `formatVersion: 1` and the native `graph`. It includes authored data and original media. Use the same paths and JSON through REST or `visual_nerve_request`.
+
+To download using **Read only** or **Read + write**, post `{diagramId, baseVersion}` to `/studio/project-exports` and use the returned `id` and `bytes`. Request `GET /studio/project-exports/{transferId}?offset=0&limit=4194304` and advance to `nextOffset` until `complete` is true. Decode each independently padded `data` chunk and concatenate the bytes in order. A stale revision returns `409 VERSION_CONFLICT`. A missing revision returns `428 VERSION_REQUIRED`.
+
+To upload with **Read + write**:
+
+1. Post `{bytes}` to `/studio/project-imports` with the UTF-8 file size. The browser checks the workspace's saved import file limit and returns `{id, bytes, nextOffset, chunkBytes}`.
+2. Put `{offset, data}` to `/studio/project-imports/{transferId}` with the returned offset and a nonempty chunk of up to 4 MiB encoded as independently padded standard base64. Resume after an interruption by reading `GET /studio/project-imports/{transferId}` for the accepted `nextOffset`. A mismatch returns 409. A chunk or file over its limit returns 413.
+3. When `nextOffset` equals `bytes`, post `{}` to `/studio/project-imports/{transferId}/commit`. The browser verifies the envelope, references and original images, audio and video before saving a new diagram. It remaps references when IDs collide and returns the saved `{diagramId, baseVersion, name}` with 201. Open the imported project to review its copied Behavior source before authorizing execution.
+
+Use the ordinary operation receipt for POST, PUT and DELETE. Retry the identical request with the same retained ID, especially when recovering an import commit. The bridge returns an operation ID when a Read only caller starts or releases an export. Each direction allows one transient transfer per connected browser, retained for ten minutes under its originating session and grant. Use DELETE on a transfer ID to free its bytes sooner. Wait for an active commit to finish before discarding its upload. The workspace import preference applies to the whole upload while the separate 32 MiB bridge limit applies to each request. The browser's encrypted workspace backup and restore remain available under Settings. [Operation receipts](../API.md#recover-writes-after-a-timeout)
 
 ## Start a Studio run
 

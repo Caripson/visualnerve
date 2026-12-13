@@ -214,6 +214,11 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"POST", castCatalog, "StudioCastCollectionCreate", "201", "StudioCastCollectionSummary", []string{"StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castPreview, "StudioCastCollectionSelection", "200", "StudioCastCollectionPreview", []string{"StudioCastCollectionSourceMarker", "StudioCastCollectionBehaviorReference", "StudioMarker"}},
 		{"POST", castCatalog + "/{collectionId}/import", "StudioCastCollectionImport", "201", "StudioCastCollectionImportResult", nil},
+		{"POST", "/studio/project-imports", "StudioProjectImportInput", "201", "StudioProjectUpload", nil},
+		{"PUT", "/studio/project-imports/{transferId}", "StudioProjectUploadChunk", "200", "StudioProjectUpload", nil},
+		{"POST", "/studio/project-imports/{transferId}/commit", "StudioProjectImportCommit", "201", "StudioProjectImportResult", nil},
+		{"POST", "/studio/project-exports", "StudioProjectExportInput", "201", "StudioProjectDownload", nil},
+		{"GET", "/studio/project-exports/{transferId}", "", "200", "StudioProjectDownloadChunk", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
 		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
@@ -256,12 +261,12 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 			if len(paths) != 1 || operation == nil || !reflect.DeepEqual(operation, original[method]) {
 				t.Fatal("scoped operation differs from the bundled contract")
 			}
-			for _, other := range []string{"get", "post", "delete"} {
+			for _, other := range []string{"get", "post", "put", "delete"} {
 				if other != method && item[other] != nil {
 					t.Fatal("endpoint slice exposed a second method", other)
 				}
 			}
-			devOnly := strings.HasPrefix(endpoint.path, studio) || endpoint.path == "/presentation/restart"
+			devOnly := strings.HasPrefix(endpoint.path, studio) || strings.HasPrefix(endpoint.path, "/studio/project-") || endpoint.path == "/presentation/restart"
 			if (operation["x-visual-nerve-dev-only"] == true) != devOnly {
 				t.Fatal("MCP endpoint discovery changed the development gate")
 			}
@@ -323,7 +328,7 @@ func studioDiscoveryJSONRef(body map[string]any) any {
 func requireStudioDiscoveryParameters(t *testing.T, operation map[string]any, path string, receipt bool) {
 	t.Helper()
 	expected := map[string]string{}
-	for _, id := range []string{"diagramId", "runId", "jobId", "collectionId"} {
+	for _, id := range []string{"diagramId", "runId", "jobId", "collectionId", "transferId"} {
 		if strings.Contains(path, "{"+id+"}") {
 			expected[id] = "path"
 		}
@@ -331,7 +336,7 @@ func requireStudioDiscoveryParameters(t *testing.T, operation map[string]any, pa
 	if receipt {
 		expected["X-Visual-Nerve-Operation-Id"] = "header"
 	}
-	if strings.HasSuffix(path, "/frame-exports/{jobId}/result") {
+	if strings.HasSuffix(path, "/frame-exports/{jobId}/result") || path == "/studio/project-exports/{transferId}" {
 		expected["offset"] = "query"
 		expected["limit"] = "query"
 	}

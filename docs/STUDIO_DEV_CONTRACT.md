@@ -116,6 +116,8 @@ Studio transfer uses the envelope below. Workspace backups containing Studio use
 
 Dropping a project or workspace backup file on Stage or Cast uses the workspace import flow. Encrypted backups open their credential prompt and restore review. Dropping artwork or media on the Studio surfaces uses their existing import and placement rules.
 
+The connected Studio bridge can prepare the same native project envelope from a saved revision and transfer it in byte chunks. Import reads the completed UTF-8 envelope, verifies originals and uses the same repository transaction as file import in the editor. Temporary transfers belong to their original vault session and grant. [Native project transfer](STUDIO_DEV_MCP.md#transfer-a-native-studio-project)
+
 Restoring a named history snapshot verifies its Studio image and media originals before saving the safety snapshot and restoring the graph in one transaction. A change to the live revision or the selected snapshot content requires a new review. A failed verification leaves the current graph and history intact. The 32 MiB structural limit for each snapshot excludes the base64 data of valid Studio originals. Their full encoded bytes count toward the 256 MiB workspace history allowance. [History restore](../frontend/src/history/store.ts)
 
 ```ts

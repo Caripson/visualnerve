@@ -1145,6 +1145,7 @@ type StudioAuthoringCapabilities struct {
 	MaxBatchActions                 int64    `json:"maxBatchActions"`
 	PhysicsEnableBodyID             *bool    `json:"physicsEnableBodyId,omitempty"`
 	PreparePlayerPackage            bool     `json:"preparePlayerPackage"`
+	ProjectTransfers                *bool    `json:"projectTransfers,omitempty"`
 	ReplacePreview                  *bool    `json:"replacePreview,omitempty"`
 	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
 	ScheduleAdditionalSpan          *bool    `json:"scheduleAdditionalSpan,omitempty"`
@@ -2044,6 +2045,42 @@ type StudioPreviewReplacement struct {
 	SnapshotID int64  `json:"snapshotId"`
 }
 
+type StudioProjectDownload struct {
+	BaseVersion int64  `json:"baseVersion"`
+	Bytes       int64  `json:"bytes"`
+	ChunkBytes  int64  `json:"chunkBytes"`
+	DiagramID   string `json:"diagramId"`
+	ID          string `json:"id"`
+}
+
+type StudioProjectDownloadChunk struct {
+	Complete   bool   `json:"complete"`
+	Data       string `json:"data"`
+	Encoding   string `json:"encoding"`
+	ID         string `json:"id"`
+	NextOffset int64  `json:"nextOffset"`
+	Offset     int64  `json:"offset"`
+	TotalBytes int64  `json:"totalBytes"`
+}
+
+type StudioProjectExportInput struct {
+	BaseVersion int64  `json:"baseVersion"`
+	DiagramID   string `json:"diagramId"`
+}
+
+type StudioProjectImportCommit struct {
+}
+
+type StudioProjectImportInput struct {
+	Bytes int64 `json:"bytes"`
+}
+
+type StudioProjectImportResult struct {
+	BaseVersion int64  `json:"baseVersion"`
+	DiagramID   string `json:"diagramId"`
+	Name        string `json:"name"`
+}
+
 // StudioProjectRecord. Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram.
 type StudioProjectRecord struct {
 	Assets            []StudioAssetMetadata       `json:"assets"`
@@ -2071,6 +2108,18 @@ type StudioProjectRecord struct {
 	TempoPoints       *[]StudioTempoPoint         `json:"tempoPoints,omitempty"`
 	Tracks            *[]StudioTrack              `json:"tracks,omitempty"`
 	TransitionPoints  *[]StudioTransitionPoint    `json:"transitionPoints,omitempty"`
+}
+
+type StudioProjectUpload struct {
+	Bytes      int64  `json:"bytes"`
+	ChunkBytes int64  `json:"chunkBytes"`
+	ID         string `json:"id"`
+	NextOffset int64  `json:"nextOffset"`
+}
+
+type StudioProjectUploadChunk struct {
+	Data   string `json:"data"`
+	Offset int64  `json:"offset"`
 }
 
 // StudioPropertyBinding. The source range requires finite min and max with min less than max. Read the captured metric, clamp it to that range and interpolate the presentation value. A sprite can have one binding per property. An unavailable source displays the authored value. Player preparation requires sources for every retained binding.

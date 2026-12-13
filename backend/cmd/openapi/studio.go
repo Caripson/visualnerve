@@ -98,6 +98,7 @@ func addStudioPropertyBindingSchemas(schemas object) {
 
 func addStudioSchemas(schemas object) {
 	addStudioCastCollectionSchemas(schemas)
+	addStudioProjectTransferSchemas(schemas)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	name := object{"type": "string", "minLength": 1}
 	id, revision, frame := studioUUID(), behaviorInteger(1), behaviorInteger(0)
@@ -516,6 +517,7 @@ func addStudioSchemas(schemas object) {
 		"validateBatch":            object{"type": "boolean"},
 		"duplicateProject":         object{"type": "boolean", "description": "The connected browser can create a private Studio diagram copy from a saved baseVersion."},
 		"castCollections":          object{"type": "boolean", "description": "The connected browser supports listing, saving, previewing and importing encrypted Cast collections."},
+		"projectTransfers":         object{"type": "boolean", "description": "The connected browser supports chunked native Studio project import and export."},
 		"preparePlayerPackage":     object{"type": "boolean"},
 		"spriteActivation":         object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
 		"chartActivation":          object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
@@ -922,6 +924,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	addStudioFrameExportPaths(add, paths)
+	addStudioProjectTransferPaths(add, paths)
 	for path, policy := range map[string]string{
 		studioPath:                      "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
 		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",

@@ -32,6 +32,7 @@ export function assertMcpAccess(access: McpAccess, path: string, method: string)
         '/export',
         '/exports/svg',
         '/exports/diagrams',
+        '/studio/project-exports',
         '/sql/preview',
         '/code/preview',
         '/code/project/preview',
@@ -39,7 +40,7 @@ export function assertMcpAccess(access: McpAccess, path: string, method: string)
         '/behaviors/validate',
       ].includes(exactPath)) ||
     (method === 'DELETE' &&
-      /^\/exports\/(svg|diagrams)\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
+      /^\/(?:exports\/(?:svg|diagrams)|studio\/project-exports)\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
         exactPath,
       ));
   if (access === 'read' && !reading)

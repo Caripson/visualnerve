@@ -62,7 +62,7 @@ func studioDTOIdentifier(key string) string {
 }
 
 func studioDTOIncludes(path, method string) bool {
-	if path == studioPath || strings.HasPrefix(path, studioPath+"/") {
+	if path == studioPath || strings.HasPrefix(path, studioPath+"/") || strings.HasPrefix(path, "/studio/project-") {
 		return true
 	}
 	if path == "/presentation" {

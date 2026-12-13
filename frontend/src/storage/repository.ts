@@ -646,6 +646,7 @@ export class Repository {
   async importGraph(
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    signal?: AbortSignal,
   ): Promise<Graph> {
     if (
       (import.meta.env.DEV || studioDevEnabled) &&
@@ -654,7 +655,10 @@ export class Repository {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(source);
-        await verifyStudioProjectTransferOriginals(snapshot, operation.signal);
+        await verifyStudioProjectTransferOriginals(
+          snapshot,
+          signal ? AbortSignal.any([operation.signal, signal]) : operation.signal,
+        );
         await operation.check();
         return await new Repository(operation.storage).importPreparedGraph(snapshot, beforeWrite);
       } finally {
@@ -1289,6 +1293,13 @@ export class Repository {
       ]);
       await this.commandReady(options);
     }
+    if (collection === 'studio') {
+      if (!studioDevEnabled)
+        throw new StorageError(404, 'Unknown Studio project transfer endpoint.');
+      const { studioProjectTransfer } = await import('./studio-project-transfers');
+      await this.commandReady(options);
+      return (await studioProjectTransfer(this, url, method, payload, options)) as T;
+    }
     if (collection === 'workspace' && id === 'security') {
       if (parts.length !== 2 || url.search || url.hash)
         throw new StorageError(404, 'Unknown workspace security discovery endpoint.');
@@ -1546,7 +1557,10 @@ export class Repository {
           ? parseImport(data.format as 'json' | 'markdown' | 'csv', data.data, options.byteLimit)
           : (data.data as Graph);
       if (graph?.diagram?.settings?.studio !== undefined)
-        throw new StorageError(422, 'Use Studio in the browser to import a Studio project file.');
+        throw new StorageError(
+          422,
+          'Use Studio or POST /studio/project-imports to import a native Studio project file.',
+        );
       return (await this.importGraph(graph, options.beforeWrite)) as T;
     }
     if (collection === 'export' && method === 'POST') {

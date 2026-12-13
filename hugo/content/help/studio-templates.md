@@ -240,3 +240,7 @@ When Score shows **Ready**, choose a **Score marker** or **Scene start** before 
 After **Completed**, press **Play** to replay the same run from its original opening. Choose **Reset** first to select a different opening, or **Stop run** to use the latest saved project.
 
 Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference](/help/visual-nerve-script/#studio-events).
+
+## Move an editable Studio project
+
+Choose **Export → JSON** to save an editable project file with its Cast originals, sprites, Score and Behaviors. In another Studio workspace, choose **Import** and select that file. Open **Review saved source** in the imported project before you allow a Behavior to run. The local API reference describes the same project transfer under **Studio development**.

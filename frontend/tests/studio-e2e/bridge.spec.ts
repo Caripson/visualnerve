@@ -777,6 +777,208 @@ test('shares encrypted Cast collections across Studio, REST and MCP', async ({
   }
 });
 
+test('transfers native Studio project files in chunks through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/project.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const { graph } = envelope;
+  graph.diagram.name = 'Saved Studio project 📦';
+  const studio = getStudioProject(graph)!;
+  const data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQCFj1HwADqAISPsQJ+QAAAABJRU5ErkJggg==';
+  const png = Buffer.from(data, 'base64');
+  const asset = {
+    id: randomUUID(),
+    formatVersion: 1 as const,
+    mime: 'image/png' as const,
+    encoding: 'base64' as const,
+    data,
+    byteLength: png.length,
+    widthPx: 1,
+    heightPx: 1,
+    sha256: createHash('sha256').update(png).digest('hex'),
+  };
+  studio.assets.push(asset);
+  studio.cast.push({
+    id: randomUUID(),
+    name: 'Byte-exact original',
+    content: { kind: 'asset', assetId: asset.id },
+  });
+  envelope.graph = withStudioProject(graph, studio);
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'studio-transfer-fixture.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const heading = page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const exports = '/studio/project-exports';
+    const imports = '/studio/project-imports';
+    const diagramPath = `/diagrams/${graph.diagram.id}`;
+    await bridgeAccess(page, request, 'read', bridge);
+    const before = await rest<Graph>(diagramPath);
+    const { capabilities, baseVersion } = await mcp<StudioDocument>(`${diagramPath}/studio`);
+    expect(capabilities.projectTransfers).toBe(true);
+    await mcp(imports, 'POST', { bytes: 42 }, 403);
+    expect(
+      await mcp(
+        exports,
+        'POST',
+        { diagramId: graph.diagram.id, baseVersion: baseVersion + 1 },
+        409,
+      ),
+    ).toMatchObject({ code: 'VERSION_CONFLICT' });
+
+    const download = await mcp<{ id: string; bytes: number; chunkBytes: number }>(
+      exports,
+      'POST',
+      { diagramId: graph.diagram.id, baseVersion },
+      201,
+    );
+    const chunks: Buffer[] = [];
+    let downloadOffset = 0;
+    for (let index = 0; downloadOffset < download.bytes; index++) {
+      const { offset, nextOffset, complete, data } = await (index % 2 ? mcp : rest)<{
+        offset: number;
+        nextOffset: number;
+        complete: boolean;
+        data: string;
+      }>(`${exports}/${download.id}?offset=${downloadOffset}&limit=1024`);
+      const bytes = Buffer.from(data, 'base64');
+      expect(offset).toBe(downloadOffset);
+      expect(nextOffset).toBe(downloadOffset + bytes.length);
+      expect(nextOffset).toBeGreaterThan(offset);
+      expect(complete).toBe(nextOffset === download.bytes);
+      chunks.push(bytes);
+      downloadOffset = nextOffset;
+    }
+    expect(chunks.length).toBeGreaterThan(1);
+    const file = Buffer.concat(chunks);
+    const transferred = JSON.parse(file.toString('utf8')) as StudioEnvelope;
+    expect(transferred).toEqual({ format: 'visual-nerve-studio', formatVersion: 1, graph: before });
+    await rest(`${exports}/${download.id}`, 'DELETE', undefined, 204);
+    await mcp(`${exports}/${download.id}`, 'GET', undefined, 404);
+    await bridgeAccess(page, request, 'write');
+
+    type Upload = { id: string; bytes: number; nextOffset: number; chunkBytes: number };
+    const begin = (bytes: number) => mcp<Upload>(imports, 'POST', { bytes }, 201);
+    const uploadPath = ({ id }: Upload) => `${imports}/${id}`;
+    const append = (upload: Upload, offset: number, bytes: Buffer, operationId?: string) =>
+      rest<Upload>(
+        uploadPath(upload),
+        'PUT',
+        { offset, data: bytes.toString('base64') },
+        200,
+        operationId,
+      );
+    await rest(imports, 'POST', { bytes: 51 * 1024 * 1024 }, 413);
+    const corrupt = structuredClone(transferred);
+    getStudioProject(corrupt.graph)!.assets[0].sha256 = 'f'.repeat(64);
+    const badFile = Buffer.from(JSON.stringify(corrupt));
+    const badUpload = await begin(badFile.length);
+    await append(badUpload, 0, badFile);
+    const beforeList = await rest<Diagram[]>('/diagrams');
+    await mcp(`${uploadPath(badUpload)}/commit`, 'POST', {}, 422);
+    expect(await rest<Diagram[]>('/diagrams')).toEqual(beforeList);
+    await mcp(uploadPath(badUpload), 'DELETE', undefined, 204);
+
+    const abandoned = await begin(file.length);
+    const unicodeBoundary = file.indexOf(Buffer.from('📦')) + 1;
+    expect(unicodeBoundary).toBeGreaterThan(0);
+    await append(abandoned, 0, file.subarray(0, unicodeBoundary));
+    await append(abandoned, unicodeBoundary, file.subarray(unicodeBoundary));
+    await page.evaluate((size) => {
+      const decode = window.createImageBitmap;
+      const gate = new Promise<void>((release) =>
+        document.addEventListener('release-transfer-image', () => release(), { once: true }),
+      );
+      window.createImageBitmap = (async (source: ImageBitmapSource, ...options: unknown[]) => {
+        if (source instanceof Blob && source.type === 'image/png' && source.size === size) {
+          window.createImageBitmap = decode;
+          document.documentElement.dataset.transferImage = 'checking';
+          await gate;
+        }
+        return Reflect.apply(decode, window, [source, ...options]);
+      }) as typeof createImageBitmap;
+    }, png.length);
+    const pending = request.post(`/api/v1${uploadPath(abandoned)}/commit`, { data: {} });
+    await expect(page.locator('html')).toHaveAttribute('data-transfer-image', 'checking');
+    await mcp(uploadPath(abandoned), 'DELETE', undefined, 409);
+    await bridgeAccess(page, request, 'read');
+    await page.evaluate(() => document.dispatchEvent(new Event('release-transfer-image')));
+    expect((await pending).ok()).toBe(false);
+    await mcp(uploadPath(abandoned), 'GET', undefined, 404);
+    expect(await rest<Diagram[]>('/diagrams')).toEqual(beforeList);
+    await bridgeAccess(page, request, 'write');
+    await rest(`${uploadPath(abandoned)}/commit`, 'POST', {}, 404);
+
+    // Whitespace keeps the native graph unchanged while the file crosses the 32 MiB bridge limit.
+    const largeFile = Buffer.concat([Buffer.alloc(32 * 1024 * 1024, 0x20), file]);
+    const upload = await begin(largeFile.length);
+    const path = uploadPath(upload);
+    await rest(`${path}/commit`, 'POST', {}, 409);
+    await mcp(path, 'PUT', { offset: 1, data: 'IA==' }, 409);
+    await rest(path, 'PUT', { offset: 0, data: 'IA' }, 422);
+    const appendReceipt = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const first = await append(upload, 0, largeFile.subarray(0, 3), appendReceipt.operationId);
+    expect(
+      await mcp(path, 'PUT', { offset: 0, data: 'ICAg' }, 200, appendReceipt.operationId),
+    ).toEqual(first);
+    let nextOffset = first.nextOffset;
+    while (nextOffset < largeFile.length) {
+      const next = largeFile.subarray(nextOffset, nextOffset + upload.chunkBytes);
+      const uploaded = await append(upload, nextOffset, next);
+      nextOffset += next.length;
+      expect(uploaded.nextOffset).toBe(nextOffset);
+    }
+    expect(await mcp<Upload>(path)).toEqual({ ...upload, nextOffset: largeFile.length });
+    const receipt = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const imported = await mcp<{ diagramId: string; baseVersion: number; name: string }>(
+      `${path}/commit`,
+      'POST',
+      {},
+      201,
+      receipt.operationId,
+    );
+    expect(await rest(`${path}/commit`, 'POST', {}, 201, receipt.operationId)).toEqual(imported);
+    expect(await mcp<Diagram[]>('/diagrams')).toHaveLength(beforeList.length + 1);
+    expect(imported.diagramId).not.toBe(graph.diagram.id);
+    expect(imported.name).toBe(graph.diagram.name);
+    const copied = await rest<Graph>(`/diagrams/${imported.diagramId}`);
+    const copiedStudio = getStudioProject(copied)!;
+    expect(copiedStudio.assets).toEqual([{ ...asset, id: expect.any(String) }]);
+    expect(copiedStudio.assets[0].id).not.toBe(asset.id);
+    expect(copiedStudio.cast.at(-1)?.content).toEqual({
+      kind: 'asset',
+      assetId: copiedStudio.assets[0].id,
+    });
+    expect(
+      copiedStudio.spans.every(({ spriteId }) =>
+        copiedStudio.sprites.some(({ id }) => id === spriteId),
+      ),
+    ).toBe(true);
+    expect(await rest<Graph>(diagramPath)).toEqual(before);
+    await expect(heading).toBeVisible();
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('shares saved Chart click actions across Inspector, REST, MCP and the running Score', async ({
   page,
   playwright,

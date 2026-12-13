@@ -49,6 +49,7 @@ const compiledAlphaCases = new RegExp(
     'duplicates a Studio diagram with remapped presentations and keeps a failed copy retryable',
     'duplicates a saved Studio diagram through REST and MCP without changing the open source',
     'shares encrypted Cast collections across Studio, REST and MCP',
+    'transfers native Studio project files in chunks through REST and MCP',
     'rejects a stale duplicate while another tab saves the original',
     'starts on Stage and keeps the compact Charts and Score switches',
     'uses compact Score icons with touch and keyboard',

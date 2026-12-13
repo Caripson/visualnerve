@@ -48,6 +48,7 @@ export function bridgeResponseStatus(path: string, method: string): number {
     ? 204
     : method === 'POST' &&
         (endpoint === '/exports/svg' ||
+          /^\/studio\/project-(exports|imports(?:\/[^/]+\/commit)?)$/.test(endpoint) ||
           /^\/diagrams\/[^/]+\/studio\/(duplicate|frame-exports|cast-collections)$/.test(
             endpoint,
           ) ||
