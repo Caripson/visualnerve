@@ -60,6 +60,7 @@ import type {
   StudioStageScoreTarget,
 } from '../studio/authoring';
 import type {
+  StudioBehaviorAttachment,
   StudioBehaviorRemovalReview,
   StudioBehaviorTarget,
 } from '../studio/behavior-authoring';
@@ -2113,6 +2114,38 @@ export class Workspace {
         const saved = saveStudioBehaviorDefinition(project, scope, definition);
         return {
           graph: target ? attachStudioBehavior(saved, target, definition.id).graph : saved,
+          result: undefined,
+        };
+      },
+    );
+  }
+  async attachStudioBehavior(
+    destination: StudioEditDestination,
+    { definition, target, bindingId }: StudioBehaviorAttachment,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { attachStudioBehavior } = await import('../studio/behavior-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Attach Studio Behavior',
+        recovery: 'Choose a saved Behavior and target again.',
+        action: 'attaching a Studio Behavior',
+        conflict:
+          'The Behavior was attached while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const current = getBehaviorLibrary(graph).definitions.find(
+          ({ id }) => id === definition.id,
+        );
+        if (stableJson(current) !== stableJson(definition))
+          throw new StorageError(
+            409,
+            'The saved Behavior changed. Close this choice and attach the current source.',
+          );
+        return {
+          graph: attachStudioBehavior(graph, target, definition.id, bindingId).graph,
           result: undefined,
         };
       },

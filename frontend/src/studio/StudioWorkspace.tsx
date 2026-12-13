@@ -186,13 +186,14 @@ import {
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
 import {
-  attachStudioBehavior,
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
+  type StudioBehaviorAttachment,
   type StudioBehaviorTarget,
 } from './behavior-authoring';
 import { claimStudioBehaviorDrag } from './behavior-drag';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import {
   indexStudioSpriteActivations,
   studioSpriteActivationIds,
@@ -862,11 +863,17 @@ function StudioWorkspaceView({
   }>();
   const [attachmentDraft, setBehaviorAttachment] = useState<{
     documentSession: number;
-    definitionId: string;
+    definition: BehaviorDefinition;
     scopes: readonly ('sprite' | 'frame')[];
   }>();
   const behaviorAttachment =
     attachmentDraft?.documentSession === documentSession ? attachmentDraft : undefined;
+  const [behaviorDropDraft, setBehaviorDrop] = useState<
+    StudioBehaviorAttachment & { documentSession: number }
+  >();
+  const behaviorDrop =
+    behaviorDropDraft?.documentSession === documentSession ? behaviorDropDraft : undefined;
+  const behaviorDropSave = useStudioDraftSave('The Behavior could not be attached.');
   const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreSequenceDraft, setScoreSequenceDraft] = useState<StudioScoreSequenceDraft>();
@@ -883,6 +890,7 @@ function StudioWorkspaceView({
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
+    setBehaviorDrop(undefined);
     physicsWrites.current.clear();
   }, [documentSession]);
   const [removalRequest, setRemovalRequest] = useState<{
@@ -1224,12 +1232,9 @@ function StudioWorkspaceView({
     !previewPosition &&
     (live.status === 'running' || live.status === 'paused');
   const behaviorDefinitions = useMemo(() => getBehaviorLibrary(graph).definitions, [graph]);
-  const attachingDefinition = behaviorDefinitions.find(
-    ({ id }) => id === behaviorAttachment?.definitionId,
-  );
   useEffect(() => {
-    if (attachmentDraft && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
-  }, [attachingDefinition, attachmentDraft, editable]);
+    if (attachmentDraft && (!behaviorAttachment || !editable)) setBehaviorAttachment(undefined);
+  }, [attachmentDraft, behaviorAttachment, editable]);
   useEffect(() => {
     if (castScriptDraft && (!castScript || !editable)) setCastScript(undefined);
   }, [castScript, castScriptDraft, editable]);
@@ -3011,42 +3016,53 @@ function StudioWorkspaceView({
     }
   }
 
-  function attachCastBehavior(definitionId: string, target: StudioBehaviorTarget) {
-    let bindingId: string | undefined;
-    edit('Attach Studio Behavior', (current) => {
-      const attachment = attachStudioBehavior(current, target, definitionId);
-      bindingId = attachment.bindingId;
-      return attachment;
-    });
-    if ('spanId' in target) {
-      const active = useEditor.getState().graph;
-      const authored = active && getStudioProject(active);
-      const span = authored?.spans.find(({ id }) => id === target.spanId);
-      if (span)
-        openCastBehavior(definitionId, {
-          kind: 'span',
-          ...target,
-          spriteId: span.spriteId,
-          bindingId,
-        });
-    } else if ('spriteId' in target) {
-      openCastBehavior(definitionId, { kind: 'sprite', ...target, bindingId });
-    } else {
-      openCastBehavior(definitionId, { kind: 'frame', ...target, bindingId });
+  function openAttachedBehavior(bindingId: string) {
+    const active = useEditor.getState();
+    if (active.documentSession !== documentSession || active.graph?.diagram.id !== diagramId)
+      return;
+    const authored = getStudioProject(active.graph);
+    const instance = authored?.behaviorInstances?.find(({ id }) => id === bindingId);
+    if (instance) {
+      const { spriteId, spanId, definitionId } = instance;
+      openCastBehavior(
+        definitionId,
+        spanId
+          ? { kind: 'span', spriteId, spanId, bindingId }
+          : { kind: 'sprite', spriteId, bindingId },
+      );
+      return;
     }
+    const frame = authored?.frameBehaviors?.find(({ id }) => id === bindingId);
+    if (frame)
+      openCastBehavior(frame.definitionId, {
+        kind: 'frame',
+        sceneId: frame.sceneId,
+        frame: frame.frame,
+        bindingId,
+      });
+  }
+
+  function saveBehaviorDrop(attachment: StudioBehaviorAttachment) {
+    void behaviorDropSave.save(
+      async () => {
+        setBehaviorDrop({ ...attachment, documentSession });
+        await workspace.attachStudioBehavior({ diagramId, documentSession }, attachment);
+      },
+      () => {
+        setBehaviorDrop(undefined);
+        openAttachedBehavior(attachment.bindingId);
+      },
+    );
   }
 
   function attachDroppedBehavior(definitionId: string, target: StudioBehaviorTarget) {
-    setError('');
-    setScoreEditError('');
-    try {
-      attachCastBehavior(definitionId, target);
-    } catch (issue) {
-      const message =
-        issue instanceof Error ? issue.message : 'The Behavior could not be attached.';
-      if ('spriteId' in target) setError(message);
-      else setScoreEditError(message);
-    }
+    const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
+    if (definition) saveBehaviorDrop({ definition, target, bindingId: crypto.randomUUID() });
+    else
+      setStageDropError({
+        documentSession,
+        message: 'Choose a saved Behavior from this project’s Cast.',
+      });
   }
 
   function editCastContent(id: string) {
@@ -4357,8 +4373,10 @@ function StudioWorkspaceView({
       onOpenCollections={editable ? () => setCastCollectionsOpen(true) : undefined}
       onAttachBehavior={
         editable && project
-          ? (definitionId, scopes) =>
-              setBehaviorAttachment({ documentSession, definitionId, scopes })
+          ? (definitionId, scopes) => {
+              const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
+              if (definition) setBehaviorAttachment({ documentSession, definition, scopes });
+            }
           : undefined
       }
       onRename={(id, expectedName, name) =>
@@ -5574,6 +5592,33 @@ function StudioWorkspaceView({
           {workspaceError}
         </p>
       )}
+      {editable && behaviorDrop && behaviorDropSave.error && (
+        <div className="notice studio-placement-notice">
+          <p ref={behaviorDropSave.alert} role="alert" tabIndex={-1}>
+            {behaviorDrop.definition.name}
+            {'frame' in behaviorDrop.target ? ` at frame ${behaviorDrop.target.frame}` : ''}.{' '}
+            {behaviorDropSave.error}
+          </p>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Retry Behavior attachment"
+            title="Retry Behavior attachment"
+            onClick={() => saveBehaviorDrop(behaviorDrop)}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Discard Behavior attachment"
+            title="Discard Behavior attachment"
+            onClick={() => setBehaviorDrop(undefined)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {activeCastAsset?.error && (
         <div className="notice studio-placement-notice">
           <span role="alert">
@@ -5907,16 +5952,22 @@ function StudioWorkspaceView({
           onStart={startPreviewRun}
         />
       )}
-      {behaviorAttachment && attachingDefinition && editable && project && (
+      {behaviorAttachment && editable && project && (
         <StudioCastBehaviorAttachment
-          key={attachingDefinition.id}
+          key={behaviorAttachment.definition.id}
           project={project}
-          name={attachingDefinition.name}
+          name={behaviorAttachment.definition.name}
           scopes={behaviorAttachment.scopes}
           selectedSpriteId={selected?.id}
           selectedSpanId={selection.spanId}
           position={livePosition ?? (scene && { sceneId: scene.id, frame: 0 })}
-          onAttach={(target) => attachCastBehavior(attachingDefinition.id, target)}
+          onAttach={(target, bindingId) =>
+            workspace.attachStudioBehavior(
+              { diagramId, documentSession },
+              { definition: behaviorAttachment.definition, target, bindingId },
+            )
+          }
+          onAttached={openAttachedBehavior}
           close={() => setBehaviorAttachment(undefined)}
         />
       )}

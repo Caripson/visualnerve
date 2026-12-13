@@ -11,6 +11,7 @@ import {
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const title = 'Cast Behavior attachment targets';
 const sceneName = 'Opening';
@@ -565,4 +566,145 @@ test('uses the keyboard-opened Cast picker for Stage sprites and exact Score fra
     }),
     frameBehavior,
   );
+});
+
+test('keeps the Cast Behavior target in the picker after an encrypted save fails', async ({
+  page,
+}) => {
+  const { envelope, sceneId, frameBehavior } = fixture();
+  await importProject(page, envelope);
+  const original = await exportStudio(page);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const picker = await openPicker(page, attachButton(cast, frameBehavior));
+  const frame = picker.getByRole('spinbutton', { name: 'Frame for attachment', exact: true });
+  await frame.fill(String(targetFrame));
+  const attach = picker.getByRole('button', { name: 'Attach Behavior', exact: true });
+  const editor = page.getByRole('region', {
+    name: `Frame Behaviors for ${sceneName} · Frame ${targetFrame}`,
+    exact: true,
+  });
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await attach.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(picker.getByRole('alert')).toBeFocused();
+  await expect(frame).toHaveValue(String(targetFrame));
+  await expect(editor).toBeHidden();
+
+  await attach.press('Enter');
+  await expect(picker).toBeHidden();
+  const instance = await expectOpenedBinding(editor, frameBehavior);
+  const bindingId = await instance.getAttribute('data-behavior-binding-id');
+  const committed = await exportStudio(page);
+  expect(committed.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(committed).frameBehaviors).toEqual([
+    {
+      id: bindingId,
+      definitionId: frameBehavior.id,
+      sceneId,
+      frame: targetFrame,
+      enabled: false,
+      parameters: {},
+    },
+  ]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+});
+
+test('retries a failed Cast Behavior drop at its original Score frame', async ({ page }) => {
+  const { envelope, frameBehavior } = fixture();
+  await importProject(page, envelope);
+  const original = await exportStudio(page);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  const editor = page.getByRole('region', {
+    name: `Frame Behaviors for ${sceneName} · Frame ${targetFrame}`,
+    exact: true,
+  });
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await dragStudioItem(page, attachButton(cast, frameBehavior), ruler, {
+    x: (targetFrame + 0.5) / frameCount,
+    y: 0.5,
+  });
+  const retry = page.getByRole('button', { name: 'Retry Behavior attachment', exact: true });
+  await expect(retry).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(editor).toBeHidden();
+  expect(await exportStudio(page)).toEqual(original);
+  await ruler.press('End');
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(frameCount - 1));
+
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expectOpenedBinding(editor, frameBehavior);
+  const committed = await exportStudio(page);
+  expect(committed.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(committed).frameBehaviors).toMatchObject([
+    { definitionId: frameBehavior.id, frame: targetFrame, enabled: false, parameters: {} },
+  ]);
+});
+
+test('requires a new Cast attachment choice after another tab changes that source', async ({
+  context,
+  page,
+}) => {
+  const { envelope, spriteBehavior, spans } = fixture();
+  const password = await importProject(page, envelope);
+  const castPanel = (tab: Page) => tab.getByRole('region', { name: 'Cast panel', exact: true });
+  const cast = castPanel(page);
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const picker = await openPicker(page, attachButton(cast, spriteBehavior));
+  const chooseSpan = async () => {
+    await picker.getByRole('combobox', { name: 'Attach target', exact: true }).selectOption('span');
+    await picker
+      .getByRole('combobox', { name: 'Score span', exact: true })
+      .selectOption(spans[0].id);
+  };
+  await chooseSpan();
+  const attach = picker.getByRole('button', { name: 'Attach Behavior', exact: true });
+  const updatedName = 'Updated artwork opacity';
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingCast = castPanel(sibling);
+    await siblingCast.getByText('Behaviors (2)', { exact: true }).click();
+    await siblingCast.getByRole('button', { name: `Edit source · ${spriteBehavior.name}` }).click();
+    const script = sibling.getByRole('dialog', { name: 'Edit Cast script', exact: true });
+    await script.getByLabel('Name', { exact: true }).fill(updatedName);
+    await script.getByLabel(/Visual Nerve Script/).fill(spriteBehavior.source.replace('50', '65'));
+    await script.getByRole('button', { name: 'Save source', exact: true }).click();
+    await expect(script).toBeHidden();
+    const saved = await exportStudio(sibling);
+    const currentOpener = attachButton(cast, { name: updatedName });
+    await expect(currentOpener).toBeVisible();
+
+    await attach.press('Enter');
+    await expect(picker.getByRole('alert')).toHaveText(
+      'The saved Behavior changed. Close this choice and attach the current source.',
+    );
+    await expect(picker.getByText(spriteBehavior.name, { exact: true })).toBeVisible();
+    expect(await exportStudio(sibling)).toEqual(saved);
+
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await openPicker(page, currentOpener);
+    await chooseSpan();
+    await attach.press('Enter');
+    await expect(picker).toBeHidden();
+    await expectOpenedBinding(spanEditor(page, spans[0]), { ...spriteBehavior, name: updatedName });
+    const committed = await exportStudio(page);
+    expect(committed.graph.diagram.version).toBe(saved.graph.diagram.version + 1);
+    expect(authored(committed).behaviorInstances).toMatchObject([
+      { definitionId: spriteBehavior.id, spanId: spans[0].id, enabled: false },
+    ]);
+  } finally {
+    await sibling.close();
+  }
 });

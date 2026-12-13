@@ -97,6 +97,10 @@ button.studio-action-icon {
   clip-path: inset(50%);
 }
 
+.studio-placement-notice > p {
+  margin: 0;
+}
+
 .studio-workspace-controls button[hidden] {
   display: none;
 }

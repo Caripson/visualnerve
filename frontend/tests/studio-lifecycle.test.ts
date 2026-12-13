@@ -231,6 +231,9 @@ it('derives span ownership, remaps it on copy, and removes only span-scoped Beha
   const spanTarget = { spanId: span.id };
   const sprite = attachStudioBehavior(prepared, spriteTarget, definition.id);
   const spanBinding = attachStudioBehavior(sprite.graph, spanTarget, definition.id);
+  expect(
+    attachStudioBehavior(spanBinding.graph, spanTarget, definition.id, spanBinding.bindingId).graph,
+  ).toBe(spanBinding.graph);
   expect(getStudioProject(spanBinding.graph)?.behaviorInstances?.at(-1)).toMatchObject({
     id: spanBinding.bindingId,
     definitionId: definition.id,
@@ -250,6 +253,9 @@ it('derives span ownership, remaps it on copy, and removes only span-scoped Beha
     baseVersion: spanBinding.graph.diagram.version,
     actions,
   }).graph;
+  expect(() =>
+    attachStudioBehavior(enabled, spanTarget, definition.id, spanBinding.bindingId),
+  ).toThrow(expect.objectContaining({ status: 409 }));
   expect(() => setStudioBehaviorBinding(enabled, { spanId: otherSpan.id }, changes)).toThrow(
     expect.objectContaining({ status: 409 }),
   );

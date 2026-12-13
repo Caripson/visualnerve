@@ -26,6 +26,11 @@ import type { StudioScorePosition } from './score-runtime';
 type BindingInput = Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>;
 type SpriteTarget = { spriteId: string } | { spanId: string };
 export type StudioBehaviorTarget = SpriteTarget | StudioScorePosition;
+export interface StudioBehaviorAttachment {
+  definition: BehaviorDefinition;
+  target: StudioBehaviorTarget;
+  bindingId: string;
+}
 
 function boundToSpriteTarget(instance: StudioBehaviorInstance, target: SpriteTarget): boolean {
   return 'spanId' in target
@@ -221,8 +226,28 @@ export function attachStudioBehavior(
   graph: Graph,
   target: StudioBehaviorTarget,
   definitionId: string,
+  bindingId: string = crypto.randomUUID(),
 ) {
-  const bindingId = crypto.randomUUID();
+  const project = projectForBehaviors(graph);
+  const existing =
+    project.behaviorInstances?.find(({ id }) => id === bindingId) ??
+    project.frameBehaviors?.find(({ id }) => id === bindingId);
+  if (existing) {
+    const sameTarget =
+      'sceneId' in target
+        ? 'sceneId' in existing &&
+          existing.sceneId === target.sceneId &&
+          existing.frame === target.frame
+        : 'spriteId' in existing && boundToSpriteTarget(existing, target);
+    if (
+      sameTarget &&
+      existing.definitionId === definitionId &&
+      !existing.enabled &&
+      !Object.keys(existing.parameters).length
+    )
+      return { graph, bindingId };
+    throw new StorageError(409, 'This Behavior attachment changed. Choose the saved target again.');
+  }
   return {
     graph: setStudioBehaviorBinding(graph, target, {
       id: bindingId,

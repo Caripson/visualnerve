@@ -55,6 +55,7 @@ import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
 import { StudioDockPanelVisibility } from './StudioDock';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
@@ -1434,6 +1435,7 @@ export function StudioCastBehaviorAttachment({
   selectedSpanId,
   position,
   onAttach,
+  onAttached,
   close,
 }: {
   project: StudioProjectV1;
@@ -1442,7 +1444,8 @@ export function StudioCastBehaviorAttachment({
   selectedSpriteId?: string;
   selectedSpanId?: string;
   position?: { sceneId: string; frame: number };
-  onAttach: (target: StudioBehaviorTarget) => void;
+  onAttach: (target: StudioBehaviorTarget, bindingId: string) => Promise<void>;
+  onAttached: (bindingId: string) => void;
   close: () => void;
 }) {
   const targets = {
@@ -1463,7 +1466,10 @@ export function StudioCastBehaviorAttachment({
   const [spanId, setSpanId] = useState(selectedSpanId ?? '');
   const [sceneId, setSceneId] = useState(position?.sceneId ?? project.scenes[0]?.id ?? '');
   const [frame, setFrame] = useState(String(position?.frame ?? 0));
-  const [error, setError] = useState('');
+  const attempt = useRef<string>(undefined);
+  const { alert, clearError, error, save, saving } = useStudioDraftSave(
+    'The Behavior could not be attached.',
+  );
   const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
   const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
   const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
@@ -1484,29 +1490,34 @@ export function StudioCastBehaviorAttachment({
           : undefined;
 
   return (
-    <Modal title="Attach Behavior" close={close}>
+    <Modal title="Attach Behavior" close={close} dismissible={!saving}>
       <p>
         <strong>{name}</strong>
       </p>
       <form
-        onChange={() => setError('')}
+        aria-busy={saving || undefined}
+        onChange={() => {
+          attempt.current = undefined;
+          clearError();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (!target) return;
-          try {
-            onAttach(target);
-            close();
-          } catch (issue) {
-            setError(
-              issue instanceof Error ? issue.message : 'The Behavior could not be attached.',
-            );
-          }
+          const bindingId = (attempt.current ??= crypto.randomUUID());
+          void save(
+            () => onAttach(target, bindingId),
+            () => {
+              close();
+              onAttached(bindingId);
+            },
+          );
         }}
       >
         <label>
           Attach target
           <select
             value={kind}
+            disabled={saving}
             onChange={(event) => setKind(event.currentTarget.value as AttachmentKind)}
           >
             <option value="" disabled>
@@ -1525,7 +1536,11 @@ export function StudioCastBehaviorAttachment({
         {kind === 'sprite' && (
           <label>
             Stage sprite
-            <select value={spriteId} onChange={(event) => setSpriteId(event.currentTarget.value)}>
+            <select
+              value={spriteId}
+              disabled={saving}
+              onChange={(event) => setSpriteId(event.currentTarget.value)}
+            >
               <option value="">Choose a Stage sprite</option>
               {project.sprites.map(({ id, name }) => (
                 <option key={id} value={id}>
@@ -1538,7 +1553,11 @@ export function StudioCastBehaviorAttachment({
         {kind === 'span' && (
           <label>
             Score span
-            <select value={spanId} onChange={(event) => setSpanId(event.currentTarget.value)}>
+            <select
+              value={spanId}
+              disabled={saving}
+              onChange={(event) => setSpanId(event.currentTarget.value)}
+            >
               <option value="">Choose a Score span</option>
               {project.spans.map(({ id, spriteId, channelId, firstFrame, endFrame }) => {
                 const channel = channels.get(channelId);
@@ -1559,6 +1578,7 @@ export function StudioCastBehaviorAttachment({
               Scene for attachment
               <select
                 value={sceneId}
+                disabled={saving}
                 onChange={(event) => {
                   setSceneId(event.currentTarget.value);
                   setFrame('0');
@@ -1579,6 +1599,7 @@ export function StudioCastBehaviorAttachment({
                 max={scene ? scene.frameCount - 1 : undefined}
                 step={1}
                 value={frame}
+                disabled={saving}
                 onChange={(event) => setFrame(event.currentTarget.value)}
                 required
               />
@@ -1586,16 +1607,16 @@ export function StudioCastBehaviorAttachment({
           </>
         )}
         {error && (
-          <p className="notice" role="alert">
+          <p ref={alert} className="notice" role="alert" tabIndex={-1}>
             {error}
           </p>
         )}
         <div className="modal-actions">
-          <button type="button" onClick={close}>
+          <button type="button" disabled={saving} onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={!target}>
-            Attach Behavior
+          <button type="submit" className="primary" disabled={saving || !target}>
+            {saving ? 'Attaching…' : 'Attach Behavior'}
           </button>
         </div>
       </form>
