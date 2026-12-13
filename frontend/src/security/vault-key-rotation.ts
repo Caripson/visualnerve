@@ -3,7 +3,6 @@ import { VaultLogicalRecordCodec } from './vault-logical-record';
 import { withVaultTransaction } from './vault-coordination';
 import { VaultStorageError } from './vault-storage';
 import type { VaultSession, VaultSessionContext } from './vault-session';
-import { rewriteVaultRecords } from './vault-key-rotation-data';
 
 export interface VaultKeyRotationOptions {
   /** The human UI always requires the current password before preparing an incident rotation. */
@@ -65,6 +64,7 @@ export async function createPreparedVaultKeyRotation(
   };
   operation.signal.addEventListener('abort', dispose, { once: true });
   try {
+    const { rewriteVaultRecords } = await import('./vault-key-rotation-data');
     await operation.run(async (captured) =>
       withVaultTransaction(session.storage.name, operation.signal, async () => {
         await operation.check();
