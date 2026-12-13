@@ -642,6 +642,12 @@ I `679a7c64139854e609447d9550b3a647815c4141` går båda listorna under **Include
 
 På det kompilerade bygget passerade sex prov i Chrome och fem vardera i WebKit och Firefox. Fokusprovet kördes om i alla tre med Tab till listan efter att programmatisk fokusering i det första Firefox-provet hade lämnat fokusringen dold. Det separata REST- och MCP-provet sökte i den förberedda versionen efter att noden döpts om i arbetsprojektet. Typkontrollen, 28 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade `4784ed7d` byte för byte. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+### Sök, bläddra och behåll fokus i Players textvy
+
+I `282c128b2d4825651cb0ec5186b93dab25ab6fa2` har stora listor under **Charts → Chart as text** egna sökfält och sidor med högst 100 poster. På `679a7c64` renderade offlineprovet alla 500 noder på en gång. Det nya provet publicerade 500 noder och 750 kopplingar och ändrade storleken från 1280 × 900 till 390 × 844. Fokus gick till samma nodåtgärd på femte sidan och Enter flyttade Score till bildruta 15. Player rensade en nodsökning som annars hade dolt åtgärden. Kopplingarnas sidval låg kvar. [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Player-tillgänglighet i Linear](https://linear.app/caripson/issue/CAR-356)
+
+Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edge, Playwright WebKit och Firefox. Det granskade köpaketet hade samma SHA-256 vid förhandsvisning och nedladdning. Matrisen för det paketet omfattade 24 visningsprov, fyra offlineimporter och åtta Axe-skanningar med noll WCAG A/AA-träffar i de provade vyerna. Typkontrollen, 52 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. [Webbläsarmatris och filhashar](acceptance/studio-player-browser-matrix-282c128.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
