@@ -494,6 +494,12 @@ På `39a39e5b` kunde ett Explain-steg behålla sitt sparade kamerautsnitt i ZIP-
 
 Fem riktade prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. Publikförhandsvisningen och nedladdningen använde samma ZIP. En separat offlineprofil visade det sparade utsnittet med exakt de valda objekten och deras beroenden. Tre Chromiumprov passerade över den lokala TLS-bryggan. REST och MCP gav identiska innehållsfiler och manifest för samma urval och avvisade saknade och dubbla ID:n utan sparad ändring. TypeScript, 46 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen var byte-identisk med föregående bygge. Alpha-konfigurationen innehåller totalt 351 prov. [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
 
+### Radera en Chart-nod med en klickåtgärd
+
+På `a6a91656` stannade radering av en Chart-nod med egen klickåtgärd vid valideringen av den borttagna nodens referens. I `d697e7d9cbeac903c6c1ef9c84584a90882ab400` sparas raderingen av noden, dess kopplingar och klickåtgärden som en ändring. **Undo** återställer dem tillsammans. Score-markören finns kvar för andra användningar. En separat sprite eller ett Behavior som refererar till noden skyddas, och en pågående körningsfångst kan spelas om med sin ursprungliga Chart-åtgärd. [Studio-hjälp](../hugo/content/help/studio-templates.md#edit-on-score-stage-and-cast) · [REST och MCP](STUDIO_DEV_MCP.md)
+
+Sex Chart- och Player-prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. Två Chromiumprov över den lokala TLS-bryggan täckte bland annat samma raderingsregler i REST och MCP, bevarad Replay och ett nyregistrerat objekt med den gamla nodens ID. Två separata Chromiumprov täckte vanlig mindmap-redigering, ånger, redo och återöppning. Samtliga 5 743 frontendprov, TypeScript och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen var byte-identisk med föregående bygge. Alpha-konfigurationen innehåller totalt 352 prov. [Chart-prov](../frontend/tests/studio-e2e/chart-interactions.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
