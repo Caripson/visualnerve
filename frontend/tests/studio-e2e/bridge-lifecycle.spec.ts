@@ -89,7 +89,8 @@ function bridgeClient(request: APIRequestContext, transport: 'rest' | 'mcp') {
 
 async function openBridgeSettings(page: Page, bridge: URL) {
   const secure = bridge.protocol === 'https:';
-  if (secure && page.context().browser()?.browserType().name() === 'chromium')
+  const engine = page.context().browser()?.browserType().name();
+  if (secure && (engine === 'chromium' || engine === 'firefox'))
     await page.context().grantPermissions(['local-network-access'], {
       origin: new URL(page.url()).origin,
     });
