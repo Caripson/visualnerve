@@ -177,6 +177,8 @@ Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`
 }
 ```
 
+Set optional `selection.nodeIds` or `selection.edgeIds` to distinct saved Chart IDs to include those objects alongside the selected scenes and steps. Connections include both endpoints. Chart actions and other required references follow the same projection rules as selections made in Studio. If an included step has a saved Chart view and the package would otherwise carry none of the project's Chart nodes, choose Chart objects before retrying the 422 response.
+
 Set optional `selection.scenarioIds` to the distinct saved IDs for additional **Free play** model scenarios. Base and the named `options.scenarioId` are available automatically. Included Explain steps retain any model scenarios they need for Reset. To offer one of these scenarios in Free play as well, choose it as the start scenario or include it in `selection.scenarioIds`. Use `selection.physicsScenarioIds` for additional physics variants. [Audience scope and review](STUDIO_PLAYER_PACKAGE.md#review-and-download)
 
 The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.

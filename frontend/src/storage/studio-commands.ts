@@ -582,7 +582,15 @@ export async function studioCommand(
     if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
     const selection = fields(
       request.selection,
-      ['sceneIds', 'explainStepIds', 'controlIds', 'scenarioIds', 'physicsScenarioIds'],
+      [
+        'sceneIds',
+        'explainStepIds',
+        'controlIds',
+        'nodeIds',
+        'edgeIds',
+        'scenarioIds',
+        'physicsScenarioIds',
+      ],
       'a Player selection',
     ) as unknown as StudioPlayerSelection;
     const createAuthority = options.externalJobAuthority;

@@ -212,6 +212,8 @@ Player shows the **Saved revision** of the presentation currently open in that t
 
 In **Score start**, choose a saved marker or choose a scene and enter its **Start frame**, starting at zero. The initial scene and frame appear in the review and the audience preview.
 
+Use **Additional Chart content** to choose nodes and connections for a saved Explain viewport or to include them alongside the selected scenes and steps. Player includes the endpoints of selected connections. Check the final list under **Included Chart content** before downloading.
+
 Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
 
 Open **Animation tracks** under an included Stage placement to review its published keyframes, values and easing at their Score frames.

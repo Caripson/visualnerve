@@ -43964,7 +43964,29 @@
             "type": "array",
             "uniqueItems": true
           },
+          "edgeIds": {
+            "description": "Additional saved Chart connections to include. Each selected connection also retains its endpoints.",
+            "items": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
           "explainStepIds": {
+            "items": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "nodeIds": {
+            "description": "Additional saved Chart nodes to include. Their parents, click actions and destination scenes are retained when needed.",
             "items": {
               "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
               "maxLength": 200,
@@ -75768,7 +75790,7 @@
     },
     "/diagrams/{diagramId}/studio/player-packages/prepare": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
         "operationId": "post_diagrams_diagramId_studio_player-packages_prepare",
         "parameters": [
           {

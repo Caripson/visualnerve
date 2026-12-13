@@ -254,6 +254,49 @@ it('rejects Player selections and opened packages beyond the shared Studio attac
   );
 });
 
+it('projects explicitly selected Chart objects and their dependencies for a saved Explain view', () => {
+  const { graph, studio } = projectedFixture();
+  const [parent, action, privateNode] = graph.nodes;
+  const [edge] = graph.edges;
+  const [chartTarget] = studio.scenes;
+  const step = {
+    id: id(),
+    title: 'Review the diagram',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    view: { mode: '2d' as const, viewport: { x: 20, y: 30, zoom: 1.5 } },
+    pauseForExperiment: true,
+  };
+  studio.explainSteps = [step];
+  const selection = { sceneIds: [], explainStepIds: [step.id], controlIds: [] };
+  expect(() => projectStudioPlayer(graph, selection, defaultRun)).toThrow(
+    'uses a saved Chart view',
+  );
+
+  const withNode = projectStudioPlayer(graph, { ...selection, nodeIds: [action.id] }, defaultRun);
+  expect(withNode.dependencies).toMatchObject({
+    addedSceneIds: [chartTarget.id],
+    nodeIds: [parent.id, action.id],
+    edgeIds: [],
+  });
+  const withConnection = projectStudioPlayer(
+    graph,
+    { ...selection, edgeIds: [edge.id] },
+    defaultRun,
+  );
+  expect(withConnection.dependencies).toMatchObject({
+    addedSceneIds: [chartTarget.id],
+    nodeIds: [parent.id, action.id],
+    edgeIds: [edge.id],
+  });
+  const published = getStudioProject(withConnection.content.graph);
+  expect(published?.explainSteps).toEqual([step]);
+  expect(published?.chartBindings).toEqual(studio.chartBindings);
+  expect(withConnection.content.graph.nodes).not.toContainEqual(privateNode);
+  expect(validateStudioPlayerContent(withConnection.content)).toEqual(withConnection.content);
+});
+
 it('retains scripted marker destinations in Player and remaps only the bound marker on copy', () => {
   const { graph, studio, opening, global } = projectedFixture();
   const scene = { id: id(), name: 'Script destination', frameCount: 6 };

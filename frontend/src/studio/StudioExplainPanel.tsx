@@ -11,6 +11,7 @@ import {
 import type { Scene, StudioExplainStep, StudioExploreControl, StudioMarker } from './document';
 import type { StudioExplainEdit } from './explain-step-authoring';
 import type { StudioPhysicsScenario } from './physics-definition';
+import { StudioObjectChoices, studioChartObjectChoices } from './StudioObjectChoices';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './explain-panel.css';
 
@@ -32,65 +33,6 @@ interface StudioExplainPanelProps {
   onEdit: (edit: StudioExplainEdit) => void | Promise<void>;
   onPreview?: (id: string) => void | Promise<void>;
   disabled?: boolean;
-}
-
-type Objects = { id: string; label: string }[];
-const searchPageSize = 25;
-
-function ObjectChoices({
-  label,
-  objects,
-  selected,
-  onToggle,
-}: {
-  label: string;
-  objects: Objects;
-  selected: readonly string[];
-  onToggle: (id: string) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(searchPageSize);
-  const normalized = query.trim().toLocaleLowerCase();
-  const matches = useMemo(
-    () =>
-      objects.filter(({ id, label }) => `${label} ${id}`.toLocaleLowerCase().includes(normalized)),
-    [objects, normalized],
-  );
-  const picked = new Set(selected);
-  return (
-    <div className="studio-explain-objects">
-      <Field title={`Search ${label}`}>
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.currentTarget.value);
-            setLimit(searchPageSize);
-          }}
-        />
-      </Field>
-      <small>{selected.length} selected</small>
-      {matches.length ? (
-        <ul aria-label={label}>
-          {matches.slice(0, limit).map(({ id, label }) => (
-            <li key={id}>
-              <label>
-                <input type="checkbox" checked={picked.has(id)} onChange={() => onToggle(id)} />
-                <span>{label}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No matching {label.toLocaleLowerCase()}.</p>
-      )}
-      {matches.length > limit && (
-        <button type="button" onClick={() => setLimit(limit + searchPageSize)}>
-          Show more {label.toLocaleLowerCase()}
-        </button>
-      )}
-    </div>
-  );
 }
 
 export function StudioExplainPanel({
@@ -136,18 +78,9 @@ export function StudioExplainPanel({
   const removalChanged = !busy && !!removal && stableJson(removal) !== savedFingerprint;
   const message =
     changedBase && !moveDraft ? 'The saved step changed while you were editing.' : error;
-  const nodeNames = useMemo(
-    () => new Map(graph.nodes.map(({ id, title }) => [id, title || 'Untitled node'])),
-    [graph.nodes],
-  );
-  const nodes = useMemo(() => [...nodeNames].map(([id, label]) => ({ id, label })), [nodeNames]);
-  const edges = useMemo(
-    () =>
-      graph.edges.map(({ id, sourceNodeId, targetNodeId, label }) => {
-        const endpoints = `${nodeNames.get(sourceNodeId) ?? 'Missing node'} → ${nodeNames.get(targetNodeId) ?? 'Missing node'}`;
-        return { id, label: label ? `${label} · ${endpoints}` : endpoints };
-      }),
-    [graph.edges, nodeNames],
+  const { nodeNames, nodes, edges } = useMemo(
+    () => studioChartObjectChoices(graph.nodes, graph.edges),
+    [graph.nodes, graph.edges],
   );
   const edgeIds = useMemo(() => new Set(edges.map(({ id }) => id)), [edges]);
   const missingNodes = step?.nodeIds.filter((id) => !nodeNames.has(id)) ?? [];
@@ -379,7 +312,7 @@ export function StudioExplainPanel({
                   </>
                 )}
                 {controlChoices.length > 0 && (
-                  <ObjectChoices
+                  <StudioObjectChoices
                     label="Explore controls"
                     objects={controlChoices}
                     selected={step.exploreControlIds ?? []}
@@ -439,13 +372,13 @@ export function StudioExplainPanel({
                   Use Chart selection
                 </button>
               )}
-              <ObjectChoices
+              <StudioObjectChoices
                 label="Chart nodes"
                 objects={nodes}
                 selected={step.nodeIds}
                 onToggle={(id) => toggle('nodeIds', id)}
               />
-              <ObjectChoices
+              <StudioObjectChoices
                 label="Chart links"
                 objects={edges}
                 selected={step.edgeIds}

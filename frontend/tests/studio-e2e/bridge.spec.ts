@@ -44,7 +44,13 @@ import {
   openPresentationBindingFixture,
   presentationBindingFixture,
 } from './presentation-binding-fixture';
-import { openExport, preview, review, reviewedMediaDigest } from './player-preview-fixtures';
+import {
+  openExport,
+  preview,
+  review,
+  reviewedMediaDigest,
+  selectedChartPackageFixture,
+} from './player-preview-fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -11932,6 +11938,93 @@ test('REST and MCP prepare one Player package for local review of the exact save
       expect(await pendingPackage()).toBeUndefined();
       expect(downloads).toEqual([file.suggestedFilename()]);
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('prepares the same explicitly selected Chart content through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const {
+    envelope,
+    step,
+    intake,
+    review: reviewNode,
+    caption,
+    handoff,
+  } = selectedChartPackageFixture();
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'selected-chart-package.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const { diagram } = envelope.graph;
+  await expect(page.getByRole('heading', { name: diagram.name, level: 1 })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${diagram.id}/studio`;
+    const prepare = `${studio}/player-packages/prepare`;
+    const saved = await rest<StudioDocument>(studio);
+    const baseSelection = { sceneIds: [], explainStepIds: [step.id], controlIds: [] };
+    const input = {
+      baseVersion: saved.baseVersion,
+      selection: { ...baseSelection, nodeIds: [caption.id], edgeIds: [handoff.id] },
+      options: { seed: 42, durationSeconds: 8 },
+    };
+    const archives = [];
+    for (const [send, verify] of [
+      [rest, mcp],
+      [mcp, rest],
+    ] as const) {
+      for (const selection of [
+        baseSelection,
+        { ...baseSelection, edgeIds: [randomUUID()] },
+        { ...baseSelection, nodeIds: [caption.id, caption.id] },
+      ]) {
+        await send(prepare, 'POST', { ...input, selection }, 422);
+        expect(await verify<StudioDocument>(studio)).toEqual(saved);
+      }
+      const prepared = await send<StudioPlayerPackageSummary>(prepare, 'POST', input);
+      expect(await verify<StudioDocument>(studio)).toEqual({
+        ...saved,
+        preparedPlayerPackage: prepared,
+      });
+      const title = 'Review prepared Player package';
+      await page.getByRole('button', { name: 'Window', exact: true }).click();
+      await page.getByRole('button', { name: title, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+      const bytes = await readFile((await (await downloading).path())!);
+      expect(bytes.byteLength).toBe(prepared.archiveBytes);
+      const files = unzipSync(bytes);
+      const content = JSON.parse(Buffer.from(files['content.json']).toString('utf8'));
+      const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'));
+      expect(manifest.content.sha256).toBe(
+        createHash('sha256').update(files['content.json']).digest('hex'),
+      );
+      expect(content.graph.nodes.map(({ id }: { id: string }) => id)).toEqual([
+        intake.id,
+        reviewNode.id,
+        caption.id,
+      ]);
+      expect(content.graph.edges.map(({ id }: { id: string }) => id)).toEqual([handoff.id]);
+      expect(getStudioProject(content.graph)?.explainSteps).toEqual([step]);
+      expect(await verify<StudioDocument>(studio)).toEqual(saved);
+      archives.push({ manifest, content });
+    }
+    expect(archives[1]).toEqual(archives[0]);
   } finally {
     await request.dispose();
   }

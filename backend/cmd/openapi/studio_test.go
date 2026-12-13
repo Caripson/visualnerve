@@ -712,6 +712,9 @@ func TestStudioPlayerPackagePreparationContract(t *testing.T) {
 	if selection["scenarioIds"] == nil {
 		t.Fatal("Player preparation must expose selection of model scenarios for Free play")
 	}
+	if selection["nodeIds"] == nil || selection["edgeIds"] == nil {
+		t.Fatal("Player preparation must expose explicit Chart object selection")
+	}
 	for field, value := range selection {
 		array := value.(map[string]any)
 		id := array["items"].(map[string]any)

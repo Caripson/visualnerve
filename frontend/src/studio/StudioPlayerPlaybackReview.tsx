@@ -186,6 +186,8 @@ export function StudioPlayerExplainPlaybackReview({
   return (
     <>
       {step.instruction && <p style={{ whiteSpace: 'pre-wrap' }}>{step.instruction}</p>}
+      {step.view?.mode === '2d' && <p>Chart view · Saved 2D viewport</p>}
+      {step.view?.mode === '3d' && <p>Chart view · Player uses a 2D overview</p>}
       <p>Pause for experiment · {step.pauseForExperiment ? 'On' : 'Off'}</p>
       {marker && scene && (
         <p>

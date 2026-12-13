@@ -44,12 +44,67 @@ import {
   StudioPlayerPlaybackReview,
   StudioPlayerScoreTimingReview,
 } from './StudioPlayerPlaybackReview';
+import { StudioObjectChoices, studioChartObjectChoices } from './StudioObjectChoices';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
 import { StudioPlayerRoutingReview } from './StudioPlayerRoutingReview';
 import { StudioPlayerStageReview } from './StudioPlayerStageReview';
 import './player-export-dialog.css';
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
+
+type ChartSelectionField = 'nodeIds' | 'edgeIds';
+
+function ChartPackageChoices({
+  graph,
+  selection,
+  onToggle,
+}: {
+  graph: Graph;
+  selection: StudioPlayerSelection;
+  onToggle: (field: ChartSelectionField, id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const objects = useMemo(
+    () => (open ? studioChartObjectChoices(graph.nodes, graph.edges) : undefined),
+    [open, graph.nodes, graph.edges],
+  );
+  const { nodeIds = [], edgeIds = [] } = selection;
+  if (!graph.nodes.length) return null;
+
+  return (
+    <details
+      className="studio-player-chart-selection"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Additional Chart content</summary>
+      {!open && nodeIds.length + edgeIds.length > 0 && (
+        <small>{nodeIds.length + edgeIds.length} selected</small>
+      )}
+      {objects && (
+        <>
+          <p>
+            Include Chart objects alongside the selected scenes and steps. A connection includes
+            both its endpoints.
+          </p>
+          <StudioObjectChoices
+            label="Chart nodes"
+            objects={objects.nodes}
+            selected={nodeIds}
+            onToggle={(id) => onToggle('nodeIds', id)}
+          />
+          {objects.edges.length > 0 && (
+            <StudioObjectChoices
+              label="Chart connections"
+              objects={objects.edges}
+              selected={edgeIds}
+              onToggle={(id) => onToggle('edgeIds', id)}
+            />
+          )}
+        </>
+      )}
+    </details>
+  );
+}
 
 function PickList({
   title,
@@ -468,6 +523,16 @@ export function StudioPlayerExportDialog({
     explainStepIds: [],
     controlIds: [],
   }));
+
+  function toggleChartObject(field: ChartSelectionField, id: string) {
+    setSelection((current) => {
+      const selected = current[field] ?? [];
+      return {
+        ...current,
+        [field]: selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id],
+      };
+    });
+  }
   const [scenarioId, setScenarioId] = useState(initial.scenarioId ?? '');
   const [physicsScenarioId, setPhysicsScenarioId] = useState(initial.physicsScenarioId ?? '');
   const [scoreStart, setScoreStart] = useState(() => {
@@ -831,6 +896,7 @@ export function StudioPlayerExportDialog({
               selected={selection.explainStepIds}
               onChange={(explainStepIds) => setSelection({ ...selection, explainStepIds })}
             />
+            <ChartPackageChoices graph={graph} selection={selection} onToggle={toggleChartObject} />
             <PickList
               title="Viewer controls"
               items={project.exploreControls ?? []}

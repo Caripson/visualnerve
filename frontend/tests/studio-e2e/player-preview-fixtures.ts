@@ -2,6 +2,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { blankGraph, newEdge, newNode } from '../../src/model/types';
+import {
+  emptyStudioProject,
+  type StudioEnvelope,
+  type StudioExplainStep,
+} from '../../src/studio/document';
 import { openWorkspace } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -11,6 +17,32 @@ const packageMimeTypes = {
   css: 'text/css',
   json: 'application/json',
 };
+
+export function selectedChartPackageFixture() {
+  const graph = blankGraph('Publish the review diagram');
+  const intake = newNode(graph.diagram.id, { title: 'Intake', x: 45, y: 80 });
+  const review = newNode(graph.diagram.id, { title: 'Review', x: 270, y: 85 });
+  const caption = newNode(graph.diagram.id, { title: 'Public context', x: 140, y: 200 });
+  const privateNode = newNode(graph.diagram.id, { title: 'Private draft', x: 25, y: 20 });
+  const handoff = newEdge(graph.diagram.id, intake.id, review.id, { label: 'Handoff' });
+  const privateLink = newEdge(graph.diagram.id, intake.id, privateNode.id, {
+    label: 'Internal routing',
+  });
+  graph.nodes.push(intake, review, caption, privateNode);
+  graph.edges.push(handoff, privateLink);
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Review the handoff',
+    instruction: 'Follow the published path.',
+    nodeIds: [],
+    edgeIds: [],
+    view: { mode: '2d', viewport: { x: -30, y: -15, zoom: 1.25 } },
+    pauseForExperiment: true,
+  } satisfies StudioExplainStep;
+  graph.diagram.settings.studio = { ...emptyStudioProject(), explainSteps: [step] };
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  return { envelope, step, intake, review, caption, handoff, privateNode, privateLink };
+}
 
 export async function servePackage(files: Record<string, Uint8Array>, includeContent: boolean) {
   const server = createServer((request, response) => {

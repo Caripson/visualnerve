@@ -35,6 +35,7 @@ import {
   preview,
   review,
   reviewedDigest,
+  selectedChartPackageFixture,
   servePackage,
 } from './player-preview-fixtures';
 import {
@@ -2418,6 +2419,125 @@ test('recovers keyboard focus when a Stage button hides during an offline Player
     await first.press('Enter');
     await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
     await expect(open).toBeFocused();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('exports explicitly chosen Chart content for a saved Explain viewport', async ({
+  browser,
+  context,
+  page,
+}, testInfo) => {
+  const {
+    envelope,
+    step,
+    intake,
+    review: reviewNode,
+    caption,
+    handoff,
+    privateNode,
+    privateLink,
+  } = selectedChartPackageFixture();
+  const { graph } = envelope;
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'selected-chart-content.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+
+  const dialog = await openExport(page);
+  await dialog.getByRole('checkbox', { name: step.title, exact: true }).check();
+  await playerButton(dialog, 'Review package').click();
+  await expect(dialog.getByRole('alert')).toContainText(`${step.title}” uses a saved Chart view`);
+  await expect(playerButton(dialog, 'Download Player package')).toHaveCount(0);
+
+  const chooseChart = dialog.getByText('Additional Chart content', { exact: true });
+  await chooseChart.press('Enter');
+  const publicContext = dialog.getByRole('checkbox', { name: caption.title, exact: true });
+  const publicLink = dialog.getByRole('checkbox', {
+    name: 'Handoff · Intake → Review',
+    exact: true,
+  });
+  await dialog.getByRole('searchbox', { name: 'Search Chart nodes' }).fill('public context');
+  await publicContext.press('Space');
+  await publicLink.check();
+  await review(dialog);
+  await playerButton(dialog, 'Change selection').click();
+  await chooseChart.click();
+  await expect(publicContext).toBeChecked();
+  await expect(publicLink).toBeChecked();
+
+  const reviewed = await review(dialog);
+  await reviewed.getByText('Explain steps and Explore controls', { exact: true }).click();
+  await expect(reviewed.getByText('Chart view · Saved 2D viewport', { exact: true })).toBeVisible();
+  await reviewed.getByText('Included Chart content', { exact: true }).click();
+  const listedNodes = reviewed.getByRole('list', { name: 'Included Chart nodes', exact: true });
+  await expect(listedNodes.getByRole('listitem')).toHaveText([
+    intake.title,
+    reviewNode.title,
+    caption.title,
+  ]);
+  const listedEdges = reviewed.getByRole('list', {
+    name: 'Included Chart connections',
+    exact: true,
+  });
+  await expect(listedEdges.getByRole('listitem')).toHaveText(['Handoff · Intake → Review']);
+
+  const checkPlayer = async (player: Locator) => {
+    await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    await expect(charts.getByRole('img', { name: 'Chart diagram' })).toHaveAttribute(
+      'viewBox',
+      /^24 12 /,
+    );
+    await expect(charts.locator('[data-node-id]')).toHaveCount(3);
+    await expect(charts.locator(`[data-edge-id="${handoff.id}"]`)).toBeVisible();
+    await expect(charts.locator('[data-highlighted="true"]')).toHaveCount(0);
+  };
+  const audience = await preview(context, dialog, graph.diagram.name);
+  await checkPlayer(audience.player);
+  const previewHash = await reviewedDigest(page);
+  await audience.tab.close();
+
+  const pending = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const archive = await pending;
+  const bytes = await readFile((await archive.path())!);
+  expect(previewHash).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const files = unzipSync(bytes);
+  const content = Buffer.from(files['content.json']).toString('utf8');
+  expect(content).not.toContain(privateNode.title);
+  expect(content).not.toContain(privateLink.label);
+  expect((JSON.parse(content) as StudioPlayerContent).graph.edges.map(({ id }) => id)).toEqual([
+    handoff.id,
+  ]);
+  expect(writes).toEqual([]);
+
+  const zipPath = testInfo.outputPath(archive.suggestedFilename());
+  await writeFile(zipPath, bytes);
+  const hosting = await servePackage(files, false);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, true);
+    await open.setInputFiles(zipPath);
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await checkPlayer(player);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

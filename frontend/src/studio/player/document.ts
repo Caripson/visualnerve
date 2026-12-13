@@ -43,6 +43,8 @@ export interface StudioPlayerSelection {
   sceneIds: string[];
   explainStepIds: string[];
   controlIds: string[];
+  nodeIds?: string[];
+  edgeIds?: string[];
   scenarioIds?: string[];
   physicsScenarioIds?: string[];
 }
@@ -558,6 +560,16 @@ export function projectStudioPlayer(
     index(original.exploreControls),
     'Explore control',
   );
+  const requestedNodes = selectedIds(
+    selection.nodeIds === undefined ? [] : selection.nodeIds,
+    nodes,
+    'Chart node',
+  );
+  const requestedEdges = selectedIds(
+    selection.edgeIds === undefined ? [] : selection.edgeIds,
+    edges,
+    'Chart connection',
+  );
   const exposedModel = selectedIds(
     selection.scenarioIds === undefined ? [] : selection.scenarioIds,
     index(graph.simulation?.scenarios),
@@ -654,6 +666,8 @@ export function projectStudioPlayer(
     for (const id of step.edgeIds) addEdge(id);
     if (step.score) addMarker(step.score.markerId);
   }
+  for (const id of requestedNodes) add('node', id);
+  for (const id of requestedEdges) addEdge(id);
   for (const node of graph.simulation?.nodes ?? []) add('node', node.id);
   for (const edge of graph.simulation?.edges ?? []) addEdge(edge.id);
   for (const { id } of original.sprites) if (!spansBySprite.has(id)) addSprite(id);
@@ -673,6 +687,14 @@ export function projectStudioPlayer(
         if (action.markerId !== undefined) addMarker(action.markerId);
       for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
     }
+  }
+  if (nodes.size && !includedNodes.size) {
+    const cameraStep = explainSteps.find(({ view }) => view !== undefined);
+    if (cameraStep)
+      throw new StorageError(
+        422,
+        `“${cameraStep.title}” uses a saved Chart view. Choose Chart nodes or connections under Additional Chart content.`,
+      );
   }
   const keptChannels = original.channels.filter(({ sceneId }) => includedScenes.has(sceneId));
   const spans = original.spans.filter(({ channelId }) =>

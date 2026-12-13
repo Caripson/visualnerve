@@ -32,6 +32,8 @@ Expand **Included item types, outcomes and improvements** and choose a **Rules s
 
 Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.
 
+Use **Additional Chart content** in the package selection to include nodes and connections for an Explain step with a saved viewport or alongside other published content. Selecting a connection includes both endpoints. A Chart node's required parents and click destinations are also included. Open **Included Chart content** during review to see the exact projection. If a saved view would otherwise open with none of the project's Chart nodes, select the objects you want to share before building the ZIP.
+
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
 Expand **Included Score timing** to inspect markers, waits, jumps, loops, tempo changes and fades in each published scene, including scenes pulled in by a cue. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame and duration of each fade. A published wait responds to a matching signal from the packaged model or Behaviors.
