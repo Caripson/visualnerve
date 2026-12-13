@@ -93,10 +93,12 @@ export function BehaviorLibrary({
   const traceSourceTrigger = useRef<HTMLButtonElement>(null);
   const lastRequest = useRef<BehaviorLibraryRequest>(undefined);
   const newBehavior = useRef<HTMLButtonElement>(null);
+  const removalFocusScope = useRef<symbol>(undefined);
   const diagramId = graph?.diagram.id;
   const matchingRequest = request?.diagramId === diagramId ? request : undefined;
   const editable = diagramId ? behaviorEditAllowed(diagramId) : false;
   const library = graph ? getBehaviorLibrary(graph) : undefined;
+  const editing = draft?.scope === scope ? draft.definition : undefined;
   useLayoutEffect(() => {
     if (!matchingRequest || lastRequest.current === matchingRequest) return;
     lastRequest.current = matchingRequest;
@@ -113,9 +115,14 @@ export function BehaviorLibrary({
     }
     onRequestHandled?.(matchingRequest);
   }, [editable, library, matchingRequest, onRequestHandled, scope]);
+  useLayoutEffect(() => {
+    if (editing || removalFocusScope.current === undefined) return;
+    const removedFrom = removalFocusScope.current;
+    removalFocusScope.current = undefined;
+    if (removedFrom === scope) newBehavior.current?.focus({ preventScroll: true });
+  }, [editing, scope]);
 
   if (!graph || !library) return null;
-  const editing = draft?.scope === scope ? draft.definition : undefined;
   const capturedSource = traceSource?.scope === scope ? traceSource.selection : undefined;
   const setEditing = (definition?: BehaviorDefinition) =>
     setDraft(definition ? { scope, definition } : undefined);
@@ -186,8 +193,8 @@ export function BehaviorLibrary({
             scope={scope}
             close={() => setEditing(undefined)}
             onStudioRemoval={() => {
+              removalFocusScope.current = scope;
               setEditing(undefined);
-              requestAnimationFrame(() => newBehavior.current?.focus({ preventScroll: true }));
             }}
           />
         ) : (
