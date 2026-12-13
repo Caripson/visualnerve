@@ -209,7 +209,9 @@ test('concurrent REST and MCP starts run and replay the same reviewed scenario i
   ).toBeGreaterThanOrEqual(4);
 
   await page.getByText(/Replay and compare runs/).click();
-  await page.getByLabel('Replay run').selectOption(restRun.id);
+  const replayRun = page.getByLabel('Replay run');
+  await replayRun.selectOption(restRun.id);
+  await expect(replayRun).toHaveValue(restRun.id);
   await outcome(page, 2);
   await setBridgeAccess(page, request, 'read');
   expect(await rest(`${runs}/${restRun.id}/metrics`)).toEqual(automatic.metrics);
