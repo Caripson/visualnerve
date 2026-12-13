@@ -552,7 +552,7 @@ Send `start: {sceneId, frame}` to start a fresh paused Studio run at the saved S
 
 When `capabilities.replaceReady` is available, pass `replaceReady: {runId, snapshotId, resetRevision}` from the published Ready run and the saved `baseVersion`. Omit `start` for the first scene or choose an exact frame or saved marker. Studio retains the old run's settings and confirms the candidate before exchanging the workers. A changed Ready boundary returns 409. [Replace a Ready Score run](STUDIO_DEV_MCP.md#replace-a-ready-score-run)
 
-An ordinary start returns 409 before the worker starts when a save changes the capture, including a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. [Studio capture and retries](STUDIO_DEV_MCP.md#start-a-studio-run)
+A stale revision or a saved change to an ordinary start's capture returns `409 VERSION_CONFLICT` before the worker starts. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same diagram returns `409 STUDIO_RUN_ACTIVE`, including across browser tabs. [Studio capture and retries](STUDIO_DEV_MCP.md#start-a-studio-run)
 
 Send `play` to the run's `/controls` endpoint for confirmed playback. If a Score preview is active, Play returns 409 and preserves the preview. Send `leave-preview` to return to the same live run, then Play. A retry with the same retained `operationId` returns the original response. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 

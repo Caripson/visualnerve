@@ -39,13 +39,19 @@ export interface RunOwnership {
   release(): void;
 }
 
+export class RunAlreadyOwned extends Error {
+  constructor() {
+    super('This simulation run already has an owner.');
+  }
+}
+
 /** The browser releases both locks when the owning tab closes or reloads. */
 export async function ownRun(id: string, paused: boolean): Promise<RunOwnership | undefined> {
   const locks = lockManager();
   if (!locks?.query) return;
   const name = prefix + id;
   const owner = await hold(locks, name);
-  if (!owner) throw new Error('This simulation run already has an owner.');
+  if (!owner) throw new RunAlreadyOwned();
   let marker: HeldLock | undefined;
   let closed = false;
   let transition = Promise.resolve();

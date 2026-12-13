@@ -20,7 +20,7 @@ import {
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { prepareStudioDuplicate } from '../studio/duplicate';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
-import { studioBridgeGrant } from '../studio/bridge-authority';
+import { studioBridgeGrant, studioRunVersionConflict } from '../studio/bridge-authority';
 import type { StudioPlayerRunOptions, StudioPlayerSelection } from '../studio/player/document';
 import {
   getPreparedStudioPlayerPackage,
@@ -113,11 +113,7 @@ function startOptions(payload: unknown, graph: Graph) {
     throw new StorageError(428, 'Read the saved Studio revision before creating a run.');
   if (nonnegative(input.baseVersion, 'Base version') < 1)
     throw new StorageError(422, 'Base version must be positive.');
-  if (input.baseVersion !== graph.diagram.version)
-    throw new StorageError(
-      409,
-      'The saved Studio revision changed. Read the current project again.',
-    );
+  if (input.baseVersion !== graph.diagram.version) throw studioRunVersionConflict();
   const project = getStudioProject(graph);
   if (!project || (!project.scenes.length && !project.exploreControls?.length))
     throw new StorageError(422, 'Create a Score scene or Explore control before starting Studio.');

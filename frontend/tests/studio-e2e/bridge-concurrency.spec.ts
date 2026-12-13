@@ -133,6 +133,20 @@ type ActiveRun = {
   state?: { tick: number };
 };
 
+async function countStudioStarts(page: Page) {
+  const starts = await page.evaluateHandle(() => {
+    const postMessage = Worker.prototype.postMessage;
+    let dispatched = 0;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      Reflect.apply(postMessage, this, args);
+      const command = args[0] as Partial<StudioWorkerCommand> | undefined;
+      if (command?.kind === 'studio-start') dispatched++;
+    };
+    return () => dispatched;
+  });
+  return () => starts.evaluate((count) => count());
+}
+
 test('MCP Reset supersedes a pending Stage activation from the editor or REST', async ({
   page,
   playwright,
@@ -468,6 +482,115 @@ test('marker-only Stage buttons share the browser and bridge activation boundary
   }
 });
 
+test('distinguishes another tab’s Studio run from a stale revision through REST and MCP', async ({
+  context,
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  // Only the second tab serves bridge commands. The first tab owns the live UI run.
+  await page.routeWebSocket('**/bridge', (socket) => socket.close());
+  const password = await openWorkspace(page);
+  const graph = blankGraph('Shared Studio run ownership');
+  const project = emptyStudioProject();
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 1200 };
+  project.scenes.push(scene);
+  graph.diagram.settings.studio = project;
+  const file: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'shared-run.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Playing', { exact: true })).toBeVisible();
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+
+  const sibling = await context.newPage();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await sibling.goto(page.url());
+    await sibling.getByLabel('Workspace password', { exact: true }).fill(password);
+    await sibling.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(
+      sibling.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+    ).toBeVisible();
+    await connectBridge(sibling, request, bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const runs = `${studio}/runs`;
+    const readStudio = () => rest<StudioBridgeProjection & { activeRunId?: string }>(studio);
+    const original = await readStudio();
+    expect(original.status).toBe(200);
+    const { baseVersion } = original.body;
+    const countSiblingStarts = await countStudioStarts(sibling);
+    const opening = { baseVersion, seed: 33 };
+    const refusedOperation = await reserve(rest);
+    const refused = await rest(runs, 'POST', opening, refusedOperation);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'STUDIO_RUN_ACTIVE' } });
+    expect(await mcp(runs, 'POST', opening)).toEqual(refused);
+    expect(await countSiblingStarts()).toBe(0);
+    expect((await readStudio()).body.activeRunId).toBeUndefined();
+
+    const marker = { id: randomUUID(), name: 'New saved start', sceneId: scene.id, frame: 9 };
+    const changed = await mcp<{ baseVersion: number }>(`${studio}/commands`, 'POST', {
+      baseVersion,
+      actions: [{ type: 'marker.upsert', marker }],
+    });
+    expect(changed).toMatchObject({ status: 200, body: { baseVersion: baseVersion + 1 } });
+    for (const send of [rest, mcp]) {
+      expect(await send(runs, 'POST', opening)).toMatchObject({
+        status: 409,
+        body: { code: 'VERSION_CONFLICT' },
+      });
+    }
+    expect(await countSiblingStarts()).toBe(0);
+    await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+    await controls.getByRole('button', { name: 'Stop run', exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(async (id) => {
+          const locks = await navigator.locks.query();
+          return locks.held?.some(({ name }) => name === `visualnerve-simulation-run:studio:${id}`);
+        }, graph.diagram.id),
+      )
+      .toBe(false);
+    expect(await mcp(runs, 'POST', opening, refusedOperation)).toEqual(refused);
+    expect(await countSiblingStarts()).toBe(0);
+
+    const started = await mcp<ActiveRun>(runs, 'POST', {
+      baseVersion: changed.body.baseVersion,
+      seed: 33,
+      start: { markerId: marker.id },
+    });
+    expect(started).toMatchObject({
+      status: 201,
+      body: { baseVersion: changed.body.baseVersion, seed: 33, status: 'paused' },
+    });
+    const run = `${runs}/${started.body.id}`;
+    await expect
+      .poll(() => rest(run))
+      .toMatchObject({
+        status: 200,
+        body: {
+          state: { tick: 0, score: { position: { sceneId: scene.id, frame: marker.frame } } },
+        },
+      });
+    expect(await countSiblingStarts()).toBe(1);
+    expect((await rest(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
+  } finally {
+    await sibling.close();
+    await request.dispose();
+  }
+});
+
 test('one distinct Studio start wins and an in-flight stale capture never starts a Worker', async ({
   page,
   playwright,
@@ -522,17 +645,7 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
     expect(created.status, JSON.stringify(created.body)).toBe(200);
     const { baseVersion } = created.body;
     const readStudio = () => mcp<{ baseVersion: number; activeRunId?: string }>(studio);
-    const workerStarts = await page.evaluateHandle(() => {
-      const postMessage = Worker.prototype.postMessage;
-      let dispatched = 0;
-      Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
-        Reflect.apply(postMessage, this, args);
-        const command = args[0] as Partial<StudioWorkerCommand> | undefined;
-        if (command?.kind === 'studio-start') dispatched++;
-      };
-      return () => dispatched;
-    });
-    const workersStarted = () => workerStarts.evaluate((count) => count());
+    const workersStarted = await countStudioStarts(page);
 
     await test.step('admit REST and contend from MCP during ownership acquisition', async () => {
       const [restOperation, mcpOperation] = await Promise.all([reserve(rest), reserve(mcp)]);
@@ -544,7 +657,10 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         const conflict = await mcp(runs, 'POST', { baseVersion, seed: 44 }, mcpOperation);
         expect(conflict).toMatchObject({
           status: 409,
-          body: { error: 'This Studio project already has a live runtime.' },
+          body: {
+            code: 'STUDIO_RUN_ACTIVE',
+            error: 'This Studio project already has a live runtime.',
+          },
         });
         const held = await readStudio();
         expect(held).toMatchObject({ status: 200, body: { baseVersion } });
@@ -621,7 +737,10 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       await expect.poll(gate.held).toBe(0);
       expect(await mcp(runs, 'POST', { baseVersion: version, seed: 78 })).toMatchObject({
         status: 409,
-        body: { error: 'The saved Studio revision changed. Read the current project again.' },
+        body: {
+          code: 'VERSION_CONFLICT',
+          error: 'The saved Studio revision changed. Read the current project again.',
+        },
       });
       expect((await readStudio()).body.activeRunId).toBeUndefined();
       expect(await workersStarted()).toBe(2);
@@ -651,7 +770,10 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       }
       expect(await pending).toMatchObject({
         status: 409,
-        body: { error: 'The saved Studio project changed. Resume from its current revision.' },
+        body: {
+          code: 'VERSION_CONFLICT',
+          error: 'The saved Studio project changed. Resume from its current revision.',
+        },
       });
       expect(await workersStarted()).toBe(2);
       await expect.poll(gate.held).toBe(0);
@@ -660,7 +782,10 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       expect(after.body.activeRunId).toBeUndefined();
       expect(await rest(runs, 'POST', { baseVersion, seed: 56 })).toMatchObject({
         status: 409,
-        body: { error: 'The saved Studio revision changed. Read the current project again.' },
+        body: {
+          code: 'VERSION_CONFLICT',
+          error: 'The saved Studio revision changed. Read the current project again.',
+        },
       });
       const recovered = await rest<ActiveRun>(runs, 'POST', { baseVersion: nextVersion, seed: 66 });
       expect(recovered).toMatchObject({
@@ -705,7 +830,10 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       const conflict = await pending;
       expect(conflict).toMatchObject({
         status: 409,
-        body: { error: 'The saved Studio project changed. Resume from its current revision.' },
+        body: {
+          code: 'VERSION_CONFLICT',
+          error: 'The saved Studio project changed. Resume from its current revision.',
+        },
       });
       expect(await mcp(runs, 'POST', input, operation)).toEqual(conflict);
       expect((await readStudio()).body.activeRunId).toBeUndefined();

@@ -325,6 +325,7 @@ const compiledAlphaCases = new RegExp(
     'retries Chart click actions after encrypted write failures and preserves newer selections',
     'shares saved Chart click actions across Inspector, REST, MCP and the running Score',
     'Stop lets Explain Play start the selected step again through Studio, REST and MCP',
+    'distinguishes another tab’s Studio run from a stale revision through REST and MCP',
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
     'atomically replaces a Ready Score start through REST and MCP without losing its marker',
     'distinguishes captured and saved Ready starts after moving a marker',

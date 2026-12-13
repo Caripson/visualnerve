@@ -16,6 +16,12 @@ export class StudioBridgeCommandError extends StorageError {
   }
 }
 
+export function studioRunVersionConflict(
+  message = 'The saved Studio revision changed. Read the current project again.',
+) {
+  return new StudioBridgeCommandError(409, 'VERSION_CONFLICT', 'baseVersion', message);
+}
+
 export function assertStudioBridgeAccess(diagramId: string): void {
   if (!studioDevEnabled)
     throw new StudioBridgeCommandError(

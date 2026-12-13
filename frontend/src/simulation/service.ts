@@ -26,7 +26,13 @@ import {
   initializeSimulationBehaviorSnapshot,
   SimulationBehaviorError,
 } from './behaviors';
-import { canHaveWorker, ownRun, runOwners, type RunOwnership } from './run-ownership';
+import {
+  canHaveWorker,
+  ownRun,
+  RunAlreadyOwned,
+  runOwners,
+  type RunOwnership,
+} from './run-ownership';
 import type { SimulationRunRecord } from './storage';
 import type {
   RunOptions,
@@ -61,7 +67,11 @@ import {
   type StudioSpriteActivationIndex,
 } from '../studio/behavior-references';
 import { studioDevEnabled } from '../studio/feature';
-import { studioBridgeGrant } from '../studio/bridge-authority';
+import {
+  StudioBridgeCommandError,
+  studioBridgeGrant,
+  studioRunVersionConflict,
+} from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
 import {
   resolveStudioPhysicsScenario,
@@ -221,6 +231,15 @@ interface LiveRun {
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
 const studioStartupTimeoutMs = 10_000;
+
+function studioRunActive() {
+  return new StudioBridgeCommandError(
+    409,
+    'STUDIO_RUN_ACTIVE',
+    'diagramId',
+    'This Studio project already has a live runtime.',
+  );
+}
 
 type BehaviorAuthority = () => boolean;
 
@@ -554,12 +573,9 @@ export class SimulationService {
         'Studio playback requires the local Studio development workspace.',
       );
     if (this.studioStarts.has(diagramId) || (!request && this.studioRuns.has(diagramId)))
-      throw new StorageError(409, 'This Studio project already has a live runtime.');
+      throw studioRunActive();
     if (input.baseVersion !== undefined && diagramVersion !== input.baseVersion)
-      throw new StorageError(
-        409,
-        'The saved Studio revision changed. Read the current project again.',
-      );
+      throw studioRunVersionConflict();
     const project = getStudioProject(graph);
     if (!project || (!project.scenes.length && !project.exploreControls?.length))
       throw new StorageError(
@@ -754,10 +770,7 @@ export class SimulationService {
     const checkRevision = (current: Graph['diagram'] | undefined) => {
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
       if (input.baseVersion !== undefined && current.version !== input.baseVersion)
-        throw new StorageError(
-          409,
-          'The saved Studio revision changed. Read the current project again.',
-        );
+        throw studioRunVersionConflict();
     };
     try {
       operation = await this.db.captureOperation();
@@ -794,8 +807,7 @@ export class SimulationService {
           JSON.stringify(capture.model) ||
         !sameStageChart(stageChart, captureStudioStageChart(current, capture.project))
       )
-        throw new StorageError(
-          409,
+        throw studioRunVersionConflict(
           'The saved Studio project changed. Resume from its current revision.',
         );
       if (reviewedSources.length || input.useModelBehaviors) {
@@ -811,8 +823,7 @@ export class SimulationService {
             JSON.stringify(captureSimulationBehaviors(current, undefined, input.scenarioId)) !==
               JSON.stringify(savedModelBehaviors))
         )
-          throw new StorageError(
-            409,
+          throw studioRunVersionConflict(
             'A saved Studio Behavior changed. Play the current project again.',
           );
       }
@@ -923,6 +934,7 @@ export class SimulationService {
         ownership?.release();
         operation?.dispose();
       }
+      if (error instanceof RunAlreadyOwned) throw studioRunActive();
       throw error;
     } finally {
       if (this.studioStarts.get(diagramId) === start) this.studioStarts.delete(diagramId);
