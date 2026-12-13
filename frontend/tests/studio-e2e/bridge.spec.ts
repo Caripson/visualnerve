@@ -10498,6 +10498,8 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
     const explain = { source: 'explain', diagramId: graph.diagram.id, stepId: step.id };
     const resetError =
       'Studio is resetting. Wait for the rebuilt run before sending another input.';
+    const playbackResetError =
+      'Studio is resetting. Wait for the rebuilt run before playing or verifying replay.';
     await play.click();
     await expect(opening).toBeVisible();
     const { activeRunId } = await rest<StudioDocument>(studio);
@@ -10510,6 +10512,12 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
       .selectOption(marker.id);
     const before = await rest<Run>(run);
     const resetRevision = before.resetRevision! + 1;
+    const { operationId: pendingPlay } = await rest<{ operationId: string }>(
+      '/operations',
+      'POST',
+      {},
+      201,
+    );
     await page.evaluate((revision) => {
       (window as StudioResetPublicationProbe).holdStudioResetRevision = revision;
     }, resetRevision);
@@ -10525,6 +10533,12 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
       await button('Go to marker on Play').click();
       await expect(score.getByRole('alert')).toHaveText(error);
       for (const transport of [rest, mcp]) {
+        for (const kind of ['play', 'replay']) {
+          const operationId = transport === rest && kind === 'play' ? pendingPlay : undefined;
+          expect(await transport(controls, 'POST', { kind }, 409, operationId)).toMatchObject({
+            error: playbackResetError,
+          });
+        }
         for (const command of [
           { kind: 'hold' },
           { kind: 'resume' },
@@ -10549,6 +10563,10 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
         message: resetError,
       });
       await rest('/presentation/close', 'POST', {});
+      await button('Verify replay').click();
+      await expect(score.getByRole('alert')).toHaveText(playbackResetError);
+      await play.click();
+      await expect(score.getByRole('alert')).toHaveText(playbackResetError);
       expect(await rest<Run>(run)).toEqual(before);
     } finally {
       await page.evaluate(() =>
@@ -10567,9 +10585,16 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
         explore: { values: { [load.id]: load.input.initial } },
       },
     });
+    expect(await mcp(controls, 'POST', { kind: 'play' }, 409, pendingPlay)).toMatchObject({
+      error: playbackResetError,
+    });
     await play.click();
     await expect(opening).toBeVisible();
     expect((await rest<Run>(run)).state?.inputs).toEqual([]);
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({ tick: paused.state?.tick, inputCount: 0 });
+    expect(verified.state).toEqual(paused.state);
     await reset.click();
     await expect(score.getByText('Ready', { exact: true })).toBeVisible();
 

@@ -243,6 +243,8 @@ When Score shows **Ready**, choose a **Score marker** or **Scene start** before 
 
 After **Completed**, press **Play** to replay the same run from its original opening. Choose **Reset** first to select a different opening, or **Stop run** to use the latest saved project.
 
+After **Reset**, wait for Score to show **Ready** before pressing **Play** again. Start playback and pause it to verify the new run.
+
 Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference](/help/visual-nerve-script/#studio-events).
 
 ## Move an editable Studio project

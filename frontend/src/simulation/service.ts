@@ -1111,6 +1111,12 @@ export class SimulationService {
       await live.operation.check();
     }
     checkAuthority();
+    const resetting = client.hasPendingReset();
+    if (resetting && (command.kind === 'studio-play' || command.kind === 'studio-replay'))
+      throw new StorageError(
+        409,
+        'Studio is resetting. Wait for the rebuilt run before playing or verifying replay.',
+      );
     if (
       restartCompleted &&
       (!restartCompleted.isCurrent() ||
@@ -1118,7 +1124,7 @@ export class SimulationService {
         live.view.resetRevision !== restartCompleted.resetRevision ||
         live.view.state?.status !== 'completed' ||
         live.view.error ||
-        client.hasPendingReset())
+        resetting)
     )
       throw new StudioAutomaticPlayInterrupted();
     if (command.kind === 'studio-replay') {
@@ -1154,7 +1160,6 @@ export class SimulationService {
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
     if (command.kind === 'studio-play' && isStudioRunTerminal(live.view.state?.status))
       throw new StorageError(409, studioTerminalPlayMessage);
-    const resetting = client.hasPendingReset();
     if (
       resetting &&
       (command.kind === 'studio-explain-marker' ||
