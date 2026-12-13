@@ -682,6 +682,7 @@ describe('Studio bridge edits', () => {
     expect(projection.capabilities).toEqual({
       maxBatchActions: 32,
       validateBatch: true,
+      duplicateProject: true,
       preparePlayerPackage: true,
       stageFrameExport: true,
       stageFrameExportAnimationToggle: true,
@@ -945,6 +946,7 @@ describe('Studio bridge edits', () => {
         authoringActions: expect.arrayContaining(['cast.upsert', 'sprite.place', 'scene.upsert']),
         maxBatchActions: 32,
         validateBatch: true,
+        duplicateProject: true,
         preparePlayerPackage: true,
         stageFrameExport: true,
         stageFrameExportAnimationToggle: true,
