@@ -580,6 +580,12 @@ På det kompilerade bygget `ad5c7109` visade det öppna diagrammet den tidigare 
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även sparade layoutförval, diagrambyte under sparning, flytt av Stage och Charts och fokus i kompakt vy. Typkontroll, 54 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Dockningsprov](../frontend/tests/studio-e2e/dock.spec.ts) · [Ytprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts)
 
+### Vänta på publicerad återställning före Play och replay
+
+På det kompilerade bygget `4e3498fa` kvitterade REST Play med `200` medan den återställda körningen ännu väntade på publicering. I `3afe585ca1191e5b54dd26fb5887251fc10a007f` väntar Studio, REST och MCP på samma publicerade gräns före **Play** och **Verify replay**. REST och MCP svarar med `409` under väntan. När Score visade **Ready** kunde en ny Play starta från det återställda läget. Replay efter paus verifierade samma körläge och ett återförsök med det tidigare operations-ID:t gav den ursprungliga konflikten. [Samtidighet i Linear](https://linear.app/caripson/issue/CAR-354) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox med den lokala TLS-bryggan. Chrome klarade dessutom 100 Play-, Pause- och Reset-cykler med en Stage-aktivering per cykel. Körningen gav samma slutläge för kö, Score, fysik och Behavior-spår vid varierande och stoppade bildrutecallbackar. Typkontroll, 11 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cykler och visningsfrekvens](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
