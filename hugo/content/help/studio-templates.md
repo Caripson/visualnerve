@@ -40,6 +40,8 @@ Resize or maximize Score to see more tracks at a time. In a short Score panel, s
 
 Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement.
 
+Choose **Window → Duplicate diagram**, enter a name and choose **Duplicate** to branch a saved diagram in your encrypted workspace. The copy has its own Chart objects, Stage sprites, Cast members and Score references. Numbered presentations, storyboard scenes and saved camera views open on the copy. Its playback starts in Ready. If saving fails, the dialog keeps the name so you can retry.
+
 Open a panel from **Window** to show its contents again when its tab group is folded. Maximize a folded panel from its header to fill the workspace. Restoring it returns to the saved fold with the panel's draft intact.
 
 Use the expand icon for **Workspace fullscreen** and the inward corners for **Exit fullscreen**. When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.

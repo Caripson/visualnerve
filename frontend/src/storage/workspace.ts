@@ -1125,7 +1125,11 @@ export class Workspace {
       useEditor.setState({ selectedNodes: [nodeId], focusNode: nodeId });
     }
   }
-  async create(graph: Graph, originatingOperation?: WorkspaceOperation) {
+  async create(
+    graph: Graph,
+    originatingOperation?: WorkspaceOperation,
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  ) {
     const navigation = ++this.navigation;
     await this.withOperation(
       async (job) => {
@@ -1134,9 +1138,10 @@ export class Workspace {
         useEditor.getState().finishEditing();
         await this.settled();
         await job.check();
-        const stored = await job.repo.importGraph(graph, (scope) =>
-          this.requireStorageConsent(scope),
-        );
+        const stored = await job.repo.importGraph(graph, async (scope) => {
+          await this.requireStorageConsent(scope);
+          await beforeWrite?.(scope);
+        });
         await job.check();
         await this.refresh(job);
         await this.openCaptured(job, stored.diagram.id, navigation);

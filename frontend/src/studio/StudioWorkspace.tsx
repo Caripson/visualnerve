@@ -107,6 +107,7 @@ import {
   type StudioEditableCastContent,
 } from './StudioCastContentEditor';
 import { StudioChartInteractions } from './StudioChartInteractions';
+import { StudioDuplicateDialog } from './StudioDuplicateDialog';
 import {
   StudioScore,
   type StudioScoreKeyframeSelection,
@@ -714,6 +715,7 @@ function StudioWorkspaceView({
   const [exploreMode, setExploreMode] = useState(openedFromExplore);
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
+  const [duplicateSession, setDuplicateSession] = useState<number>();
   const [playerExport, setPlayerExport] = useState<
     { kind: 'manual' } | { kind: 'prepared'; id: string }
   >();
@@ -5861,6 +5863,14 @@ function StudioWorkspaceView({
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
       )}
+      {editable && duplicateSession === documentSession && (
+        <StudioDuplicateDialog
+          diagramId={diagramId}
+          diagramName={graph.diagram.name}
+          documentSession={documentSession}
+          close={() => setDuplicateSession(undefined)}
+        />
+      )}
       {activePreviewStart && (
         <StudioPreviewStartDialog
           sceneName={activePreviewStart.request.sceneName}
@@ -6004,6 +6014,17 @@ function StudioWorkspaceView({
         windowHost={fullscreen.mode ? null : windowHost}
         windowOptions={(dismissWindow, applyLayout) => (
           <>
+            {editable && (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissWindow();
+                  setDuplicateSession(documentSession);
+                }}
+              >
+                Duplicate diagram
+              </button>
+            )}
             {editable && !!project?.sprites.length && (
               <details className="studio-dock-arrange">
                 <summary>Align</summary>

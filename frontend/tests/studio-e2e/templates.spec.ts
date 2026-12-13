@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import type { StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import { openExport, review, servePackage } from './player-preview-fixtures';
-import { injectStudioWriteFault } from './studio-write-fault-fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 type Template =
   | 'Blank Studio'
@@ -88,6 +90,151 @@ async function approveBehavior(editor: Locator) {
     editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
   ).toBeVisible();
 }
+
+test('duplicates a Studio diagram with remapped presentations and keeps a failed copy retryable', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const [intake, review] = graph.nodes;
+  graph.diagram.settings.presentation = {
+    version: 1,
+    nodeIds: [review.id, intake.id],
+    secondsPerNode: 4,
+    transitionMs: 200,
+  };
+  const storyboardScene = {
+    id: crypto.randomUUID(),
+    name: 'Intake and review',
+    nodeIds: [intake.id, review.id],
+    edgeIds: [graph.edges[0].id],
+    narration: 'Check the handoff.',
+    seconds: 5,
+    transitionMs: 250,
+    view: {
+      mode: '3d' as const,
+      camera: { position: { x: 3, y: 5, z: 8 }, target: { x: 1, y: 2, z: 0 } },
+    },
+  };
+  graph.diagram.settings.storyboard = { version: 1, scenes: [storyboardScene] };
+  const project = authored(envelope);
+  project.explainSteps = [
+    {
+      id: crypto.randomUUID(),
+      title: 'Follow the handoff',
+      instruction: 'Review the next step.',
+      nodeIds: [intake.id],
+      edgeIds: [graph.edges[0].id],
+      pauseForExperiment: false,
+    },
+  ];
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: project.scenes[0].id,
+      frame: 0,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'studio-with-saved-presentations.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const originalName = graph.diagram.name;
+  const copyName = 'Branch of intake walkthrough';
+  await expect(
+    page.getByRole('heading', { name: originalName, exact: true, level: 1 }),
+  ).toBeVisible();
+  const original = await exportStudio(page);
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Waiting for stay', { exact: true })).toBeVisible();
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Window', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Duplicate diagram', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Duplicate diagram', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Copy name', exact: true });
+  await expect(name).toBeFocused();
+  await name.fill(copyName);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  const duplicate = dialog.getByRole('button', { name: 'Duplicate', exact: true });
+  await duplicate.press('Enter');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(name).toHaveValue(copyName);
+  await expect(page.locator('.diagram-item').filter({ hasText: copyName })).toHaveCount(0);
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+  await duplicate.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: copyName, exact: true, level: 1 })).toBeVisible();
+  await expect(controls.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(page.locator('.diagram-item').filter({ hasText: copyName })).toHaveCount(1);
+
+  const saved = await exportStudio(page);
+  const copied = authored(saved);
+  const [newIntake, newReview] = saved.graph.nodes;
+  const [newConnection] = saved.graph.edges;
+  expect(saved.graph.diagram.id).not.toBe(original.graph.diagram.id);
+  expect(newIntake.id).not.toBe(intake.id);
+  expect(newReview.id).not.toBe(review.id);
+  expect(newConnection.id).not.toBe(graph.edges[0].id);
+  expect(saved.graph.diagram.settings.presentation).toEqual({
+    ...graph.diagram.settings.presentation,
+    nodeIds: [newReview.id, newIntake.id],
+  });
+  const [newStoryboard] = saved.graph.diagram.settings.storyboard!.scenes;
+  expect(newStoryboard.id).not.toBe(storyboardScene.id);
+  expect(newStoryboard).toEqual({
+    ...storyboardScene,
+    id: newStoryboard.id,
+    nodeIds: [newIntake.id, newReview.id],
+    edgeIds: [newConnection.id],
+  });
+  expect(copied.cast).toHaveLength(1);
+  expect(copied.cast[0].id).not.toBe(project.cast[0].id);
+  expect(copied.sprites).toEqual(
+    project.sprites.map((sprite) => ({
+      ...sprite,
+      id: expect.any(String),
+      castId: copied.cast[0].id,
+      nodeId: newIntake.id,
+    })),
+  );
+  expect(copied.sprites.map(({ id }) => id)).not.toEqual(project.sprites.map(({ id }) => id));
+  expect(copied.spans).toEqual(
+    project.spans.map((span, index) => ({
+      ...span,
+      id: expect.any(String),
+      channelId: copied.channels[0].id,
+      spriteId: copied.sprites[index].id,
+    })),
+  );
+  expect(copied.explainSteps).toEqual([
+    {
+      ...project.explainSteps[0],
+      id: expect.any(String),
+      nodeIds: [newIntake.id],
+      edgeIds: [newConnection.id],
+    },
+  ]);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: copyName, exact: true, level: 1 })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(copied);
+  await page.locator('.diagram-item').filter({ hasText: originalName }).click();
+  await expect(
+    page.getByRole('heading', { name: originalName, exact: true, level: 1 }),
+  ).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+});
 
 test('starts a blank Studio with the Stage, Cast and Score ready for the first drawing', async ({
   page,

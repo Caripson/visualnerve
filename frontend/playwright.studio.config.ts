@@ -46,6 +46,7 @@ const webServer = {
 const compiledAlphaCases = new RegExp(
   [
     'starts a blank Studio with the Stage, Cast and Score',
+    'duplicates a Studio diagram with remapped presentations and keeps a failed copy retryable',
     'starts on Stage and keeps the compact Charts and Score switches',
     'uses compact Score icons with touch and keyboard',
     'keeps the Score channel name and rename draft after an encrypted save fails',

@@ -2,6 +2,7 @@ export { templates } from './catalog';
 import { base, blankGraph, type Graph } from '../model/types';
 import { blankAnalytics } from '../analytics/validation';
 import { remapAnalytics } from '../analytics/remap';
+import { remapAnalysisReferences } from '../analysis/views';
 import { createSimulationGraph } from '../simulation/document';
 import { remapSimulationModel } from '../simulation/copy';
 import { remapBehaviorLibrary } from '../behaviors/document';
@@ -13,6 +14,9 @@ import { createNotationGraph } from '../notation/templates';
 import { remapNotationGraph } from '../notation/remap';
 import { createIbmFlowchartGraph } from '../flowchart/template';
 import { remapGraphCollaboration } from '../collaboration/model/remap';
+import { remapBuildSpecification } from '../export/build-specification-draft';
+import { remapPresentation } from '../presentation/definition';
+import { remapStoryboard } from '../presentation/storyboard';
 import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
 const files = import.meta.glob<Graph>('./*.json', { eager: true, import: 'default' });
 export function instantiate(key: string, name: string, source?: Graph): Graph {
@@ -74,6 +78,10 @@ export function instantiate(key: string, name: string, source?: Graph): Graph {
   }));
   Object.assign(graph, remapNotationGraph(graph, ids));
   Object.assign(graph, remapBehaviorLibrary(graph, ids));
+  Object.assign(graph, remapPresentation(graph, ids));
+  Object.assign(graph, remapStoryboard(graph, ids, ids));
+  Object.assign(graph, remapAnalysisReferences(graph, ids));
+  Object.assign(graph, remapBuildSpecification(graph, ids, ids, new Map()));
   if (studioIds)
     Object.assign(
       graph,
