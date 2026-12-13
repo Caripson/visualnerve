@@ -1,0 +1,87 @@
+package main
+
+const studioBehaviorTrialPath = studioPath + "/behavior-trials"
+
+func addStudioBehaviorTrialSchemas(schemas object) {
+	id, revision, count, ordinal := studioUUID(), behaviorInteger(1), behaviorInteger(0), behaviorInteger(1)
+	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
+	explicitID := object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "A saved or explicit test identifier."}
+	optionalID := object{"type": "string", "maxLength": 16384}
+	scope := behaviorChoice("sprite", "frame")
+	location := ref("StudioBehaviorTrialLocation")
+	signal := object{"type": "string", "minLength": 1, "maxLength": 80}
+	values := object{"type": "object", "additionalProperties": object{"oneOf": []any{text, number, boolean}}}
+
+	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
+		"line": ordinal, "column": ordinal,
+	})
+	schemas["StudioBehaviorTrialEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteActivated", "spriteMessage", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
+		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
+		"spriteId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
+		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,
+		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
+		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
+	})
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
+
+	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
+		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
+	})
+	schemas["StudioBehaviorTrialCapturedSelector"] = studioShape("captured", []string{"runId", "snapshotId", "traceIndex"}, object{
+		"runId": id, "snapshotId": count, "traceIndex": count,
+	})
+	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
+		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values,
+	})
+	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
+
+	sourceFields := object{
+		"baseVersion": revision, "definitionId": behaviorID(), "name": text, "scope": scope,
+		"version": object{"type": "integer", "enum": []int{4}}, "source": behaviorText(32768),
+	}
+	sourceKeys := []string{"baseVersion", "definitionId", "name", "scope", "version", "source"}
+	schemas["StudioBehaviorTrialSavedSource"] = studioShape("saved", sourceKeys, clone(sourceFields))
+	sourceFields["runId"], sourceFields["snapshotId"], sourceFields["traceIndex"] = id, count, count
+	sourceFields["instanceId"], sourceFields["traceLocation"] = id, location
+	schemas["StudioBehaviorTrialCapturedSource"] = studioShape(
+		"captured", append(sourceKeys, "runId", "snapshotId", "traceIndex", "instanceId", "traceLocation"), sourceFields,
+	)
+	schemas["StudioBehaviorTrialPhysics"] = object{"oneOf": []any{
+		strictObject([]string{"kind", "bodyId"}, object{"kind": behaviorChoice("add", "remove"), "bodyId": text}),
+		strictObject([]string{"kind", "bodyId", "x", "y"}, object{"kind": behaviorChoice("impulse", "force"), "bodyId": text, "x": number, "y": number}),
+		studioShape("velocity", []string{"bodyId", "x", "y"}, object{"bodyId": text, "x": number, "y": number, "angularRadps": number}),
+	}}
+	effect := func(kind string, keys []string, fields object) object {
+		fields["line"], fields["column"] = ordinal, ordinal
+		return studioShape(kind, append([]string{"line", "column"}, keys...), fields)
+	}
+	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
+		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
+		effect("setSpriteColor", []string{"spriteId", "color"}, object{"spriteId": explicitID, "color": text}),
+		effect("highlightSprite", []string{"spriteId", "color", "durationTicks"}, object{"spriteId": explicitID, "color": text, "durationTicks": ordinal}),
+		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),
+		effect("setExploreControl", []string{"controlId", "value"}, object{"controlId": text, "value": object{"oneOf": []any{boolean, number}}}),
+		effect("signalScore", []string{"signal"}, object{"signal": signal}),
+		effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal}),
+		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
+	}}
+	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
+		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),
+		"message": text, "line": ordinal, "column": ordinal,
+	})
+	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
+		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
+		"initialProperties": values, "properties": values, "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
+	})
+	schemas["StudioBehaviorTrialFailure"] = strictObject([]string{"ok", "stage", "diagnostic"}, object{
+		"ok": object{"type": "boolean", "enum": []bool{false}}, "stage": behaviorChoice("compile", "event", "parameters", "handler", "evaluate"),
+		"diagnostic": ref("StudioBehaviorTrialDiagnostic"), "path": text,
+	})
+	schemas["StudioBehaviorTrial"] = strictObject([]string{"diagramId", "source", "result"}, object{
+		"diagramId": id,
+		"source":    object{"oneOf": []any{ref("StudioBehaviorTrialSavedSource"), ref("StudioBehaviorTrialCapturedSource")}},
+		"result":    object{"oneOf": []any{ref("StudioBehaviorTrialSuccess"), ref("StudioBehaviorTrialFailure")}},
+	})
+}

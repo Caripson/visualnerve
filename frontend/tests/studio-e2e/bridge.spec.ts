@@ -2634,7 +2634,7 @@ test('opens live targets, inspects exact captured source and trials a handler wi
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const fixture = scriptedStageFixture();
   const graph = fixture.envelope.graph;
   const project = getStudioProject(graph)!;
@@ -2697,15 +2697,61 @@ test('opens live targets, inspects exact captured source and trials a handler wi
   const password = await openScriptedStage(page, fixture);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
     const rest = client(request, 'rest');
     const mcp = client(request, 'mcp');
-    await bridgeAccess(page, request, 'write', bridge);
+    await bridgeAccess(page, request, 'read', bridge);
     const graphPath = `/diagrams/${graph.diagram.id}`;
     const studio = `${graphPath}/studio`;
     const readStudio = () => mcp<StudioDocument>(studio);
+    const trials = `${studio}/behavior-trials`;
+    const beforeApproval = await readStudio();
+    expect(beforeApproval.capabilities.behaviorTrials).toBe(true);
+    const testEvent = {
+      kind: 'spriteActivated',
+      sceneId: 'trial-scene',
+      spriteId: 'trial-sprite',
+      spanId: '',
+      tick: 0,
+      frame: 0,
+      arrivalOrdinal: 1,
+      input: 'keyboard',
+    };
+    const savedSource = {
+      kind: 'saved',
+      definitionId: activationSource.id,
+      scope: 'sprite',
+      baseVersion: beforeApproval.baseVersion,
+    };
+    const dryRun = { source: savedSource, event: testEvent, parameters: { amount: 52 } };
+    const dryResult = await rest(trials, 'POST', dryRun);
+    expect(await mcp(trials, 'POST', dryRun)).toEqual(dryResult);
+    expect(dryResult).toMatchObject({
+      source: { ...savedSource, source: activationSource.source },
+      result: {
+        ok: true,
+        parameters: { amount: 52 },
+        initialProperties: { visits: 0 },
+        properties: { visits: 1 },
+        effects: [{ kind: 'setSpriteOpacity', spriteId: 'trial-sprite', percent: 53 }],
+      },
+    });
+    expect(await readStudio()).toEqual(beforeApproval);
+    expect(
+      await rest(
+        trials,
+        'POST',
+        {
+          event: testEvent,
+          source: { kind: 'saved', definitionId: activationSource.id, scope: 'sprite' },
+        },
+        428,
+      ),
+    ).toMatchObject({ code: 'VERSION_REQUIRED' });
+    await bridgeAccess(page, request, 'write');
     const window = page.getByRole('button', { name: 'Window', exact: true });
     const diagnostics = page.getByRole('region', {
       name: 'Behavior diagnostics panel',
@@ -2783,6 +2829,70 @@ test('opens live targets, inspects exact captured source and trials a handler wi
     const saved = await readGraph();
     expect(saved.diagram.version).toBeGreaterThan(liveBeforeEdit.baseVersion);
     expect(await readRun()).toEqual(liveBeforeEdit);
+    expect(await rest(trials, 'POST', dryRun, 409)).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(
+      await mcp(trials, 'POST', {
+        ...dryRun,
+        source: { ...savedSource, baseVersion: saved.diagram.version },
+      }),
+    ).toMatchObject({
+      source: { source: newSource, baseVersion: saved.diagram.version },
+      result: { ok: true, effects: [{ kind: 'setSpriteOpacity', percent: 10 }] },
+    });
+    const traceIndex = liveBeforeEdit.state!.behaviors!.trace.findIndex(
+      ({ instanceId, event, outcome }) =>
+        instanceId === fixture.binding.id &&
+        event.kind === 'spriteActivated' &&
+        outcome === 'applied',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const capturedSource = {
+      kind: 'captured',
+      runId,
+      snapshotId: liveBeforeEdit.snapshotId!,
+      traceIndex,
+    };
+    const capturedCase = { source: capturedSource };
+    const ticket = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    expect(await mcp(trials, 'POST', capturedCase, 422, ticket.operationId)).toMatchObject({
+      code: 'INVALID_OPERATION_READ',
+    });
+    expect(
+      await rest(
+        trials,
+        'POST',
+        {
+          source: { ...capturedSource, snapshotId: capturedSource.snapshotId + 1 },
+        },
+        409,
+      ),
+    ).toMatchObject({ code: 'STUDIO_TRIAL_SNAPSHOT_CONFLICT' });
+    type ProposedResult = { result: { effects: Array<Record<string, unknown>> } };
+    const capturedTrial = await mcp<ProposedResult>(trials, 'POST', capturedCase);
+    expect(await rest(trials, 'POST', capturedCase)).toEqual(capturedTrial);
+    expect(capturedTrial).toMatchObject({
+      source: {
+        ...capturedSource,
+        definitionId: activationSource.id,
+        source: activationSource.source,
+        baseVersion: liveBeforeEdit.baseVersion,
+        instanceId: fixture.binding.id,
+        scope: 'sprite',
+        traceLocation: { line: 5, column: 3 },
+      },
+      result: {
+        ok: true,
+        event: liveBeforeEdit.state!.behaviors!.trace[traceIndex].event,
+        parameters: { amount: 39 },
+        initialProperties: { visits: 0 },
+        properties: { visits: 1 },
+      },
+    });
+    expect(
+      await rest(trials, 'POST', { ...capturedCase, parameters: { amount: 100 } }),
+    ).toMatchObject({
+      result: { ok: false, stage: 'evaluate', diagnostic: { line: 5 } },
+    });
 
     await window.click();
     await page.getByRole('button', { name: 'Close Score', exact: true }).click();
@@ -2881,12 +2991,10 @@ test('opens live targets, inspects exact captured source and trials a handler wi
     await runTrial.click();
     await expect(effects.getByRole('listitem')).toHaveCount(1);
     await expect(effects.getByRole('listitem')).toContainText('setSpriteOpacity');
-    expect(JSON.parse((await effects.locator('pre').textContent())!)).toEqual({
-      line: 5,
-      column: 3,
-      spriteId: fixture.spriteId,
-      percent: 40,
-    });
+    const [{ kind, ...proposedEffect }] = capturedTrial.result.effects;
+    expect(kind).toBe('setSpriteOpacity');
+    expect(proposedEffect).toMatchObject({ spriteId: fixture.spriteId, percent: 40 });
+    expect(JSON.parse((await effects.locator('pre').textContent())!)).toEqual(proposedEffect);
     await amount.fill('100');
     await runTrial.click();
     await expect(result.getByRole('status')).toHaveText('Trial stopped during evaluate.');
@@ -2905,6 +3013,7 @@ test('opens live targets, inspects exact captured source and trials a handler wi
     await expect(score).toBeHidden();
     await mcp(`${runPath}/controls`, 'POST', { kind: 'stop' });
     await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+    await mcp(trials, 'POST', capturedCase, 404);
     await diagnostics.getByRole('button', { name: 'Trace', exact: true }).click();
     await expect(
       diagnostics.getByText(`Last captured run · Saved revision ${liveBeforeEdit.baseVersion}`, {

@@ -452,7 +452,7 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		"analytics/compare", "analytics/evaluate", "analytics/export", "analytics/export?limit=20",
 		"analytics/import/inspect", "analytics/import/preview", "analytics/indicator", "analytics/measure",
 		"analytics/project", "analytics/query", "analytics/query?offset=2&limit=5", "analytics/validate",
-		"analytics/waterfall", "simulation/compare", "studio/commands/validate",
+		"analytics/waterfall", "simulation/compare", "studio/commands/validate", "studio/behavior-trials",
 		"studio/cast-collections/" + operationWorkspace + "/preview",
 	} {
 		if !pureReadCommand(diagram+"/"+path, http.MethodPost) {
@@ -476,6 +476,9 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPost, diagram + "/studio/cast-collections/" + operationWorkspace + "/preview?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate/extra"},
+		{http.MethodPost, diagram + "/studio/behavior-trials?unexpected=true"},
+		{http.MethodPost, diagram + "/studio/behavior-trials/extra"},
+		{http.MethodPut, diagram + "/studio/behavior-trials"},
 		{http.MethodPost, diagram + "/studio/frame-exports"},
 		{http.MethodDelete, diagram + "/studio/frame-exports/" + operationWorkspace},
 		{http.MethodPost, "/diagrams/not-a-uuid/analytics/query"},

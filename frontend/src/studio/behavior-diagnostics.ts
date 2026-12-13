@@ -16,6 +16,7 @@ import {
   type BehaviorStudioScope,
 } from '../behaviors/language';
 import { studioBehaviorLanguageContract } from '../behaviors/language-contract';
+import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
 
@@ -24,6 +25,33 @@ export interface StudioBehaviorTrialInput {
   scope: BehaviorStudioScope;
   event: unknown;
   parameters?: unknown;
+}
+
+export interface StudioBehaviorTrialSeed {
+  source: StudioBehaviorSource;
+  scope: BehaviorStudioScope;
+  revision: number;
+  event: BehaviorStudioEvent;
+  parameters: BehaviorBindings;
+}
+
+export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
+  return row.message?.outcome === 'inactive' || row.message?.outcome === 'unhandled';
+}
+
+export function studioBehaviorTraceTrialSeed(
+  row: StudioBehaviorTrace,
+  source: StudioBehaviorSource,
+  revision: number,
+  parameters: BehaviorBindings,
+): StudioBehaviorTrialSeed {
+  return {
+    source,
+    scope: 'spriteId' in row.event ? 'sprite' : 'frame',
+    revision,
+    event: row.event,
+    parameters,
+  };
 }
 
 export type StudioBehaviorTrialResult =

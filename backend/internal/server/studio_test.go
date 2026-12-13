@@ -210,6 +210,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
+		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioBehaviorTrialDiagnostic"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castCatalog, "StudioCastCollectionCreate", "201", "StudioCastCollectionSummary", []string{"StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castPreview, "StudioCastCollectionSelection", "200", "StudioCastCollectionPreview", []string{"StudioCastCollectionSourceMarker", "StudioCastCollectionBehaviorReference", "StudioMarker"}},
@@ -284,7 +285,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 					t.Fatal("unexpected access error contract", code, responses[code])
 				}
 			}
-			receipt := endpoint.method != "GET" && endpoint.path != studio+"/commands/validate" && endpoint.path != castPreview
+			receipt := endpoint.method != "GET" && endpoint.path != studio+"/commands/validate" && endpoint.path != castPreview && endpoint.path != studio+"/behavior-trials"
 			requireStudioDiscoveryParameters(t, operation, endpoint.path, receipt)
 			if receipt {
 				for code, name := range map[string]string{"409": "OperationConflict", "410": "OperationExpired", "422": "OperationValidation", "426": "OperationProtocolRequired", "429": "OperationLimit", "502": "OperationInvalidAcknowledgment", "503": "OperationUnavailable", "504": "OperationTimeout"} {

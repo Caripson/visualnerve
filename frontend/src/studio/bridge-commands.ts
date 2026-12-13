@@ -237,6 +237,7 @@ export interface StudioBridgeProjection {
     duplicateProject?: boolean;
     castCollections?: boolean;
     projectTransfers?: boolean;
+    behaviorTrials?: boolean;
     preparePlayerPackage: boolean;
     stageFrameExport?: boolean;
     stageFrameExportAnimationToggle?: boolean;
@@ -391,6 +392,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       duplicateProject: true,
       castCollections: true,
       projectTransfers: true,
+      behaviorTrials: true,
       preparePlayerPackage: true,
       stageFrameExport: true,
       stageFrameExportAnimationToggle: true,

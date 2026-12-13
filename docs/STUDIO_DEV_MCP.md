@@ -199,6 +199,18 @@ A contact-driven chain can add or remove bodies up to 16 times. If a handler att
 
 Play and live inputs issued against the fault pause return 409. An input already admitted before the fault can have a receipt even if dispatch never reached it. The input journal includes only commands reached by their phase, including the input that triggered the fault. Use read-only preview to inspect another frame, Reset to rebuild the original capture or Stop to release it. A successful Reset confirms that the rebuilt run has been published, so a client can send Play immediately after the response.
 
+## Try a Studio Behavior handler
+
+Read `capabilities.behaviorTrials` and the saved `baseVersion` from `GET /diagrams/{diagramId}/studio`. With **Read only** or **Read + write**, send either selector to `POST /diagrams/{diagramId}/studio/behavior-trials`. For MCP, the tool is `visual_nerve_request` and the request body goes in `data`. Omit the operation ID.
+
+For saved source, send `source: {kind: "saved", baseVersion, definitionId, scope}` and a complete `event` of the selected `sprite` or `frame` scope. The event can use test IDs. For example, a test activation can use `{kind: "spriteActivated", sceneId: "test-scene", spriteId: "test-sprite", spanId: "", frame: 0, tick: 0, arrivalOrdinal: 1, input: "keyboard"}`. Pass `parameters` for overrides of the declared defaults.
+
+For captured source, pause the run and read `GET /studio/runs/{runId}`. Use `source: {kind: "captured", runId, snapshotId, traceIndex}` where `traceIndex` is the zero-based index in that response's `state.behaviors.trace`. Omit `event` and `parameters` to use the captured event and attachment overrides. A supplied object replaces its captured counterpart. Delivery rows marked `inactive` or `unhandled` identify the sender and are unavailable as handler trials.
+
+The response contains the selected source and a `result`. Each trial starts from the source's initial properties under the normal evaluator budgets. A successful result contains the event, resolved parameters, initial and resulting properties, handler position and ordered proposed effects. A language failure returns `ok: false`, a stage and a diagnostic with line and column. The live host applies effects only during an approved run.
+
+A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
 ## Prepare a Player package
 
 Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`. Reserve an operation ID and send this body to `POST /studio/player-packages/prepare`, with a scene ID from the saved project. The required selection arrays choose Score scenes, Explain steps and audience Explore controls. Use the same `options` validation as the export dialog, including the optional scenario, start marker or frame, queue signals and model Behaviors. [Package review](STUDIO_PLAYER_PACKAGE.md)

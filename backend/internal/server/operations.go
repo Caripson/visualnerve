@@ -40,7 +40,7 @@ func pureReadCommand(path, method string) bool {
 	switch action {
 	case "analytics/compare", "analytics/evaluate", "analytics/import/inspect", "analytics/import/preview",
 		"analytics/indicator", "analytics/measure", "analytics/project", "analytics/validate", "analytics/waterfall",
-		"simulation/compare", "studio/commands/validate":
+		"simulation/compare", "studio/commands/validate", "studio/behavior-trials":
 		return true
 	}
 	if collection, ok := strings.CutPrefix(action, "studio/cast-collections/"); ok {

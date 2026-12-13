@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
-import type { BehaviorDefinition, BehaviorParameters } from '../behaviors/document';
+import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
   type BehaviorParameterType,
@@ -13,21 +13,17 @@ import type { StudioSimulationView } from '../simulation/service';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
+  studioBehaviorTracePointsToSender,
+  studioBehaviorTraceTrialSeed,
   studioBehaviorTrialEventKinds,
   type StudioBehaviorTrialResult,
+  type StudioBehaviorTrialSeed as TrialSeed,
 } from './behavior-diagnostics';
-import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import type { StudioBehaviorTrace } from './behavior-runtime';
 import type { StudioCastBehaviorTarget } from './cast-behaviors';
 import type { StudioProjectV1 } from './document';
 import './behavior-diagnostics.css';
 
-type TrialSeed = {
-  source: StudioBehaviorSource;
-  scope: BehaviorStudioScope;
-  revision: number;
-  event: BehaviorStudioEvent;
-  parameters: BehaviorParameters;
-};
 type Inspection = {
   seed: TrialSeed;
   row: StudioBehaviorTrace;
@@ -35,10 +31,6 @@ type Inspection = {
 };
 type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
-
-function pointsToSender(row: StudioBehaviorTrace): boolean {
-  return row.message?.outcome === 'inactive' || row.message?.outcome === 'unhandled';
-}
 
 const rowsPerPage = 80;
 const traceLabels: Record<string, string> = {
@@ -526,7 +518,7 @@ export function StudioBehaviorDiagnostics({
             <p>Saved revision {inspection.seed.revision}</p>
             <BehaviorSourceCode source={inspection.seed.source} location={inspection.row} />
             <div className="studio-diagnostics-tabs">
-              {!pointsToSender(inspection.row) && (
+              {!studioBehaviorTracePointsToSender(inspection.row) && (
                 <button type="button" onClick={() => useTrial(inspection.seed)}>
                   Use event in trial
                 </button>
@@ -590,13 +582,12 @@ export function StudioBehaviorDiagnostics({
                   const canOpenTarget = saved?.definitionId === row.definitionId;
                   const seed: TrialSeed | undefined =
                     source && capture
-                      ? {
+                      ? studioBehaviorTraceTrialSeed(
+                          row,
                           source,
+                          capture.diagramVersion,
                           parameters,
-                          event,
-                          scope: 'spriteId' in event ? 'sprite' : 'frame',
-                          revision: capture.diagramVersion,
-                        }
+                        )
                       : undefined;
                   return (
                     <li
@@ -645,7 +636,9 @@ export function StudioBehaviorDiagnostics({
                               type="button"
                               onClick={() => onOpenTarget(saved.definitionId, saved.target)}
                             >
-                              {pointsToSender(row) ? 'Open sender attachment' : 'Open target'}
+                              {studioBehaviorTracePointsToSender(row)
+                                ? 'Open sender attachment'
+                                : 'Open target'}
                             </button>
                           )}
                           {seed && (

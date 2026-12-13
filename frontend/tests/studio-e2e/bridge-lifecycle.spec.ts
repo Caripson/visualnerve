@@ -1011,6 +1011,13 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     },
   ];
   graph.diagram.settings.studio = project;
+  const trialDefinition = {
+    id: randomUUID(),
+    name: 'Report the frame at a trial',
+    version: 4 as const,
+    source: 'on frameEntered\n  signal score "test-only"\nend',
+  };
+  graph.diagram.settings.behaviors = { definitions: [trialDefinition], bindings: [] };
   const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'grant-lifecycle.json',
@@ -1030,6 +1037,14 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     const mcp = bridgeClient(request, 'mcp');
     const studio = { path: `/diagrams/${graph.diagram.id}/studio` };
     const catalog = { path: `${studio.path}/cast-collections` };
+    const trial = (baseVersion: number) => ({
+      path: `${studio.path}/behavior-trials`,
+      method: 'POST' as const,
+      data: {
+        source: { kind: 'saved', definitionId: trialDefinition.id, baseVersion, scope: 'frame' },
+        event: { kind: 'frameEntered', ...position, tick: 0, arrivalOrdinal: 1 },
+      },
+    });
     const projectExport = (baseVersion: number) => ({
       path: '/studio/project-exports',
       method: 'POST' as const,
@@ -1141,6 +1156,10 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     await test.step('Read only permits projection and exact Stage export', async () => {
       expect(await mcp(presentation)).toMatchObject({ status: 200, body: { open: false } });
       expect(await rest(catalog)).toMatchObject({ status: 200, body: { collections: [] } });
+      expect(await mcp(trial(revision))).toMatchObject({
+        status: 200,
+        body: { result: { ok: true, effects: [{ kind: 'signalScore', signal: 'test-only' }] } },
+      });
       await denied(writes, 403, {
         error: 'MCP has read-only access. Enable Read + write to change diagrams.',
       });
@@ -1164,7 +1183,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       await chooseAccess('off');
       await waitForDisconnect();
       await denied(
-        [studio, catalog, ...writes, readOnlyResult, projectExport(revision)],
+        [studio, catalog, ...writes, readOnlyResult, projectExport(revision), trial(revision)],
         503,
         unavailable,
       );
@@ -1232,6 +1251,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       projectImport,
       nativeUpload,
       nativeDownload,
+      trial(editedRevision),
     ];
     await test.step('vault lock leaves control transport but blocks content', async () => {
       expect(await rest({ path: '/workspace/lock', method: 'POST', data: {} })).toMatchObject({

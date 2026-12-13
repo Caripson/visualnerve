@@ -131,6 +131,15 @@ func TestScoreCopyRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.copy","id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spanIds":["5046e1bf-19d1-457f-8224-23a5e2896cb0"],"rewrittenBehaviorCount":1}]}`), &result)
 }
 
+func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
+	const event = `{"kind":"spriteActivated","sceneId":"test-scene","spriteId":"test-sprite","spanId":"","bodyId":"","frame":0,"tick":0,"arrivalOrdinal":1,"input":"keyboard"}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"test-source","scope":"sprite"},"event":`+event+`,"parameters":{"amount":52}}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":9,"traceIndex":0}}`), &StudioBehaviorTrialInput{})
+	const response = `{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","source":{"kind":"saved","baseVersion":7,"definitionId":"test-source","name":"Opacity","scope":"sprite","version":4,"source":"on spriteActivated\n  set opacity of sprite to 52\nend"},"result":`
+	roundTrip(t, []byte(response+`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[{"kind":"setSpriteOpacity","spriteId":"test-sprite","percent":52,"line":2,"column":3}],"handler":{"line":1,"column":1}}}`), &StudioBehaviorTrial{})
+	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
+}
+
 func TestScheduleAdditionalSpanRoundTrip(t *testing.T) {
 	action := `{"type":"sprite.scheduleAtPlayhead","spriteId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":12`
 	for _, option := range []string{``, `,"allowAdditionalSpan":false`, `,"allowAdditionalSpan":true`} {

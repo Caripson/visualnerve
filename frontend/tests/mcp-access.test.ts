@@ -71,6 +71,20 @@ describe('local browser MCP capability', () => {
       expect(() => assertMcpAccess('read', path, method)).toThrow(/read-only/);
     expect(() => assertMcpAccess('off', job, 'GET')).toThrow(/off/);
   });
+
+  it('lets a read-only grant run an isolated Studio Behavior trial on its exact route', () => {
+    const trial = '/diagrams/00000000-0000-4000-8000-000000000022/studio/behavior-trials';
+    assertMcpAccess('read', trial, 'POST');
+    assertMcpAccess('read', `/api/v1${trial}`, 'POST');
+    for (const [path, method] of [
+      [`${trial}?save=true`, 'POST'],
+      [`${trial}/extra`, 'POST'],
+      [`${trial}#run`, 'POST'],
+      [trial, 'PUT'],
+      [trial, 'DELETE'],
+    ])
+      expect(() => assertMcpAccess('read', path, method)).toThrow(/read-only/);
+  });
   it('accepts only literal loopback bridge destinations', () => {
     for (const url of [
       'ws://127.0.0.1:47417/bridge',

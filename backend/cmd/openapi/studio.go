@@ -99,6 +99,7 @@ func addStudioPropertyBindingSchemas(schemas object) {
 func addStudioSchemas(schemas object) {
 	addStudioCastCollectionSchemas(schemas)
 	addStudioProjectTransferSchemas(schemas)
+	addStudioBehaviorTrialSchemas(schemas)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	name := object{"type": "string", "minLength": 1}
 	id, revision, frame := studioUUID(), behaviorInteger(1), behaviorInteger(0)
@@ -518,6 +519,7 @@ func addStudioSchemas(schemas object) {
 		"duplicateProject":         object{"type": "boolean", "description": "The connected browser can create a private Studio diagram copy from a saved baseVersion."},
 		"castCollections":          object{"type": "boolean", "description": "The connected browser supports listing, saving, previewing and importing encrypted Cast collections."},
 		"projectTransfers":         object{"type": "boolean", "description": "The connected browser supports chunked native Studio project import and export."},
+		"behaviorTrials":           object{"type": "boolean", "description": "The connected browser can evaluate an isolated Studio Behavior trial from a saved or captured source."},
 		"preparePlayerPackage":     object{"type": "boolean"},
 		"spriteActivation":         object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
 		"chartActivation":          object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
@@ -915,6 +917,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
 	add("POST", studioDuplicatePath, "Duplicate a saved Studio diagram", "StudioDuplicateInput", "StudioDuplicateResult", "201")
+	add("POST", studioBehaviorTrialPath, "Evaluate one isolated Studio Behavior handler", "StudioBehaviorTrialInput", "StudioBehaviorTrial", "200")
 	add("GET", studioCastCollectionsPath, "List the local Cast collection catalog", "", "StudioCastCollectionCatalog", "200")
 	add("POST", studioCastCollectionsPath, "Save a Cast selection to the local collection catalog", "StudioCastCollectionCreate", "StudioCastCollectionSummary", "201")
 	add("POST", studioCastCollectionPreviewPath, "Preview an import from a saved Cast collection", "StudioCastCollectionSelection", "StudioCastCollectionPreview", "200")
@@ -926,6 +929,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	addStudioFrameExportPaths(add, paths)
 	addStudioProjectTransferPaths(add, paths)
 	for path, policy := range map[string]string{
+		studioBehaviorTrialPath:         "Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
 		studioPath:                      "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
 		commands:                        "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:                      "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",

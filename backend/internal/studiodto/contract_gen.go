@@ -1135,6 +1135,7 @@ type StudioAudioClip struct {
 type StudioAuthoringCapabilities struct {
 	AuthoringActions                []string `json:"authoringActions"`
 	BehaviorFaultPause              *bool    `json:"behaviorFaultPause,omitempty"`
+	BehaviorTrials                  *bool    `json:"behaviorTrials,omitempty"`
 	CastCollections                 *bool    `json:"castCollections,omitempty"`
 	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
 	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
@@ -1269,6 +1270,265 @@ func (value StudioBehaviorTarget) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioBehaviorTarget variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+type StudioBehaviorTrial struct {
+	DiagramID string                    `json:"diagramId"`
+	Result    StudioBehaviorTrialResult `json:"result"`
+	Source    StudioBehaviorTrialSource `json:"source"`
+}
+
+type StudioBehaviorTrialCapturedSelector struct {
+	Kind       string `json:"kind"`
+	RunID      string `json:"runId"`
+	SnapshotID int64  `json:"snapshotId"`
+	TraceIndex int64  `json:"traceIndex"`
+}
+
+type StudioBehaviorTrialCapturedSource struct {
+	BaseVersion   int64                       `json:"baseVersion"`
+	DefinitionID  string                      `json:"definitionId"`
+	InstanceID    string                      `json:"instanceId"`
+	Kind          string                      `json:"kind"`
+	Name          string                      `json:"name"`
+	RunID         string                      `json:"runId"`
+	Scope         string                      `json:"scope"`
+	SnapshotID    int64                       `json:"snapshotId"`
+	Source        string                      `json:"source"`
+	TraceIndex    int64                       `json:"traceIndex"`
+	TraceLocation StudioBehaviorTrialLocation `json:"traceLocation"`
+	Version       int64                       `json:"version"`
+}
+
+type StudioBehaviorTrialDiagnostic struct {
+	Code    string `json:"code"`
+	Column  int64  `json:"column"`
+	Line    int64  `json:"line"`
+	Message string `json:"message"`
+}
+
+type StudioBehaviorTrialEffect struct {
+	Value StudioBehaviorTrialEffectVariant
+}
+
+type StudioBehaviorTrialEffectVariant interface{ isStudioBehaviorTrialEffectVariant() }
+
+func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()  {}
+func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant() {}
+func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()   {}
+
+var rulesForStudioBehaviorTrialEffect = []variantRule{
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "percent"}, path: []string{"kind"}, values: []string{"setSpriteOpacity"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color"}, path: []string{"kind"}, values: []string{"setSpriteColor"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color", "durationTicks"}, path: []string{"kind"}, values: []string{"highlightSprite"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "command"}, path: []string{"kind"}, values: []string{"physics"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "controlId", "value"}, path: []string{"kind"}, values: []string{"setExploreControl"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "signal"}, path: []string{"kind"}, values: []string{"signalScore"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "spriteId"}, path: []string{"kind"}, values: []string{"spriteSend"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "markerId"}, path: []string{"kind"}, values: []string{"gotoScoreMarker"}},
+}
+
+func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffect)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
+	}
+	var decoded StudioBehaviorTrialEffectVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteOpacity)
+	case 1:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
+	case 2:
+		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
+	case 3:
+		decoded = new(StudioBehaviorTrialEffectPhysics)
+	case 4:
+		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
+	case 5:
+		decoded = new(StudioBehaviorTrialEffectSignalScore)
+	case 6:
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+	case 7:
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialEffectSetSpriteOpacity:
+		expected = 0
+	case *StudioBehaviorTrialEffectSetSpriteColor:
+		expected = 1
+	case *StudioBehaviorTrialEffectHighlightSprite:
+		expected = 2
+	case *StudioBehaviorTrialEffectPhysics:
+		expected = 3
+	case *StudioBehaviorTrialEffectSetExploreControl:
+		expected = 4
+	case *StudioBehaviorTrialEffectSignalScore:
+		expected = 5
+	case *StudioBehaviorTrialEffectSpriteSend:
+		expected = 6
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
+		expected = 7
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffect)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffect variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
+type StudioBehaviorTrialEvent struct {
+	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
+	BodyID               *string                      `json:"bodyId,omitempty"`
+	ColliderID           *string                      `json:"colliderId,omitempty"`
+	ContactID            *string                      `json:"contactId,omitempty"`
+	ContactKind          *string                      `json:"contactKind,omitempty"`
+	Frame                int64                        `json:"frame"`
+	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
+	Kind                 string                       `json:"kind"`
+	Message              *string                      `json:"message,omitempty"`
+	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
+	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
+	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
+	SceneID              string                       `json:"sceneId"`
+	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
+	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
+	SpanID               *string                      `json:"spanId,omitempty"`
+	SpriteID             *string                      `json:"spriteId,omitempty"`
+	Tick                 int64                        `json:"tick"`
+}
+
+type StudioBehaviorTrialFailure struct {
+	Diagnostic StudioBehaviorTrialDiagnostic `json:"diagnostic"`
+	Ok         bool                          `json:"ok"`
+	Path       *string                       `json:"path,omitempty"`
+	Stage      string                        `json:"stage"`
+}
+
+// StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides.
+type StudioBehaviorTrialInput struct {
+	Event      *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
+	Parameters *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
+	Source     StudioBehaviorTrialInputSource                      `json:"source"`
+}
+
+type StudioBehaviorTrialLocation struct {
+	Column int64 `json:"column"`
+	Line   int64 `json:"line"`
+}
+
+type StudioBehaviorTrialPhysics struct {
+	Value StudioBehaviorTrialPhysicsVariant
+}
+
+type StudioBehaviorTrialPhysicsVariant interface{ isStudioBehaviorTrialPhysicsVariant() }
+
+func (*StudioBehaviorTrialPhysicsAddOrRemove) isStudioBehaviorTrialPhysicsVariant()    {}
+func (*StudioBehaviorTrialPhysicsImpulseOrForce) isStudioBehaviorTrialPhysicsVariant() {}
+func (*StudioBehaviorTrialPhysicsVelocity) isStudioBehaviorTrialPhysicsVariant()       {}
+
+var rulesForStudioBehaviorTrialPhysics = []variantRule{
+	{token: objectToken, required: []string{"kind", "bodyId"}, path: []string{"kind"}, values: []string{"add", "remove"}},
+	{token: objectToken, required: []string{"kind", "bodyId", "x", "y"}, path: []string{"kind"}, values: []string{"impulse", "force"}},
+	{token: objectToken, required: []string{"kind", "bodyId", "x", "y"}, path: []string{"kind"}, values: []string{"velocity"}},
+}
+
+func (value *StudioBehaviorTrialPhysics) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialPhysics)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialPhysics: %w", err)
+	}
+	var decoded StudioBehaviorTrialPhysicsVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialPhysicsAddOrRemove)
+	case 1:
+		decoded = new(StudioBehaviorTrialPhysicsImpulseOrForce)
+	case 2:
+		decoded = new(StudioBehaviorTrialPhysicsVelocity)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialPhysics: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialPhysics) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialPhysicsAddOrRemove:
+		expected = 0
+	case *StudioBehaviorTrialPhysicsImpulseOrForce:
+		expected = 1
+	case *StudioBehaviorTrialPhysicsVelocity:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialPhysics needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialPhysics)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialPhysics: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialPhysics variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialSavedSelector struct {
+	BaseVersion  int64  `json:"baseVersion"`
+	DefinitionID string `json:"definitionId"`
+	Kind         string `json:"kind"`
+	Scope        string `json:"scope"`
+}
+
+type StudioBehaviorTrialSavedSource struct {
+	BaseVersion  int64  `json:"baseVersion"`
+	DefinitionID string `json:"definitionId"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	Scope        string `json:"scope"`
+	Source       string `json:"source"`
+	Version      int64  `json:"version"`
+}
+
+type StudioBehaviorTrialSuccess struct {
+	Effects           []StudioBehaviorTrialEffect                                 `json:"effects"`
+	Event             StudioBehaviorTrialEvent                                    `json:"event"`
+	Handler           StudioBehaviorTrialLocation                                 `json:"handler"`
+	InitialProperties map[string]StudioBehaviorTrialSuccessInitialPropertiesValue `json:"initialProperties"`
+	Ok                bool                                                        `json:"ok"`
+	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue        `json:"parameters"`
+	Properties        map[string]StudioBehaviorTrialSuccessPropertiesValue        `json:"properties"`
 }
 
 type StudioBindingInput struct {
@@ -3134,6 +3394,524 @@ type StudioBehaviorTargetSpanID struct {
 
 type StudioBehaviorTargetPosition StudioPosition
 
+type StudioBehaviorTrialResult struct {
+	Value StudioBehaviorTrialResultVariant
+}
+
+type StudioBehaviorTrialResultVariant interface{ isStudioBehaviorTrialResultVariant() }
+
+func (*StudioBehaviorTrialResultBehaviorTrialSuccess) isStudioBehaviorTrialResultVariant() {}
+func (*StudioBehaviorTrialResultBehaviorTrialFailure) isStudioBehaviorTrialResultVariant() {}
+
+var rulesForStudioBehaviorTrialResult = []variantRule{
+	{token: objectToken, required: []string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}},
+	{token: objectToken, required: []string{"ok", "stage", "diagnostic"}},
+}
+
+func (value *StudioBehaviorTrialResult) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialResult)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialResult: %w", err)
+	}
+	var decoded StudioBehaviorTrialResultVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialResultBehaviorTrialSuccess)
+	case 1:
+		decoded = new(StudioBehaviorTrialResultBehaviorTrialFailure)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialResult: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialResult) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialResultBehaviorTrialSuccess:
+		expected = 0
+	case *StudioBehaviorTrialResultBehaviorTrialFailure:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialResult needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialResult)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialResult: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialResult variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialSource struct {
+	Value StudioBehaviorTrialSourceVariant
+}
+
+type StudioBehaviorTrialSourceVariant interface{ isStudioBehaviorTrialSourceVariant() }
+
+func (*StudioBehaviorTrialSourceSaved) isStudioBehaviorTrialSourceVariant()    {}
+func (*StudioBehaviorTrialSourceCaptured) isStudioBehaviorTrialSourceVariant() {}
+
+var rulesForStudioBehaviorTrialSource = []variantRule{
+	{token: objectToken, required: []string{"kind", "baseVersion", "definitionId", "name", "scope", "version", "source"}, path: []string{"kind"}, values: []string{"saved"}},
+	{token: objectToken, required: []string{"kind", "baseVersion", "definitionId", "name", "scope", "version", "source", "runId", "snapshotId", "traceIndex", "instanceId", "traceLocation"}, path: []string{"kind"}, values: []string{"captured"}},
+}
+
+func (value *StudioBehaviorTrialSource) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSource)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSource: %w", err)
+	}
+	var decoded StudioBehaviorTrialSourceVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialSourceSaved)
+	case 1:
+		decoded = new(StudioBehaviorTrialSourceCaptured)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSource: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialSource) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialSourceSaved:
+		expected = 0
+	case *StudioBehaviorTrialSourceCaptured:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialSource needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSource)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialSource: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialSource variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialEffectSetSpriteOpacity struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	Percent  int64  `json:"percent"`
+	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteColor struct {
+	Color    string `json:"color"`
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectHighlightSprite struct {
+	Color         string `json:"color"`
+	Column        int64  `json:"column"`
+	DurationTicks int64  `json:"durationTicks"`
+	Kind          string `json:"kind"`
+	Line          int64  `json:"line"`
+	SpriteID      string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectPhysics struct {
+	Column  int64                      `json:"column"`
+	Command StudioBehaviorTrialPhysics `json:"command"`
+	Kind    string                     `json:"kind"`
+	Line    int64                      `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetExploreControl struct {
+	Column    int64                                           `json:"column"`
+	ControlID string                                          `json:"controlId"`
+	Kind      string                                          `json:"kind"`
+	Line      int64                                           `json:"line"`
+	Value     StudioBehaviorTrialEffectSetExploreControlValue `json:"value"`
+}
+
+type StudioBehaviorTrialEffectSignalScore struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Signal string `json:"signal"`
+}
+
+type StudioBehaviorTrialEffectSpriteSend struct {
+	Column     int64  `json:"column"`
+	DelayTicks *int64 `json:"delayTicks,omitempty"`
+	Kind       string `json:"kind"`
+	Line       int64  `json:"line"`
+	Name       string `json:"name"`
+	SpriteID   string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectGotoScoreMarker struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	MarkerID string `json:"markerId"`
+}
+
+type StudioBehaviorTrialInputParametersValue struct {
+	Value StudioBehaviorTrialInputParametersValueVariant
+}
+
+type StudioBehaviorTrialInputParametersValueVariant interface{ isStudioBehaviorTrialInputParametersValueVariant() }
+
+func (*StudioBehaviorTrialInputParametersValueString) isStudioBehaviorTrialInputParametersValueVariant() {
+}
+func (*StudioBehaviorTrialInputParametersValueNumber) isStudioBehaviorTrialInputParametersValueVariant() {
+}
+func (*StudioBehaviorTrialInputParametersValueBoolean) isStudioBehaviorTrialInputParametersValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialInputParametersValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioBehaviorTrialInputParametersValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialInputParametersValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialInputParametersValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialInputParametersValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialInputParametersValueString)
+	case 1:
+		decoded = new(StudioBehaviorTrialInputParametersValueNumber)
+	case 2:
+		decoded = new(StudioBehaviorTrialInputParametersValueBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialInputParametersValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialInputParametersValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialInputParametersValueString:
+		expected = 0
+	case *StudioBehaviorTrialInputParametersValueNumber:
+		expected = 1
+	case *StudioBehaviorTrialInputParametersValueBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialInputParametersValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialInputParametersValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialInputParametersValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialInputParametersValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialInputSource struct {
+	Value StudioBehaviorTrialInputSourceVariant
+}
+
+type StudioBehaviorTrialInputSourceVariant interface{ isStudioBehaviorTrialInputSourceVariant() }
+
+func (*StudioBehaviorTrialInputSourceSaved) isStudioBehaviorTrialInputSourceVariant()    {}
+func (*StudioBehaviorTrialInputSourceCaptured) isStudioBehaviorTrialInputSourceVariant() {}
+
+var rulesForStudioBehaviorTrialInputSource = []variantRule{
+	{token: objectToken, required: []string{"kind", "baseVersion", "definitionId", "scope"}, path: []string{"kind"}, values: []string{"saved"}},
+	{token: objectToken, required: []string{"kind", "runId", "snapshotId", "traceIndex"}, path: []string{"kind"}, values: []string{"captured"}},
+}
+
+func (value *StudioBehaviorTrialInputSource) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialInputSource)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialInputSource: %w", err)
+	}
+	var decoded StudioBehaviorTrialInputSourceVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialInputSourceSaved)
+	case 1:
+		decoded = new(StudioBehaviorTrialInputSourceCaptured)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialInputSource: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialInputSource) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialInputSourceSaved:
+		expected = 0
+	case *StudioBehaviorTrialInputSourceCaptured:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialInputSource needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialInputSource)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialInputSource: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialInputSource variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialPhysicsAddOrRemove struct {
+	BodyID string `json:"bodyId"`
+	Kind   string `json:"kind"`
+}
+
+type StudioBehaviorTrialPhysicsImpulseOrForce struct {
+	BodyID string  `json:"bodyId"`
+	Kind   string  `json:"kind"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+}
+
+type StudioBehaviorTrialPhysicsVelocity struct {
+	AngularRadps *float64 `json:"angularRadps,omitempty"`
+	BodyID       string   `json:"bodyId"`
+	Kind         string   `json:"kind"`
+	X            float64  `json:"x"`
+	Y            float64  `json:"y"`
+}
+
+type StudioBehaviorTrialSuccessInitialPropertiesValue struct {
+	Value StudioBehaviorTrialSuccessInitialPropertiesValueVariant
+}
+
+type StudioBehaviorTrialSuccessInitialPropertiesValueVariant interface{ isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() }
+
+func (*StudioBehaviorTrialSuccessInitialPropertiesValueString) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessInitialPropertiesValueNumber) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessInitialPropertiesValueBoolean) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialSuccessInitialPropertiesValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioBehaviorTrialSuccessInitialPropertiesValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessInitialPropertiesValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialSuccessInitialPropertiesValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueString)
+	case 1:
+		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueNumber)
+	case 2:
+		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialSuccessInitialPropertiesValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialSuccessInitialPropertiesValueString:
+		expected = 0
+	case *StudioBehaviorTrialSuccessInitialPropertiesValueNumber:
+		expected = 1
+	case *StudioBehaviorTrialSuccessInitialPropertiesValueBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessInitialPropertiesValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialSuccessParametersValue struct {
+	Value StudioBehaviorTrialSuccessParametersValueVariant
+}
+
+type StudioBehaviorTrialSuccessParametersValueVariant interface{ isStudioBehaviorTrialSuccessParametersValueVariant() }
+
+func (*StudioBehaviorTrialSuccessParametersValueString) isStudioBehaviorTrialSuccessParametersValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessParametersValueNumber) isStudioBehaviorTrialSuccessParametersValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessParametersValueBoolean) isStudioBehaviorTrialSuccessParametersValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialSuccessParametersValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioBehaviorTrialSuccessParametersValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessParametersValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessParametersValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialSuccessParametersValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialSuccessParametersValueString)
+	case 1:
+		decoded = new(StudioBehaviorTrialSuccessParametersValueNumber)
+	case 2:
+		decoded = new(StudioBehaviorTrialSuccessParametersValueBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessParametersValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialSuccessParametersValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialSuccessParametersValueString:
+		expected = 0
+	case *StudioBehaviorTrialSuccessParametersValueNumber:
+		expected = 1
+	case *StudioBehaviorTrialSuccessParametersValueBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessParametersValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessParametersValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessParametersValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessParametersValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialSuccessPropertiesValue struct {
+	Value StudioBehaviorTrialSuccessPropertiesValueVariant
+}
+
+type StudioBehaviorTrialSuccessPropertiesValueVariant interface{ isStudioBehaviorTrialSuccessPropertiesValueVariant() }
+
+func (*StudioBehaviorTrialSuccessPropertiesValueString) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessPropertiesValueNumber) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
+}
+func (*StudioBehaviorTrialSuccessPropertiesValueBoolean) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialSuccessPropertiesValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioBehaviorTrialSuccessPropertiesValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessPropertiesValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialSuccessPropertiesValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialSuccessPropertiesValueString)
+	case 1:
+		decoded = new(StudioBehaviorTrialSuccessPropertiesValueNumber)
+	case 2:
+		decoded = new(StudioBehaviorTrialSuccessPropertiesValueBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialSuccessPropertiesValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialSuccessPropertiesValueString:
+		expected = 0
+	case *StudioBehaviorTrialSuccessPropertiesValueNumber:
+		expected = 1
+	case *StudioBehaviorTrialSuccessPropertiesValueBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessPropertiesValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 type StudioBindingInputParametersValue struct {
 	Value StudioBindingInputParametersValueVariant
 }
@@ -4092,6 +4870,101 @@ func (value StudioBehaviorRunProjectionInstancePropertiesItemValuesValue) Marsha
 	return data, nil
 }
 
+type StudioBehaviorTrialResultBehaviorTrialSuccess StudioBehaviorTrialSuccess
+
+type StudioBehaviorTrialResultBehaviorTrialFailure StudioBehaviorTrialFailure
+
+type StudioBehaviorTrialSourceSaved StudioBehaviorTrialSavedSource
+
+type StudioBehaviorTrialSourceCaptured StudioBehaviorTrialCapturedSource
+
+type StudioBehaviorTrialEffectSetExploreControlValue struct {
+	Value StudioBehaviorTrialEffectSetExploreControlValueVariant
+}
+
+type StudioBehaviorTrialEffectSetExploreControlValueVariant interface{ isStudioBehaviorTrialEffectSetExploreControlValueVariant() }
+
+func (*StudioBehaviorTrialEffectSetExploreControlValueBoolean) isStudioBehaviorTrialEffectSetExploreControlValueVariant() {
+}
+func (*StudioBehaviorTrialEffectSetExploreControlValueNumber) isStudioBehaviorTrialEffectSetExploreControlValueVariant() {
+}
+
+var rulesForStudioBehaviorTrialEffectSetExploreControlValue = []variantRule{
+	{token: boolToken},
+	{token: numberToken},
+}
+
+func (value *StudioBehaviorTrialEffectSetExploreControlValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffectSetExploreControlValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffectSetExploreControlValue: %w", err)
+	}
+	var decoded StudioBehaviorTrialEffectSetExploreControlValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorTrialEffectSetExploreControlValueBoolean)
+	case 1:
+		decoded = new(StudioBehaviorTrialEffectSetExploreControlValueNumber)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorTrialEffectSetExploreControlValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorTrialEffectSetExploreControlValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorTrialEffectSetExploreControlValueBoolean:
+		expected = 0
+	case *StudioBehaviorTrialEffectSetExploreControlValueNumber:
+		expected = 1
+	default:
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetExploreControlValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorTrialEffectSetExploreControlValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetExploreControlValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorTrialEffectSetExploreControlValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioBehaviorTrialInputParametersValueString string
+
+type StudioBehaviorTrialInputParametersValueNumber float64
+
+type StudioBehaviorTrialInputParametersValueBoolean bool
+
+type StudioBehaviorTrialInputSourceSaved StudioBehaviorTrialSavedSelector
+
+type StudioBehaviorTrialInputSourceCaptured StudioBehaviorTrialCapturedSelector
+
+type StudioBehaviorTrialSuccessInitialPropertiesValueString string
+
+type StudioBehaviorTrialSuccessInitialPropertiesValueNumber float64
+
+type StudioBehaviorTrialSuccessInitialPropertiesValueBoolean bool
+
+type StudioBehaviorTrialSuccessParametersValueString string
+
+type StudioBehaviorTrialSuccessParametersValueNumber float64
+
+type StudioBehaviorTrialSuccessParametersValueBoolean bool
+
+type StudioBehaviorTrialSuccessPropertiesValueString string
+
+type StudioBehaviorTrialSuccessPropertiesValueNumber float64
+
+type StudioBehaviorTrialSuccessPropertiesValueBoolean bool
+
 type StudioBindingInputParametersValueString string
 
 type StudioBindingInputParametersValueNumber float64
@@ -4607,6 +5480,10 @@ type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueString string
 type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueNumber float64
 
 type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueBoolean bool
+
+type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool
+
+type StudioBehaviorTrialEffectSetExploreControlValueNumber float64
 
 type StudioCastMemberContentButtonAction struct {
 	Kind     string `json:"kind"`

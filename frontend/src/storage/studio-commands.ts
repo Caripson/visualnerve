@@ -559,9 +559,15 @@ export async function studioCommand(
     !uuid.test(diagramId) ||
     url.search ||
     url.hash ||
-    (!['', '/commands', '/commands/validate', '/duplicate', '/runs', preparePath].includes(
-      tail ?? '?',
-    ) &&
+    (![
+      '',
+      '/commands',
+      '/commands/validate',
+      '/duplicate',
+      '/runs',
+      '/behavior-trials',
+      preparePath,
+    ].includes(tail ?? '?') &&
       (!runPath || !uuid.test(runPath[1])) &&
       (!castPath || (castPath[1] !== undefined && !uuid.test(castPath[1]))))
   )
@@ -720,9 +726,15 @@ export async function studioCommand(
     return { diagramId, baseVersion: graph.diagram.version, results };
   }
 
+  const trial =
+    tail === '/behavior-trials' ? await import('./studio-behavior-trial-command') : undefined;
   const graph = await repo.getGraph(diagramId);
   await options.beforeRequest?.();
   check();
+  if (trial)
+    return trial.studioBehaviorTrialCommand(graph, payload, () =>
+      simulationService.studioView(diagramId),
+    );
   if (tail === '') {
     const activeRunId = simulationService.studioView(diagramId)?.id;
     const prepared = getPreparedStudioPlayerPackage()?.summary;

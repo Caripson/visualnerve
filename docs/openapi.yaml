@@ -40690,6 +40690,10 @@
             "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop.",
             "type": "boolean"
           },
+          "behaviorTrials": {
+            "description": "The connected browser can evaluate an isolated Studio Behavior trial from a saved or captured source.",
+            "type": "boolean"
+          },
           "castCollections": {
             "description": "The connected browser supports listing, saving, previewing and importing encrypted Cast collections.",
             "type": "boolean"
@@ -41266,6 +41270,955 @@
             "$ref": "#/components/schemas/StudioPosition"
           }
         ]
+      },
+      "StudioBehaviorTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialSuccess"
+              },
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialFailure"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialSavedSource"
+              },
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialCapturedSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "diagramId",
+          "source",
+          "result"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialCapturedSelector": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "captured"
+            ],
+            "type": "string"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "snapshotId": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "traceIndex": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "runId",
+          "snapshotId",
+          "traceIndex"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialCapturedSource": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "instanceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "captured"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "sprite",
+              "frame"
+            ],
+            "type": "string"
+          },
+          "snapshotId": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "maxLength": 32768,
+            "type": "string"
+          },
+          "traceIndex": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "traceLocation": {
+            "$ref": "#/components/schemas/StudioBehaviorTrialLocation"
+          },
+          "version": {
+            "enum": [
+              4
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "baseVersion",
+          "definitionId",
+          "name",
+          "scope",
+          "version",
+          "source",
+          "runId",
+          "snapshotId",
+          "traceIndex",
+          "instanceId",
+          "traceLocation"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "version",
+              "syntax",
+              "type",
+              "context",
+              "binding",
+              "limit"
+            ],
+            "type": "string"
+          },
+          "column": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "line": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "line",
+          "column"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialEffect": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setSpriteOpacity"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "percent": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "percent"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "color": {
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setSpriteColor"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "color"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "color": {
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "durationTicks": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "highlightSprite"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "color",
+              "durationTicks"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "command": {
+                "$ref": "#/components/schemas/StudioBehaviorTrialPhysics"
+              },
+              "kind": {
+                "enum": [
+                  "physics"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "command"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "controlId": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "setExploreControl"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "controlId",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "signalScore"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "signal": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "signal"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "delayTicks": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "spriteSend"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "name",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "gotoScoreMarker"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "markerId"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioBehaviorTrialEvent": {
+        "additionalProperties": false,
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.",
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bodyId": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "colliderId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "contactId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "contactKind": {
+            "enum": [
+              "begin",
+              "impact",
+              "end"
+            ],
+            "type": "string"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input": {
+            "$ref": "#/components/schemas/StudioSpriteActivationInput"
+          },
+          "kind": {
+            "enum": [
+              "frameEntered",
+              "spriteEntered",
+              "spriteExited",
+              "spriteActivated",
+              "spriteMessage",
+              "spriteContact",
+              "spriteContactBegin",
+              "spriteContactImpact",
+              "spriteContactEnd"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "normalImpulseMilliNs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "otherBodyId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "otherColliderId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sceneId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "senderBindingId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "senderSpriteId": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "spanId": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "spriteId": {
+            "description": "A saved or explicit test identifier.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "sceneId",
+          "frame",
+          "tick",
+          "arrivalOrdinal"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic": {
+            "$ref": "#/components/schemas/StudioBehaviorTrialDiagnostic"
+          },
+          "ok": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "compile",
+              "event",
+              "parameters",
+              "handler",
+              "evaluate"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "stage",
+          "diagnostic"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialInput": {
+        "additionalProperties": false,
+        "description": "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides.",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/StudioBehaviorTrialEvent"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialSavedSelector"
+              },
+              {
+                "$ref": "#/components/schemas/StudioBehaviorTrialCapturedSelector"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "line": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line",
+          "column"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialPhysics": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "add",
+                  "remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "impulse",
+                  "force"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "angularRadps": {
+                "type": "number"
+              },
+              "bodyId": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "velocity"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioBehaviorTrialSavedSelector": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "saved"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "sprite",
+              "frame"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "baseVersion",
+          "definitionId",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialSavedSource": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "saved"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "sprite",
+              "frame"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 32768,
+            "type": "string"
+          },
+          "version": {
+            "enum": [
+              4
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "baseVersion",
+          "definitionId",
+          "name",
+          "scope",
+          "version",
+          "source"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorTrialSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/StudioBehaviorTrialEffect"
+            },
+            "type": "array"
+          },
+          "event": {
+            "$ref": "#/components/schemas/StudioBehaviorTrialEvent"
+          },
+          "handler": {
+            "$ref": "#/components/schemas/StudioBehaviorTrialLocation"
+          },
+          "initialProperties": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "ok": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "properties": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "ok",
+          "event",
+          "parameters",
+          "initialProperties",
+          "properties",
+          "effects",
+          "handler"
+        ],
+        "type": "object"
       },
       "StudioBindingInput": {
         "additionalProperties": false,
@@ -75384,6 +76337,186 @@
           {}
         ],
         "summary": "Read the Studio development project and current revision",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/behavior-trials": {
+      "post": {
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
+        "operationId": "post_diagrams_diagramId_studio_behavior-trials",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioBehaviorTrialInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioBehaviorTrial"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version or identity conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Input or graph validation failed; no partial writes"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Evaluate one isolated Studio Behavior handler",
         "tags": [
           "Studio development"
         ],

@@ -18,6 +18,10 @@ export function assertMcpAccess(access: McpAccess, path: string, method: string)
     (method === 'DELETE' && stageFrameExportJob.test(exactPath)) ||
     (method === 'POST' && /^\/diagrams\/[\da-f-]{36}\/notation\/validate$/i.test(exactPath)) ||
     (method === 'POST' &&
+      /^\/diagrams\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\/studio\/behavior-trials$/i.test(
+        exactPath,
+      )) ||
+    (method === 'POST' &&
       /^\/diagrams\/[\da-f-]{36}\/analytics\/(query|measure|indicator|waterfall|evaluate|validate|project|compare|export|import\/(preview|inspect)|jobs)$/i.test(
         endpoint,
       )) ||

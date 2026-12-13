@@ -308,6 +308,7 @@ function mutatesDocument(path: string, method: string) {
   if (
     action === 'studio' &&
     (entity === 'runs' ||
+      entity === 'behavior-trials' ||
       (entity === 'commands' && operation === 'validate') ||
       (entity === 'cast-collections' && suboperation === 'preview') ||
       (entity === 'player-packages' && operation === 'prepare'))

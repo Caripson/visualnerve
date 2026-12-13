@@ -20,6 +20,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		{studioPath + "/commands", "post", "200", "StudioCommandResult", true},
 		{studioPath + "/commands/validate", "post", "200", "StudioCommandValidation", false},
 		{studioDuplicatePath, "post", "201", "StudioDuplicateResult", true},
+		{studioBehaviorTrialPath, "post", "200", "StudioBehaviorTrial", false},
 		{studioCastCollectionsPath, "get", "200", "StudioCastCollectionCatalog", false},
 		{studioCastCollectionsPath, "post", "201", "StudioCastCollectionSummary", true},
 		{studioCastCollectionPreviewPath, "post", "200", "StudioCastCollectionPreview", false},

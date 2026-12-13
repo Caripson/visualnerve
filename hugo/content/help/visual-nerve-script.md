@@ -280,6 +280,8 @@ When playback pauses on a Behavior fault, choose **Inspect fault source** in the
 
 Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span or frame when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
 
+The local API reference lists **Evaluate one isolated Studio Behavior handler** under **Studio development**. Send a saved definition or select the trace row from the published run snapshot to get the same trial result through REST or MCP.
+
 | Symptom | Recovery |
 | --- | --- |
 | Unsupported language, project or Player version | Preserve the original file and use a build with the required host support. For a Player runtime mismatch, use the bundled runtime and original package files together. |
