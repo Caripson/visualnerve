@@ -510,7 +510,7 @@ Use the opted-in loopback development workspace or the [staging preview](https:/
 
 With `capabilities.duplicateProject`, use `visual_nerve_request` to post `{baseVersion, name}` to `/diagrams/{diagramId}/studio/duplicate` under **Read + write**. The result identifies the independent copy. Reuse the reserved `operationId` for retries across MCP and REST. [Duplicate a saved diagram](STUDIO_DEV_MCP.md#duplicate-a-saved-diagram)
 
-With `capabilities.castCollections`, use `visual_nerve_request` to list the local encrypted Cast catalog, save a named selection and preview or import it in another Studio project. Pass the saved selection IDs and the source or destination `baseVersion` for each step. For linked buttons, map the collection Cast member ID to a destination Score marker ID before import. [Reuse a Cast collection](STUDIO_DEV_MCP.md#reuse-a-cast-collection)
+With `capabilities.castCollections`, use `visual_nerve_request` to list the local encrypted Cast catalog, save a named selection and preview or import it in another Studio project. Pass the saved selection IDs and the source or destination `baseVersion` for each step. Map only selected buttons with a source Score marker from their collection Cast member ID to a destination Score marker ID. [Reuse a Cast collection](STUDIO_DEV_MCP.md#reuse-a-cast-collection)
 
 With `capabilities.projectTransfers`, use `visual_nerve_request` with `/studio/project-exports` to retrieve a saved revision as a native Studio JSON file. Use `/studio/project-imports` with **Read + write** to send the same file in chunks and import it as a new private diagram. Use operation IDs for transfer writes and import commit. [Transfer a native Studio project](STUDIO_DEV_MCP.md#transfer-a-native-studio-project)
 

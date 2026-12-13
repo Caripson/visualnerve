@@ -116,6 +116,8 @@ I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, änd
 1. Öppna **Collections** i Cast och välj **Save selection**. Ge samlingen ett namn och markera till exempel en bild, en form och en Behavior-definition. Välj **Save collection** för att spara urvalet i den krypterade arbetsytan.
 2. Öppna ett annat Studio-projekt i samma arbetsyta. Välj **Collections → Import from collection** och välj samlingen. Klicka på en rad för att granska innehåll, källversion och sparade referenser. Markera de medlemmar och definitioner som du vill kopiera.
 3. Välj motsvarande sparad markör i målprojektet för varje vald knapp. **References to review** visar vilka Behavior-parametrar du behöver kontrollera när du fäster definitionen. Ett ID i ett händelsevillkor kan till exempel avse en kollisionsform eller en Score-scen. **Missing in destination** visas när målprojektet saknar detta ID. Välj **Import selected**. Uppdatera ID:n som står direkt i källan i Code innan du godkänner och aktiverar kopian. Ett namn som redan används får ett suffix.
+
+Om en vald markör flyttas, döps om eller tas bort medan dialogen är öppen väljer du målet på nytt före importen.
 4. Placera en kopierad medlem på Stage och fäst en kopierad Behavior. Granska den sparade källan i målprojektet genom **Review saved source** och **Allow saved source**. **Undo** efter importen återställer hela importsteget. Målprojektets JSON-export innehåller de kopierade originalbyten och definitionerna.
 
 ## Dela en körning i den fristående Playern

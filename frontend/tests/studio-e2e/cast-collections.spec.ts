@@ -612,9 +612,39 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   await picker.getByRole('checkbox', { name: `Include ${textName}`, exact: true }).uncheck();
   const apply = picker.getByRole('button', { name: 'Import selected', exact: true });
   await expect(apply).toBeDisabled();
-  await picker
-    .getByRole('combobox', { name: `Destination marker for ${buttonName}`, exact: true })
-    .selectOption(destinationMarkerId);
+  const markerPicker = picker.getByRole('combobox', {
+    name: `Destination marker for ${buttonName}`,
+    exact: true,
+  });
+  await markerPicker.selectOption(destinationMarkerId);
+  await expect(apply).toBeEnabled();
+
+  const movedMarker = { ...previous.markers![0], frame: 22 };
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await sibling.getByLabel('Workspace password', { exact: true }).fill(password);
+    await sibling.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(sibling.getByRole('heading', { name: destinationTitle, level: 1 })).toBeVisible();
+    const controls = sibling.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByText('Markers and cues', { exact: true }).click();
+    await controls.getByRole('button', { name: `Edit marker ${destinationMarkerName}` }).click();
+    const edit = controls.getByRole('form', { name: 'Edit Score marker', exact: true });
+    await edit.getByLabel('Marker frame', { exact: true }).fill(String(movedMarker.frame));
+    await edit.getByRole('button', { name: 'Save marker', exact: true }).click();
+    await expect(markerPicker.getByRole('option', { name: /Frame 22$/ })).toHaveCount(1);
+    await expect(markerPicker).toHaveValue('');
+    await expect(markerPicker).toHaveAttribute('aria-invalid', 'true');
+    await expect(apply).toBeDisabled();
+    await expect(
+      picker.getByRole('status').filter({ hasText: 'The destination Score marker' }),
+    ).toContainText('Choose it again.');
+    expect(authored(await exportStudio(sibling)).cast).toEqual(previous.cast);
+  } finally {
+    await sibling.close();
+  }
+
+  await markerPicker.selectOption(destinationMarkerId);
   await expect(apply).toBeEnabled();
   await apply.click();
   await expect(picker).toBeHidden();
@@ -645,7 +675,7 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   expect(copiedAsset.id).not.toBe(sourceAssets[0].id);
   expect(copiedPicture.content).toEqual({ kind: 'asset', assetId: copiedAsset.id });
   expect(target.sprites).toEqual(previous.sprites);
-  expect(target.markers).toEqual(previous.markers);
+  expect(target.markers).toEqual([movedMarker]);
   expect(target.behaviorInstances ?? []).toEqual([]);
   expect(library.definitions).toEqual([
     previousLibrary.definitions[0],
@@ -655,7 +685,7 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   const undone = await exportStudio(page);
-  expect(authored(undone)).toEqual(previous);
+  expect(authored(undone)).toEqual({ ...previous, markers: [movedMarker] });
   expect(getBehaviorLibrary(undone.graph)).toEqual(previousLibrary);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   expect(authored(await exportStudio(page))).toEqual(target);

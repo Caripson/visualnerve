@@ -7,12 +7,13 @@ import { workspace, type StudioCastCollectionCatalog } from '../storage/workspac
 import {
   appendStudioCastCollection,
   createStudioCastCollection,
+  matchesStudioCastMarker,
   previewStudioCastCollectionImport,
   studioCastCollectionLimits,
   type StudioCastCollection,
   type StudioCastCollectionSelection,
 } from './cast-collections';
-import type { CastMember, StudioProjectV1 } from './document';
+import type { CastMember, StudioMarker, StudioProjectV1 } from './document';
 import { CastMediaPreview } from './StudioCastPanel';
 import './cast-collections.css';
 
@@ -23,7 +24,7 @@ type Originals = Pick<StudioCastCollection, 'assets' | 'mediaAssets' | 'markers'
 type ImportDraft = {
   collectionId: string;
   selection: StudioCastCollectionSelection;
-  markerTargets: Record<string, string>;
+  markerTargets: Record<string, StudioMarker>;
 };
 type ImportPreview = ReturnType<typeof previewStudioCastCollectionImport>;
 
@@ -35,7 +36,7 @@ interface StudioCastCollectionsProps {
     workspaceIdentity: string,
     collection: StudioCastCollection,
     selection: StudioCastCollectionSelection,
-    markerTargets: Readonly<Record<string, string>>,
+    markerTargets: Readonly<Record<string, StudioMarker>>,
   ) => Promise<void>;
   close: () => void;
 }
@@ -233,8 +234,8 @@ function ImportReferences({
 }: {
   preview: ImportPreview;
   project?: StudioProjectV1;
-  targets: Readonly<Record<string, string>>;
-  assign: (id: string, marker: string) => void;
+  targets: Readonly<Record<string, StudioMarker>>;
+  assign: (id: string, marker: StudioMarker | undefined) => void;
 }) {
   const markers = project?.markers ?? [];
   const buttons = preview.members.filter(({ marker }) => marker);
@@ -243,30 +244,51 @@ function ImportReferences({
   return (
     <section className="studio-cast-collection-references" aria-label="References to review">
       <h3>References to review</h3>
-      {buttons.map(({ source, marker }) => (
-        <Field key={source.id} title={`Destination marker for ${source.name}`}>
-          <select
-            aria-label={`Destination marker for ${source.name}`}
-            value={targets[source.id] ?? ''}
-            onChange={(event) => assign(source.id, event.currentTarget.value)}
-            disabled={!markers.length}
-            required
-          >
-            <option value="">
-              {markers.length
-                ? 'Choose a destination marker'
-                : 'Add a marker to this project first'}
-            </option>
-            {markers.map(({ id, name, sceneId, frame }) => (
-              <option key={id} value={id}>
-                {name} · {project?.scenes.find((scene) => scene.id === sceneId)?.name} · Frame{' '}
-                {frame}
+      {buttons.map(({ source, marker }) => {
+        const target = targets[source.id];
+        const stale =
+          target &&
+          !matchesStudioCastMarker(
+            markers.find(({ id }) => id === target.id),
+            target,
+          );
+        return (
+          <Field key={source.id} title={`Destination marker for ${source.name}`}>
+            <select
+              aria-label={`Destination marker for ${source.name}`}
+              aria-invalid={stale || undefined}
+              value={stale ? '' : (target?.id ?? '')}
+              onChange={(event) => {
+                const { value } = event.currentTarget;
+                assign(
+                  source.id,
+                  markers.find(({ id }) => id === value),
+                );
+              }}
+              disabled={!markers.length}
+              required
+            >
+              <option value="">
+                {markers.length
+                  ? 'Choose a destination marker'
+                  : 'Add a marker to this project first'}
               </option>
-            ))}
-          </select>
-          <small>Source marker {marker?.name}</small>
-        </Field>
-      ))}
+              {markers.map(({ id, name, sceneId, frame }) => (
+                <option key={id} value={id}>
+                  {name} · {project?.scenes.find((scene) => scene.id === sceneId)?.name} · Frame{' '}
+                  {frame}
+                </option>
+              ))}
+            </select>
+            <small>Source marker {marker?.name}</small>
+            {stale && (
+              <small role="status">
+                The destination Score marker for “{source.name}” changed. Choose it again.
+              </small>
+            )}
+          </Field>
+        );
+      })}
       {behaviors.length > 0 && (
         <>
           <p>
@@ -377,10 +399,15 @@ export function StudioCastCollections({
   const behaviorNames =
     preview && new Map(preview.behaviors.map(({ source, name }) => [source.id, name]));
   const targets = importDraft?.markerTargets ?? {};
-  const unresolved = preview?.members.some(
-    ({ source, marker }) =>
-      marker && !project?.markers?.some(({ id }) => id === targets[source.id]),
-  );
+  const reviewedTargets: Record<string, StudioMarker> = {};
+  let unresolved = false;
+  for (const { source, marker } of preview?.members ?? []) {
+    if (!marker) continue;
+    const target = targets[source.id];
+    const saved = target && project?.markers?.find(({ id }) => id === target.id);
+    if (target && matchesStudioCastMarker(saved, target)) reviewedTargets[source.id] = target;
+    else unresolved = true;
+  }
   const preferredMember = selection.memberIds[0] ?? candidates[0]?.id;
   const currentEntry =
     picked ??
@@ -443,7 +470,7 @@ export function StudioCastCollections({
     setError('');
     setSubmitting(true);
     try {
-      await onImport(catalog.workspaceIdentity, collection, selection, targets);
+      await onImport(catalog.workspaceIdentity, collection, selection, reviewedTargets);
       close();
     } catch (issue) {
       setError(issueText(issue));
@@ -556,9 +583,13 @@ export function StudioCastCollections({
                   preview={preview}
                   project={project}
                   targets={targets}
-                  assign={(id, marker) =>
-                    setDraft({ ...importDraft, markerTargets: { ...targets, [id]: marker } })
-                  }
+                  assign={(id, marker) => {
+                    const markerTargets = { ...targets };
+                    if (marker) markerTargets[id] = marker;
+                    else delete markerTargets[id];
+                    setDraft({ ...importDraft, markerTargets });
+                    setError('');
+                  }}
                 />
               )}
               {mode === 'import' && selection.behaviorIds.length > 0 && (

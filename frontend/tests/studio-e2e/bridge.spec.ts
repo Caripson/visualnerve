@@ -718,6 +718,21 @@ test('shares encrypted Cast collections across Studio, REST and MCP', async ({
       422,
     );
     const body = { ...requested, markerTargets: { [button.id]: destination.marker.id } };
+    for (const send of [rest, mcp]) {
+      expect(
+        await send(
+          `${collectionPath}/import`,
+          'POST',
+          {
+            ...body,
+            markerTargets: { ...body.markerTargets, [source.image.id]: destination.marker.id },
+          },
+          422,
+        ),
+      ).toMatchObject({
+        error: 'Map destination markers only for selected Cast buttons with a source Score marker.',
+      });
+    }
     expect(
       await mcp(
         `${collectionPath}/import`,

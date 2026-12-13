@@ -42519,7 +42519,7 @@
               "format": "uuid",
               "type": "string"
             },
-            "description": "Map each selected linked button's collection Cast UUID to a saved destination Score marker UUID.",
+            "description": "Map each selected button with a source Score marker to a saved destination Score marker UUID. Keys are the collection Cast UUIDs of those buttons. Other keys are rejected.",
             "type": "object"
           },
           "memberIds": {

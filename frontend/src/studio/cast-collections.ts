@@ -28,6 +28,7 @@ import {
   getStudioProject,
   type CastMember,
   type StudioAssetV1,
+  type StudioMarker,
   type StudioProjectV1,
 } from './document';
 import { studioMediaMetadataMatches, type StudioMediaAssetV1 } from './media-definition';
@@ -506,11 +507,21 @@ function copyOriginals<T extends StudioAssetV1 | StudioMediaAssetV1>(
   return copied;
 }
 
+export function matchesStudioCastMarker(saved: StudioMarker | undefined, reviewed: StudioMarker) {
+  return (
+    saved?.id === reviewed.id &&
+    saved.name === reviewed.name &&
+    saved.sceneId === reviewed.sceneId &&
+    saved.frame === reviewed.frame
+  );
+}
+
 export function importStudioCastCollection(
   graph: Graph,
   collection: StudioCastCollection,
   selection: StudioCastCollectionSelection,
-  markerTargets: Readonly<Record<string, string>> = {},
+  // The editor passes reviewed markers. Bridge callers pass IDs at a checked baseVersion.
+  markerTargets: Readonly<Record<string, string | StudioMarker>> = {},
 ): { graph: Graph; memberIds: string[]; behaviorIds: string[] } {
   validateStudioCastCollection(collection);
   const project = supportedProject(graph);
@@ -520,13 +531,26 @@ export function importStudioCastCollection(
     preview.members.length || preview.behaviors.length,
     'Choose at least one Cast member or Behavior.',
   );
-  const markers = new Set(project.markers?.map(({ id }) => id));
-  for (const { source } of preview.members)
-    if (source.content.kind === 'button' && source.content.action)
-      requireValue(
-        Object.hasOwn(markerTargets, source.id) && markers.has(markerTargets[source.id]),
-        `Choose a destination Score marker for “${source.name}”.`,
+  const markers = new Map(project.markers?.map((marker) => [marker.id, marker]));
+  const assignedMarkers = new Map<string, string>();
+  for (const { source, marker } of preview.members) {
+    if (!marker) continue;
+    const target = Object.hasOwn(markerTargets, source.id) ? markerTargets[source.id] : undefined;
+    const markerId = typeof target === 'string' ? target : target?.id;
+    const saved = markerId === undefined ? undefined : markers.get(markerId);
+    if (target && typeof target !== 'string' && !matchesStudioCastMarker(saved, target))
+      throw new StorageError(
+        409,
+        `The destination Score marker for “${source.name}” changed. Choose it again.`,
       );
+    if (!saved)
+      throw new StorageError(422, `Choose a destination Score marker for “${source.name}”.`);
+    assignedMarkers.set(source.id, saved.id);
+  }
+  requireValue(
+    Object.keys(markerTargets).every((id) => assignedMarkers.has(id)),
+    'Map destination markers only for selected Cast buttons with a source Score marker.',
+  );
 
   const used = readDependencyIds(preview.members.map(({ source }) => source));
   const ids = new Set(
@@ -556,7 +580,7 @@ export function importStudioCastCollection(
     if (content.kind === 'asset') content.assetId = images.get(content.assetId)!;
     if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
     if (content.kind === 'button' && content.action)
-      content.action.markerId = markerTargets[source.id];
+      content.action.markerId = assignedMarkers.get(source.id)!;
     return { id: nextId(), name, content };
   });
   const definitions = preview.behaviors.map(

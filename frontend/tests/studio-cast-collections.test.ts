@@ -248,6 +248,20 @@ it('imports atomically with fresh IDs, explicit destination markers and independ
   ).toThrow('Choose a destination Score marker');
   expect(target).toEqual(initial);
   const destinations = { [project.cast[2].id]: markerId, [project.cast[3].id]: markerId };
+  expect(() =>
+    importStudioCastCollection(target, collection, selection, {
+      ...destinations,
+      [project.cast[0].id]: markerId,
+    }),
+  ).toThrow('Map destination markers only for selected Cast buttons');
+  const savedMarker = getStudioProject(target)!.markers![0];
+  expect(() =>
+    importStudioCastCollection(target, collection, selection, {
+      [project.cast[2].id]: { ...savedMarker, frame: savedMarker.frame - 1 },
+      [project.cast[3].id]: savedMarker,
+    }),
+  ).toThrow('changed. Choose it again.');
+  expect(target).toEqual(initial);
   useEditor.getState().setGraph(target);
   approveBehaviorSource(target.diagram.id, definitions[0]);
   useEditor

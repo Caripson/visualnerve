@@ -19,7 +19,7 @@ func addStudioCastCollectionSchemas(schemas object) {
 	schemas["StudioCastCollectionCreate"] = strictObject(append([]string{"name"}, selection...), create)
 	schemas["StudioCastCollectionSelection"] = strictObject(selection, input)
 	submission := clone(input)
-	submission["markerTargets"] = object{"type": "object", "additionalProperties": id, "description": "Map each selected linked button's collection Cast UUID to a saved destination Score marker UUID."}
+	submission["markerTargets"] = object{"type": "object", "additionalProperties": id, "description": "Map each selected button with a source Score marker to a saved destination Score marker UUID. Keys are the collection Cast UUIDs of those buttons. Other keys are rejected."}
 	schemas["StudioCastCollectionImport"] = strictObject(selection, submission)
 
 	schemas["StudioCastCollectionMember"] = strictObject([]string{"id", "name", "kind"}, object{
