@@ -14,7 +14,7 @@ De publika manifesten nedan rapporterade rena källbyggen med bryggversion `0.11
 
 Revisionskontrollen i manifestet gäller det publicerade källpaketet. Kontrollera även att webbläsaren laddar den byggda editorn och att funktionerna stämmer med flaggorna, särskilt efter en service worker-uppdatering. [Historisk stagingkontroll](STUDIO_DEV_BASELINE.md#5-december-2026-staging-verification) · [Kontrollerad appuppdatering](DEPLOYMENT.md#controlled-app-update-protocol)
 
-Direktläsningar den 6 och 12 december 2026 bekräftade revisionerna i tabellen. Den 12 december låg även den senaste lyckade **Deploy S3**-körningen kvar på `874ee6b`.
+Direktläsningar den 6, 12 och 13 december 2026 bekräftade revisionerna i tabellen. Den 13 december låg även den senaste lyckade **Deploy S3**-körningen och CI på huvudgrenen kvar på `874ee6b`. [GitHub Actions](https://github.com/Caripson/visualnerve/actions)
 
 `54f4822cf7ce2020f9320a556b5a86b23c16bad3` förberedde den manuella stagingbyggnaden med `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. Den byggda appen provades lokalt under stagingens URL. Länken från startsidan öppnade ett separat krypterat valv. **Bouncing ball** gav golvkontakt, Reset nollställde räknaren och den lokala Go-bryggan gav samma sparade projekt via REST och MCP. Det ordinarie stagingdiagrammet låg kvar i sin arbetsyta. Studio använder runtimeversion `1` och `planck@1.4.2` med ett fast steg på `50` tick. [Stagingtest](../frontend/tests/e2e/app-routing.spec.ts) · [Runtime och fysik](STUDIO_DEV_CONTRACT.md)
 
@@ -450,11 +450,25 @@ Fyra riktade prov vardera passerade mot det kompilerade bygget i Chromium, Firef
 
 Revision `93127691` tog bort den oanvända sparvägen i Studio. Det rena bygget gav samma editor- och Player-filer byte för byte. Samtliga 12 riktade webbläsarprov och de tre återställningsproven passerade igen. [Återställningsprov](acceptance/studio-release-rollback.md)
 
+Revision `246a57ba99a3f89097e2d813711d160baaa2a742` lägger tre Explain-steg i **Network redundancy**. **Experiment results** visar den senaste trafikvägen och räknarna från den aktuella körningen. Provet startade från den lokalt byggda stagingstartsidan, bytte namn på reservnoden, följde primär väg, reservväg och avbrott och återställde startvärdena. Den granskade ZIP-filen behöll nodnamnet och stegen. En ny mallkopia behöll det ursprungliga nodnamnet och fick egna steg-ID:n. En separat profil spelade upp den nedladdade ZIP-filen med HTTP avstängt. [Mallprov](../frontend/tests/studio-e2e/templates.spec.ts) · [Nätverksmallens guide](../hugo/content/help/studio-templates.md#network-redundancy)
+
+Fyra riktade prov vardera passerade mot det kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även Explain-omstart, publiceringsgranskning av experimentreglage och den befintliga Whiteboard-vägen till Player. Samtliga 5 739 frontendprov, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot. Player-filerna var byte-identiska med `93127691` och återgången till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
-Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
+Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
 
-Anteckna revision, enhet, webbläsare, genomförda steg och var vägledning behövdes. Fråga vad som fick trafiken att byta väg och hur personen gick tillbaka till startläget. Målet är att minst fyra av fem kan förklara sambandet och återställa utan vägledning. Använd resultatet för att justera produkten och hjälpen. Automatiska webbläsarprov används som separat teknisk evidens. Betaresultat från de fem deltagarna återstår.
+**Uppgift att ge deltagaren**
+
+> Börja på Visual Nerves startsida. Skapa ett eget diagram från ett Studio-exempel som visar en huvudväg och en reservväg. Byt namn på en nod och följ den guidade förklaringen. Prova att få trafiken att ta reservvägen och återgå sedan till startläget. Skapa ett Player-paket som en annan person kan öppna och spela upp. Prova det i en separat webbläsarprofil.
+
+Fråga efteråt vad som fick trafiken att byta väg och hur startläget återställdes. Använd en rad per deltagare och notera var eventuell hjälp behövdes.
+
+| Deltagare | Revision, enhet och webbläsare | Skapa, förklara, experimentera, exportera och öppna | Förklarade vägbytet själv | Återställde själv | Hinder och given hjälp |
+| --- | --- | --- | --- | --- | --- |
+| Deltagarkod | | | | | |
+
+Målet är att minst fyra av fem både kan förklara sambandet och återställa utan vägledning. Använd observerade hinder för att justera produkten och hjälpen. Automatiska webbläsarprov används som separat teknisk evidens. Betaresultat från de fem deltagarna återstår.
 
 ## Publicering och återgång
 
