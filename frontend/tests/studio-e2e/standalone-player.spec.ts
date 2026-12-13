@@ -2425,7 +2425,7 @@ test('recovers keyboard focus when a Stage button hides during an offline Player
   }
 });
 
-test('activates a published Chart binding by touch and keyboard in an offline Player ZIP', async ({
+test('publishes a Chart marker created in Inspector and activates it in an offline Player ZIP', async ({
   browser,
   page,
 }, testInfo) => {
@@ -2442,18 +2442,18 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
   const targetScene = { id: crypto.randomUUID(), name: targetSceneName, frameCount: 60 };
   project.scenes.push(targetScene);
   const start = { id: crypto.randomUUID(), sceneId: firstScene.id, frame: 0, name: 'Start' };
-  const target = { id: crypto.randomUUID(), sceneId: targetScene.id, frame: 35, name: 'Details' };
-  project.markers = [start, target];
+  const targetFrame = 35;
+  project.markers = [start];
   project.cues = [
     {
       id: crypto.randomUUID(),
-      sceneId: target.sceneId,
-      frame: target.frame,
+      sceneId: targetScene.id,
+      frame: targetFrame,
       action: { kind: 'wait', signal: 'stay' },
     },
   ];
   const resultsLabel = 'Review result';
-  const detailsChannel = { id: crypto.randomUUID(), sceneId: target.sceneId, name: 'Results' };
+  const detailsChannel = { id: crypto.randomUUID(), sceneId: targetScene.id, name: 'Results' };
   project.channels.push(detailsChannel);
   const castId = crypto.randomUUID();
   const spriteId = crypto.randomUUID();
@@ -2473,16 +2473,9 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
     id: crypto.randomUUID(),
     channelId: detailsChannel.id,
     spriteId,
-    firstFrame: target.frame,
+    firstFrame: targetFrame,
     endFrame: targetScene.frameCount,
   });
-  const binding = {
-    id: crypto.randomUUID(),
-    nodeId: intake.id,
-    trigger: 'activate' as const,
-    action: { kind: 'goto' as const, markerId: target.id },
-  };
-  project.chartBindings = [binding];
   const stepId = crypto.randomUUID();
   project.explainSteps = [
     {
@@ -2503,6 +2496,34 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score
+    .getByRole('combobox', { name: 'Scene to edit', exact: true })
+    .selectOption(targetScene.id);
+  const chartsEditor = page.locator('.studio-charts');
+  await chartsEditor.getByRole('button', { name: /^fit view$/i }).click();
+  await chartsEditor.locator(`.react-flow__node[data-id="${intake.id}"]`).click();
+  const inspector = page.getByRole('region', {
+    name: `Behaviors for ${intake.title}`,
+    exact: true,
+  });
+  await inspector
+    .getByRole('combobox', { name: 'Go to marker', exact: true })
+    .selectOption({ label: 'Create marker at playhead…' });
+  const addMarker = page.getByRole('dialog', { name: `Add and link marker · ${targetSceneName}` });
+  await addMarker.getByLabel('Marker name', { exact: true }).fill('Details');
+  await addMarker.getByLabel('Marker frame', { exact: true }).fill(String(targetFrame));
+  await addMarker.getByRole('button', { name: 'Add marker', exact: true }).click();
+  await expect(addMarker).toBeHidden();
+  const saved = authored(await exportStudio(page));
+  const target = saved.markers!.find(({ name }) => name === 'Details')!;
+  const [binding] = saved.chartBindings!;
+  expect(target).toMatchObject({ sceneId: targetScene.id, frame: targetFrame });
+  expect(binding).toMatchObject({
+    nodeId: intake.id,
+    action: { kind: 'goto', markerId: target.id },
+  });
+
   const archive = await downloadPackage(page, { explainSteps: [stepTitle] });
   const zipPath = testInfo.outputPath(archive.name);
   await writeFile(zipPath, archive.bytes);

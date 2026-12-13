@@ -490,14 +490,13 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
   const project = getStudioProject(graph)!;
   const [unbound, bound] = graph.nodes;
   const [scene] = project.scenes;
-  const marker = { id: randomUUID(), sceneId: scene.id, frame: 30, name: 'Review complete' };
+  const markerFrame = 30;
   const alternate = { id: randomUUID(), sceneId: scene.id, frame: 15, name: 'Mid-review' };
-  project.markers = [marker, alternate];
   project.cues = [
     {
       id: randomUUID(),
       sceneId: scene.id,
-      frame: marker.frame,
+      frame: markerFrame,
       action: { kind: 'wait', signal: 'reviewed' },
     },
   ];
@@ -516,8 +515,12 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
   const destination = page
     .getByRole('region', { name: `Behaviors for ${bound.title}` })
     .getByRole('combobox', { name: 'Go to marker' });
-  await destination.selectOption(marker.id);
-  await expect(destination).toHaveValue(marker.id);
+  await destination.selectOption({ label: 'Create marker at playhead…' });
+  const addMarker = page.getByRole('dialog', { name: `Add and link marker · ${scene.name}` });
+  await addMarker.getByLabel('Marker name').fill('Review complete');
+  await addMarker.getByLabel('Marker frame').fill(String(markerFrame));
+  await addMarker.getByRole('button', { name: 'Add marker', exact: true }).click();
+  await expect(addMarker).toBeHidden();
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     ignoreHTTPSErrors: bridge.protocol === 'https:',
@@ -533,12 +536,22 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
     const validate = `${commands}/validate`;
     const before = await rest<StudioDocument>(studio);
     expect(await mcp<StudioDocument>(studio)).toEqual(before);
+    const [marker] = before.project!.markers!;
+    expect(marker).toMatchObject({
+      sceneId: scene.id,
+      frame: markerFrame,
+      name: 'Review complete',
+    });
+    await expect(destination).toHaveValue(marker.id);
     const [binding] = before.project!.chartBindings!;
     const { id: bindingId } = binding;
     expect(binding).toMatchObject({ nodeId: bound.id, action: { markerId: marker.id } });
     const change = {
       baseVersion: before.baseVersion,
-      actions: [{ type: 'chartBinding.set', nodeId: bound.id, markerId: alternate.id }],
+      actions: [
+        { type: 'marker.upsert', marker: alternate },
+        { type: 'chartBinding.set', nodeId: bound.id, markerId: alternate.id },
+      ],
     };
     const rejected = {
       ...change,
@@ -561,7 +574,10 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
     const edited = await mcp<AuthoringResult>(commands, 'POST', change, 200, editId);
     expect(await rest(commands, 'POST', change, 200, editId)).toEqual(edited);
     expect(edited.baseVersion).toBe(before.baseVersion + 1);
-    expect(edited.results).toEqual([{ type: 'chartBinding.set', id: bindingId }]);
+    expect(edited.results).toEqual([
+      { type: 'marker.upsert', id: alternate.id },
+      { type: 'chartBinding.set', id: bindingId },
+    ]);
     await expect(destination).toHaveValue(alternate.id);
     await destination.selectOption(marker.id);
     await expect(destination).toHaveValue(marker.id);
@@ -569,6 +585,7 @@ test('shares saved Chart click actions across Inspector, REST, MCP and the runni
     const projection = await mcp<StudioDocument>(studio);
     expect(projection.baseVersion).toBe(edited.baseVersion + 1);
     expect(projection.project?.chartBindings).toEqual([binding]);
+    expect(projection.project?.markers).toEqual([marker, alternate]);
     expect(projection.capabilities).toMatchObject({ chartActivation: true });
     const start = { baseVersion: projection.baseVersion, durationSeconds: 1, seed: 42 };
     const started = await rest<Run>(`${studio}/runs`, 'POST', start, 201);

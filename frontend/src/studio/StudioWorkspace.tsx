@@ -4653,6 +4653,7 @@ function StudioWorkspaceView({
               key={`${documentSession}:${selectedChartNode.id}`}
               node={selectedChartNode}
               project={project}
+              markerPlacement={scene && { scene, frame: scorePlacementFrame }}
               disabled={!editable}
               onEdit={(change) =>
                 trackPlaybackAuthoringWrite(

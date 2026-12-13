@@ -20,6 +20,92 @@ async function reviewActions(page: Page) {
   return page.getByRole('region', { name: 'Behaviors for Review' });
 }
 
+test('creates and links the first Score marker from a Chart node in one undoable edit', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  const studio = authored(envelope);
+  const [scene] = studio.scenes;
+  studio.cues = [
+    {
+      id: randomUUID(),
+      sceneId: scene.id,
+      frame: 30,
+      action: { kind: 'wait', signal: 'reviewed' },
+    },
+  ];
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-first-marker.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const playhead = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  for (let frame = 10; frame <= 30; frame += 10) {
+    await playhead.press('PageUp');
+    await expect(playhead).toHaveAttribute('aria-valuenow', String(frame));
+  }
+  const actions = await reviewActions(page);
+  const chooser = actions.getByRole('combobox', { name: 'Go to marker', exact: true });
+  await expect(chooser).toBeVisible();
+  const before = await exportStudio(page);
+  const dialog = page.getByRole('dialog', { name: `Add and link marker · ${scene.name}` });
+  const openMarker = async () => {
+    await chooser.focus();
+    await chooser.selectOption({ label: 'Create marker at playhead…' });
+  };
+  await openMarker();
+  const name = dialog.getByLabel('Marker name', { exact: true });
+  const frame = dialog.getByLabel('Marker frame', { exact: true });
+  await expect(name).toBeFocused();
+  await expect(frame).toHaveValue('30');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(chooser).toBeFocused();
+  expect(authored(await exportStudio(page))).toEqual(authored(before));
+
+  await openMarker();
+  await name.fill('Review complete');
+  const add = dialog.getByRole('button', { name: 'Add marker', exact: true });
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await add.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(dialog.getByRole('alert')).toBeFocused();
+  await expect(name).toHaveValue('Review complete');
+  await expect(frame).toHaveValue('30');
+  await expect(chooser).toHaveValue('');
+  await add.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(chooser).toBeFocused();
+  const saved = await exportStudio(page);
+  const [marker] = authored(saved).markers!;
+  expect(authored(saved).markers).toEqual([
+    { id: marker.id, sceneId: scene.id, frame: 30, name: 'Review complete' },
+  ]);
+  expect(authored(saved).chartBindings).toEqual([
+    {
+      id: expect.any(String),
+      nodeId: reviewNodeId,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: marker.id },
+    },
+  ]);
+  expect(saved.graph.diagram.version).toBe(before.graph.diagram.version + 1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(before));
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(saved));
+
+  await page.getByRole('button', { name: 'Preview interactions', exact: true }).press('Enter');
+  const review = page.locator(`.studio-charts .react-flow__node[data-id="${reviewNodeId}"]`);
+  await review.press('Enter');
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await expect(score.getByText('Waiting for reviewed', { exact: true })).toBeVisible();
+  await expect(score.getByText('Live frame 30', { exact: true })).toBeVisible();
+});
+
 test('retries Chart click actions after encrypted write failures and preserves newer selections', async ({
   page,
   context,

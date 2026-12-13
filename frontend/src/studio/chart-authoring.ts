@@ -8,11 +8,14 @@ import {
   type StudioMarker,
   type StudioProjectV1,
 } from './document';
+import { applyStudioScoreEntryEdit } from './score-authoring';
 
-export interface StudioChartInteractionEdit {
+export type StudioChartInteractionEdit = {
   original?: StudioChartBinding;
-  marker?: StudioMarker;
-}
+} & (
+  | { marker?: StudioMarker; createMarker?: never }
+  | { marker: StudioMarker; createMarker: true }
+);
 
 export function studioChartInteractionConflict(
   project: StudioProjectV1 | undefined,
@@ -35,13 +38,17 @@ export function applyReviewedStudioChartInteraction(
   nodeId: string,
   edit: StudioChartInteractionEdit,
 ): Graph {
-  const project = getStudioProject(graph);
-  if (!project || !graph.nodes.some(({ id }) => id === nodeId))
+  if (!graph.nodes.some(({ id }) => id === nodeId))
     throw new StorageError(409, 'Choose a saved Chart node in this diagram.');
+  const withMarker = edit.createMarker
+    ? applyStudioScoreEntryEdit(graph, { kind: 'marker', edit: { point: edit.marker } })
+    : graph;
+  const project = getStudioProject(withMarker);
+  if (!project) throw new StorageError(409, 'Choose a saved Chart node in this diagram.');
   const conflict = studioChartInteractionConflict(project, nodeId, edit);
   if (conflict) throw new StorageError(409, conflict);
   return edit.marker
-    ? setStudioChartBinding(graph, nodeId, edit.marker.id)
+    ? setStudioChartBinding(withMarker, nodeId, edit.marker.id)
     : removeStudioChartBinding(graph, nodeId);
 }
 

@@ -2327,7 +2327,11 @@ export class Workspace {
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
-        label: edit.marker ? 'Set Chart click action' : 'Remove Chart click action',
+        label: edit.createMarker
+          ? 'Add marker and link Chart node'
+          : edit.marker
+            ? 'Set Chart click action'
+            : 'Remove Chart click action',
         recovery: 'Select the saved Chart node again.',
         action: 'editing a Chart click action',
         conflict: 'The project changed while the Chart click action was being saved. Try again.',

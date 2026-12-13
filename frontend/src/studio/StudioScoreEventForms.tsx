@@ -82,6 +82,7 @@ function ScoreEventActions({
 
 interface ScoreEntryFormOptions<Entry> {
   dialog?: boolean;
+  dialogTitle?: string;
   onEdit: (edit: ScoreEntryEdit<Entry>) => Promise<void>;
   onClose?: () => void;
   onSaved?: (entry: Entry) => void;
@@ -92,6 +93,7 @@ function ScoreEntryForm<Entry extends StudioMarker | StudioScoreCue>({
   kind,
   original,
   dialog,
+  dialogTitle,
   onEdit,
   onClose,
   onSaved,
@@ -153,7 +155,7 @@ function ScoreEntryForm<Entry extends StudioMarker | StudioScoreCue>({
   );
   return dialog ? (
     <Modal
-      title={`${action} ${kind}`}
+      title={dialogTitle ?? `${action} ${kind}`}
       className="studio-score-event-dialog"
       close={() => onClose?.()}
       dismissible={!saving}
