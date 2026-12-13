@@ -1030,6 +1030,16 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     const mcp = bridgeClient(request, 'mcp');
     const studio = { path: `/diagrams/${graph.diagram.id}/studio` };
     const catalog = { path: `${studio.path}/cast-collections` };
+    const projectExport = (baseVersion: number) => ({
+      path: '/studio/project-exports',
+      method: 'POST' as const,
+      data: { diagramId: graph.diagram.id, baseVersion },
+    });
+    const projectImport = {
+      path: '/studio/project-imports',
+      method: 'POST' as const,
+      data: { bytes: 42 },
+    };
     const presentation = { path: '/presentation' };
     const readStudio = () => rest<StudioDocument>(studio);
     const settings = () =>
@@ -1119,7 +1129,14 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       method: 'POST' as const,
       data: { baseVersion: revision, seed: 42, durationSeconds: 2 },
     };
-    const writes = [author, start, prepare(revision), opening, saveCollection(revision)];
+    const writes = [
+      author,
+      start,
+      prepare(revision),
+      opening,
+      saveCollection(revision),
+      projectImport,
+    ];
 
     await test.step('Read only permits projection and exact Stage export', async () => {
       expect(await mcp(presentation)).toMatchObject({ status: 200, body: { open: false } });
@@ -1146,7 +1163,11 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     await test.step('explicit Off disconnects all representative routes', async () => {
       await chooseAccess('off');
       await waitForDisconnect();
-      await denied([studio, catalog, ...writes, readOnlyResult], 503, unavailable);
+      await denied(
+        [studio, catalog, ...writes, readOnlyResult, projectExport(revision)],
+        503,
+        unavailable,
+      );
     });
 
     await chooseAccess('write');
@@ -1163,6 +1184,12 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     expect(collection).toMatchObject({ status: 201, body: { id: expect.any(String) } });
     const collectionPath = `${catalog.path}/${collection.body.id}`;
     const destinationSelection = { baseVersion: editedRevision, ...castSelection };
+    const download = await mcp<{ id: string }>(projectExport(editedRevision));
+    const upload = await rest<{ id: string }>(projectImport);
+    expect(download.status).toBe(201);
+    expect(upload.status).toBe(201);
+    const nativeDownload = { path: `/studio/project-exports/${download.body.id}?limit=32` };
+    const nativeUpload = { path: `/studio/project-imports/${upload.body.id}` };
     const opened = await rest(opening);
     expect(opened).toMatchObject({
       status: 200,
@@ -1202,6 +1229,9 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       saveCollection(editedRevision),
       { path: `${collectionPath}/preview`, method: 'POST' as const, data: destinationSelection },
       { path: `${collectionPath}/import`, method: 'POST' as const, data: destinationSelection },
+      projectImport,
+      nativeUpload,
+      nativeDownload,
     ];
     await test.step('vault lock leaves control transport but blocks content', async () => {
       expect(await rest({ path: '/workspace/lock', method: 'POST', data: {} })).toMatchObject({
@@ -1236,6 +1266,8 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       expect(restored.body.preparedPlayerPackage).toBeUndefined();
       expect(await rest(run)).toMatchObject({ status: 404 });
       expect(await mcp(jobResult)).toMatchObject({ status: 404 });
+      expect(await rest(nativeDownload)).toMatchObject({ status: 404 });
+      expect(await mcp(nativeUpload)).toMatchObject({ status: 404 });
       expect(await rest(presentation)).toMatchObject({ status: 200, body: { open: false } });
       await denied([{ ...author, operationId: committed.operationId }], 409, {
         code: 'OPERATION_OUTCOME_UNKNOWN',
