@@ -673,7 +673,11 @@ test('discloses packaged Cast text outside the frame and before its Score placem
   const note = {
     id: crypto.randomUUID(),
     name: 'Shared annotation',
-    content: { kind: 'text' as const, text },
+    content: {
+      kind: 'text' as const,
+      text,
+      style: { color: '#124c59', fontSizePx: 21, fontWeight: 'bold' as const },
+    },
   };
   const control = {
     id: crypto.randomUUID(),
@@ -739,6 +743,12 @@ test('discloses packaged Cast text outside the frame and before its Score placem
   await noteReview.press('Enter');
   const noteDetails = noteReview.locator('..');
   expect(await noteDetails.locator('pre').textContent()).toBe(text);
+  await expect(
+    noteDetails.getByText('Saved typography · Color #124c59 · Font size 21 px · Weight bold'),
+  ).toBeVisible();
+  await expect(
+    noteDetails.getByText('Saved pose · X 540 px · Y 140 px · Rotation 0 rad'),
+  ).toBeVisible();
   await expect(noteDetails.getByText('Off-frame copy', { exact: true })).toBeVisible();
   await expect(noteDetails.getByText('Untimed Stage placement', { exact: true })).toBeVisible();
   await expect(
@@ -761,6 +771,8 @@ test('discloses packaged Cast text outside the frame and before its Score placem
   const stage = player.getByRole('region', { name: 'Stage', exact: true });
   const clipped = stage.locator(`[data-sprite-id="${offFrame.id}"]`);
   await expect(clipped).toHaveCount(1);
+  await expect(clipped.locator('.studio-stage-text-content')).toHaveCSS('font-size', '21px');
+  await expect(clipped.locator('.studio-stage-text-content')).toHaveCSS('color', 'rgb(18, 76, 89)');
   await expect(stage.locator(`[data-sprite-id="${timed.id}"]`)).toHaveCount(0);
   await expect(button(stage, control.content.text)).toBeVisible();
   await expect
@@ -803,12 +815,17 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
   const opening = { id: crypto.randomUUID(), name: 'Public opening', frameCount: 60 };
   const omitted = { id: crypto.randomUUID(), name: 'Private take', frameCount: 60 };
+  const background = { id: crypto.randomUUID(), sceneId: opening.id, name: 'Background layer' };
   const layer = { id: crypto.randomUUID(), sceneId: opening.id, name: 'Published layer' };
   const omittedLayer = { id: crypto.randomUUID(), sceneId: omitted.id, name: 'Private layer' };
   const member = {
     id: crypto.randomUUID(),
     name: 'Reviewed shapes',
-    content: { kind: 'shape' as const, shape: 'rectangle' as const, style: { fill: '#bb4411' } },
+    content: {
+      kind: 'shape' as const,
+      shape: 'rectangle' as const,
+      style: { fill: '#bb4411', stroke: '#27394a', strokeWidthPx: 3 },
+    },
   };
   const excludedMember = { ...member, id: crypto.randomUUID(), name: 'Excluded shapes' };
   const clipped = {
@@ -825,6 +842,13 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
     color: '#1144bb',
     transform: { ...clipped.transform, xPx: 20 },
   };
+  const transparent = {
+    ...clipped,
+    id: crypto.randomUUID(),
+    name: 'Transparent guide rectangle',
+    opacity: 0,
+    transform: { ...clipped.transform, xPx: 130, yPx: 60, rotationRad: 0.25 },
+  };
   const excluded = {
     ...later,
     id: crypto.randomUUID(),
@@ -839,9 +863,9 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
     endFrame: 24,
   };
   project.scenes.push(opening, omitted);
-  project.channels.push(layer, omittedLayer);
+  project.channels.push(omittedLayer, background, layer);
   project.cast.push(member, excludedMember);
-  project.sprites.push(clipped, later, excluded);
+  project.sprites.push(clipped, excluded, later, transparent);
   project.spans.push(laterSpan, {
     ...laterSpan,
     id: crypto.randomUUID(),
@@ -859,6 +883,7 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const dialog = await openExport(page);
   const included = await review(dialog);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(included.getByText(/Stage layer order · Lower active Score rows/)).toBeVisible();
   const artwork = included.getByText('Included Stage artwork (1)', { exact: true });
   await expect(artwork).toBeVisible();
   await artwork.press('Enter');
@@ -868,13 +893,22 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const cast = castSummary.locator('..');
   const clippedPlacement = cast.getByText(clipped.name, { exact: true }).locator('..');
   await expect(clippedPlacement.getByText('Saved size · 90 × 50 px · Fill #bb4411')).toBeVisible();
+  await expect(clippedPlacement.getByText('Saved layer 1 · Opacity 100%')).toBeVisible();
   await expect(clippedPlacement.getByText('Saved position outside Stage frame')).toBeVisible();
   await expect(clippedPlacement.getByText('Untimed Stage placement')).toBeVisible();
   const laterPlacement = cast.getByText(later.name, { exact: true }).locator('..');
   await expect(laterPlacement.getByText('Saved size · 90 × 50 px · Fill #1144bb')).toBeVisible();
+  await expect(laterPlacement.getByText('Saved layer 2 · Opacity 100%')).toBeVisible();
   await expect(
     laterPlacement.getByText('Public opening · Published layer · Frames 12–23'),
   ).toBeVisible();
+  await expect(laterPlacement.getByText('· Score row 2', { exact: true })).toBeVisible();
+  const transparentPlacement = cast.getByText(transparent.name, { exact: true }).locator('..');
+  await expect(transparentPlacement.getByText('Saved layer 3 · Opacity 0%')).toBeVisible();
+  await expect(
+    transparentPlacement.getByText('Saved pose · X 130 px · Y 60 px · Rotation 0.25 rad'),
+  ).toBeVisible();
+  await expect(transparentPlacement.getByText('Saved outline · #27394a · 3 px')).toBeVisible();
   await expect(included.getByText(/Excluded shapes|Excluded rectangle/)).toHaveCount(0);
   expect(await included.evaluate((section) => section.scrollWidth)).toBeLessThanOrEqual(
     await included.evaluate((section) => section.clientWidth),
@@ -885,6 +919,11 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const cropped = stage.locator(`[data-sprite-id="${clipped.id}"]`);
   await expect(cropped).toHaveCount(1);
   await expect(stage.locator(`[data-sprite-id="${later.id}"]`)).toHaveCount(0);
+  const hidden = stage.locator(`[data-sprite-id="${transparent.id}"]`);
+  await expect(hidden).toHaveAttribute('aria-hidden', 'true');
+  await expect(hidden).toHaveCSS('opacity', '0');
+  await expect(hidden).toHaveCSS('left', '130px');
+  await expect(hidden.locator('.studio-stage-shape')).toHaveCSS('border-top-width', '3px');
   await expect
     .poll(async () => {
       const [frame, position] = await Promise.all([
@@ -907,7 +946,7 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   ) as StudioPlayerContent;
   const published = getStudioProject(data.graph)!;
   expect(published.cast).toEqual([member]);
-  expect(published.sprites).toEqual([clipped, later]);
+  expect(published.sprites).toEqual([clipped, later, transparent]);
   expect(published.spans).toEqual([laterSpan]);
   expect(writes).toEqual([]);
   await tab.close();

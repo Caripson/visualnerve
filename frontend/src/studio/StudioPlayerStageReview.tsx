@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import type {
-  CastContent,
-  CastMember,
-  SpriteInstance,
-  StudioKeyframe,
-  StudioProjectV1,
-  StudioTrack,
+import {
+  getStudioStageLayerOrder,
+  type CastContent,
+  type CastMember,
+  type SpriteInstance,
+  type StudioKeyframe,
+  type StudioProjectV1,
+  type StudioTextStyle,
+  type StudioTrack,
 } from './document';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
@@ -16,7 +18,19 @@ import {
 
 type TextMember = CastMember & { content: Extract<CastContent, { kind: 'text' | 'button' }> };
 type ArtworkMember = CastMember & { content: Exclude<CastContent, TextMember['content']> };
-type Placement = { id: string; label: string; firstFrame: number; tracks?: StudioTrack[] };
+type Placement = {
+  id: string;
+  label: string;
+  firstFrame: number;
+  channelRow?: number;
+  tracks?: StudioTrack[];
+};
+type SavedStageLayer = { sprite: SpriteInstance; layer: number };
+
+const opacityPercent = new Intl.NumberFormat(undefined, {
+  style: 'percent',
+  maximumSignificantDigits: 15,
+});
 
 function isTextMember(member: CastMember): member is TextMember {
   return member.content.kind === 'text' || member.content.kind === 'button';
@@ -29,17 +43,27 @@ function isArtworkMember(member: CastMember): member is ArtworkMember {
 function stagePlacements(project: StudioProjectV1) {
   const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
   const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
+  const rows = new Map<string, number>();
+  if (getStudioStageLayerOrder(project) === 'score') {
+    const sceneRows = new Map<string, number>();
+    for (const { id, sceneId } of project.channels) {
+      const row = (sceneRows.get(sceneId) ?? 0) + 1;
+      sceneRows.set(sceneId, row);
+      rows.set(id, row);
+    }
+  }
   const markers = new Map(
     (project.markers ?? []).map(({ id, name, sceneId, frame }) => [
       id,
       `${name} · ${scenes.get(sceneId) ?? sceneId} · Frame ${frame}`,
     ]),
   );
-  const sprites = new Map<string, SpriteInstance[]>();
-  for (const sprite of project.sprites) {
+  const sprites = new Map<string, SavedStageLayer[]>();
+  for (const [index, sprite] of project.sprites.entries()) {
     const current = sprites.get(sprite.castId);
-    if (current) current.push(sprite);
-    else sprites.set(sprite.castId, [sprite]);
+    const placement = { sprite, layer: index + 1 };
+    if (current) current.push(placement);
+    else sprites.set(sprite.castId, [placement]);
   }
   const tracksBySpan = new Map<string, StudioTrack[]>();
   for (const track of project.tracks ?? []) {
@@ -55,6 +79,7 @@ function stagePlacements(project: StudioProjectV1) {
       id,
       label: `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · Frames ${firstFrame}–${endFrame - 1}`,
       firstFrame,
+      channelRow: rows.get(channelId),
       tracks: tracksBySpan.get(id),
     };
     const current = positions.get(spriteId);
@@ -116,10 +141,11 @@ function AnimationTrackReview({ track, firstFrame }: { track: StudioTrack; first
 
 function ScorePlacementReview({ placement }: { placement: Placement }) {
   const [open, setOpen] = useState(false);
-  const { label, firstFrame, tracks } = placement;
+  const { label, firstFrame, channelRow, tracks } = placement;
   return (
     <li>
       <span>{label}</span>
+      {channelRow !== undefined && <span> · Score row {channelRow}</span>}
       {tracks?.length ? (
         <details onToggle={(event) => setOpen(event.currentTarget.open)}>
           <summary>Animation tracks ({tracks.length})</summary>
@@ -134,27 +160,40 @@ function ScorePlacementReview({ placement }: { placement: Placement }) {
 }
 
 function StagePlacement({
-  sprite,
+  saved,
   frame,
   spans,
   artwork,
 }: {
-  sprite: SpriteInstance;
+  saved: SavedStageLayer;
   frame: StudioProjectV1['stageFrame'];
   spans?: Placement[];
   artwork?: ArtworkMember['content'];
 }) {
-  const { widthPx, heightPx } = sprite.transform;
+  const { sprite, layer } = saved;
+  const { xPx, yPx, widthPx, heightPx, rotationRad } = sprite.transform;
   const outside = frame && !stageSpriteIntersectsFrame(frame, sprite.transform, 1);
   const shape = artwork?.kind === 'shape' ? artwork : undefined;
   const color = sprite.color ?? shape?.style?.fill;
+  const { stroke, strokeWidthPx } = shape?.style ?? {};
   return (
     <li>
       <strong>{sprite.name}</strong>
-      {artwork && (
+      <p>
+        Saved size · {widthPx} × {heightPx} px
+        {color && ` · ${shape ? 'Fill' : 'Tint'} ${color}`}
+      </p>
+      <p>
+        Saved pose · X {xPx} px · Y {yPx} px · Rotation {rotationRad} rad
+      </p>
+      <p>
+        Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
+      </p>
+      {(stroke || strokeWidthPx !== undefined) && (
         <p>
-          Saved size · {widthPx} × {heightPx} px
-          {color && ` · ${shape ? 'Fill' : 'Tint'} ${color}`}
+          Saved outline
+          {stroke && ` · ${stroke}`}
+          {strokeWidthPx !== undefined && ` · ${strokeWidthPx} px`}
         </p>
       )}
       {outside && <p>Saved position outside Stage frame</p>}
@@ -169,6 +208,19 @@ function StagePlacement({
       )}
     </li>
   );
+}
+
+function SavedTextStyle({ style }: { style?: StudioTextStyle }) {
+  if (!style) return null;
+  const { color, fontSizePx, fontWeight, fontStyle, textAlign } = style;
+  const values = [
+    color && `Color ${color}`,
+    fontSizePx !== undefined && `Font size ${fontSizePx} px`,
+    fontWeight && `Weight ${fontWeight}`,
+    fontStyle && `Style ${fontStyle}`,
+    textAlign && `Alignment ${textAlign}`,
+  ].filter(Boolean);
+  return values.length ? <p>Saved typography · {values.join(' · ')}</p> : null;
 }
 
 function artworkKind(content: ArtworkMember['content']) {
@@ -202,12 +254,12 @@ function ArtworkCastReview({
       </summary>
       {open && (
         <ul>
-          {placements.sprites.get(id)?.map((sprite) => (
+          {placements.sprites.get(id)?.map((saved) => (
             <StagePlacement
-              key={sprite.id}
-              sprite={sprite}
+              key={saved.sprite.id}
+              saved={saved}
               frame={frame}
-              spans={placements.positions.get(sprite.id)}
+              spans={placements.positions.get(saved.sprite.id)}
               artwork={content}
             />
           ))}
@@ -231,6 +283,7 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
     [reviewOpen, project],
   );
   const frame = project.stageFrame;
+  const scoreLayers = getStudioStageLayerOrder(project) === 'score';
 
   return (
     <>
@@ -238,6 +291,13 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
         <p>
           Stage frame · {frame.widthPx} × {frame.heightPx} px · Background{' '}
           <code>{frame.background}</code>
+        </p>
+      )}
+      {project.sprites.length > 0 && (
+        <p>
+          {scoreLayers
+            ? 'Stage layer order · Lower active Score rows appear in front. Untimed sprites keep their saved layers.'
+            : 'Stage layer order · Higher saved layer numbers appear in front.'}
         </p>
       )}
       {members.length > 0 && (
@@ -251,6 +311,7 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
                   {content.kind === 'button' ? 'Button title' : 'Cast text'} · {name}
                 </summary>
                 <pre className="studio-player-stage-text-value">{content.text}</pre>
+                {content.kind === 'text' && <SavedTextStyle style={content.style} />}
                 {content.kind === 'button' && content.action && (
                   <p>
                     Go to marker ·{' '}
@@ -258,12 +319,12 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
                   </p>
                 )}
                 <ul>
-                  {placements.sprites.get(id)?.map((sprite) => (
+                  {placements.sprites.get(id)?.map((saved) => (
                     <StagePlacement
-                      key={sprite.id}
-                      sprite={sprite}
+                      key={saved.sprite.id}
+                      saved={saved}
                       frame={frame}
-                      spans={placements.positions.get(sprite.id)}
+                      spans={placements.positions.get(saved.sprite.id)}
                     />
                   ))}
                 </ul>

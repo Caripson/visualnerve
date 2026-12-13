@@ -40,9 +40,11 @@ Expand **Included Score timing** to inspect markers, waits, jumps, loops, tempo 
 
 Expand **Included image originals** to inspect the exact images carried in the ZIP. Each original is listed once with its Cast names, format and dimensions. Image, audio and video originals carry the metadata embedded in their files.
 
-Expand **Included Stage text** to read the exact Cast text and button titles carried in the ZIP. Each item lists its Stage placements and retained Score spans, including text whose saved position is outside the Stage frame or that appears later in a scene. Button titles show their saved target marker.
+Expand **Included Stage text** to read the exact Cast text, saved typography and button titles carried in the ZIP. Each item lists its Stage placements and retained Score spans, including text whose saved position is outside the Stage frame or that appears later in a scene. Button titles show their saved target marker.
 
-Expand **Included Stage artwork** to inspect shapes, images, video sprites and Chart objects by Cast member. Each placement shows its saved size and fill or tint when set, whether its saved position is outside the Stage frame, and its included scene, channel and frame range or untimed status.
+Expand **Included Stage artwork** to inspect shapes, images, video sprites and Chart objects by Cast member. Review the saved position, rotation, size, opacity, fill or tint and outline on each placement. A placement at 0% opacity can still carry artwork in the ZIP. The review shows where a placement is scheduled or whether it is untimed, and flags saved positions outside the Stage frame.
+
+Compare **Saved layer** numbers to see the order back to front in the reviewed package. When Stage uses **Score channels**, the review also lists each scheduled placement's **Score row** in its scene. Active sprites in lower Score rows appear in front of those in higher rows. Untimed sprites keep their saved layers.
 
 Open **Animation tracks** under an included Stage placement to read its position, scale, rotation, color and opacity keyframes. The review shows each key at its zero-based Score frame, with its saved value and interpolation to the next key. Long tracks can be read one page at a time.
 

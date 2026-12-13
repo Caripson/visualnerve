@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
@@ -57,8 +57,13 @@ import {
   StudioPlayerReviewPagePicker,
   studioPlayerReviewPageSize,
 } from './StudioPlayerReviewPagePicker';
-import { StudioPlayerStageReview } from './StudioPlayerStageReview';
 import './player-export-dialog.css';
+
+const StudioPlayerStageReview = lazy(() =>
+  import('./StudioPlayerStageReview').then(({ StudioPlayerStageReview }) => ({
+    default: StudioPlayerStageReview,
+  })),
+);
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
 
@@ -932,7 +937,9 @@ export function StudioPlayerExportDialog({
             {model && <StudioPlayerParticleAttributesReview model={model} />}
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />
-            <StudioPlayerStageReview project={prepared} />
+            <Suspense fallback={<p role="status">Loading Stage details…</p>}>
+              <StudioPlayerStageReview project={prepared} />
+            </Suspense>
             <StudioPlayerImageReview project={prepared} />
             <StudioPlayerMediaReview project={prepared} />
             <StudioPlayerPropertyBindingReview project={prepared} model={model} />
