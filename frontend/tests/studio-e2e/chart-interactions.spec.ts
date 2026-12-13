@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { expect, test, type Page } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const intakeNodeId = 'dad00001-0000-4000-8000-000000000001';
@@ -8,6 +12,110 @@ const reviewNodeId = 'dad00001-0000-4000-8000-000000000002';
 const secondSpriteId = 'dad10000-0000-4000-8000-000000000003';
 
 test.use({ hasTouch: true });
+
+async function reviewActions(page: Page) {
+  const charts = page.locator('.studio-charts');
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
+  await charts.locator(`.react-flow__node[data-id="${reviewNodeId}"]`).click();
+  return page.getByRole('region', { name: 'Behaviors for Review' });
+}
+
+test('retries Chart click actions after encrypted write failures and preserves newer selections', async ({
+  page,
+  context,
+}) => {
+  const envelope = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  const studio = authored(envelope);
+  const [scene] = studio.scenes;
+  const first = { id: randomUUID(), sceneId: scene.id, frame: 15, name: 'Review begins' };
+  const second = { id: randomUUID(), sceneId: scene.id, frame: 30, name: 'Review ends' };
+  studio.markers = [first, second];
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-actions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const actions = await reviewActions(page);
+  const selector = actions.getByRole('combobox', { name: 'Go to marker' });
+  const alert = actions.getByRole('alert');
+  const retry = actions.getByRole('button', { name: 'Retry Chart click action' });
+  const discard = actions.getByRole('button', { name: 'Discard Chart click action' });
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await selector.selectOption(first.id);
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(alert).toBeFocused();
+  await expect(alert).toContainText(first.name);
+  await expect(selector).toHaveValue('');
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await expect(retry.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await retry.press('Enter');
+  await expect(selector).toHaveValue(first.id);
+  await expect(selector).toBeFocused();
+  const created = await exportStudio(page);
+  const [binding] = authored(created).chartBindings!;
+  expect(binding).toMatchObject({ nodeId: reviewNodeId, action: { markerId: first.id } });
+  expect(created.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await selector.selectOption('');
+  await expect(alert).toBeFocused();
+  await expect(selector).toHaveValue(first.id);
+  expect(authored(await exportStudio(page))).toEqual(authored(created));
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingActions = await reviewActions(sibling);
+    const siblingSelector = siblingActions.getByRole('combobox', { name: 'Go to marker' });
+    await siblingSelector.selectOption(second.id);
+    await expect(siblingSelector).toHaveValue(second.id);
+    await expect(selector).toHaveValue(second.id);
+    await expect(alert).toContainText('This Chart click action changed.');
+    await expect(retry).toBeDisabled();
+    const updated = await exportStudio(sibling);
+    expect(authored(updated).chartBindings).toEqual([
+      { ...binding, action: { kind: 'goto', markerId: second.id } },
+    ]);
+
+    await expect(discard.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await discard.press('Enter');
+    await expect(selector).toBeFocused();
+    await selector.selectOption('');
+    await expect(selector).toHaveValue('');
+    const removed = await exportStudio(page);
+    expect(authored(removed).chartBindings ?? []).toEqual([]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(authored(updated));
+
+    await reviewActions(page);
+    await injectStudioWriteFault(page, 'abort', 'diagrams');
+    await selector.selectOption(first.id);
+    await expect(retry).toBeEnabled();
+    const controls = sibling.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByText('Markers and cues', { exact: true }).click();
+    await controls.getByRole('button', { name: 'Edit marker Review begins', exact: true }).click();
+    const edit = controls.getByRole('form', { name: 'Edit Score marker', exact: true });
+    await edit.getByLabel('Marker frame', { exact: true }).fill('20');
+    await edit.getByRole('button', { name: 'Save marker', exact: true }).click();
+    await expect(alert).toContainText('The Score marker changed.');
+    await expect(retry).toBeDisabled();
+    await expect(selector).toHaveValue(second.id);
+    await discard.press('Enter');
+    await selector.selectOption(first.id);
+    await expect(selector).toHaveValue(first.id);
+    const reviewed = authored(await exportStudio(page));
+    expect(reviewed.chartBindings).toEqual([binding]);
+    expect(reviewed.markers).toContainEqual({ ...first, frame: 20 });
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('a saved Chart click action selects in Build and activates Studio Score by mouse, touch and keyboard', async ({
   page,

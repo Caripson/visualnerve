@@ -107,7 +107,6 @@ import {
   isEditableStudioCastContent,
   type StudioEditableCastContent,
 } from './StudioCastContentEditor';
-import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
 import {
   StudioScore,
@@ -4688,16 +4687,17 @@ function StudioWorkspaceView({
         <div hidden={target !== 'chart'}>
           {selectedChartNode && (
             <StudioChartInteractions
+              key={`${documentSession}:${selectedChartNode.id}`}
               node={selectedChartNode}
               project={project}
-              onChange={(markerId) =>
-                editAndReport(
-                  markerId ? 'Set Chart click action' : 'Remove Chart click action',
-                  (current) => ({
-                    graph: markerId
-                      ? setStudioChartBinding(current, selectedChartNode.id, markerId)
-                      : removeStudioChartBinding(current, selectedChartNode.id),
-                  }),
+              disabled={!editable}
+              onEdit={(change) =>
+                trackPlaybackAuthoringWrite(
+                  workspace.editStudioChartInteraction(
+                    { diagramId, documentSession },
+                    selectedChartNode.id,
+                    change,
+                  ),
                 )
               }
             />

@@ -478,12 +478,12 @@ end`,
   }
 });
 
-test('REST and MCP admit one bound Chart activation and retain its receipt and provenance', async ({
+test('shares saved Chart click actions across Inspector, REST, MCP and the running Score', async ({
   page,
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
   const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
   const { graph } = envelope;
@@ -491,16 +491,8 @@ test('REST and MCP admit one bound Chart activation and retain its receipt and p
   const [unbound, bound] = graph.nodes;
   const [scene] = project.scenes;
   const marker = { id: randomUUID(), sceneId: scene.id, frame: 30, name: 'Review complete' };
-  const bindingId = randomUUID();
-  project.markers = [marker];
-  project.chartBindings = [
-    {
-      id: bindingId,
-      nodeId: bound.id,
-      trigger: 'activate',
-      action: { kind: 'goto', markerId: marker.id },
-    },
-  ];
+  const alternate = { id: randomUUID(), sceneId: scene.id, frame: 15, name: 'Mid-review' };
+  project.markers = [marker, alternate];
   project.cues = [
     {
       id: randomUUID(),
@@ -518,8 +510,17 @@ test('REST and MCP admit one bound Chart activation and retain its receipt and p
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const charts = page.locator('.studio-charts');
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
+  await charts.locator(`.react-flow__node[data-id="${bound.id}"]`).click();
+  const destination = page
+    .getByRole('region', { name: `Behaviors for ${bound.title}` })
+    .getByRole('combobox', { name: 'Go to marker' });
+  await destination.selectOption(marker.id);
+  await expect(destination).toHaveValue(marker.id);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -528,8 +529,46 @@ test('REST and MCP admit one bound Chart activation and retain its receipt and p
     await bridgeAccess(page, request, 'write', bridge);
     const graphPath = `/diagrams/${graph.diagram.id}`;
     const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const before = await rest<StudioDocument>(studio);
+    expect(await mcp<StudioDocument>(studio)).toEqual(before);
+    const [binding] = before.project!.chartBindings!;
+    const { id: bindingId } = binding;
+    expect(binding).toMatchObject({ nodeId: bound.id, action: { markerId: marker.id } });
+    const change = {
+      baseVersion: before.baseVersion,
+      actions: [{ type: 'chartBinding.set', nodeId: bound.id, markerId: alternate.id }],
+    };
+    const rejected = {
+      ...change,
+      actions: [
+        ...change.actions,
+        { type: 'chartBinding.set', nodeId: unbound.id, markerId: randomUUID() },
+      ],
+    };
+    const invalid = await rest(commands, 'POST', rejected, 422);
+    expect(await mcp(validate, 'POST', rejected, 422)).toEqual(invalid);
+    expect(await mcp<StudioDocument>(studio)).toEqual(before);
+    const validation = await rest(validate, 'POST', change);
+    expect(await mcp(validate, 'POST', change)).toEqual(validation);
+    const { operationId: editId } = await rest<{ operationId: string }>(
+      '/operations',
+      'POST',
+      {},
+      201,
+    );
+    const edited = await mcp<AuthoringResult>(commands, 'POST', change, 200, editId);
+    expect(await rest(commands, 'POST', change, 200, editId)).toEqual(edited);
+    expect(edited.baseVersion).toBe(before.baseVersion + 1);
+    expect(edited.results).toEqual([{ type: 'chartBinding.set', id: bindingId }]);
+    await expect(destination).toHaveValue(alternate.id);
+    await destination.selectOption(marker.id);
+    await expect(destination).toHaveValue(marker.id);
     const saved = await rest<Graph>(graphPath);
     const projection = await mcp<StudioDocument>(studio);
+    expect(projection.baseVersion).toBe(edited.baseVersion + 1);
+    expect(projection.project?.chartBindings).toEqual([binding]);
     expect(projection.capabilities).toMatchObject({ chartActivation: true });
     const start = { baseVersion: projection.baseVersion, durationSeconds: 1, seed: 42 };
     const started = await rest<Run>(`${studio}/runs`, 'POST', start, 201);

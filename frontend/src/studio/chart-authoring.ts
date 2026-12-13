@@ -1,7 +1,49 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
-import { getStudioProject, type StudioChartBinding } from './document';
+import {
+  getStudioProject,
+  type StudioChartBinding,
+  type StudioMarker,
+  type StudioProjectV1,
+} from './document';
+
+export interface StudioChartInteractionEdit {
+  original?: StudioChartBinding;
+  marker?: StudioMarker;
+}
+
+export function studioChartInteractionConflict(
+  project: StudioProjectV1 | undefined,
+  nodeId: string,
+  { original, marker }: StudioChartInteractionEdit,
+) {
+  const saved = project?.chartBindings?.find((binding) => binding.nodeId === nodeId);
+  if (saved?.action.markerId === marker?.id) return;
+  if (stableJson(saved) !== stableJson(original))
+    return 'This Chart click action changed. Discard the pending edit and choose a marker again.';
+  if (
+    marker &&
+    stableJson(project?.markers?.find(({ id }) => id === marker.id)) !== stableJson(marker)
+  )
+    return 'The Score marker changed. Discard the pending edit and review the marker again.';
+}
+
+export function applyReviewedStudioChartInteraction(
+  graph: Graph,
+  nodeId: string,
+  edit: StudioChartInteractionEdit,
+): Graph {
+  const project = getStudioProject(graph);
+  if (!project || !graph.nodes.some(({ id }) => id === nodeId))
+    throw new StorageError(409, 'Choose a saved Chart node in this diagram.');
+  const conflict = studioChartInteractionConflict(project, nodeId, edit);
+  if (conflict) throw new StorageError(409, conflict);
+  return edit.marker
+    ? setStudioChartBinding(graph, nodeId, edit.marker.id)
+    : removeStudioChartBinding(graph, nodeId);
+}
 
 export function setStudioChartBinding(graph: Graph, nodeId: string, markerId: string): Graph {
   const project = getStudioProject(graph);

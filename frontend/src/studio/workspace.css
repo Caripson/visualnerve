@@ -323,6 +323,15 @@ button.studio-action-icon {
   gap: 8px;
 }
 
+.studio-chart-action-error {
+  color: var(--danger);
+}
+
+.studio-chart-action-controls {
+  display: flex;
+  gap: 4px;
+}
+
 .studio-mode-controls {
   display: inline-flex;
   gap: 3px;

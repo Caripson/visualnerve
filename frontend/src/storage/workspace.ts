@@ -67,6 +67,7 @@ import type {
   StudioBehaviorTarget,
 } from '../studio/behavior-authoring';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
+import type { StudioChartInteractionEdit } from '../studio/chart-authoring';
 import type { StudioExplainEdit } from '../studio/explain-step-authoring';
 import type { StudioExploreControlEdit } from '../studio/explore-controls';
 import type { StudioPropertyBindingEdit } from '../studio/property-binding-authoring';
@@ -2278,6 +2279,28 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyReviewedStudioPropertyBinding(graph, edit), result: undefined }),
+    );
+  }
+  async editStudioChartInteraction(
+    destination: StudioEditDestination,
+    nodeId: string,
+    edit: StudioChartInteractionEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioChartInteraction } = await import('../studio/chart-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: edit.marker ? 'Set Chart click action' : 'Remove Chart click action',
+        recovery: 'Select the saved Chart node again.',
+        action: 'editing a Chart click action',
+        conflict: 'The project changed while the Chart click action was being saved. Try again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({
+        graph: applyReviewedStudioChartInteraction(graph, nodeId, edit),
+        result: undefined,
+      }),
     );
   }
   private async commitStudioGraphEdit<Result>(

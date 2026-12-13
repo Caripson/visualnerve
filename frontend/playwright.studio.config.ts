@@ -307,6 +307,8 @@ const compiledAlphaCases = new RegExp(
     'discards Stage activations queued before and during Reset',
     'keeps a stopped run closed when a Stage activation was queued',
     'a saved Chart click action selects in Build and activates Studio Score',
+    'retries Chart click actions after encrypted write failures and preserves newer selections',
+    'shares saved Chart click actions across Inspector, REST, MCP and the running Score',
     'Stop lets Explain Play start the selected step again through Studio, REST and MCP',
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
     'atomically replaces a Ready Score start through REST and MCP without losing its marker',
