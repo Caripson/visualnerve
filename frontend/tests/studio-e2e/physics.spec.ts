@@ -116,6 +116,7 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
     behavior.getByRole('button', { name: 'Revoke execution trust', exact: true }),
   ).toBeVisible();
   await behavior.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  await expect(behavior.getByRole('checkbox', { name: 'Enabled', exact: true })).toBeChecked();
   const savedWithContact = authored(await exportStudio(page));
   expect(savedWithContact.bodies).toEqual(saved.bodies);
   expect(savedWithContact.behaviorInstances).toHaveLength(1);

@@ -199,6 +199,8 @@ const compiledAlphaCases = new RegExp(
     'keeps a Code parameter edit available after an encrypted save fails',
     'keeps a span Behavior disabled or attached until its change is saved',
     'preserves a newer parameter when another tab retries an older Behavior edit',
+    'writes frame code at an empty Score cell and reuses it at another frame',
+    'delivers a delayed sprite message while Score waits in an offline Player ZIP',
     'authors an exact Score span Behavior target through REST and MCP',
     'requires a new Cast Behavior removal confirmation after restoring the same project',
     'requires a new Behavior deletion review after another tab attaches the source',

@@ -3497,7 +3497,8 @@ end`,
   await attachment
     .getByRole('combobox', { name: /Message recipient.*recipient/ })
     .selectOption({ label: futureActor });
-  await enabled.check();
+  await enabled.click();
+  await expect(enabled).toBeChecked();
 
   const archive = await downloadPackage(page);
   await page.close();

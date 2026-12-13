@@ -317,6 +317,7 @@ test('draws a timed Stage button without automatically linking an existing marke
   await behaviors.getByRole('button', { name: 'Review saved source', exact: true }).click();
   await behaviors.getByRole('button', { name: 'Allow saved source', exact: true }).click();
   await behaviors.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  await expect(behaviors.getByRole('checkbox', { name: 'Enabled', exact: true })).toBeChecked();
   await stagePreview.click();
   await stage.getByRole('button', { name: label, exact: true }).click();
   await expect(stage.locator(`[data-sprite-id="${sprite.id}"]`)).toHaveCSS('opacity', '0.6');

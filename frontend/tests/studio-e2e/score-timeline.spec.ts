@@ -1246,7 +1246,8 @@ test('writes frame code at an empty Score cell and reuses it at another frame', 
   await expect(review.locator('code')).toHaveJSProperty('textContent', source);
   await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
   await expect(enabled).toBeEnabled();
-  await enabled.check();
+  await enabled.click();
+  await expect(enabled).toBeChecked();
 
   const next = await selectEmptyFrame(21);
   const savedBehavior = next.getByRole('combobox', { name: 'Saved Behavior', exact: true });
