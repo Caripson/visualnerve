@@ -574,6 +574,12 @@ På det kompilerade bygget `a4f38cad` försvann den senaste Score-flytten när t
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även sparade layoutförval, flytt av Stage och Charts, fokus i Cast och en pausad Score-körning i kompakt vy. Typkontroll, 54 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Dockningsprov](../frontend/tests/studio-e2e/dock.spec.ts) · [Ytprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts)
 
+### Läs in panellayouten efter ett lyckat sparförsök
+
+På det kompilerade bygget `ad5c7109` visade det öppna diagrammet den tidigare panelplaceringen efter att **Retry save** hade sparat den väntande layouten. I `4e3498fa8119a9e359fa1a11c90572f50918e38e` läser Studio in den sparade layouten efter ett lyckat återförsök i ett diagram som fortfarande använder arbetsytans layout. En placering som gjorts i det öppna diagrammet blir kvitterad när den matchar den sparade layouten. Provet avbröt först en krypterad skrivning, bytte diagram och verifierade den återställda Score-placeringen. Ett simulerat kvotfel följdes av ett nytt sparförsök och krypterad återöppning med den senaste placeringen. [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346) · [Layoutprov](../frontend/tests/studio-e2e/layout-sets.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även sparade layoutförval, diagrambyte under sparning, flytt av Stage och Charts och fokus i kompakt vy. Typkontroll, 54 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Dockningsprov](../frontend/tests/studio-e2e/dock.spec.ts) · [Ytprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
