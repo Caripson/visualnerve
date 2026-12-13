@@ -40,7 +40,8 @@ function memory(store: WorkspaceStoreName, initial: RecordValue[]) {
     const scope: VaultTableAccess<RecordValue> = {
       async get(id) {
         check();
-        reads(id);
+        await reads(id);
+        check();
         const value = values.get(id);
         return value === undefined ? undefined : structuredClone(value);
       },
@@ -312,6 +313,27 @@ describe('encrypted workspace table façade', () => {
       ['a', 'delete'],
       ['missing', 'delete'],
     ]);
+  });
+
+  it('lets in-flight bulk reads settle before reporting a failure', async () => {
+    const fixture = memory('settings', [{ key: 'slow', value: 1 }]);
+    const failure = new Error('Authenticated record could not be read.');
+    let release!: () => void;
+    const slowRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fixture.reads.mockImplementation((id) => (id === 'bad' ? Promise.reject(failure) : slowRead));
+    const rejected = vi.fn();
+    const read = fixture.table.bulkGet(['bad', 'slow']).catch(rejected);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fixture.reads.mock.calls).toEqual([['bad'], ['slow']]);
+      expect(rejected).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await read;
+    }
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(failure);
   });
 
   it('delegates add-only and staged uniqueness, rolling back an entire failed bulk', async () => {

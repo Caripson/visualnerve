@@ -250,6 +250,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
   const playbackMs = setting('VN_PERF_PLAYBACK_MS', 2500, 1000, 12000);
   const cpuThrottle = setting('VN_PERF_CPU_THROTTLE', 1, 1, 8);
   const cycles = setting('VN_PERF_CYCLES', 3, 1, 100);
+  const linkSpritesToChart = process.env.VN_PERF_LINK_STAGE_CHART === '1';
   const selection = profiles();
   const output = resolve(process.env.VN_PERF_OUTPUT ?? testInfo.outputPath('studio-chromium.json'));
   const cpuProfileDirectory = process.env.VN_PERF_CPU_PROFILE_DIR;
@@ -265,6 +266,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
     nodes: number;
     edges: number;
     sprites: number;
+    linkedSprites: number;
   }> = [];
   const failures: {
     profile: StudioPerfProfile;
@@ -311,6 +313,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
       attempts,
       playbackMs,
       cycles,
+      linkSpritesToChart,
       profiles: selection,
     },
     fixtures,
@@ -321,7 +324,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
   const persist = () => writeFile(output, `${JSON.stringify(report, null, 2)}\n`);
   await persist();
   for (const profile of selection) {
-    const graph = createStudioPerfProject(profile);
+    const graph = createStudioPerfProject(profile, { linkSpritesToChart });
     const load = studioPerfProfiles[profile];
     const buffer = Buffer.from(JSON.stringify(graph));
     const project = getStudioProject(graph.graph)!;
@@ -343,6 +346,7 @@ test('samples the real Studio editor and shipped Player with the same authored p
       nodes: load.nodes,
       edges: load.edges,
       sprites: load.sprites,
+      linkedSprites: linkSpritesToChart ? load.sprites : 0,
     });
     const player = await hostPlayerFiles(unzipSync(new Uint8Array(await archive.arrayBuffer())));
     try {

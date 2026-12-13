@@ -41,6 +41,8 @@ interface SelectedEntry<T> extends VaultTableEntry {
   record?: T;
 }
 
+const bulkReadBatchSize = 16;
+
 function invalid(message: string): never {
   throw new VaultStorageError(422, 'INVALID_WORKSPACE_QUERY', message);
 }
@@ -197,10 +199,19 @@ export class VaultWorkspaceTable<T> implements WorkspaceTable<T> {
     return this.access.run('r', (access) => access.get(id));
   }
   bulkGet(ids: readonly string[]): Promise<Array<T | undefined>> {
-    ids.forEach(validateId);
+    for (const id of ids) validateId(id);
     return this.access.run('r', async (access) => {
       const records: Array<T | undefined> = [];
-      for (const id of ids) records.push(await access.get(id));
+      for (let offset = 0; offset < ids.length; offset += bulkReadBatchSize) {
+        // Finish the in-flight reads before a failure can close the shared scope.
+        const batch = await Promise.allSettled(
+          ids.slice(offset, offset + bulkReadBatchSize).map(async (id) => access.get(id)),
+        );
+        for (const result of batch) {
+          if (result.status === 'rejected') throw result.reason;
+          records.push(result.value);
+        }
+      }
       return records;
     });
   }

@@ -19,7 +19,10 @@ export const studioPerfFirstChartTitle = 'Chart 001';
 const authoredAt = '2026-12-01T00:00:00.000Z';
 
 /** Reuse the same envelope and seed across runs. Fixed IDs and dates make its JSON reproducible. */
-export function createStudioPerfProject(profile: StudioPerfProfile): StudioEnvelope {
+export function createStudioPerfProject(
+  profile: StudioPerfProfile,
+  { linkSpritesToChart = false }: { linkSpritesToChart?: boolean } = {},
+): StudioEnvelope {
   const specification = studioPerfProfiles[profile];
   const profileIndex = Object.keys(studioPerfProfiles).indexOf(profile) + 1;
   const id = (collection: number, index = 0) =>
@@ -99,6 +102,7 @@ export function createStudioPerfProject(profile: StudioPerfProfile): StudioEnvel
       id: spriteId,
       castId: project.cast[index % project.cast.length].id,
       name,
+      ...(linkSpritesToChart ? { nodeId: graph.nodes[index].id } : {}),
       transform: {
         ...position,
         widthPx: cellWidth * 0.58,
