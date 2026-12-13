@@ -22,7 +22,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -165,7 +167,6 @@ import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioBehaviorFaultNotice } from './StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
-import { StudioPhysicsInspector } from './StudioPhysicsInspector';
 import { StudioPhysicsScenariosPanel } from './StudioPhysicsScenariosPanel';
 import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
 import {
@@ -181,9 +182,8 @@ import {
   setStudioSpritePhysicsBody,
   studioShapeContent,
   studioSpriteResizeKeepsSquare,
-  updateStudioPhysicsSettings,
-  updateStudioPhysicsBody,
   upsertStudioPhysicsScenario,
+  type StudioPhysicsEdit,
   type StudioShape,
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
@@ -398,6 +398,11 @@ const layoutPreference = 'studio-panel-layout';
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioPhysicsInspector = lazy(() =>
+  import('./StudioPhysicsInspector').then(({ StudioPhysicsInspector }) => ({
+    default: StudioPhysicsInspector,
+  })),
+);
 let openingExploreDiagram: string | undefined;
 
 const layerActions = [
@@ -737,6 +742,7 @@ function StudioWorkspaceView({
     { kind: 'manual' } | { kind: 'prepared'; id: string }
   >();
   const [physicsError, setPhysicsError] = useState('');
+  const physicsWrites = useRef(new Set<Promise<void>>());
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
@@ -879,6 +885,7 @@ function StudioWorkspaceView({
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
+    physicsWrites.current.clear();
   }, [documentSession]);
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
@@ -3488,6 +3495,15 @@ function StudioWorkspaceView({
     }
   }
 
+  function savePhysics(edit: StudioPhysicsEdit) {
+    const write = workspace.saveStudioPhysicsEdit({ diagramId, documentSession }, edit);
+    const writes = physicsWrites.current;
+    writes.add(write);
+    const release = () => writes.delete(write);
+    void write.then(release, release);
+    return write;
+  }
+
   function renderPhysicsInspector({
     body,
     bodyId = body?.id,
@@ -3504,71 +3520,67 @@ function StudioWorkspaceView({
         ? capturedPhysicsProject.sprites.find(({ id }) => id === sprite.id)?.bodyId
         : bodyId;
     const liveBody = capturedBodies?.find(({ id }) => id === displayedBodyId);
-    const report = sprite ? setError : setPhysicsError;
+    const bodyChoices = sprite ? physicsBodyChoices : undefined;
+    if (!liveBody && !body && (sprite ? !shape && !bodyChoices?.length : !project?.physics))
+      return null;
     return (
-      <StudioPhysicsInspector
-        key={`${documentSession}:${sprite?.id ?? bodyId ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
-        sprite={sprite}
-        shape={shape}
-        body={body}
-        settings={project?.physics}
-        liveBody={liveBody}
-        live={live?.physics?.bodies.find(({ id }) => id === liveBody?.id)}
-        disabled={!editable || (!!sprite && !!run)}
-        showCollider={!!displayedBodyId && visibleCollider === displayedBodyId}
-        onToggleCollider={
-          displayedBodyId
-            ? () =>
-                setVisibleCollider((before) =>
-                  before === displayedBodyId ? undefined : displayedBodyId,
-                )
-            : undefined
-        }
-        onPhysicsCommand={canSendPhysics && liveBody ? sendPhysicsCommand : undefined}
-        running={
-          live?.status === 'running' &&
-          layout.panels.inspector.open &&
-          inspectorTarget === (sprite ? 'sprite' : 'physics') &&
-          !stageOnly
-        }
-        onEnable={(id) =>
-          editAndReport('Enable sprite physics', (current) => ({
-            graph: enableStudioSpritePhysics(current, id),
-          }))
-        }
-        bodyChoices={sprite ? physicsBodyChoices : undefined}
-        onBodyLinkChange={
-          sprite
-            ? (nextBodyId) => {
-                edit('Set sprite physics body', (current) => ({
-                  graph: setStudioSpritePhysicsBody(current, sprite.id, nextBodyId),
-                }));
-                setVisibleCollider((before) =>
-                  before && before === sprite.bodyId ? (nextBodyId ?? undefined) : before,
-                );
-              }
-            : undefined
-        }
-        onUpdateBody={(id, changes) =>
-          editAndReport(
-            'Edit physics body',
-            (current) => ({ graph: updateStudioPhysicsBody(current, id, changes) }),
-            report,
-          )
-        }
-        onUpdateSettings={(changes) =>
-          editAndReport(
-            'Edit physics world',
-            (current) => ({ graph: updateStudioPhysicsSettings(current, changes) }),
-            report,
-          )
-        }
-        onRemoveSavedBody={
-          body && !sprite
-            ? () => requestRemoval({ kind: 'body', id: body.id, origin: 'physics' })
-            : undefined
-        }
-      />
+      <Suspense fallback={<p role="status">Loading Physics…</p>}>
+        <StudioPhysicsInspector
+          key={`${documentSession}:${sprite?.id ?? bodyId ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
+          sprite={sprite}
+          shape={shape}
+          body={body}
+          settings={project?.physics}
+          liveBody={liveBody}
+          live={live?.physics?.bodies.find(({ id }) => id === liveBody?.id)}
+          disabled={!editable || (!!sprite && !!run)}
+          showCollider={!!displayedBodyId && visibleCollider === displayedBodyId}
+          onToggleCollider={
+            displayedBodyId
+              ? () =>
+                  setVisibleCollider((before) =>
+                    before === displayedBodyId ? undefined : displayedBodyId,
+                  )
+              : undefined
+          }
+          onPhysicsCommand={canSendPhysics && liveBody ? sendPhysicsCommand : undefined}
+          running={
+            live?.status === 'running' &&
+            layout.panels.inspector.open &&
+            inspectorTarget === (sprite ? 'sprite' : 'physics') &&
+            !stageOnly
+          }
+          onEnable={(id) =>
+            editAndReport('Enable sprite physics', (current) => ({
+              graph: enableStudioSpritePhysics(current, id),
+            }))
+          }
+          bodyChoices={bodyChoices}
+          onBodyLinkChange={
+            sprite
+              ? (nextBodyId) => {
+                  edit('Set sprite physics body', (current) => ({
+                    graph: setStudioSpritePhysicsBody(current, sprite.id, nextBodyId),
+                  }));
+                  setVisibleCollider((before) =>
+                    before && before === sprite.bodyId ? (nextBodyId ?? undefined) : before,
+                  );
+                }
+              : undefined
+          }
+          onUpdateBody={(expected, changes) =>
+            savePhysics({ kind: 'body', expected, changes, spriteId: sprite?.id })
+          }
+          onUpdateSettings={(expected, changes) =>
+            savePhysics({ kind: 'world', expected, changes })
+          }
+          onRemoveSavedBody={
+            body && !sprite
+              ? () => requestRemoval({ kind: 'body', id: body.id, origin: 'physics' })
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -3750,6 +3762,7 @@ function StudioWorkspaceView({
       let active = simulationService.studioView(diagramId);
       if (active?.state?.behaviorFault && blockedByStudioBehaviorFault(action.kind)) return false;
       if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
+        await Promise.all(physicsWrites.current);
         await workspace.settled();
         const saved = useEditor.getState().graph;
         if (!current()) return interrupted();
@@ -3856,6 +3869,7 @@ function StudioWorkspaceView({
         const replace = active && markerId !== undefined ? active : undefined;
         if (!active || replace) {
           if (existing && !replace) simulationService.stopStudio(diagramId, existing.id);
+          await Promise.all(physicsWrites.current);
           await workspace.settled();
           const saved = useEditor.getState().graph;
           if (!saved || !current()) return;

@@ -5,11 +5,12 @@ import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { withStudioProject } from '../../src/studio/authoring';
 import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 import {
   openPresentationBindingFixture,
   presentationBindingFixture,
 } from './presentation-binding-fixture';
+import { injectStudioWriteFault } from './studio-write-fault-fixtures';
 
 test.use({ hasTouch: true, actionTimeout: 10_000 });
 
@@ -53,7 +54,7 @@ function score(page: Page) {
   return page.getByRole('region', { name: 'Score controls', exact: true });
 }
 
-function action(controls: Locator, name: string) {
+function action(controls: Locator | Page, name: string) {
   return controls.getByRole('button', { name, exact: true });
 }
 
@@ -84,6 +85,7 @@ async function setNumber(panel: Locator, name: string, value: string) {
   const field = panel.getByRole('spinbutton', { name, exact: true });
   await field.fill(value);
   await field.press('Enter');
+  await expect(field).not.toHaveAttribute('aria-busy', 'true');
   await expect(field).toHaveValue(value);
 }
 
@@ -126,6 +128,133 @@ function stagePhysicsRow(page: Page, body: string) {
     .locator(':scope > div')
     .filter({ hasText: body });
 }
+
+test('keeps physics edits available for retry after encrypted storage failures', async ({
+  page,
+}) => {
+  const password = await createBlank(page, 'Recoverable physics');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 75, 58, 58);
+  const inspector = physics(page);
+  const mass = inspector.getByRole('spinbutton', { name: 'Mass (kg)', exact: true });
+  const bodyType = inspector.getByRole('combobox', { name: 'Body type', exact: true });
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await mass.fill('2.5');
+  await mass.press('Enter');
+  await expect(inspector.getByRole('alert')).toContainText(
+    'Encrypted workspace transaction aborted.',
+  );
+  await expect(mass).toHaveValue('2.5');
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+
+  await mass.press('Enter');
+  await expect(inspector.getByRole('alert')).toHaveCount(0);
+  await expect(mass).not.toHaveAttribute('aria-busy', 'true');
+  const heavier = await exportStudio(page);
+  expect(heavier.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(heavier).bodies).toMatchObject([{ type: 'dynamic', massKg: 2.5 }]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(mass).toHaveValue('1');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(mass).toHaveValue('2.5');
+  const beforePreset = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await inspector
+    .getByRole('combobox', { name: 'Physics preset', exact: true })
+    .selectOption({ label: 'Moving platform' });
+  await expect(inspector.getByRole('alert')).toContainText('Injected Studio write quota failure.');
+  await expect(bodyType).toHaveValue('dynamic');
+  expect(authored(await exportStudio(page))).toEqual(authored(beforePreset));
+  await action(inspector, 'Retry Moving platform preset').tap();
+  await expect(bodyType).toHaveValue('kinematic');
+  const platform = await exportStudio(page);
+  expect(platform.graph.diagram.version).toBe(beforePreset.graph.diagram.version + 1);
+  expect(authored(platform).bodies).toMatchObject([{ type: 'kinematic', velocity: { xMps: 1 } }]);
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await action(stage(page), 'Select sprite Circle').click();
+  await expect(bodyType).toHaveValue('kinematic');
+});
+
+test('protects newer physics values while retrying an independent field', async ({
+  page,
+  context,
+}) => {
+  const password = await createBlank(page, 'Concurrent physics');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 75, 58, 58);
+  await exportStudio(page);
+  const world = page.getByRole('region', { name: 'Physics world', exact: true });
+  const mass = world.getByRole('spinbutton', { name: 'Mass (kg)', exact: true });
+  const friction = world.getByRole('spinbutton', { name: 'Friction', exact: true });
+  const gravity = world.getByRole('spinbutton', { name: 'Gravity (m/s²)', exact: true });
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await openPanel(sibling, 'Inspector');
+    await action(sibling, 'Physics world').click();
+    const siblingWorld = sibling.getByRole('region', { name: 'Physics world', exact: true });
+    await action(page, 'Physics world').click();
+    await injectStudioWriteFault(page, 'abort', 'diagrams');
+    await mass.fill('2.5');
+    await mass.press('Enter');
+    await expect(world.getByRole('alert')).toContainText(
+      'Encrypted workspace transaction aborted.',
+    );
+    await setNumber(siblingWorld, 'Friction', '0.5');
+    await expect(friction).toHaveValue('0.5');
+    await action(world, 'Retry Mass (kg)').click();
+    await expect(world.getByRole('alert')).toHaveCount(0);
+    expect(authored(await exportStudio(page)).bodies).toMatchObject([
+      { type: 'dynamic', friction: 0.5, massKg: 2.5 },
+    ]);
+
+    await injectStudioWriteFault(page, 'quota', 'diagrams');
+    await gravity.fill('12');
+    await gravity.press('Enter');
+    await expect(world.getByRole('alert')).toContainText('Injected Studio write quota failure.');
+    await setNumber(siblingWorld, 'Gravity (m/s²)', '16');
+    const newer = await exportStudio(sibling);
+    await expect(gravity).toHaveValue('12');
+    await gravity.press('Enter');
+    await expect(world.getByRole('alert')).toContainText(
+      'The saved physics world settings changed.',
+    );
+    expect((await exportStudio(page)).graph.diagram.version).toBe(newer.graph.diagram.version);
+    expect(authored(await exportStudio(page)).physics).toMatchObject({ gravityMps2: 16 });
+    await gravity.press('Escape');
+    await expect(gravity).toHaveValue('16');
+    await expect(world.getByRole('alert')).toHaveCount(0);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('captures the gravity committed by leaving an Inspector field to play Score', async ({
+  page,
+}) => {
+  await createBlank(page, 'Gravity saved on blur');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 75, 58, 58);
+  await openPanel(page, 'Score');
+  const player = score(page);
+  const inspector = physics(page);
+  const verticalVelocity = inspector.getByLabel('Body Y velocity (m/s)', { exact: true });
+  await inspector.getByRole('spinbutton', { name: 'Gravity (m/s²)', exact: true }).fill('0');
+  await action(player, 'Play').click();
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(0.2);
+  await action(player, 'Pause').click();
+  await expect(verticalVelocity).toHaveText('0');
+  expect(authored(await exportStudio(page)).physics?.gravityMps2).toBe(0);
+});
 
 test('fits a selected unlinked collider in Build and keeps the authored audience frame', async ({
   page,

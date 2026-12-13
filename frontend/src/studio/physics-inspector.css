@@ -87,6 +87,19 @@
   gap: 0.375rem;
 }
 
+.studio-physics-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.studio-physics-recovery button {
+  display: grid;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+}
+
 .studio-physics-field,
 .studio-physics-field label,
 .studio-physics-choice {

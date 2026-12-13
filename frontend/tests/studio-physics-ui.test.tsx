@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { SpriteInstance } from '../src/studio/document';
@@ -190,8 +190,9 @@ function inspectorProps() {
   return { sprite, onEnable: vi.fn(), onUpdateBody: vi.fn(), onUpdateSettings: vi.fn() };
 }
 
-it('enables physics on a supported shape and commits only valid material and world input', () => {
+it('enables physics on a supported shape and commits only valid material and world input', async () => {
   const props = inspectorProps();
+  const world = { id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 };
   const { rerender } = render(<StudioPhysicsInspector {...props} shape="circle" />);
   expect(screen.getByText('Dynamic circle')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
@@ -202,7 +203,7 @@ it('enables physics on a supported shape and commits only valid material and wor
       shape="circle"
       sprite={{ ...props.sprite, bodyId: circle.id }}
       body={circle}
-      settings={{ id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 }}
+      settings={world}
     />,
   );
   const mass = screen.getByRole('spinbutton', { name: 'Mass (kg)' });
@@ -213,13 +214,17 @@ it('enables physics on a supported shape and commits only valid material and wor
   fireEvent.keyDown(mass, { key: 'Escape' });
   expect(mass).toHaveValue(1);
   fireEvent.change(mass, { target: { value: '1.8' } });
-  fireEvent.keyDown(mass, { key: 'Enter' });
-  fireEvent.blur(mass);
-  expect(props.onUpdateBody).toHaveBeenCalledExactlyOnceWith(circle.id, { massKg: 1.8 });
+  await act(async () => {
+    fireEvent.keyDown(mass, { key: 'Enter' });
+    fireEvent.blur(mass);
+  });
+  expect(props.onUpdateBody).toHaveBeenCalledExactlyOnceWith(circle, { massKg: 1.8 });
   const gravity = screen.getByRole('spinbutton', { name: 'Gravity (m/s²)' });
   fireEvent.change(gravity, { target: { value: '12' } });
-  fireEvent.blur(gravity);
-  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith({ gravityMps2: 12 });
+  await act(async () => {
+    fireEvent.blur(gravity);
+  });
+  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith(world, { gravityMps2: 12 });
 });
 
 it('shows only floor materials and reads live values from the selected body ID', () => {
@@ -257,8 +262,9 @@ it('shows only floor materials and reads live values from the selected body ID',
   expect(within(inspector).getByLabelText('Body Y velocity (m/s)')).toHaveTextContent('0');
 });
 
-it('edits an image collider, selects the moving platform preset and validates collision bits', () => {
+it('edits an image collider, selects the moving platform preset and validates collision bits', async () => {
   const props = inspectorProps();
+  const world = { id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 };
   const onToggleCollider = vi.fn();
   const platform: StudioKinematicBody = {
     id: 'moving-platform',
@@ -278,7 +284,7 @@ it('edits an image collider, selects the moving platform preset and validates co
       shape="image"
       sprite={{ ...props.sprite, bodyId: platform.id }}
       body={platform}
-      settings={{ id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 }}
+      settings={world}
       showCollider
       onToggleCollider={onToggleCollider}
     />,
@@ -291,17 +297,21 @@ it('edits an image collider, selects the moving platform preset and validates co
   fireEvent.click(show);
   expect(onToggleCollider).toHaveBeenCalledOnce();
 
-  fireEvent.change(screen.getByRole('combobox', { name: 'Collider shape' }), {
-    target: { value: 'circle' },
+  await act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Collider shape' }), {
+      target: { value: 'circle' },
+    });
   });
-  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, {
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform, {
     collider: { kind: 'circle' },
   });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Physics preset' }), {
-    target: { value: 'Moving platform' },
+  await act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Physics preset' }), {
+      target: { value: 'Moving platform' },
+    });
   });
   expect(props.onUpdateBody).toHaveBeenLastCalledWith(
-    platform.id,
+    platform,
     expect.objectContaining({ type: 'kinematic', velocity: { xMps: 1, yMps: 0, angularRadps: 0 } }),
   );
   fireEvent.click(screen.getByText('Collision settings', { exact: true }));
@@ -312,17 +322,23 @@ it('edits an image collider, selects the moving platform preset and validates co
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number');
   expect(props.onUpdateBody).toHaveBeenCalledTimes(2);
   fireEvent.change(category, { target: { value: '4' } });
-  fireEvent.keyDown(category, { key: 'Enter' });
-  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, {
+  await act(async () => {
+    fireEvent.keyDown(category, { key: 'Enter' });
+  });
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform, {
     collision: { categoryBits: 4 },
   });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Sensor' }));
-  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, { collision: { sensor: true } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sensor' }));
+  });
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform, { collision: { sensor: true } });
   const threshold = screen.getByRole('spinbutton', { name: 'Impact threshold (N·s)' });
   expect(threshold).toHaveValue(0.1);
   fireEvent.change(threshold, { target: { value: '2' } });
-  fireEvent.keyDown(threshold, { key: 'Enter' });
-  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith({ impactThresholdNs: 2 });
+  await act(async () => {
+    fireEvent.keyDown(threshold, { key: 'Enter' });
+  });
+  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith(world, { impactThresholdNs: 2 });
 });
 
 it('sends one validated impulse or force per submit while saved authoring is disabled', () => {

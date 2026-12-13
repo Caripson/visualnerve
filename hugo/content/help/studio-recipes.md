@@ -121,6 +121,8 @@ Pause and preview a different Score frame. The binding still reads the paused mo
 
 While Studio is playing, drag a dynamic sprite by its impulse handle and release to give it one push. Pausing, moving to another scene or leaving the sprite's current Score span cancels the gesture. Start a new drag to apply an impulse after playback resumes.
 
+Enter a physics value and press **Enter** or leave the field to save it. If the save fails, use the retry icon or press **Enter** in the field again. Use the discard icon or **Escape** in the field to load the currently saved value. A body type, collider shape, preset or sensor change can also be retried from Inspector after a save fails.
+
 **Reset** clears physics commands waiting in Inspector. Once Score shows **Ready**, you can send a new command for the next playthrough.
 
 In Inspector, open **Physics world** and choose a **Physics body** to see its collider and live values. If you choose **Remove saved body** during playback, the body remains available under **Current run only** until that run ends. You can still add or remove it within the run. Retarget any attached Behavior command or event comparison that points to the saved body or collider before removing the body, or detach the Behavior.

@@ -1,3 +1,4 @@
+import { RotateCcw, RotateCw } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SpriteInstance } from './document';
 import type {
@@ -15,6 +16,7 @@ import {
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioPhysicsBodyState } from './physics-runtime';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './physics-inspector.css';
 
 type PhysicsSender = (command: StudioPhysicsCommand) => void;
@@ -31,12 +33,50 @@ interface StudioPhysicsInspectorProps {
   onEnable?: (spriteId: string) => void;
   bodyChoices?: readonly { id: string; label: string }[];
   onBodyLinkChange?: (bodyId: string | null) => void;
-  onUpdateBody: (bodyId: string, changes: StudioPhysicsBodyChange) => void;
-  onUpdateSettings: (changes: StudioPhysicsSettingsChange) => void;
+  onUpdateBody: (body: StudioPhysicsBody, changes: StudioPhysicsBodyChange) => Promise<void>;
+  onUpdateSettings: (
+    world: StudioPhysicsSettings,
+    changes: StudioPhysicsSettingsChange,
+  ) => Promise<void>;
   onPhysicsCommand?: PhysicsSender;
   showCollider?: boolean;
   onToggleCollider?: () => void;
   onRemoveSavedBody?: () => void;
+}
+
+function PhysicsRecovery({
+  label,
+  disabled,
+  retry,
+  discard,
+}: {
+  label: string;
+  disabled: boolean;
+  retry: () => void;
+  discard: () => void;
+}) {
+  return (
+    <div className="studio-physics-recovery">
+      <button
+        type="button"
+        aria-label={`Retry ${label}`}
+        title={`Retry ${label}`}
+        disabled={disabled}
+        onClick={retry}
+      >
+        <RotateCw size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label={`Discard ${label} draft`}
+        title={`Discard ${label} draft`}
+        disabled={disabled}
+        onClick={discard}
+      >
+        <RotateCcw size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 function PhysicsNumber({
@@ -54,15 +94,24 @@ function PhysicsNumber({
   disabled: boolean;
   integer?: boolean;
   describedBy?: string;
-  onChange: (value: number) => void;
+  onChange: (value: number) => Promise<void>;
 }) {
   const errorId = useId();
-  const [draft, setDraft] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<{ value: string; submit: typeof onChange }>();
   const [invalid, setInvalid] = useState(false);
+  const { clearError, error, save, saving } = useStudioDraftSave(
+    'The physics value could not be saved.',
+  );
   const [min, max] = limits;
 
+  const discard = () => {
+    setDraft(undefined);
+    setInvalid(false);
+    clearError();
+  };
   const commit = (input: HTMLInputElement) => {
-    if (draft === undefined || disabled) return;
+    if (!draft || disabled || saving) return;
     const number = input.valueAsNumber;
     if (
       !Number.isFinite(number) ||
@@ -73,31 +122,43 @@ function PhysicsNumber({
       setInvalid(true);
       return;
     }
-    setDraft(undefined);
+    if (number === value) {
+      discard();
+      return;
+    }
     setInvalid(false);
-    if (number !== value) onChange(number);
+    void save(
+      () => draft.submit(number),
+      () => setDraft(undefined),
+    );
   };
-
   return (
     <div className="studio-physics-field">
       <label>
         {label}
         <input
+          ref={field}
           type="number"
           min={min}
           max={max}
           step={integer ? 1 : 'any'}
-          value={draft ?? value}
+          value={draft?.value ?? value}
           disabled={disabled}
+          readOnly={saving}
+          aria-busy={saving || undefined}
           aria-invalid={invalid || undefined}
           aria-describedby={
-            [describedBy, invalid && errorId].filter(Boolean).join(' ') || undefined
+            [describedBy, (invalid || error) && errorId].filter(Boolean).join(' ') || undefined
           }
           onChange={(event) => {
-            setDraft(event.currentTarget.value);
+            // A remote save can update the displayed body while this field is still being edited.
+            setDraft({ value: event.currentTarget.value, submit: draft?.submit ?? onChange });
             setInvalid(false);
+            clearError();
           }}
-          onBlur={(event) => commit(event.currentTarget)}
+          onBlur={(event) => {
+            if (!error) commit(event.currentTarget);
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter') {
@@ -107,8 +168,7 @@ function PhysicsNumber({
             } else if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();
-              setDraft(undefined);
-              setInvalid(false);
+              if (!saving) discard();
             }
           }}
         />
@@ -117,6 +177,27 @@ function PhysicsNumber({
         <small className="studio-physics-error" role="alert" id={errorId}>
           Enter {integer ? 'a whole number' : 'a value'} from {min} to {max}.
         </small>
+      )}
+      {error && (
+        <>
+          <small className="studio-physics-error" role="alert" id={errorId}>
+            {error}
+          </small>
+          <PhysicsRecovery
+            label={label}
+            disabled={disabled}
+            retry={() => {
+              if (field.current) {
+                field.current.focus();
+                commit(field.current);
+              }
+            }}
+            discard={() => {
+              field.current?.focus();
+              discard();
+            }}
+          />
+        </>
       )}
     </div>
   );
@@ -487,6 +568,8 @@ export function StudioPhysicsInspector({
   const dampingHelp = useId();
   const linkErrorId = useId();
   const [linkError, setLinkError] = useState('');
+  const [bodyAction, setBodyAction] = useState<{ label: string; submit: () => Promise<void> }>();
+  const actionSave = useStudioDraftSave('The physics change could not be saved.');
   const linked = !sprite || body?.id === sprite.bodyId ? body : undefined;
   const runtime = liveBody ?? linked;
   const canEnable = !!sprite && !!shape && !!onEnable;
@@ -502,22 +585,35 @@ export function StudioPhysicsInspector({
         ? 'Static rectangle'
         : undefined;
   const collision = linked?.collision ?? studioPhysicsDefaultCollision;
+
+  function submitBodyAction(draft: NonNullable<typeof bodyAction>) {
+    if (disabled || actionSave.saving) return;
+    setBodyAction(draft);
+    void actionSave.save(draft.submit, () => setBodyAction(undefined));
+  }
+
+  function changeBody(label: string, changes: StudioPhysicsBodyChange) {
+    if (linked) submitBodyAction({ label, submit: () => onUpdateBody(linked, changes) });
+  }
+
   const gravityField = settings && (
     <PhysicsNumber
+      key={settings.id}
       label="Gravity (m/s²)"
       value={settings.gravityMps2}
       limits={studioPhysicsLimits.gravityMps2}
       disabled={disabled}
-      onChange={(gravityMps2) => onUpdateSettings({ gravityMps2 })}
+      onChange={(gravityMps2) => onUpdateSettings(settings, { gravityMps2 })}
     />
   );
   const impactField = settings && (
     <PhysicsNumber
+      key={settings.id}
       label="Impact threshold (N·s)"
       value={settings.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs}
       limits={studioPhysicsLimits.impactThresholdNs}
       disabled={disabled}
-      onChange={(impactThresholdNs) => onUpdateSettings({ impactThresholdNs })}
+      onChange={(impactThresholdNs) => onUpdateSettings(settings, { impactThresholdNs })}
     />
   );
   const colliderToggle = onToggleCollider && (
@@ -537,6 +633,22 @@ export function StudioPhysicsInspector({
         {name && (sprite || definition) && <strong>{name}</strong>}
         {settings && <span>{quantity(settings.pixelsPerMetre)} px/m</span>}
       </p>
+      {bodyAction && actionSave.error && (
+        <div>
+          <p ref={actionSave.alert} tabIndex={-1} role="alert" className="studio-physics-error">
+            {bodyAction.label}. {actionSave.error}
+          </p>
+          <PhysicsRecovery
+            label={bodyAction.label}
+            disabled={disabled}
+            retry={() => submitBodyAction(bodyAction)}
+            discard={() => {
+              setBodyAction(undefined);
+              actionSave.clearError();
+            }}
+          />
+        </div>
+      )}
       {canLink && (
         <div>
           <label className="studio-physics-choice">
@@ -602,21 +714,21 @@ export function StudioPhysicsInspector({
                   value={linked.pose.xM}
                   limits={studioPhysicsLimits.positionM}
                   disabled={disabled}
-                  onChange={(xM) => onUpdateBody(linked.id, { pose: { xM } })}
+                  onChange={(xM) => onUpdateBody(linked, { pose: { xM } })}
                 />
                 <PhysicsNumber
                   label="Start Y (m)"
                   value={linked.pose.yM}
                   limits={studioPhysicsLimits.positionM}
                   disabled={disabled}
-                  onChange={(yM) => onUpdateBody(linked.id, { pose: { yM } })}
+                  onChange={(yM) => onUpdateBody(linked, { pose: { yM } })}
                 />
                 <PhysicsNumber
                   label="Start rotation (rad)"
                   value={linked.pose.rotationRad}
                   limits={studioPhysicsLimits.rotationRad}
                   disabled={disabled}
-                  onChange={(rotationRad) => onUpdateBody(linked.id, { pose: { rotationRad } })}
+                  onChange={(rotationRad) => onUpdateBody(linked, { pose: { rotationRad } })}
                 />
               </div>
             </fieldset>
@@ -626,11 +738,11 @@ export function StudioPhysicsInspector({
               Body type
               <select
                 value={linked.type}
-                onChange={(event) =>
-                  onUpdateBody(linked.id, {
-                    type: event.currentTarget.value as StudioPhysicsBody['type'],
-                  })
-                }
+                disabled={actionSave.saving}
+                onChange={(event) => {
+                  const type = event.currentTarget.value as StudioPhysicsBody['type'];
+                  changeBody(`${bodyTypeNames[type]} body type`, { type });
+                }}
               >
                 <option value="dynamic">Dynamic</option>
                 <option value="static">Static</option>
@@ -641,13 +753,11 @@ export function StudioPhysicsInspector({
               Collider shape
               <select
                 value={linked.collider.kind}
-                onChange={(event) =>
-                  onUpdateBody(linked.id, {
-                    collider: {
-                      kind: event.currentTarget.value === 'circle' ? 'circle' : 'rectangle',
-                    },
-                  })
-                }
+                disabled={actionSave.saving}
+                onChange={(event) => {
+                  const kind = event.currentTarget.value === 'circle' ? 'circle' : 'rectangle';
+                  changeBody(`Collider shape (${kind})`, { collider: { kind } });
+                }}
               >
                 <option value="circle">Circle</option>
                 <option value="rectangle">Rectangle</option>
@@ -657,9 +767,11 @@ export function StudioPhysicsInspector({
               Physics preset
               <select
                 value=""
+                disabled={actionSave.saving}
                 onChange={(event) => {
                   const preset = event.currentTarget.value as keyof typeof presets;
-                  if (Object.hasOwn(presets, preset)) onUpdateBody(linked.id, presets[preset]);
+                  if (Object.hasOwn(presets, preset))
+                    changeBody(`${preset} preset`, presets[preset]);
                 }}
               >
                 <option value="" disabled>
@@ -676,7 +788,7 @@ export function StudioPhysicsInspector({
                 value={linked.massKg}
                 limits={studioPhysicsLimits.massKg}
                 disabled={disabled}
-                onChange={(massKg) => onUpdateBody(linked.id, { massKg })}
+                onChange={(massKg) => onUpdateBody(linked, { massKg })}
               />
             )}
             {gravityField}
@@ -685,14 +797,14 @@ export function StudioPhysicsInspector({
               value={linked.restitution}
               limits={studioPhysicsLimits.restitution}
               disabled={disabled}
-              onChange={(restitution) => onUpdateBody(linked.id, { restitution })}
+              onChange={(restitution) => onUpdateBody(linked, { restitution })}
             />
             <PhysicsNumber
               label="Friction"
               value={linked.friction}
               limits={studioPhysicsLimits.friction}
               disabled={disabled}
-              onChange={(friction) => onUpdateBody(linked.id, { friction })}
+              onChange={(friction) => onUpdateBody(linked, { friction })}
             />
             {linked.collider.kind === 'circle' ? (
               <PhysicsNumber
@@ -701,7 +813,7 @@ export function StudioPhysicsInspector({
                 limits={studioPhysicsLimits.colliderM}
                 disabled={disabled}
                 onChange={(radiusM) =>
-                  onUpdateBody(linked.id, { collider: { kind: 'circle', radiusM } })
+                  onUpdateBody(linked, { collider: { kind: 'circle', radiusM } })
                 }
               />
             ) : (
@@ -712,7 +824,7 @@ export function StudioPhysicsInspector({
                   limits={studioPhysicsLimits.colliderM}
                   disabled={disabled}
                   onChange={(widthM) =>
-                    onUpdateBody(linked.id, { collider: { kind: 'rectangle', widthM } })
+                    onUpdateBody(linked, { collider: { kind: 'rectangle', widthM } })
                   }
                 />
                 <PhysicsNumber
@@ -721,7 +833,7 @@ export function StudioPhysicsInspector({
                   limits={studioPhysicsLimits.colliderM}
                   disabled={disabled}
                   onChange={(heightM) =>
-                    onUpdateBody(linked.id, { collider: { kind: 'rectangle', heightM } })
+                    onUpdateBody(linked, { collider: { kind: 'rectangle', heightM } })
                   }
                 />
               </>
@@ -750,23 +862,21 @@ export function StudioPhysicsInspector({
                   value={linked.velocity.xMps}
                   limits={studioPhysicsLimits.linearVelocityMps}
                   disabled={disabled}
-                  onChange={(xMps) => onUpdateBody(linked.id, { velocity: { xMps } })}
+                  onChange={(xMps) => onUpdateBody(linked, { velocity: { xMps } })}
                 />
                 <PhysicsNumber
                   label="Initial Y velocity (m/s)"
                   value={linked.velocity.yMps}
                   limits={studioPhysicsLimits.linearVelocityMps}
                   disabled={disabled}
-                  onChange={(yMps) => onUpdateBody(linked.id, { velocity: { yMps } })}
+                  onChange={(yMps) => onUpdateBody(linked, { velocity: { yMps } })}
                 />
                 <PhysicsNumber
                   label="Initial angular velocity (rad/s)"
                   value={linked.velocity.angularRadps}
                   limits={studioPhysicsLimits.angularVelocityRadps}
                   disabled={disabled}
-                  onChange={(angularRadps) =>
-                    onUpdateBody(linked.id, { velocity: { angularRadps } })
-                  }
+                  onChange={(angularRadps) => onUpdateBody(linked, { velocity: { angularRadps } })}
                 />
                 {linked.type === 'dynamic' && (
                   <>
@@ -776,7 +886,7 @@ export function StudioPhysicsInspector({
                       limits={studioPhysicsLimits.damping}
                       disabled={disabled}
                       describedBy={dampingHelp}
-                      onChange={(linearDamping) => onUpdateBody(linked.id, { linearDamping })}
+                      onChange={(linearDamping) => onUpdateBody(linked, { linearDamping })}
                     />
                     <PhysicsNumber
                       label="Angular damping (1/s)"
@@ -784,7 +894,7 @@ export function StudioPhysicsInspector({
                       limits={studioPhysicsLimits.damping}
                       disabled={disabled}
                       describedBy={dampingHelp}
-                      onChange={(angularDamping) => onUpdateBody(linked.id, { angularDamping })}
+                      onChange={(angularDamping) => onUpdateBody(linked, { angularDamping })}
                     />
                   </>
                 )}
@@ -805,9 +915,7 @@ export function StudioPhysicsInspector({
                 limits={studioPhysicsLimits.collisionBits}
                 integer
                 disabled={disabled}
-                onChange={(categoryBits) =>
-                  onUpdateBody(linked.id, { collision: { categoryBits } })
-                }
+                onChange={(categoryBits) => onUpdateBody(linked, { collision: { categoryBits } })}
               />
               <PhysicsNumber
                 label="Mask bits"
@@ -815,7 +923,7 @@ export function StudioPhysicsInspector({
                 limits={studioPhysicsLimits.collisionBits}
                 integer
                 disabled={disabled}
-                onChange={(maskBits) => onUpdateBody(linked.id, { collision: { maskBits } })}
+                onChange={(maskBits) => onUpdateBody(linked, { collision: { maskBits } })}
               />
               {impactField}
             </div>
@@ -823,9 +931,9 @@ export function StudioPhysicsInspector({
               <input
                 type="checkbox"
                 checked={!!collision.sensor}
-                disabled={disabled}
+                disabled={disabled || actionSave.saving}
                 onChange={(event) =>
-                  onUpdateBody(linked.id, { collision: { sensor: event.currentTarget.checked } })
+                  changeBody('Sensor', { collision: { sensor: event.currentTarget.checked } })
                 }
               />
               Sensor

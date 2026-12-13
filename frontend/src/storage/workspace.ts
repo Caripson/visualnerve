@@ -80,6 +80,7 @@ import type { PreparedStudioImage, StudioImagePosition } from '../studio/images'
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { PreparedStudioMedia } from '../studio/media-assets';
+import type { StudioPhysicsEdit } from '../studio/physics-authoring';
 import type { StudioSavedObject } from '../studio/saved-removal';
 import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
@@ -1983,6 +1984,25 @@ export class Workspace {
           );
         return { graph: setStudioStageFrame(graph, next), result: undefined };
       },
+    );
+  }
+  async saveStudioPhysicsEdit(
+    destination: StudioEditDestination,
+    edit: StudioPhysicsEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioPhysicsEdit } = await import('../studio/physics-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: edit.kind === 'body' ? 'Edit physics body' : 'Edit physics world',
+        recovery: 'Open the Physics Inspector again before editing.',
+        action: 'editing saved physics',
+        conflict:
+          'The physics edit was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStudioPhysicsEdit(graph, edit), result: undefined }),
     );
   }
   async saveStudioCastContent(

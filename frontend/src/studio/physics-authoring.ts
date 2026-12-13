@@ -62,6 +62,18 @@ export type StudioPhysicsBodyChange = Partial<{
 export type StudioPhysicsSettingsChange = Partial<
   Pick<StudioPhysicsSettings, 'gravityMps2' | 'impactThresholdNs'>
 >;
+export type StudioPhysicsEdit =
+  | {
+      kind: 'body';
+      expected: StudioPhysicsBody;
+      changes: StudioPhysicsBodyChange;
+      spriteId?: string;
+    }
+  | {
+      kind: 'world';
+      expected: StudioPhysicsSettings;
+      changes: StudioPhysicsSettingsChange;
+    };
 export type StudioPhysicsMaterialChange = Pick<
   StudioPhysicsBodyChange,
   'massKg' | 'restitution' | 'friction' | 'linearDamping'
@@ -338,6 +350,81 @@ export function updateStudioPhysicsBody(
     sprites,
     bodies: project.bodies?.map((item) => (item === body ? updated : item)),
   });
+}
+
+function requestedFields(source: object, changes: object) {
+  return Object.keys(changes).map((key) => Reflect.get(source, key));
+}
+
+function physicsBodyEditValues(
+  body: StudioPhysicsBody,
+  edit: Extract<StudioPhysicsEdit, { kind: 'body' }>,
+) {
+  const { type, collider, collision, pose, velocity, ...material } = edit.changes;
+  // Changing type or applying a preset can reset velocity and material beyond the explicit fields.
+  if (type !== undefined) return body;
+  return [
+    body.type,
+    requestedFields(body, material),
+    pose && requestedFields(body.pose, pose),
+    velocity && requestedFields(body.type === 'static' ? atRest : body.velocity, velocity),
+    collider &&
+      (collider.kind !== edit.expected.collider.kind
+        ? body.collider
+        : [body.collider.id, ...requestedFields(body.collider, collider)]),
+    collision &&
+      requestedFields(
+        {
+          ...(body.collision ?? studioPhysicsDefaultCollision),
+          sensor: !!body.collision?.sensor,
+        },
+        collision,
+      ),
+  ];
+}
+
+export function applyReviewedStudioPhysicsEdit(graph: Graph, edit: StudioPhysicsEdit): Graph {
+  const project = projectOf(graph);
+  if (edit.kind === 'world') {
+    const world = project.physics;
+    const values = (settings: StudioPhysicsSettings) =>
+      stableJson(
+        requestedFields(
+          {
+            ...settings,
+            impactThresholdNs: settings.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs,
+          },
+          edit.changes,
+        ),
+      );
+    if (
+      world?.id !== edit.expected.id ||
+      (values(world) !== values(edit.expected) &&
+        values(world) !== values({ ...edit.expected, ...edit.changes }))
+    )
+      throw new StorageError(
+        409,
+        'The saved physics world settings changed. Discard this draft to review the saved value.',
+      );
+    return updateStudioPhysicsSettings(graph, edit.changes);
+  }
+  const { expected, spriteId, changes } = edit;
+  const body = project.bodies?.find(({ id }) => id === expected.id);
+  if (!body || (spriteId && project.sprites.find(({ id }) => id === spriteId)?.bodyId !== body.id))
+    throw new StorageError(
+      409,
+      'The saved physics body or its sprite link changed. Select it again.',
+    );
+  const saved = stableJson(physicsBodyEditValues(body, edit));
+  if (
+    saved !== stableJson(physicsBodyEditValues(expected, edit)) &&
+    saved !== stableJson(physicsBodyEditValues(changedBody(expected, changes), edit))
+  )
+    throw new StorageError(
+      409,
+      'The saved physics body changed. Discard this draft to review the saved values.',
+    );
+  return updateStudioPhysicsBody(graph, body.id, changes);
 }
 
 function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioPhysicsBody) {

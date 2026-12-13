@@ -143,10 +143,10 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
 
   await controls.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(controls.getByText('Paused · Score held', { exact: true })).toBeVisible();
-  await page.getByText(/^Physics contacts \([1-9]\d*\)$/).click();
+  await page.getByText(/^Physics contacts \([1-9]\d*\)$/).press('Enter');
   const contacts = page.getByRole('list', { name: 'Physics contacts', exact: true });
   await expect(contacts).toContainText(ball!.collider.id);
-  await page.getByText(/^Behavior trace \([1-9]\d*\)$/).click();
+  await page.getByText(/^Behavior trace \([1-9]\d*\)$/).press('Enter');
   const contactEffects = page.getByRole('list', { name: 'Behavior trace', exact: true });
   await expect(contactEffects).toContainText(/Circle · spriteContact .*4:3.*Opacity: 61%/);
   const frozenPosition = (await position.textContent())!;
