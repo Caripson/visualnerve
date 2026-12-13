@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -456,13 +456,25 @@ export function StudioExplainPanel({
               <div className="studio-explain-actions">
                 {step.view && <small>Saved {step.view.mode.toUpperCase()} Chart view</small>}
                 {getView && (
-                  <button type="button" onClick={() => perform(captureView)}>
-                    Capture Chart view
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Capture Chart view"
+                    title="Capture Chart view"
+                    onClick={() => perform(captureView)}
+                  >
+                    <Camera size={16} aria-hidden="true" />
                   </button>
                 )}
                 {step.view && (
-                  <button type="button" onClick={() => update({ view: undefined })}>
-                    Clear Chart view
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Clear Chart view"
+                    title="Clear Chart view"
+                    onClick={() => update({ view: undefined })}
+                  >
+                    <X size={16} aria-hidden="true" />
                   </button>
                 )}
               </div>

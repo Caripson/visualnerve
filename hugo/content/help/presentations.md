@@ -168,13 +168,15 @@ Click or tap an empty frame on the **Markers** or **Cues** track to open its dia
 
 The toolbar shows **Saving…** while Studio saves the edit. If you choose **Play** to start a new run during a Score save, playback waits for the saved version. An edit that fails stays available for retry in Score.
 
-To inspect a frame, enter its number in **Preview frame** and choose the eye icon. To play from that frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
+To inspect a frame, enter its number in **Preview frame** and choose the eye icon. To play from that frame, use the play icon next to it, labeled **Start from preview**. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
 
 Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.
 
 On the **Markers**, **Cues**, **Transitions** or **Frame code** track, focus the timeline control and use Left or Right Arrow to choose a frame. **Home** and **End** jump to the first or last available frame. Score keeps the selected frame in view while you resize the panel. Press **Enter** to open the editor for that frame. Use **Escape** to close a marker or cue dialog and return focus to the track.
 
 ## Add an experiment to an Explain step
+
+Use the camera icon to capture the current Chart view for the step. The × icon beside the saved view clears it. Save the step to apply the change.
 
 When a step has Explore controls, **Experiment results** shows the live model values below the instruction. A route experiment shows the latest route, completed deliveries and failures as the model advances.
 

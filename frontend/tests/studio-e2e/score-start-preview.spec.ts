@@ -110,7 +110,11 @@ test('starts an idle Score preview after source review and replaces a completed 
   await expect(action(score, startTitle)).toHaveCount(0);
   await previewScore(score, targetCue.frame, scene.name);
   await expect(action(score, 'Play')).toBeDisabled();
-  await action(score, startTitle).click();
+  const start = action(score, startTitle);
+  await expect(start).toHaveAttribute('title', startTitle);
+  await expect(start).toHaveText('');
+  await expect(start.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await start.press('Enter');
   await expect(dialog.getByText(`Start at ${scene.name}, frame ${targetCue.frame}.`)).toBeVisible();
   await action(dialog, 'Start new run').click();
   await expect(dialog.getByText(/Review and allow the saved Behavior source/)).toBeVisible();

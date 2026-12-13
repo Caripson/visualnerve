@@ -74,7 +74,11 @@ it('authors, previews, moves and removes ordered steps with a saved Score reset'
   expect(screen.queryByRole('checkbox', { name: 'Intake' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Cash desk' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Handoff · Intake → Cash desk' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Capture Chart view' }));
+  const capture = screen.getByRole('button', { name: 'Capture Chart view' });
+  expect(capture).toHaveAttribute('title', 'Capture Chart view');
+  expect(capture).toHaveTextContent(/^$/);
+  expect(capture.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(capture);
   expect(await screen.findByText('Saved 2D Chart view')).toBeVisible();
   fireEvent.change(screen.getByRole('combobox', { name: 'Score marker' }), {
     target: { value: marker.id },
@@ -181,7 +185,11 @@ it('shows missing references and clears a reset scenario while preserving the or
   fireEvent.click(missing.getByRole('button', { name: 'Remove missing link missing-link' }));
   fireEvent.click(screen.getByText(/^Chart objects/));
   fireEvent.click(screen.getByRole('button', { name: 'Use Chart selection' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Clear Chart view' }));
+  const clearView = screen.getByRole('button', { name: 'Clear Chart view' });
+  expect(clearView).toHaveAttribute('title', 'Clear Chart view');
+  expect(clearView).toHaveTextContent(/^$/);
+  expect(clearView.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(clearView);
   fireEvent.change(screen.getByRole('combobox', { name: 'Score transition' }), {
     target: { value: 'continue' },
   });

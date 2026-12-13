@@ -587,8 +587,15 @@ export function StudioScoreControls({
               <Eye size={16} aria-hidden="true" />
             </button>
             {previewInSavedScore && onStartFromPreview && (
-              <button type="button" onClick={onStartFromPreview}>
-                Start from preview
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Start from preview"
+                aria-haspopup="dialog"
+                title="Start from preview"
+                onClick={onStartFromPreview}
+              >
+                <Play size={16} aria-hidden="true" />
               </button>
             )}
             {preview && (
