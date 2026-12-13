@@ -2036,11 +2036,15 @@ kbd {
 }
 .react-flow__panel.selection-panel {
   z-index: 60;
+  width: max-content;
+  max-width: calc(100% - 24px);
 }
 .selection-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+  justify-content: center;
 }
 .selection-tools > button {
   border: 0;
@@ -2068,6 +2072,18 @@ kbd {
 .quick-picker > summary::-webkit-details-marker {
   display: none;
 }
+.selection-tools .selection-icon-action {
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+@media (any-pointer: coarse) {
+  .selection-tools .selection-icon-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .quick-picker[open] > summary,
 .quick-picker > summary:hover {
   background: var(--accent-bg);
@@ -2094,6 +2110,20 @@ kbd {
 }
 .status-picker-panel {
   width: 220px;
+}
+.selection-tools > .quick-picker {
+  position: static;
+}
+.selection-tools .picker-panel {
+  top: var(--selection-picker-top, calc(100% + 6px));
+  left: 50%;
+  max-width: 100%;
+  max-height: var(--selection-picker-space, none);
+  overflow: auto;
+  transform: translateX(-50%);
+}
+.selection-tools .icon-grid {
+  grid-template-columns: repeat(auto-fit, minmax(3rem, 1fr));
 }
 .status-picker-panel label {
   display: flex;
@@ -2296,13 +2326,13 @@ kbd {
   }
   .react-flow__panel.selection-panel.top.center {
     position: static;
+    width: auto;
+    max-width: none;
     transform: none;
     margin: 0;
   }
   .selection-tools {
     gap: 2px;
-    flex-wrap: wrap;
-    justify-content: center;
   }
   .selection-tools > button,
   .selection-tools > .quick-picker > summary {
@@ -2322,6 +2352,9 @@ kbd {
     left: 50%;
     transform: translateX(-50%);
     width: min(320px, calc(100vw - 28px));
+    max-width: none;
+    max-height: none;
+    overflow: visible;
   }
   .selection-tools .status-picker-panel {
     width: min(240px, calc(100vw - 28px));

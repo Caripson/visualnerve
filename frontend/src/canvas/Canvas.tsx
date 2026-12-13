@@ -1326,7 +1326,7 @@ export function Canvas({
         {!presentationOpen &&
           !previewingChart &&
           (selectedNodes.length > 0 || selectedEdges.length > 0) && (
-            <Panel position="top-center" className="selection-panel">
+            <Panel position="top-center" className="selection-panel nowheel">
               <div className="context-toolbar">
                 <SelectionTools />
               </div>

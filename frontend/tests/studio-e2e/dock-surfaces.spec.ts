@@ -93,6 +93,69 @@ async function floatingRect(surface: Locator) {
   });
 }
 
+test('keeps Chart selection tools and pickers usable in a narrow split', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+ArrowLeft');
+  await expectBefore(stage, charts, 'x');
+  const canvas = charts.locator('.react-flow');
+  const node = canvas.locator('.react-flow__node').filter({ hasText: 'Intake' });
+  await charts.getByRole('button', { name: 'Fit view', exact: true }).click();
+  await node.click();
+  const tools = charts.getByRole('group', { name: 'Selection actions', exact: true });
+  const divider = page.getByRole('separator', { name: 'Resize Stage and Charts' });
+  const normalWidth = (await canvas.boundingBox())!.width;
+  await divider.press('End');
+  await expect(divider).toHaveAttribute('aria-valuenow', '75');
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(normalWidth);
+
+  async function expectInsideCharts(element: Locator) {
+    await expect(element).toBeVisible();
+    const [viewport, area] = await Promise.all([canvas.boundingBox(), element.boundingBox()]);
+    expect(area!.x).toBeGreaterThanOrEqual(viewport!.x);
+    expect(area!.x + area!.width).toBeLessThanOrEqual(viewport!.x + viewport!.width);
+    expect(area!.y).toBeGreaterThanOrEqual(viewport!.y);
+    expect(area!.y + area!.height).toBeLessThanOrEqual(viewport!.y + viewport!.height);
+  }
+
+  await expectInsideCharts(tools);
+  const chooseColor = tools.getByLabel('Choose color', { exact: true });
+  const chooseIcon = tools.getByLabel('Choose icon', { exact: true });
+  const colors = tools.locator('.color-picker .picker-panel');
+  const icons = tools.locator('.icon-picker');
+  await chooseColor.press('Enter');
+  await expectInsideCharts(colors);
+  await chooseIcon.press('Enter');
+  await expect(colors).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await expectInsideCharts(icons);
+  const search = icons.getByRole('textbox', { name: 'Search icons', exact: true });
+  await expect(search).toBeFocused();
+  const viewport = canvas.locator('.react-flow__viewport');
+  const view = await viewport.getAttribute('style');
+  await icons.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => icons.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(0);
+  await expect(viewport).toHaveAttribute('style', view!);
+  await search.press('Escape');
+  await expect(icons).toBeHidden();
+  await expect(chooseIcon).toBeFocused();
+  await chooseIcon.press('Enter');
+  await icons.getByRole('button', { name: 'Icon: Nature', exact: true }).click();
+  await expect(node.locator('[data-area-icon="nature"]')).toBeVisible();
+
+  await divider.press('Home');
+  await expect(divider).toHaveAttribute('aria-valuenow', '25');
+  await expectInsideCharts(tools);
+  await chooseColor.click();
+  await colors.getByRole('button', { name: 'Color: Forest', exact: true }).click();
+  await expect(chooseColor).toBeFocused();
+});
+
 function stageFraming(canvas: Locator) {
   return canvas.evaluate((element) => {
     const surface = element.querySelector('.react-flow__viewport')!;

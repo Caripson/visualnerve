@@ -63,7 +63,7 @@ On the editable 2D canvas, press **G** to activate **Fill nodes**. The pointer b
 
 ### Use the selection's quick actions
 
-The floating selection toolbar offers **Edit**, **Status**, **Done / Reopen**, color/icon choices, Duplicate and Delete. With multiple objects selected, status, color and icon choices apply to the whole selection. Mixed statuses are shown explicitly until you choose a shared value. **Done** marks the selected objects complete; **Reopen** changes an all-Done selection to In progress. These operations are undoable. The mind map's **Delete branch** removes the topic and descendants together.
+In the floating selection toolbar, use the pencil to edit, the palette to choose a color, the overlapping squares to duplicate and the trash can to delete. Hover over an icon to see its command. Choose **Status** or **Icon** for other changes. With multiple objects selected, status, color and icon choices apply to the whole selection. Mixed statuses are shown until you choose a shared value. **Done** marks the selected objects complete. **Reopen** changes an all-Done selection to In progress. These operations are undoable. The mind map's **Delete branch** removes the topic and descendants together.
 
 ### Pick a visual object type
 

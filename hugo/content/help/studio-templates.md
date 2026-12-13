@@ -38,9 +38,11 @@ Your panel arrangement is saved for the workspace. If you switch diagrams while 
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. On Mac, use **Option** for **Alt**. Add **Shift** to move the entire tab group. Use **Left** and **Right** on a side-docked panel grip to move its panel or group along the dock. Use the arrow icons in **Window → Arrange panels** to reorder panels sharing a dock. With focus on a tab, use **Shift + Left** or **Shift + Right** to reorder it within the group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
+When you narrow Charts, the selection tools wrap to fit the panel. Scroll the color or icon picker to see more choices. Press **Escape** from inside the picker to close it and return focus to its tool.
+
 Resize or maximize Score to see more tracks at a time. In a short Score panel, scroll past the timeline to reach the exact range fields and, during a run, **Behavior trace** and **Physics contacts** when available.
 
-Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement.
+Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement. In **Layout sets**, the disk icon opens **Save current layout** so you can name the arrangement.
 
 If another tab renames or removes a saved layout while you are editing it, cancel and reopen the edit to review the saved layout. Your name draft stays in the field until you close it.
 

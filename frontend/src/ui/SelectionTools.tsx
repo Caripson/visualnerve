@@ -28,14 +28,39 @@ export function SelectionTools() {
     const toolbar = tools.current?.closest<HTMLElement>('.context-toolbar');
     const canvas = tools.current?.closest<HTMLElement>('.canvas-shell');
     if (!toolbar || !canvas) return;
+    const viewport = toolbar.closest<HTMLElement>('.react-flow') ?? canvas;
     const measure = () => {
+      const bounds = toolbar.getBoundingClientRect();
+      const available = Math.max(0, viewport.getBoundingClientRect().bottom - bounds.top - 8);
+      // Start over the toolbar in a short Charts panel so there is room to scroll the picker.
+      const top = Math.max(0, Math.min(bounds.height + 6, available - 160));
       canvas.style.setProperty('--selection-toolbar-height', `${toolbar.offsetHeight}px`);
+      toolbar.style.setProperty('--selection-picker-top', `${top}px`);
+      toolbar.style.setProperty('--selection-picker-space', `${available - top}px`);
+
+      const focused = toolbar.ownerDocument.activeElement;
+      if (!focused?.matches('details[open] > summary') || !toolbar.contains(focused)) return;
+      const picker = focused.parentElement?.querySelector('.picker-panel');
+      if (!picker) return;
+      const trigger = focused.getBoundingClientRect();
+      const menu = picker.getBoundingClientRect();
+      if (menu.top < trigger.bottom && menu.bottom > trigger.top)
+        picker.querySelector<HTMLElement>('select, input, button')?.focus({ preventScroll: true });
+    };
+    const dismissOutside = (event: PointerEvent) => {
+      if (toolbar.contains(event.target as Node)) return;
+      toolbar.querySelector('.quick-picker[open]')?.removeAttribute('open');
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar);
+    observer.observe(viewport);
+    toolbar.addEventListener('toggle', measure, true);
+    toolbar.ownerDocument.addEventListener('pointerdown', dismissOutside, true);
     return () => {
       observer.disconnect();
+      toolbar.removeEventListener('toggle', measure, true);
+      toolbar.ownerDocument.removeEventListener('pointerdown', dismissOutside, true);
       canvas.style.removeProperty('--selection-toolbar-height');
     };
   }, [visible]);
@@ -65,9 +90,26 @@ export function SelectionTools() {
     <div
       ref={tools}
       className="selection-tools"
+      role="group"
       aria-label={t('editor.selection.selectionActions')}
+      onClick={(event) => {
+        const summary = (event.target as Element).closest('summary');
+        if (!summary?.parentElement?.matches('.quick-picker:not([open])')) return;
+        for (const picker of event.currentTarget.querySelectorAll(':scope > .quick-picker[open]'))
+          picker.removeAttribute('open');
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        const picker = event.currentTarget.querySelector('.quick-picker[open]');
+        if (!picker) return;
+        event.preventDefault();
+        event.stopPropagation();
+        picker.removeAttribute('open');
+        picker.querySelector('summary')?.focus();
+      }}
     >
       <button
+        className="selection-icon-action"
         aria-label={t('editor.selection.editSelectedItem')}
         title={t('editor.selection.editItem')}
         onClick={() => {
@@ -77,8 +119,7 @@ export function SelectionTools() {
           });
         }}
       >
-        <Pencil size={17} />
-        <span>{t('editor.selection.edit')}</span>
+        <Pencil size={17} aria-hidden="true" />
       </button>
       {first && (
         <>
@@ -146,11 +187,11 @@ export function SelectionTools() {
           </button>
           <details className="quick-picker color-picker">
             <summary
+              className="selection-icon-action"
               aria-label={t('editor.selection.chooseColor')}
-              title={t('editor.properties.color')}
+              title={t('editor.selection.chooseColor')}
             >
-              <Palette size={17} />
-              <span>{t('editor.properties.color')}</span>
+              <Palette size={17} aria-hidden="true" />
             </summary>
             <div className="picker-panel" role="group" aria-label={t('editor.selection.colors')}>
               <div className="color-grid">
@@ -164,7 +205,9 @@ export function SelectionTools() {
                     style={{ background: choice.value }}
                     onClick={(e) => {
                       color(choice.value);
-                      e.currentTarget.closest('details')?.removeAttribute('open');
+                      const picker = e.currentTarget.closest('details');
+                      picker?.removeAttribute('open');
+                      picker?.querySelector('summary')?.focus();
                     }}
                   />
                 ))}
@@ -194,6 +237,7 @@ export function SelectionTools() {
             }
           />
           <button
+            className="selection-icon-action"
             aria-label={t('editor.selection.duplicateSelection')}
             title={t('editor.selection.duplicateCtrlCmdD')}
             onClick={() => {
@@ -201,18 +245,17 @@ export function SelectionTools() {
               if (clip) useEditor.getState().paste(clip);
             }}
           >
-            <Copy size={17} />
+            <Copy size={17} aria-hidden="true" />
           </button>
         </>
       )}
       <button
-        className="danger"
+        className="selection-icon-action danger"
         aria-label={t('editor.properties.deleteSelection')}
         title={t('editor.selection.deleteSelectionDeleteBackspace')}
         onClick={() => useEditor.getState().remove()}
       >
-        <Trash2 size={17} />
-        <span>{t('editor.selection.delete')}</span>
+        <Trash2 size={17} aria-hidden="true" />
       </button>
       {canBranch && (
         <button

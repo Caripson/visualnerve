@@ -164,8 +164,14 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
   await expect(tools).toBeHidden();
 
   await openLayoutSets(page);
-  await page.getByRole('button', { name: 'Save current layout', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill('Score above');
+  const saveCurrent = page.getByRole('button', { name: 'Save current layout', exact: true });
+  await expect(saveCurrent).toHaveAttribute('title', 'Save current layout');
+  await expect(saveCurrent).toHaveText('');
+  await expect(saveCurrent.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await saveCurrent.press('Enter');
+  const layoutName = page.getByRole('textbox', { name: 'Layout name', exact: true });
+  await expect(layoutName).toBeFocused();
+  await layoutName.fill('Score above');
   await page.getByRole('button', { name: 'Save layout', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toContainText(
     'Score above',

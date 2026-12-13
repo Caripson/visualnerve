@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Save, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { studioLayoutSetConflictMessage } from './layout-sets';
 import './layout-sets.css';
@@ -151,10 +151,13 @@ export function StudioLayoutSets({
           )}
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label="Save current layout"
+            title="Save current layout"
             aria-disabled={busy || !!edit}
             onClick={(event) => start({ kind: 'save', name: '' }, event.currentTarget)}
           >
-            Save current layout
+            <Save size={16} aria-hidden="true" />
           </button>
           {picked && !picked.builtIn && (
             <>

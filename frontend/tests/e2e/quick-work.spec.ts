@@ -62,8 +62,21 @@ test('quick project renaming, colors, domain icons, duplication and reversible d
     .click();
   const topic = page.locator(`[data-node-id="${root.id}"]`);
   await topic.click();
-  await page.getByLabel('Choose color', { exact: true }).click();
-  await page.getByRole('button', { name: 'Color: Forest', exact: true }).click();
+  const selection = page.getByRole('group', { name: 'Selection actions', exact: true });
+  const chooseColor = selection.getByLabel('Choose color', { exact: true });
+  for (const action of [
+    selection.getByRole('button', { name: 'Edit selected item', exact: true }),
+    chooseColor,
+    selection.getByRole('button', { name: 'Duplicate selection', exact: true }),
+    selection.getByRole('button', { name: 'Delete selection', exact: true }),
+  ]) {
+    await expect(action).toHaveAttribute('title', /\S/);
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
+  await chooseColor.press('Enter');
+  await selection.getByRole('button', { name: 'Color: Forest', exact: true }).press('Enter');
+  await expect(chooseColor).toBeFocused();
   await page.getByLabel('Choose icon', { exact: true }).click();
   await page
     .locator('.selection-tools')
@@ -189,7 +202,11 @@ test.describe('phone workspace', () => {
     const box = (await topic.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(175);
     await topic.tap();
-    await page.getByLabel('Choose color', { exact: true }).tap();
+    const chooseColor = page.getByLabel('Choose color', { exact: true });
+    const colorHitArea = (await chooseColor.boundingBox())!;
+    expect(colorHitArea.width).toBeGreaterThanOrEqual(44);
+    expect(colorHitArea.height).toBeGreaterThanOrEqual(44);
+    await chooseColor.tap();
     await expect(page.getByRole('button', { name: 'Color: Teal', exact: true })).toBeInViewport({
       ratio: 1,
     });
