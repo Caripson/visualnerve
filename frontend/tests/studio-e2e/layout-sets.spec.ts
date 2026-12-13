@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -23,7 +24,7 @@ async function applyLayout(page: Page, name: string) {
   await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
 }
 
-test('keeps the latest queued layout when switching diagrams', async ({ page }) => {
+async function openTwoDiagrams(page: Page) {
   const password = await openWorkspace(page);
   const importer = page.getByLabel('Import file', { exact: true });
   await importer.setInputFiles(queue);
@@ -32,6 +33,11 @@ test('keeps the latest queued layout when switching diagrams', async ({ page }) 
   await importer.setInputFiles(project);
   const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
   await expect(heading).toBeVisible();
+  return { password, heading, queueHeading };
+}
+
+test('keeps the latest queued layout when switching diagrams', async ({ page }) => {
+  const { password, heading, queueHeading } = await openTwoDiagrams(page);
   const original = await exportStudio(page);
 
   const navigation = await page.evaluateHandle(() => {
@@ -76,6 +82,48 @@ test('keeps the latest queued layout when switching diagrams', async ({ page }) 
   await page.getByRole('button', { name: title, exact: true }).click();
   await expect(heading).toBeVisible();
   await expect(score).toHaveAttribute('data-dock', 'right');
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+});
+
+test('applies a retried encrypted layout to the active diagram', async ({ page }) => {
+  const { password, queueHeading } = await openTwoDiagrams(page);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const placement = score.getByRole('combobox', { name: 'Dock Score panel', exact: true });
+  const saved = page.getByRole('status').filter({ hasText: /^Layout saved$/ });
+  const failure = page.getByRole('alert').filter({ hasText: /^Settings could not be saved:/ });
+  const retry = failure.getByRole('button', { name: 'Retry save', exact: true });
+  await placement.selectOption('top');
+  await expect(saved).toBeVisible();
+
+  await injectStudioWriteFault(page, 'abort', 'settings');
+  await placement.selectOption('right');
+  await expect(score).toHaveAttribute('data-dock', 'right');
+  await expect(failure).toContainText('Encrypted workspace transaction aborted.');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false, recordSucceeded: true });
+
+  await page.getByRole('button', { name: queueTitle, exact: true }).click();
+  await expect(queueHeading).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await retry.press('Enter');
+  await expect(failure).toBeHidden();
+  await expect(score).toHaveAttribute('data-dock', 'right');
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'quota', 'settings');
+  await placement.selectOption('top');
+  await expect(failure).toContainText('Injected Studio write quota failure.');
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await expect(saved).toBeHidden();
+  await retry.press('Enter');
+  await expect(failure).toBeHidden();
+  await expect(saved).toBeVisible();
+
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(queueHeading).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'top');
   expect((await exportStudio(page)).graph).toEqual(original.graph);
 });
 

@@ -982,29 +982,50 @@ function StudioWorkspaceView({
     };
   }, [diagramId, interruptPlayback]);
   useEffect(() => {
-    let active = true;
     const { db } = workspace.repo;
-    void layoutWrite
-      .then(() => (active ? db.settings.get(layoutPreference) : undefined))
-      .then((entry) => {
-        if (!active || userArrangedPanels.current || !entry) return;
-        const saved = parseStudioPanelLayout(entry.value);
-        if (!hasProject) {
-          saved.panels.cast.open = false;
-          saved.panels.inspector.open = false;
-          if (!scoreAvailable) saved.panels.score.open = false;
-        }
-        if (openedFromExplore) {
-          saved.chartsOpen = true;
-          saved.stageOpen = true;
-          saved.panels.inspector.open = true;
-        }
-        currentLayout.current = saved;
-        setLayout(saved);
-      })
-      .catch(() => undefined);
+    let readRevision = 0;
+    let watchLayoutRecovery = useEditor.getState().preferenceError?.key === layoutPreference;
+    const readLayout = (recovering = false) => {
+      const revision = ++readRevision;
+      void layoutWrite
+        .then(() => (revision === readRevision ? db.settings.get(layoutPreference) : undefined))
+        .then((entry) => {
+          if (revision !== readRevision || !entry) return;
+          if (userArrangedPanels.current) {
+            if (recovering && stableJson(entry.value) === stableJson(currentLayout.current))
+              setLayoutStatus('saved');
+            return;
+          }
+          const saved = parseStudioPanelLayout(entry.value);
+          if (!hasProject) {
+            saved.panels.cast.open = false;
+            saved.panels.inspector.open = false;
+            if (!scoreAvailable) saved.panels.score.open = false;
+          }
+          if (openedFromExplore) {
+            saved.chartsOpen = true;
+            saved.stageOpen = true;
+            saved.panels.inspector.open = true;
+          }
+          if (stableJson(saved) === stableJson(currentLayout.current)) return;
+          currentLayout.current = saved;
+          setLayout(saved);
+        })
+        .catch(() => undefined);
+    };
+    readLayout();
+    // The workspace-wide Retry save can commit the layout after a diagram remount.
+    const unsubscribeErrors = useEditor.subscribe(({ preferenceError }) => {
+      watchLayoutRecovery =
+        !!preferenceError && (watchLayoutRecovery || preferenceError.key === layoutPreference);
+    });
+    const unsubscribeCommits = db.subscribe(({ stores }) => {
+      if (watchLayoutRecovery && stores.includes('settings')) readLayout(true);
+    });
     return () => {
-      active = false;
+      readRevision++;
+      unsubscribeErrors();
+      unsubscribeCommits();
     };
   }, [hasProject, openedFromExplore, scoreAvailable]);
   useEffect(() => {
