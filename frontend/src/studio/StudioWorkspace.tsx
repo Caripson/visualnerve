@@ -375,6 +375,9 @@ type ExploreAction =
   | { kind: 'studio-input'; intent: StudioExploreIntent };
 
 const layoutPreference = 'studio-panel-layout';
+// Panel arrangements belong to the workspace and must survive a diagram remount.
+let layoutWrite = Promise.resolve();
+let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
@@ -939,8 +942,7 @@ function StudioWorkspaceView({
   }, [documentSession]);
   const userSelected = useRef(false);
   const userArrangedPanels = useRef(false);
-  const layoutWrite = useRef(Promise.resolve());
-  const layoutRevision = useRef(0);
+  const layoutRevision = useRef<number>(undefined);
   const hasScene = !!project?.scenes.length;
   const scoreAvailable = hasScene || !!run?.project.scenes.length;
   const hasProject = !!project;
@@ -961,7 +963,7 @@ function StudioWorkspaceView({
   useEffect(
     () => () => {
       pending.current?.abort();
-      layoutRevision.current++;
+      layoutRevision.current = undefined;
     },
     [],
   );
@@ -981,8 +983,9 @@ function StudioWorkspaceView({
   }, [diagramId, interruptPlayback]);
   useEffect(() => {
     let active = true;
-    void workspace.repo.db.settings
-      .get(layoutPreference)
+    const { db } = workspace.repo;
+    void layoutWrite
+      .then(() => (active ? db.settings.get(layoutPreference) : undefined))
       .then((entry) => {
         if (!active || userArrangedPanels.current || !entry) return;
         const saved = parseStudioPanelLayout(entry.value);
@@ -2872,14 +2875,15 @@ function StudioWorkspaceView({
     currentLayout.current = next;
     setLayout(next);
     setLayoutStatus('saving');
-    const revision = ++layoutRevision.current;
+    const revision = ++latestLayoutRevision;
+    layoutRevision.current = revision;
     const captured = workspace.repo.db.captureOperation();
     void captured.catch(() => undefined);
-    layoutWrite.current = layoutWrite.current
+    layoutWrite = layoutWrite
       .then(async () => {
         const operation = await captured;
         try {
-          if (revision !== layoutRevision.current) return;
+          if (revision !== latestLayoutRevision) return;
           await workspace.setPreference(layoutPreference, next, operation);
           if (revision === layoutRevision.current) setLayoutStatus('saved');
         } finally {

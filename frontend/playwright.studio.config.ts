@@ -54,6 +54,7 @@ const compiledAlphaCases = new RegExp(
     'rejects a stale duplicate while another tab saves the original',
     'starts on Stage and keeps the compact Charts and Score switches',
     'switches, renames and reopens encrypted workspace layouts without editing the project',
+    'keeps the latest queued layout when switching diagrams',
     'uses compact Score icons with touch and keyboard',
     'keeps the Score channel name and rename draft after an encrypted save fails',
     'retries Score channel creation, ordering and removal without losing its spans',

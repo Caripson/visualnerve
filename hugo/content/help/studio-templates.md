@@ -34,6 +34,8 @@ Open the panels you need from **Window**. Drag a panel's title bar to a marked e
 
 Press **Alt + W** (**Option + W** on Mac) from a canvas or panel header to open **Window**. Use **Tab** to move through the menu and **Enter** or **Space** to open a section. **Escape** closes the menu and returns focus to the control you came from when it is still visible.
 
+Your panel arrangement is saved for the workspace. If you switch diagrams while it is saving, the new diagram uses the latest arrangement once the save finishes.
+
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. On Mac, use **Option** for **Alt**. Add **Shift** to move the entire tab group. Use **Left** and **Right** on a side-docked panel grip to move its panel or group along the dock. **Window → Arrange panels** offers the same left and right moves when panels share a side dock. With focus on a tab, use **Shift + Left** or **Shift + Right** to reorder it within the group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
 Resize or maximize Score to see more tracks at a time. In a short Score panel, scroll past the timeline to reach the exact range fields and, during a run, **Behavior trace** and **Physics contacts** when available.

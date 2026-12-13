@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { exportStudio, openWorkspace } from './fixtures';
+import { exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
+const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+const queueTitle = 'Studio · Normalday and Rush';
 
 async function openLayoutSets(page: Page) {
   const window = page.getByRole('button', { name: 'Window', exact: true });
@@ -20,6 +22,62 @@ async function applyLayout(page: Page, name: string) {
   await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeFocused();
   await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
 }
+
+test('keeps the latest queued layout when switching diagrams', async ({ page }) => {
+  const password = await openWorkspace(page);
+  const importer = page.getByLabel('Import file', { exact: true });
+  await importer.setInputFiles(queue);
+  const queueHeading = page.getByRole('heading', { name: queueTitle, exact: true, level: 1 });
+  await expect(queueHeading).toBeVisible();
+  await importer.setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const original = await exportStudio(page);
+
+  const navigation = await page.evaluateHandle(() => {
+    const subtle = crypto.subtle;
+    const encrypt = subtle.encrypt;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    subtle.encrypt = async function (algorithm, key, data) {
+      if (new TextDecoder().decode(data).includes('"logicalId":"last-diagram"')) {
+        subtle.encrypt = encrypt;
+        held = true;
+        await gate;
+      }
+      return encrypt.call(this, algorithm, key, data);
+    };
+    return { held: () => held, release };
+  });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const placement = score.getByRole('combobox', { name: 'Dock Score panel', exact: true });
+  try {
+    await page.getByRole('button', { name: queueTitle, exact: true }).click();
+    await expect.poll(() => navigation.evaluate(({ held }) => held())).toBe(true);
+    await placement.selectOption('top');
+    await expect(score).toHaveAttribute('data-dock', 'top');
+    await placement.selectOption('right');
+    await expect(score).toHaveAttribute('data-dock', 'right');
+  } finally {
+    await navigation.evaluate(({ release }) => release());
+    await navigation.dispose();
+  }
+
+  await expect(queueHeading).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'right');
+
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(queueHeading).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'right');
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'right');
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+});
 
 test('switches, renames and reopens encrypted workspace layouts without editing the project', async ({
   page,
