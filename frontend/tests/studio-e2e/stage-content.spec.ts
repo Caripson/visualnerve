@@ -323,7 +323,12 @@ test('draws a timed Stage button without automatically linking an existing marke
   await behaviors.getByRole('button', { name: 'Save source', exact: true }).click();
   await behaviors.getByRole('button', { name: 'Review saved source', exact: true }).click();
   await behaviors.getByRole('button', { name: 'Allow saved source', exact: true }).click();
-  await behaviors.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  const attachBehavior = behaviors.getByRole('button', { name: 'Attach Behavior', exact: true });
+  await expect(attachBehavior.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect(attachBehavior).toBeEnabled();
+  await attachBehavior.focus();
+  await expect(attachBehavior).toBeFocused();
+  await attachBehavior.press('Enter');
   await expect(behaviors.getByRole('checkbox', { name: 'Enabled', exact: true })).toBeChecked();
   await stagePreview.click();
   await stage.getByRole('button', { name: label, exact: true }).click();

@@ -1,4 +1,4 @@
-import { FilePlus2, Pencil, RotateCcw, X } from 'lucide-react';
+import { FilePlus2, Link2, Pencil, RotateCcw, X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
@@ -744,6 +744,9 @@ export function StudioBehaviorEditor({
         )}
         <button
           type="button"
+          className="studio-action-icon"
+          aria-label="Attach Behavior"
+          title="Attach Behavior"
           disabled={
             busy ||
             !onEditBinding ||
@@ -752,7 +755,7 @@ export function StudioBehaviorEditor({
           }
           onClick={attach}
         >
-          Attach Behavior
+          <Link2 size={16} aria-hidden="true" />
         </button>
       </div>
       {presets && (showMarkerPreset || showOpacityPreset) && (

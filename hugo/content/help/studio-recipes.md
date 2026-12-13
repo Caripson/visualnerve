@@ -23,7 +23,7 @@ The numbers and card motion are authored illustrations. They describe the sequen
 
 ## Change state on click
 
-Open a **Whiteboard walkthrough** copy. Open **Window → Score**, choose **Create Score**, then save a **Scene length in frames** of `600` under **Scene settings** to give yourself time for both activations. Select **Checkout sketch** from **Stage sprite** in Inspector. In **Sprite Behaviors**, choose the **New Behavior** icon (a document with a plus), name it `Toggle dimming`, paste the source and choose **Save source**. Select the saved Behavior, choose **Review saved source** and **Allow saved source**, then choose **Attach Behavior**. Check **Enabled** if needed.
+Open a **Whiteboard walkthrough** copy. Open **Window → Score**, choose **Create Score**, then save a **Scene length in frames** of `600` under **Scene settings** to give yourself time for both activations. Select **Checkout sketch** from **Stage sprite** in Inspector. In **Sprite Behaviors**, choose the **New Behavior** icon (a document with a plus), name it `Toggle dimming`, paste the source and choose **Save source**. Select the saved Behavior, choose **Review saved source** and **Allow saved source**, then choose the chain-link icon (**Attach Behavior**). Check **Enabled** if needed.
 
 <!-- vn-studio-script: toggle-dimming v4 -->
 ```text
@@ -135,7 +135,7 @@ To share one body across two sprites, select the second sprite and select the fi
 
 ### Compare starting bodies
 
-In **Inspector → Physics world**, choose **Add physics scenario**, enter a name and check the bodies that should start active. An empty selection starts with all bodies absent. Save, then choose the new **Physics scenario** in Score and press **Play**. **Reset** restores that run's starting set. To start a different scenario in Studio, choose **Stop run** and change the selector. **All bodies** starts the complete saved world.
+In **Inspector → Physics world**, choose the plus icon (**Add physics scenario**), enter a name and check the bodies that should start active. An empty selection starts with all bodies absent. Save, then choose the new **Physics scenario** in Score and press **Play**. **Reset** restores that run's starting set. To start a different scenario in Studio, choose **Stop run** and change the selector. **All bodies** starts the complete saved world.
 
 Use the pencil icon to edit the saved scenario and the trash icon to remove it. If saving fails, the name and selected bodies stay in the draft. Press **Save physics scenario** to try again, or **Escape** to discard it. If a starting body was removed while you were creating a scenario, clear its **Removed body** checkbox to save the remaining selection. If another tab saves changes to the same scenario or restores the project from a backup, reopen the saved scenario before editing.
 

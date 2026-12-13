@@ -47,7 +47,10 @@ test('keeps a Physics scenario draft until the encrypted save commits', async ({
   const light = author.getByRole('checkbox', { name: /Light ball/ });
   const alert = author.getByRole('alert');
 
-  await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
+  const add = author.getByRole('button', { name: 'Add physics scenario', exact: true });
+  await expect(add.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await add.press('Enter');
+  await expect(name).toBeFocused();
   await name.fill('Light starts');
   await heavy.uncheck();
   await injectStudioWriteFault(page, 'abort', 'diagrams');

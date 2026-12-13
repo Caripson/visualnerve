@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { StudioProjectV1 } from './document';
 import type { StudioPhysicsScenarioEdit } from './physics-authoring';
@@ -123,8 +123,15 @@ export function StudioPhysicsScenariosPanel({
           {editable && !editing && (
             <div className="studio-physics-scenario-actions">
               {scenarios.length < studioPhysicsScenarioLimit && (
-                <button ref={add} type="button" onClick={() => begin()}>
-                  Add physics scenario
+                <button
+                  ref={add}
+                  type="button"
+                  className="studio-action-icon"
+                  aria-label="Add physics scenario"
+                  title="Add physics scenario"
+                  onClick={() => begin()}
+                >
+                  <Plus size={16} aria-hidden="true" />
                 </button>
               )}
               {selected && (
