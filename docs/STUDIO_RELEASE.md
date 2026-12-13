@@ -524,6 +524,8 @@ Det rena kompilerade bygget `8060fc36dc16a47e3fecffe707db94b6ccc6a0fc` passerade
 
 Det efterföljande testprovet i `ac1e0270` kördes separat på samma byggda app i Chromium, Firefox och WebKit. En Cast-medlem fick ett nytt sparat namn i en annan flik medan en kopia verifierade bildoriginalet. Studio avvisade kopian och behöll namnförslaget. Nästa försök tog med det nya Cast-namnet och samma bildbytes. [Kopieringsprov](../frontend/tests/studio-e2e/templates.spec.ts)
 
+Samma byggrevision passerade 30 minuters sammanhängande uppspelning i editorn och Player i installerad Chrome 158 på M5 Pro. Mätserien visar heap, DOM-noder och lyssnare efter GC samt att workern stängs efter **Stop run** eller paketbyte. [Långtidsprovet](STUDIO_PERFORMANCE.md#30-minuter-på-den-kompilerade-alpha-kandidaten)
+
 Publika manifest rapporterade fortfarande `874ee6b` för staging och `b1b1c21` för webbplatsen och den krypterade produktionsappen. Senaste lyckade CI och Deploy S3 för staging rapporterade `874ee6b`. [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) · [Krypterad produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json) · [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348)
 
 ## Beta med nya användare

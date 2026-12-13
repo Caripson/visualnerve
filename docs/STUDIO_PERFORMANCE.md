@@ -352,6 +352,17 @@ Referensprojektet kördes i editor och paketerad Player från `b714935` i separa
 
 Rendererheapen steg vid start och varierade sedan inom intervallen ovan. En del heap fanns kvar efter avslut och efter paketbytet. Provet mäter rendererprocessens JavaScript-heap efter GC och kontrollerar workerns livscykel. [Editor](acceptance/studio-soak-editor.json) · [Player](acceptance/studio-soak-player.json)
 
+### 30 minuter på den kompilerade alpha-kandidaten
+
+Editorn och Player körde referensprojektet med 50 noder, 75 kopplingar och 25 sprites i separata processer i Chrome 158.0.8127.109 på en Apple M5 Pro med 24 GiB. Byggrevisionen var `8060fc36dc16a47e3fecffe707db94b6ccc6a0fc` och testverktyget var `74b8496e`. Båda ytorna spelade 1 800,01 simulerade sekunder under drygt 1 800 sekunder väggtid. Alla 31 provpunkter per yta visade samma körningsworker och alla 25 sprites. Antalet körningsworkers gick till noll efter **Stop run** i editorn och efter paketbyte i Player. Inga sidfel registrerades. [Editor](acceptance/studio-soak-editor-8060fc3.json) · [Player](acceptance/studio-soak-player-8060fc3.json)
+
+| Yta | Heap minut 5–30 efter GC, MB | DOM-noder minut 5–30 | Händelselyssnare minut 5–30 | Heap efter avslut eller paketbyte, MB |
+| --- | ---: | ---: | ---: | ---: |
+| Editor | 23,60–25,56 | 7 592–7 593 | 2 571–2 661 | 22,54 |
+| Player | 8,67–9,90 | 722 | 345–352 | 7,01 |
+
+Rendererheapens median under minut 5–11 respektive 25–30 var 25,09 och 24,23 MB för editorn samt 9,82 och 9,88 MB för Player. DOM-noderna och lyssnarna höll sig inom de uppmätta intervallen efter uppvärmningen. Helheten behöver också provas på den utsedda svagare fysiska enheten. [Prestandakravet](https://linear.app/caripson/issue/CAR-356)
+
 ## Player på liten och stor skärm
 
 | Webbläsare | Verifiering |
