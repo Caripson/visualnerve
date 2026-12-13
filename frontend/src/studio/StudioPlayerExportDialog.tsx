@@ -370,7 +370,10 @@ function PackagePhysics({
 
 const connectionMarker = { forward: '→', backward: '←', both: '↔', none: '–' } as const;
 
-function packageChartConnectionLabel(edge: GraphEdge, titles: ReadonlyMap<string, string>) {
+function packageChartConnectionLabel(
+  edge: Pick<GraphEdge, 'label' | 'sourceNodeId' | 'targetNodeId' | 'direction'>,
+  titles: ReadonlyMap<string, string>,
+) {
   const { label, sourceNodeId, targetNodeId, direction } = edge;
   const endpoints = `${titles.get(sourceNodeId) ?? sourceNodeId} ${connectionMarker[direction]} ${titles.get(targetNodeId) ?? targetNodeId}`;
   return label?.trim() ? `${label} · ${endpoints}` : endpoints;
@@ -510,21 +513,45 @@ function PackageChartActions({ graph, project }: { graph: Graph; project: Studio
   );
 }
 
+const exploreTargetLabels = {
+  'edge-enabled': 'Connection toggle',
+  'source-rate': 'Arrival rate',
+  'work-capacity': 'Work capacity',
+} satisfies Record<StudioExploreControl['target']['kind'], string>;
+
+function packageExploreTargets({ simulation, edges }: Graph) {
+  const nodes = new Map(simulation?.nodes.map(({ id, name }) => [id, name]));
+  const labels = new Map(edges.map(({ id, label }) => [id, label]));
+  const routes = new Map(
+    simulation?.edges.map((edge) => [
+      edge.id,
+      packageChartConnectionLabel(
+        { ...edge, direction: 'forward', label: labels.get(edge.id) },
+        nodes,
+      ),
+    ]),
+  );
+  return { nodes, routes };
+}
+
 function PackageExploreValues({
   scope,
   controls,
+  graph,
 }: {
   scope: 'Viewer' | 'Internal';
   controls: readonly StudioExploreControl[];
+  graph: Graph;
 }) {
   const [open, setOpen] = useState(false);
+  const targets = useMemo(() => (open ? packageExploreTargets(graph) : undefined), [graph, open]);
   if (!controls.length) return null;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         {scope} controls · {controls.map(({ label }) => label).join(', ')}
       </summary>
-      {open && (
+      {targets && (
         <>
           <p>
             {scope === 'Internal'
@@ -533,7 +560,12 @@ function PackageExploreValues({
           </p>
           <dl className="studio-player-review-values">
             {controls.map((control) => {
-              const { input, label, help } = control;
+              const { input, label, help, target } = control;
+              const targetId = target.kind === 'edge-enabled' ? target.edgeId : target.nodeId;
+              const targetName =
+                target.kind === 'edge-enabled'
+                  ? targets.routes.get(targetId)
+                  : targets.nodes.get(targetId);
               const unit = control.unit ? ` ${control.unit}` : '';
               return (
                 <div key={control.id}>
@@ -542,6 +574,10 @@ function PackageExploreValues({
                     <p>
                       Starting value ·{' '}
                       <span>{formatStudioExploreValue(control, input.initial)}</span>
+                    </p>
+                    <p>
+                      {exploreTargetLabels[target.kind]}
+                      {targetName && ` · ${targetName}`} · <code>{targetId}</code>
                     </p>
                     {help && <p className="studio-player-control-help">{help}</p>}
                     {input.kind === 'number' && (
@@ -935,8 +971,16 @@ export function StudioPlayerExportDialog({
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             {model && <StudioPlayerEconomicsReview model={model} />}
             {model && <StudioPlayerParticleAttributesReview model={model} />}
-            <PackageExploreValues scope="Viewer" controls={viewerControls} />
-            <PackageExploreValues scope="Internal" controls={internalControls} />
+            <PackageExploreValues
+              scope="Viewer"
+              controls={viewerControls}
+              graph={reviewed.content.graph}
+            />
+            <PackageExploreValues
+              scope="Internal"
+              controls={internalControls}
+              graph={reviewed.content.graph}
+            />
             <Suspense fallback={<p role="status">Loading Stage details…</p>}>
               <StudioPlayerStageReview project={prepared} />
             </Suspense>

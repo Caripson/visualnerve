@@ -12893,6 +12893,16 @@ test('prepares the same audience model scenario scope through REST and MCP', asy
   const guided = { id: 'guided', name: 'Guided comparison', overrides: {} };
   const omitted = { id: 'private', name: 'Private comparison', overrides: {} };
   graph.simulation!.scenarios = [opening, ...additional, guided, omitted];
+  const source = graph.simulation!.nodes.find(({ type }) => type === 'source')!;
+  const control: StudioExploreControl = {
+    id: randomUUID(),
+    label: 'Offered load',
+    help: '',
+    unit: 'items/hour',
+    target: { kind: 'source-rate', nodeId: source.id },
+    input: { kind: 'number', initial: 3600, min: 0, max: 7200, step: 1800 },
+  };
+  project.exploreControls = [control];
   const step = {
     id: randomUUID(),
     title: 'Run the guided comparison',
@@ -12931,7 +12941,7 @@ test('prepares the same audience model scenario scope through REST and MCP', asy
       selection: {
         sceneIds: [project.scenes[0].id],
         explainStepIds: [step.id],
-        controlIds: [],
+        controlIds: [control.id],
         scenarioIds,
       },
       options: { seed: 42, durationSeconds: 8, scenarioId: opening.id },
@@ -12962,6 +12972,11 @@ test('prepares the same audience model scenario scope through REST and MCP', asy
       await page.getByRole('button', { name: 'Window', exact: true }).click();
       await page.getByRole('button', { name: title, exact: true }).click();
       const dialog = page.getByRole('dialog', { name: title, exact: true });
+      const controls = dialog.getByText('Viewer controls · Offered load', { exact: true });
+      await controls.press('Enter');
+      await expect(
+        controls.locator('..').getByText(`Arrival rate · ${source.name} · ${source.id}`),
+      ).toBeVisible();
       const downloading = page.waitForEvent('download');
       await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
       const bytes = await readFile((await (await downloading).path())!);
@@ -12975,6 +12990,8 @@ test('prepares the same audience model scenario scope through REST and MCP', asy
         manifest.content.sha256,
       );
       expect(content.exposedScenarioIds).toEqual([opening.id, ...scenarioIds]);
+      expect(content.exposedControlIds).toEqual([control.id]);
+      expect(content.graph.diagram.settings.studio.exploreControls).toEqual([control]);
       expect(content.graph.simulation.scenarios.map(({ id }: { id: string }) => id)).toEqual([
         opening.id,
         ...scenarioIds,

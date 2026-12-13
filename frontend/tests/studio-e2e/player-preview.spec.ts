@@ -1814,6 +1814,10 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   graph.nodes.push(excluded);
   const project = getStudioProject(graph)!;
   const [load, primary, reserve] = project.exploreControls!;
+  const primaryTarget = primary.target;
+  if (primaryTarget.kind !== 'edge-enabled')
+    throw new Error('The redundancy example needs its primary route toggle.');
+  graph.edges.find(({ id }) => id === primaryTarget.edgeId)!.label = 'Preferred connection';
   const staffingHelp = 'Compare checkout capacity at different staffing levels.';
   const reserveHelp = 'Internal reserve route notes.\nUse the base scenario.';
   reserve.help = reserveHelp;
@@ -1887,6 +1891,23 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     'Two workers (2 workers)',
   ]);
   await expect(values(internalReview)).toHaveText(['On']);
+  await expect(viewerReview.getByText('Arrival rate · Arrivals', { exact: false })).toBeVisible();
+  await expect(
+    viewerReview.getByText(
+      'Connection toggle · Preferred connection · Route arrivals → Primary path',
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible();
+  await expect(
+    viewerReview.getByText('Work capacity · Primary path', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    internalReview.getByText('Connection toggle · Route arrivals → Reserve path', { exact: false }),
+  ).toBeVisible();
+  const viewerTargetIds = await viewerReview.locator('dd code').allTextContents();
+  const internalTargetIds = await internalReview.locator('dd code').allTextContents();
   await expect(viewerReview.getByText(staffingHelp, { exact: true })).toBeVisible();
   await expect(internalReview.getByText(reserveHelp, { exact: true })).toHaveJSProperty(
     'textContent',
@@ -2032,6 +2053,10 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   expect(packedReserve.help).toBe(reserveHelp);
   expect(packedStaffing.help).toBe(staffingHelp);
   expect(packedStaffing.input).toEqual(staffing.input);
+  const targetId = ({ target }: StudioExploreControl) =>
+    target.kind === 'edge-enabled' ? target.edgeId : target.nodeId;
+  expect(viewerTargetIds).toEqual([packedLoad, packedPrimary, packedStaffing].map(targetId));
+  expect(internalTargetIds).toEqual([targetId(packedReserve)]);
   expect(packed.exploreControls!.map(({ input }) => input.initial)).toEqual([3600, true, true, 2]);
   expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id, packedStaffing.id]);
   expect(packed.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([

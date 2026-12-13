@@ -16,7 +16,7 @@ Player validates the reviewed ZIP, and Studio confirms the review is still activ
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it.
 
-Expand **Viewer controls** and **Internal controls** in the review to see each Explore control's starting value, help text, numeric range and increment, or choice labels and values. The ZIP carries these details for both groups. Viewer controls are available for the audience to change. Internal controls still apply their saved values to the model when a run starts and can be used by included scripts.
+Expand **Viewer controls** and **Internal controls** in the review to see which packaged connection, Source, or Work node each Explore control changes. The review shows the model target's name and ID, along with the control's starting value, help text, numeric range and increment, or choice labels and values. Viewer controls are available for the audience to change. Internal controls apply their saved values when a run starts and can be used by included scripts.
 
 Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP. The same description is available to the audience even when the package or current Explain step has no Explore controls.
 
