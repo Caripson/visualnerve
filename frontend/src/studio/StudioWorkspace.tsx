@@ -39,6 +39,7 @@ import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
+import { stableJson } from '../history/codec';
 import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -157,6 +158,7 @@ import {
   type StageSpriteArrangementReview,
   type StageSpriteArrangementTarget,
 } from './stage-sprite-arrangement';
+import type { StageSpriteGeometryChange, StageSpriteGeometryReview } from './stage-sprite-geometry';
 import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor, type StudioBehaviorDraft } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
@@ -181,7 +183,6 @@ import {
   studioSpriteResizeKeepsSquare,
   updateStudioPhysicsSettings,
   updateStudioPhysicsBody,
-  updateStudioSpriteWithBody,
   upsertStudioPhysicsScenario,
   type StudioShape,
 } from './physics-authoring';
@@ -320,6 +321,15 @@ type StudioSpriteScheduleDraft = {
 type StudioStageArrangementDraft = StageSpriteArrangementReview & {
   documentSession: number;
   error?: { message: string; retryable: boolean };
+};
+type StudioStageSpriteGeometryDraft = StageSpriteGeometryReview & { documentSession: number };
+type StudioStageSpriteGeometrySave = {
+  draft: StudioStageSpriteGeometryDraft;
+  error?: {
+    message: string;
+    retryable: boolean;
+    pending: readonly StudioStageSpriteGeometryDraft[];
+  };
 };
 type StudioStageImageDraft = {
   documentSession: number;
@@ -808,6 +818,11 @@ function StudioWorkspaceView({
   const [stageArrangementError, setStageArrangementError] = useState('');
   const [stageArrangementDraft, setStageArrangementDraft] = useState<StudioStageArrangementDraft>();
   const stageArrangementWrite = useRef<StudioStageArrangementDraft>(undefined);
+  const [stageGeometrySave, setStageGeometrySave] = useState<StudioStageSpriteGeometrySave>();
+  const stageGeometryWrite = useRef<{
+    documentSession: number;
+    pending: StudioStageSpriteGeometryDraft[];
+  }>(undefined);
   const [inspectorTarget, setInspectorTarget] = useState<
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
   >(openedFromExplore ? 'explore' : 'sprite');
@@ -1413,6 +1428,20 @@ function StudioWorkspaceView({
   const activeStageArrangement =
     stageArrangementDraft?.documentSession === documentSession ? stageArrangementDraft : undefined;
   const stageArrangementSaving = !!activeStageArrangement && !activeStageArrangement.error;
+  const activeStageGeometry =
+    stageGeometrySave?.draft.documentSession === documentSession ? stageGeometrySave : undefined;
+  const stageGeometrySaving = !!activeStageGeometry && !activeStageGeometry.error;
+  const stageGeometryRetryAvailable =
+    !!activeStageGeometry &&
+    canArrangeStage &&
+    activeStageGeometry.draft.spriteId === selection.spriteId &&
+    activeStageGeometry.draft.position?.sceneId === stageEditPosition?.sceneId &&
+    activeStageGeometry.draft.position?.frame === stageEditPosition?.frame &&
+    (!stageEditPosition || activeStageGeometry.draft.animationsEnabled === animationsEnabled) &&
+    activeStageGeometry.draft.spanId ===
+      stagePose?.get(activeStageGeometry.draft.spriteId)?.spanId &&
+    transitionOpacity > 0 &&
+    stageProject?.sprites.some(({ id }) => id === activeStageGeometry.draft.spriteId);
   const arrangementPose = useMemo(() => {
     if (!canAuthorStage || !project || !arrangementSceneId) return;
     return (
@@ -2380,14 +2409,85 @@ function StudioWorkspaceView({
     }
   }
 
-  function resizeSprite(id: string, transform: SpriteInstance['transform']) {
-    if (!canAuthorStage || stageTool || recording || simulationService.studioView(diagramId))
+  function editStageSpriteGeometry(
+    { id, castId, bodyId, transform }: SpriteInstance,
+    change: StageSpriteGeometryChange,
+    keyboard: boolean,
+  ) {
+    if (!canArrangeStage || simulationService.studioView(diagramId)) return;
+    const draft: StudioStageSpriteGeometryDraft = {
+      documentSession,
+      spriteId: id,
+      source: { castId, bodyId, transform },
+      change,
+      position: stageEditPosition,
+      spanId: stagePose?.get(id)?.spanId,
+      animationsEnabled,
+      visibility:
+        stageChannelView && stageSceneId
+          ? { ...stageChannelView, sceneId: stageSceneId }
+          : undefined,
+    };
+    const writing = stageGeometryWrite.current;
+    if (writing?.documentSession === documentSession) {
+      if (keyboard) writing.pending.push(draft);
       return;
-    editAndReport('Resize sprite', (current) => {
-      const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
-      if (!sprite || sprite.locked) return { graph: current };
-      return { graph: updateStudioSpriteWithBody(current, id, { transform }) };
-    });
+    }
+    void saveStageSpriteGeometry(draft);
+  }
+
+  async function saveStageSpriteGeometry(
+    first: StudioStageSpriteGeometryDraft,
+    queued: readonly StudioStageSpriteGeometryDraft[] = [],
+  ) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === first.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (
+      !isCurrent() ||
+      stageGeometryWrite.current?.documentSession === first.documentSession ||
+      simulationService.studioView(diagramId)
+    )
+      return;
+    const session = { documentSession: first.documentSession, pending: [...queued] };
+    stageGeometryWrite.current = session;
+    let draft: StudioStageSpriteGeometryDraft | undefined = first;
+    try {
+      while (draft && isCurrent()) {
+        setStageGeometrySave({ draft });
+        const transform = await workspace.saveStudioStageSpriteGeometry(
+          { diagramId, documentSession: draft.documentSession },
+          draft,
+        );
+        if (!isCurrent()) return;
+        // Carry queued key steps forward only from the geometry this write actually replaced.
+        const { spriteId, source } = draft;
+        const reviewed = stableJson(source);
+        session.pending = session.pending.map((next) =>
+          next.spriteId === spriteId && stableJson(next.source) === reviewed
+            ? { ...next, source: { ...next.source, transform } }
+            : next,
+        );
+        draft = session.pending.shift();
+      }
+      if (isCurrent()) setStageGeometrySave(undefined);
+    } catch (issue) {
+      if (draft && isCurrent()) {
+        const message =
+          issue instanceof Error ? issue.message : 'The Stage geometry could not be saved.';
+        const retryable = !(
+          issue instanceof StorageError &&
+          issue.status >= 400 &&
+          issue.status < 500
+        );
+        setStageGeometrySave({ draft, error: { message, retryable, pending: session.pending } });
+      }
+    } finally {
+      if (stageGeometryWrite.current === session) stageGeometryWrite.current = undefined;
+    }
   }
 
   function readStageMotionWaypoint(current: Graph, waypoint: StudioStageMotionWaypoint) {
@@ -2551,7 +2651,7 @@ function StudioWorkspaceView({
     );
   }
 
-  function moveSprite(id: string, position: StagePosition) {
+  function recordSpritePosition(id: string, position: StagePosition) {
     if (recording && selectedSpan) {
       const current = useEditor.getState().graph;
       const saved = current?.diagram.id === diagramId ? getStudioProject(current) : undefined;
@@ -2592,17 +2692,7 @@ function StudioWorkspaceView({
         { frame, value: position },
         'recording',
       );
-      return;
     }
-    editAndReport('Move sprite', (current) => {
-      const sprite = getStudioProject(current)?.sprites.find(({ id: spriteId }) => spriteId === id);
-      if (!sprite || sprite.locked) return { graph: current };
-      return {
-        graph: updateStudioSpriteWithBody(current, id, {
-          transform: { ...sprite.transform, ...position },
-        }),
-      };
-    });
   }
 
   function finishPositionRecording() {
@@ -3974,8 +4064,10 @@ function StudioWorkspaceView({
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
                     : undefined
                 }
-                move={moveSprite}
-                resize={canArrangeStage && selectedStageTargets.size < 2 ? resizeSprite : undefined}
+                move={recordSpritePosition}
+                editGeometry={editStageSpriteGeometry}
+                geometrySaving={stageGeometrySaving}
+                allowResize={canArrangeStage && selectedStageTargets.size < 2}
                 resizeKeepsSquare={
                   !!(project && selected && studioSpriteResizeKeepsSquare(project, selected))
                 }
@@ -5563,6 +5655,54 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {stageArrangementError}
         </p>
+      )}
+      {activeStageGeometry && (
+        <div
+          className="notice studio-placement-notice studio-stage-geometry-notice"
+          data-saving={stageGeometrySaving}
+        >
+          {activeStageGeometry.error ? (
+            <>
+              <span role="alert">{activeStageGeometry.error.message}</span>
+              {activeStageGeometry.error.retryable && (
+                <>
+                  {!stageGeometryRetryAvailable && (
+                    <span>
+                      Return to the sprite and its original stopped frame and animation setting to
+                      retry.
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Retry Stage geometry"
+                    title="Retry Stage geometry"
+                    disabled={!stageGeometryRetryAvailable}
+                    onClick={() =>
+                      void saveStageSpriteGeometry(
+                        activeStageGeometry.draft,
+                        activeStageGeometry.error?.pending,
+                      )
+                    }
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Discard Stage geometry"
+                title="Discard Stage geometry"
+                onClick={() => setStageGeometrySave(undefined)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <span role="status">Saving Stage geometry…</span>
+          )}
+        </div>
       )}
       {activeStageArrangement && (
         <div className="notice studio-placement-notice">

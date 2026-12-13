@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const source = new URL('../fixtures/studio/project.json', import.meta.url);
 const originalTitle = 'Studio · Shared Cast and two sprites';
@@ -40,6 +41,112 @@ async function dragHandle(
 function stageWidth(artwork: Locator) {
   return artwork.evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
 }
+
+test('keeps saved bounds after a failed Stage resize and retries the original drag', async ({
+  page,
+}) => {
+  const password = await openProject(page);
+  const initial = await exportStudio(page);
+  const before = authored(initial);
+  const sprite = before.sprites[0];
+  const stage = page.locator('.studio-stage');
+  const artwork = stage.locator(`[data-sprite-id="${sprite.id}"]`);
+  const select = stage.getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true });
+  const handle = stage.getByRole('button', { name: `Resize width of ${sprite.name}`, exact: true });
+  const retry = page.getByRole('button', { name: 'Retry Stage geometry', exact: true });
+  await select.click();
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await dragHandle(page, handle, { xPx: 24, yPx: 0 }, false);
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(sprite.transform.widthPx + 24, 0);
+  const proposedWidth = await stageWidth(artwork);
+  await page.mouse.up();
+
+  await expect(retry).toBeVisible();
+  await expect(retry.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, recordSucceeded: true, committed: false });
+  await expect(artwork).toHaveCSS('width', `${sprite.transform.widthPx}px`);
+  const failed = await exportStudio(page);
+  expect(failed.graph.diagram.version).toBe(initial.graph.diagram.version);
+  expect(authored(failed)).toEqual(before);
+
+  await retry.press('Enter');
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(proposedWidth, 1);
+  await expect(retry).toBeHidden();
+  const committed = await exportStudio(page);
+  const result = authored(committed);
+  expect(committed.graph.diagram.version).toBe(initial.graph.diagram.version + 1);
+  expect(result.sprites[0].transform.widthPx).toBeCloseTo(proposedWidth, 1);
+  expect(result.sprites[1]).toEqual(before.sprites[1]);
+  expect(result.cast).toEqual(before.cast);
+  expect(result.spans).toEqual(before.spans);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(result);
+});
+
+test('protects a newer Stage position after a failed move and saves rapid keyboard steps', async ({
+  page,
+  context,
+}) => {
+  const password = await openProject(page);
+  const before = authored(await exportStudio(page));
+  const sprite = before.sprites[0];
+  const originalX = sprite.transform.xPx;
+  const artwork = page.locator(`.studio-stage [data-sprite-id="${sprite.id}"]`);
+  const select = (tab: Page) =>
+    tab
+      .locator('.studio-stage')
+      .getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true });
+  const retry = page.getByRole('button', { name: 'Retry Stage geometry', exact: true });
+  await select(page).click();
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await select(page).press('Shift+ArrowRight');
+  await expect(retry).toBeVisible();
+  await expect(artwork).toHaveCSS('left', `${originalX}px`);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await select(sibling).click();
+    const x = sibling.getByRole('spinbutton', { name: 'X (px)', exact: true });
+    const newX = originalX + 30;
+    await x.fill(String(newX));
+    await x.press('Enter');
+    await expect(artwork).toHaveCSS('left', `${newX}px`);
+    const newer = await exportStudio(sibling);
+
+    await retry.click();
+    await expect(page.getByRole('alert')).toContainText('The saved geometry');
+    await expect(retry).toBeHidden();
+    const preserved = await exportStudio(page);
+    expect(preserved.graph.diagram.version).toBe(newer.graph.diagram.version);
+    expect(authored(preserved)).toEqual(authored(newer));
+    await page.getByRole('button', { name: 'Discard Stage geometry', exact: true }).click();
+
+    await injectStudioWriteFault(page, 'abort', 'diagrams');
+    await select(page).evaluate((element) => {
+      for (let step = 0; step < 3; step++)
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    await expect(retry).toBeVisible();
+    await expect(artwork).toHaveCSS('left', `${newX}px`);
+    await retry.press('Enter');
+    await expect(artwork).toHaveCSS('left', `${newX + 3}px`);
+    const moved = await exportStudio(page);
+    expect(moved.graph.diagram.version).toBe(newer.graph.diagram.version + 3);
+    expect(authored(moved).sprites[0].transform).toEqual({ ...sprite.transform, xPx: newX + 3 });
+    expect(authored(moved).sprites[1]).toEqual(before.sprites[1]);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('sizes one shared Cast sprite from Stage, with keyboard, cancel, undo and reopen', async ({
   page,

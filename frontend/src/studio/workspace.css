@@ -87,7 +87,8 @@ button.studio-action-icon {
   gap: 6px;
 }
 
-.studio-audio-placement-notice[data-saving='true'] {
+.studio-audio-placement-notice[data-saving='true'],
+.studio-stage-geometry-notice[data-saving='true'] {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;

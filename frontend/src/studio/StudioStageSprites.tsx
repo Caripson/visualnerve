@@ -42,6 +42,7 @@ import {
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
 import type { StudioStageCollider } from './stage-projection';
+import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
 import {
   resizeStageSpriteTransform,
   stageSpriteResizeAmount,
@@ -86,6 +87,7 @@ function StageVideoArtwork({ clip, color }: { clip: StudioMediaPlayback; color?:
 interface Drag {
   diagramId: string;
   spriteId: string;
+  source: SpriteInstance;
   pointerId: number;
   button: HTMLButtonElement;
   startScreen: { x: number; y: number };
@@ -319,7 +321,9 @@ export function StudioStageSprites({
   multipleSelection = false,
   interactive,
   move,
-  resize,
+  editGeometry,
+  geometrySaving = false,
+  allowResize = false,
   resizeKeepsSquare = false,
   editorPosition,
   positionRecording,
@@ -351,7 +355,13 @@ export function StudioStageSprites({
   multipleSelection?: boolean;
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
-  resize?: (id: string, transform: Transform) => void;
+  editGeometry?: (
+    sprite: SpriteInstance,
+    change: StageSpriteGeometryChange,
+    keyboard: boolean,
+  ) => void;
+  geometrySaving?: boolean;
+  allowResize?: boolean;
   resizeKeepsSquare?: boolean;
   editorPosition?: StudioScorePosition;
   positionRecording?: { spriteId: string; key: string };
@@ -466,7 +476,7 @@ export function StudioStageSprites({
       if (!sprite || sprite.locked) return false;
       if (
         active.sizing &&
-        (!resize || selection !== sprite.id || active.sizing.project !== project)
+        (!allowResize || selection !== sprite.id || active.sizing.project !== project)
       )
         return false;
       return active.bodyId
@@ -492,7 +502,7 @@ export function StudioStageSprites({
       movementOrigin,
       physicsScope,
       project,
-      resize,
+      allowResize,
       selection,
     ],
   );
@@ -554,7 +564,7 @@ export function StudioStageSprites({
     const button = event.currentTarget;
     button.focus({ preventScroll: true });
     if (!recordingKey && !sizing) choose(sprite.id);
-    if (!bodyId && !canMovePosition(sprite)) return;
+    if (!bodyId && (!canMovePosition(sprite) || (geometrySaving && !recordingKey))) return;
     try {
       button.setPointerCapture?.(event.pointerId);
     } catch {
@@ -565,6 +575,7 @@ export function StudioStageSprites({
     drag.current = {
       diagramId,
       spriteId: sprite.id,
+      source: sprite,
       pointerId: event.pointerId,
       button,
       startScreen,
@@ -600,13 +611,15 @@ export function StudioStageSprites({
     const delta = dragDelta(active, event);
     const sizing = active.sizing;
     if (!delta || !sizing) return;
-    return resizeStageSpriteTransform(
+    const amount = stageSpriteResizeAmount(sizing.edge, delta, sizing);
+    const size = resizeStageSpriteTransform(
       sizing.transform,
       sizing.edge,
-      stageSpriteResizeAmount(sizing.edge, delta, sizing),
+      amount,
       sizing,
       sizing.keepSquare,
     );
+    if (size) return { amount, size };
   }
 
   function activePointer(event: PointerEvent<HTMLButtonElement>) {
@@ -625,8 +638,9 @@ export function StudioStageSprites({
       return;
     }
     if (active.sizing) {
-      const size = dragSize(active, event);
-      if (size) setPreview({ spriteId: active.spriteId, position: size, size });
+      const resized = dragSize(active, event);
+      if (resized)
+        setPreview({ spriteId: active.spriteId, position: resized.size, size: resized.size });
       return;
     }
     const position = dragPosition(active, event);
@@ -638,21 +652,35 @@ export function StudioStageSprites({
     if (!active) return;
     const apply = commit && canContinue(active);
     if (active.sizing) {
-      const size = apply ? dragSize(active, event) : undefined;
+      const { edge, rotationRad, scale, keepSquare, transform } = active.sizing;
+      const resized = apply ? dragSize(active, event) : undefined;
       stop();
       if (
-        size &&
-        (size.widthPx !== active.sizing.transform.widthPx ||
-          size.heightPx !== active.sizing.transform.heightPx)
+        resized &&
+        (resized.size.widthPx !== transform.widthPx || resized.size.heightPx !== transform.heightPx)
       )
-        resize?.(active.spriteId, size);
+        editGeometry?.(
+          active.source,
+          { kind: 'resize', edge, rotationRad, scale, keepSquare, amount: resized.amount },
+          false,
+        );
       return;
     }
     const position = apply ? dragPosition(active, event) : undefined;
     stop();
     if (!position || samePosition(position, active.origin)) return;
     if (!active.bodyId) {
-      move(active.spriteId, position);
+      if (recordingKey || !editGeometry) move(active.spriteId, position);
+      else
+        editGeometry(
+          active.source,
+          {
+            kind: 'move',
+            xPx: position.xPx - active.origin.xPx,
+            yPx: position.yPx - active.origin.yPx,
+          },
+          false,
+        );
       return;
     }
     if (project.physics && physicsInput) {
@@ -685,16 +713,11 @@ export function StudioStageSprites({
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
-    const origin = sprite.transform;
-    const size = resizeStageSpriteTransform(
-      origin,
-      sizing.edge,
-      step * (event.shiftKey ? 10 : 1),
-      sizing,
-      sizing.keepSquare,
+    editGeometry?.(
+      sprite,
+      { kind: 'resize', ...sizing, amount: step * (event.shiftKey ? 10 : 1) },
+      true,
     );
-    if (size && (size.widthPx !== origin.widthPx || size.heightPx !== origin.heightPx))
-      resize?.(sprite.id, size);
   }
 
   function onKey(event: KeyboardEvent<HTMLButtonElement>, sprite: SpriteInstance) {
@@ -721,10 +744,9 @@ export function StudioStageSprites({
     event.stopPropagation();
     if (!recordingKey) choose(sprite.id);
     const origin = movementOrigin(sprite);
-    move(sprite.id, {
-      xPx: origin.xPx + amount * xPx,
-      yPx: origin.yPx + amount * yPx,
-    });
+    if (recordingKey || !editGeometry)
+      move(sprite.id, { xPx: origin.xPx + amount * xPx, yPx: origin.yPx + amount * yPx });
+    else editGeometry(sprite, { kind: 'move', xPx: amount * xPx, yPx: amount * yPx }, true);
   }
 
   function showScriptMenu(
@@ -793,7 +815,8 @@ export function StudioStageSprites({
           const isSelected =
             interactive && (selectedSprites?.has(sprite.id) ?? selection === sprite.id);
           const sizing =
-            resize &&
+            allowResize &&
+            editGeometry &&
             isSelected &&
             selection === sprite.id &&
             !sprite.locked &&

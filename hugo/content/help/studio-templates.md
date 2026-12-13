@@ -84,6 +84,8 @@ Stage shows your changes to a sprite's appearance after the encrypted save compl
 
 A custom text color gets a contrasting background when the sprite uses its default fill. This keeps the caption readable in light and dark themes, in Player and in Stage exports.
 
+On a stopped frame, drag a selected sprite or its resize handles. With focus on the sprite or a handle, use the arrow keys for one pixel or **Shift + arrow** for ten pixels. Stage shows the saved geometry after the encrypted save completes. If a save fails, return to the same sprite and stopped frame to use **Retry Stage geometry** or choose **Discard Stage geometry**. If the geometry changed in another tab, start a new move or resize.
+
 On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. With focus on a sprite, use **Shift + Enter** or **Shift + Space** to add it or remove it from the selection. For touch, choose **Window → Align → Select multiple sprites**, then tap the sprites. Under **Align**, use **Align vertical centers** for two or more sprites or **Distribute horizontal centers** for three or more sprites. Distribution keeps the two outer centers in place. Each operation saves one Undo step. Unlock a selected sprite or choose a sprite with a static position if its lock, position keys or a position binding blocks the edit.
 
 Stage shows the new positions after the encrypted save completes. If the save fails, keep the same sprites, stopped frame and **Animate keyframes** setting to use **Retry Stage arrangement**, or choose **Discard Stage arrangement**. If the saved geometry or active spans have changed, select the sprites and choose an Align command again.

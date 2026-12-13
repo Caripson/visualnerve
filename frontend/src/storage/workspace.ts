@@ -83,6 +83,7 @@ import type { StudioSavedObject } from '../studio/saved-removal';
 import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/score-clipboard';
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
 import type { StageSpriteArrangementReview } from '../studio/stage-sprite-arrangement';
+import type { StageSpriteGeometryReview } from '../studio/stage-sprite-geometry';
 import type {
   StudioScoreChannelChange,
   StudioScoreEntryChange,
@@ -1914,6 +1915,25 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyReviewedStageArrangement(graph, review), result: undefined }),
+    );
+  }
+  async saveStudioStageSpriteGeometry(
+    destination: StudioEditDestination,
+    review: StageSpriteGeometryReview,
+  ): Promise<SpriteInstance['transform']> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStageSpriteGeometry } = await import('../studio/stage-sprite-geometry');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: review.change.kind === 'move' ? 'Move sprite' : 'Resize sprite',
+        recovery: 'Select the Stage sprite again before editing it.',
+        action: 'editing Stage sprite geometry',
+        conflict:
+          'Stage geometry was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => applyReviewedStageSpriteGeometry(graph, review),
     );
   }
   async saveStudioCastContent(
