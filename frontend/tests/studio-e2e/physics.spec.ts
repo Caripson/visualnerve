@@ -143,11 +143,29 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
 
   await controls.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(controls.getByText('Paused · Score held', { exact: true })).toBeVisible();
-  await page.getByText(/^Physics contacts \([1-9]\d*\)$/).press('Enter');
-  const contacts = page.getByRole('list', { name: 'Physics contacts', exact: true });
+  const score = page.getByRole('region', { name: 'Score editing', exact: true });
+  const timeline = score.getByRole('region', { name: 'Score channels and frames', exact: true });
+  await timeline.hover();
+  await timeline.evaluate((port) => {
+    port.scrollTop = port.scrollHeight;
+  });
+  const scrollBefore = await score.evaluate((panel) => panel.scrollTop);
+  await page.mouse.wheel(0, 150);
+  await expect.poll(() => score.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(scrollBefore);
+
+  const contactsHeading = score.getByText(/^Physics contacts \([1-9]\d*\)$/);
+  const timelineBottom = await timeline.evaluate((port) => port.getBoundingClientRect().bottom);
+  expect((await contactsHeading.boundingBox())!.y).toBeGreaterThan(timelineBottom);
+  await contactsHeading.click();
+  const contacts = score.getByRole('list', { name: 'Physics contacts', exact: true });
   await expect(contacts).toContainText(ball!.collider.id);
-  await page.getByText(/^Behavior trace \([1-9]\d*\)$/).press('Enter');
-  const contactEffects = page.getByRole('list', { name: 'Behavior trace', exact: true });
+  await contactsHeading.press('Enter');
+  await expect(contacts).toBeHidden();
+  await expect(contactsHeading).toBeFocused();
+  await contactsHeading.press('Enter');
+  await expect(contacts).toBeVisible();
+  await score.getByText(/^Behavior trace \([1-9]\d*\)$/).click();
+  const contactEffects = score.getByRole('list', { name: 'Behavior trace', exact: true });
   await expect(contactEffects).toContainText(/Circle · spriteContact .*4:3.*Opacity: 61%/);
   const frozenPosition = (await position.textContent())!;
   const frozenVelocity = (await velocity.textContent())!;

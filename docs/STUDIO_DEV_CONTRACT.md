@@ -18,6 +18,8 @@ In Studio, **New diagram → Studio examples → Blank Studio** starts a project
 
 The explicit **Bring Charts to front** and **Bring Stage to front** actions save the foreground surface in the personal layout. A named layout restores this choice with the floating rectangles. Pointer and keyboard focus can raise a window during the current session. Project revisions, run captures and bridge operations are independent of these preferences.
 
+In a short Score panel, the timeline has its own scroll area for channels and frames. At the bottom of the channel list, continuing to scroll down brings the exact range fields and available run diagnostics into view.
+
 Stage has a vertical tool strip for selecting, drawing and placing text and buttons. In a short Stage, scroll the strip independently of the canvas or tab through its tools. With focus on Stage, **U** activates the last shape tool, initially rectangle. **Shift+U** switches between rectangle and circle. **T** selects text. Each successful shape draw keeps its tool active for another shape. **V** or **Escape** returns to **Select and move**. Stage drawing is available in Build with the run stopped. The editing playhead can be on a scrubbed frame.
 
 Use the arrow keys to position a Stage outline, **Shift + arrows** to resize it and **Enter** to place it. Resizing the Stage panel keeps the outline visible while preserving its Stage coordinates. The placement uses the Score scene, channel choice and frame selected when the keyboard outline began.

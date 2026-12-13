@@ -92,12 +92,14 @@
   --score-scroll-end-gutter: 20px;
   position: relative;
   flex: 1 1 auto;
+  /* The tracks scroll within this viewport instead of setting its intrinsic size. */
+  contain: size;
   /* Keep the ruler and two complete rows available when the span editor grows. */
   min-height: calc(
     var(--score-ruler-height) + 2 * var(--score-row-height) + var(--score-scroll-end-gutter)
   );
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   background: var(--canvas);
 }
 

@@ -118,6 +118,11 @@ button.studio-action-icon {
   overflow: auto;
 }
 
+.studio-score-workspace > .studio-score {
+  /* Keep the timeline and its editors above the diagnostics when the panel scrolls. */
+  min-height: min-content;
+}
+
 .studio-score-workspace .studio-score-header h2 {
   display: none;
 }
