@@ -568,6 +568,12 @@ På det kompilerade bygget `42d911bf` saknade paketgranskningen en läsbar Score
 
 Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte ZIP-filer förberedda genom REST och MCP över lokal TLS, den binära jämförelsen mellan publikförhandsvisning och nedladdning, animation samt publicering, ersättning och borttagning på en separat lokal HTTPS-värd. Typkontroll, 35 Player-prov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+### Spara panellayouten vid diagrambyte
+
+På det kompilerade bygget `a4f38cad` försvann den senaste Score-flytten när två layoutändringar väntade på ett diagrambyte. I `ad5c710911548e0caf35373258ee331640b1bcee` sparas den senaste panellayouten för arbetsytan och läses av nästa diagram. Provet flyttade Score först uppåt och sedan åt höger under den krypterade skrivningen för diagrambytet. Score öppnades till höger i nästa diagram och behöll placeringen efter omladdning och upplåsning. Exporterna av det första diagrammet före och efter bytet matchade. [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346) · [Layoutprov](../frontend/tests/studio-e2e/layout-sets.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även sparade layoutförval, flytt av Stage och Charts, fokus i Cast och en pausad Score-körning i kompakt vy. Typkontroll, 54 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Dockningsprov](../frontend/tests/studio-e2e/dock.spec.ts) · [Ytprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
