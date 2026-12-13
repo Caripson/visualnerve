@@ -556,6 +556,12 @@ På `0466a3c5` svarade REST med `422` när en annan flik redan ägde Studio-kör
 
 Tre riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox med REST och MCP över lokal TLS. Studio avvisade ett gammalt startunderlag efter en ändring i modellen eller i en länkad Chart-etikett på Stage. En ändrad kameravy eller olänkad Chart-nod lämnade den giltiga fångsten användbar. Två Chromiumprov i den vanliga simulatorn verifierade samma startvillkor, resultat och replay för oberoende REST- och MCP-körningar samt att en kameraändring kunde sparas under start. Det första replay-provet läste det tidigare värdet i väljaren. Omprovet på samma bygge väntade på det valda körnings-ID:t före kontrollen och passerade. Typkontroll, 74 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Historisk startkontroll](STUDIO_DEV_BASELINE.md#known-baseline-race) · [Simulatorprov](../frontend/tests/e2e/behaviors-simulation.spec.ts)
 
+### Cast vid växling mellan bred och kompakt vy
+
+På det kompilerade bygget `7cfaf8ca` försvann den fokuserade Cast-sökningen när Cast flyttades från sidofältet vid 390 × 844. I `42d911bfaf0b2bf1dac2c030a7270b32025f6731` följer sökfältets fokus, söktext och valda Cast-medlem med. Provet fortsätter skriva i sökfältet i kompakt vy och kontrollerar fokus även när Cast återgår till sidofältet vid 1440 × 900 och flyttas in i arbetsytan vid 768 × 1024. Namnredigeringen har en SVG-bock för **Save name** och ett kryss för **Cancel**, båda med verktygstips och tillgängliga namn. [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346) · [Dockningsprov](../frontend/tests/studio-e2e/dock.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även fokus i Code och Window, panelbyte från maximerad vy och återförsök när namnredigeringens krypterade sparning avbryts. Typkontroll, 11 Cast-komponentprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cast-prov](../frontend/tests/studio-e2e/cast.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
