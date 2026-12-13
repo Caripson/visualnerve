@@ -458,6 +458,10 @@ Den 13 december 2026 kördes 343 alphaprov i 43 filer mot det rena kompilerade `
 
 På `246a57ba` passerade också fyra Chromiumprov via macOS standard-Bash 3.2 och den lokala TLS-bryggan efter ändringen i `051cffdc`. Körningen verifierade Chart-åtgärder via REST och MCP, publicering och borttagning på den separata lokala HTTPS-värden, Stage-förhandsvisningen och nätverksmallens offline-Player. [Startskript](../scripts/e2e-server.sh)
 
+Revision `4e7a41ca93f2bc060327f7dff65e8fde5f992d9d` visar **Saving…** i verktygsraden medan en Studio-ändring sparas. Provet höll tillbaka krypteringen av en Score-cue och kontrollerade att cuen blev synlig först efter sparningen. Ett samtidigt Play väntade och startade med den nya cuen på bildruta noll. Tre riktade prov vardera passerade i Chromium, Firefox och WebKit. De verifierade även återförsök efter skrivfel och Stage-förhandsvisning efter omladdning. [Score-prov](../frontend/tests/studio-e2e/score-timeline.spec.ts) · [Score i Linear](https://linear.app/caripson/issue/CAR-345/studio-scener-score-och-nyckelbilder-med-tva-tydliga-klockor)
+
+Alla 345 Chromiumprov i den kompilerade alpha-körningen passerade på samma revision. Körningen delades upp i 61 prov mot den lokala TLS-bryggan och 284 editor- och Player-prov. De två grupperna motsvarade tillsammans hela testlistan i alpha-konfigurationen. Samtliga 5 739 frontendprov, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot. Player-filerna var byte-identiska med `246a57ba` och återgången till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Resultat för hela alpha-körningen](acceptance/studio-integrated-alpha-4e7a41ca.json) · [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
