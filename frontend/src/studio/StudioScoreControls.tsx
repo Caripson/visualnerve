@@ -60,6 +60,7 @@ interface StudioScoreControlsProps {
   scenario?: ScoreScenarioChoice;
   physicsScenario?: ScoreScenarioChoice;
   running: boolean;
+  resetting?: boolean;
   pausedOnBehaviorFault?: boolean;
   preview?: StudioScorePosition;
   error?: string;
@@ -267,6 +268,7 @@ export function StudioScoreControls({
   scenario,
   physicsScenario,
   running,
+  resetting = false,
   pausedOnBehaviorFault,
   preview,
   error,
@@ -347,7 +349,7 @@ export function StudioScoreControls({
   const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
   const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
   const pausedScore = liveScore && status === 'paused';
-  const canControl = liveScore && (running || status === 'paused');
+  const canControl = !resetting && liveScore && (running || status === 'paused');
   const resumeScore = snapshot?.held && !pausedScore;
   const holdLabel = resumeScore ? 'Resume Score' : 'Hold Score';
   const nextFrameLabel = pausedScore ? 'Next frame on Play' : 'Next frame';
@@ -367,6 +369,7 @@ export function StudioScoreControls({
             aria-label="Play"
             title="Play"
             disabled={
+              resetting ||
               running ||
               !!preview ||
               !!snapshot?.fault ||
@@ -407,7 +410,8 @@ export function StudioScoreControls({
             <button
               type="button"
               disabled={
-                !replaying && (running || !!preview || !snapshot?.started || status === 'failed')
+                !replaying &&
+                (resetting || running || !!preview || !snapshot?.started || status === 'failed')
               }
               onClick={onReplay}
             >
@@ -459,7 +463,11 @@ export function StudioScoreControls({
             {pausedScore ? 'Hold Score on Play' : holdLabel}
           </button>
           {pausedScore && (
-            <button type="button" onClick={() => onIntent({ kind: 'resume' })}>
+            <button
+              type="button"
+              disabled={!canControl}
+              onClick={() => onIntent({ kind: 'resume' })}
+            >
               Resume Score on Play
             </button>
           )}
@@ -477,7 +485,9 @@ export function StudioScoreControls({
         <div className="studio-score-marker-control">
           <select
             aria-label="Score marker"
-            disabled={pausedOnBehaviorFault || completed || (playbackOnly && showingOpening)}
+            disabled={
+              resetting || pausedOnBehaviorFault || completed || (playbackOnly && showingOpening)
+            }
             value={showingOpening ? startMarker : markerId}
             onChange={(event) => {
               const { value } = event.currentTarget;
@@ -510,18 +520,20 @@ export function StudioScoreControls({
       <div className="studio-score-position-bar">
         <div className="studio-score-position">
           <span role="status">
-            {pausedOnBehaviorFault
-              ? 'Paused on Behavior fault'
-              : status === 'completed'
-                ? 'Completed'
-                : status === 'failed'
-                  ? 'Failed'
-                  : running
-                    ? 'Playing'
-                    : snapshot?.started
-                      ? 'Paused'
-                      : 'Ready'}
-            {snapshot?.held ? ' · Score held' : ''}
+            {resetting
+              ? 'Resetting…'
+              : pausedOnBehaviorFault
+                ? 'Paused on Behavior fault'
+                : status === 'completed'
+                  ? 'Completed'
+                  : status === 'failed'
+                    ? 'Failed'
+                    : running
+                      ? 'Playing'
+                      : snapshot?.started
+                        ? 'Paused'
+                        : 'Ready'}
+            {!resetting && snapshot?.held ? ' · Score held' : ''}
           </span>
           <span>
             Live frame {livePosition?.frame ?? 0}
@@ -530,7 +542,7 @@ export function StudioScoreControls({
           <span title={`Simulation tick ${modelTick}`}>
             Simulation {(modelTick / studioScoreTicksPerSecond).toFixed(3)} s
           </span>
-          {pausedScore && pendingInputs > 0 && (
+          {canControl && pausedScore && pendingInputs > 0 && (
             <span role="status">
               {pendingInputs === 1
                 ? '1 input queued for Play'
@@ -629,7 +641,7 @@ export function StudioScoreControls({
           )}
         </p>
       )}
-      {!preview && waits.length > 0 && (
+      {!resetting && !preview && waits.length > 0 && (
         <ul className="studio-score-signal-waits" aria-label="Score signal waits">
           {waits.map((wait) => (
             <li key={wait.cueId}>

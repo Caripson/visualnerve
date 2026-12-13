@@ -660,6 +660,7 @@ function StudioWorkspaceView({
     getPreparedStudioPlayerPackage,
   );
   const run = simulationService.studioView(diagramId);
+  const resetting = !!run && !run.error && simulationService.studioResetPending(diagramId, run.id);
   const live = run?.state;
   const behaviorFault = live?.behaviorFault;
   const player = usePresentation();
@@ -1239,6 +1240,7 @@ function StudioWorkspaceView({
   const stageAudience = stageOnly || stagePreview || chartPreview || explainAudience || exploring;
   const canSendPhysics =
     editable &&
+    !resetting &&
     !!live?.physics &&
     !behaviorFault &&
     !previewPosition &&
@@ -4027,10 +4029,11 @@ function StudioWorkspaceView({
   }
 
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
-  const exploreRunBlocked = !!behaviorFault || exploreRunEnded;
+  const exploreRunBlocked = resetting || !!behaviorFault || exploreRunEnded;
   const exploreRunning = live?.status === 'running';
   const replaying = !!run && replayRun === run.id;
   const canVerifyExploreReplay =
+    !resetting &&
     !replaying &&
     !run?.error &&
     !previewPosition &&
@@ -4081,6 +4084,7 @@ function StudioWorkspaceView({
       <button type="button" disabled={!replaying && !canVerifyExploreReplay} onClick={toggleReplay}>
         {replaying ? 'Cancel replay' : 'Verify replay'}
       </button>
+      {resetting && <span role="status">Resetting…</span>}
       {run?.lastReplay && (
         <span role="status">
           Replay verified at {(run.lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s
@@ -4208,7 +4212,7 @@ function StudioWorkspaceView({
                         playStudio(undefined, { kind: 'stage-sprite', spriteId, input })
                     : undefined
                 }
-                buttonAvailable={() => !previewPosition && !behaviorFault}
+                buttonAvailable={() => !resetting && !previewPosition && !behaviorFault}
                 audienceFrame={stageAudience ? stageFrame : undefined}
               />
             )}
@@ -4306,7 +4310,7 @@ function StudioWorkspaceView({
                 className="studio-action-icon"
                 aria-label="Play Stage"
                 title="Play Stage"
-                disabled={live?.status === 'running' || !!behaviorFault}
+                disabled={resetting || live?.status === 'running' || !!behaviorFault}
                 onClick={() => {
                   changeEditorPreview(undefined);
                   playStudio(undefined, undefined, true);
@@ -4336,6 +4340,7 @@ function StudioWorkspaceView({
               </button>
             </>
           )}
+          {resetting && <span role="status">Resetting…</span>}
           {stageRunError && <span role="alert">{stageRunError}</span>}
         </div>
       )}
@@ -4880,7 +4885,7 @@ function StudioWorkspaceView({
             resetRevision={run?.resetRevision}
             controls={exploreControls}
             values={live?.explore?.values}
-            status={exploreControls.length ? exploreStatus : undefined}
+            status={!resetting && exploreControls.length ? exploreStatus : undefined}
             error={stageRunError}
             disabled={exploreRunBlocked || !!live?.preview || creatingExploreExample}
             onChange={(controlId, value) =>
@@ -5001,6 +5006,7 @@ function StudioWorkspaceView({
             : undefined
         }
         running={live?.status === 'running'}
+        resetting={resetting}
         pausedOnBehaviorFault={!!behaviorFault}
         preview={previewPosition}
         error={

@@ -1320,6 +1320,7 @@ export class SimulationService {
     live.controlScope?.abort(new StudioControlReset());
     live.controlScope = undefined;
     if (live.view.lastReplay) live.view = { ...live.view, lastReplay: undefined };
+    this.emit();
     if (reset) {
       await reset;
       await live.operation.check();

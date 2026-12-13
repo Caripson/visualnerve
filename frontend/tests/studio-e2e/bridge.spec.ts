@@ -10521,17 +10521,44 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
     await page.evaluate((revision) => {
       (window as StudioResetPublicationProbe).holdStudioResetRevision = revision;
     }, resetRevision);
-    await reset.click();
+    await reset.press('Enter');
     try {
       await expect
         .poll(() =>
           page.evaluate(() => !!(window as StudioResetPublicationProbe).releaseStudioResetStates),
         )
         .toBe(true);
-      await expect(opening).toBeVisible();
+      await expect(score.getByRole('status').filter({ hasText: /^Resetting…$/ })).toBeVisible();
+      await expect(reset).toBeFocused();
+      await expect(opening).toBeHidden();
       const error = 'Score was reset. Use the current Score state before sending another command.';
-      await button('Go to marker on Play').click();
-      await expect(score.getByRole('alert')).toHaveText(error);
+      await expect(play).toBeDisabled();
+      await expect(button('Verify replay')).toBeDisabled();
+      await expect(button('Go to marker on Play')).toBeDisabled();
+      await expect(button('Stop run')).toBeEnabled();
+
+      const stagePanel = page.getByRole('region', { name: 'Stage panel', exact: true });
+      await stagePanel.getByRole('button', { name: 'Stage fullscreen', exact: true }).click();
+      const stagePlayback = stagePanel.getByRole('group', { name: 'Stage playback', exact: true });
+      await expect(stagePlayback.getByRole('status')).toHaveText('Resetting…');
+      await expect(stagePlayback.getByRole('button', { name: 'Play Stage' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+
+      const modes = page.getByRole('group', { name: 'Studio mode', exact: true });
+      await modes.getByRole('button', { name: 'Explore', exact: true }).click();
+      const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+      const explorePlayback = inspector.getByRole('group', {
+        name: 'Explore playback',
+        exact: true,
+      });
+      await expect(explorePlayback.getByRole('status')).toHaveText('Resetting…');
+      await expect(explorePlayback.getByRole('button', { name: 'Play Explore' })).toBeDisabled();
+      await expect(explorePlayback.getByRole('button', { name: 'Verify replay' })).toBeDisabled();
+      await expect(explorePlayback.getByRole('button', { name: 'Stop Explore' })).toBeEnabled();
+      await expect(
+        inspector.getByRole('spinbutton', { name: 'Offered load value' }),
+      ).toBeDisabled();
+      await modes.getByRole('button', { name: 'Build', exact: true }).click();
       for (const transport of [rest, mcp]) {
         for (const kind of ['play', 'replay']) {
           const operationId = transport === rest && kind === 'play' ? pendingPlay : undefined;
@@ -10563,10 +10590,6 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
         message: resetError,
       });
       await rest('/presentation/close', 'POST', {});
-      await button('Verify replay').click();
-      await expect(score.getByRole('alert')).toHaveText(playbackResetError);
-      await play.click();
-      await expect(score.getByRole('alert')).toHaveText(playbackResetError);
       expect(await rest<Run>(run)).toEqual(before);
     } finally {
       await page.evaluate(() =>
@@ -10574,6 +10597,7 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
       );
     }
     await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    await expect(play).toBeEnabled();
     expect(await mcp<Run>(run)).toMatchObject({
       resetRevision,
       state: {
@@ -10637,6 +10661,32 @@ test('rejects live inputs while Studio Reset is awaiting publication', async ({
         (await rest<Run>(run)).state?.physics?.commands.map(({ command }) => command),
       )
       .toEqual([impulse.command]);
+
+    const finalRevision = (await rest<Run>(run)).resetRevision!;
+    await page.evaluate((revision) => {
+      (window as StudioResetPublicationProbe).holdStudioResetRevision = revision;
+    }, finalRevision + 1);
+    const pendingReset = mcp(controls, 'POST', { kind: 'reset' }, 409);
+    void pendingReset.catch(() => undefined);
+    try {
+      await expect
+        .poll(() =>
+          page.evaluate(() => !!(window as StudioResetPublicationProbe).releaseStudioResetStates),
+        )
+        .toBe(true);
+      await expect(score.getByRole('status').filter({ hasText: /^Resetting…$/ })).toBeVisible();
+      await button('Stop run').press('Enter');
+      await pendingReset;
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+      await expect(play).toBeEnabled();
+      expect(await rest<StudioDocument>(studio)).not.toHaveProperty('activeRunId');
+    } finally {
+      await page.evaluate(() =>
+        (window as StudioResetPublicationProbe).releaseStudioResetStates?.(),
+      );
+      await pendingReset.catch(() => undefined);
+    }
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
   } finally {
     await request.dispose();
   }
