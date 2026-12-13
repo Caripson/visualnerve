@@ -5,12 +5,19 @@ const MAX_JSON_DEPTH = 64;
 const MAX_JSON_VALUES = 2_000_000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
+const base64Arrays = Uint8Array as typeof Uint8Array & {
+  fromBase64?(source: string, options: { alphabet: 'base64url' }): Uint8Array<ArrayBuffer>;
+};
 
 export function utf8(value: string): Uint8Array<ArrayBuffer> {
   return encoder.encode(value);
 }
 
 export function base64url(bytes: Uint8Array): string {
+  const native = bytes as Uint8Array & {
+    toBase64?(options: { alphabet: 'base64url'; omitPadding: true }): string;
+  };
+  if (native.toBase64) return native.toBase64({ alphabet: 'base64url', omitPadding: true });
   let binary = '';
   // A bounded array-like call avoids spreading every byte through an iterator.
   for (let offset = 0; offset < bytes.length; offset += 8192)
@@ -32,15 +39,18 @@ export function unbase64url(
     !/^[A-Za-z0-9_-]*$/.test(value)
   )
     throw new VaultCryptoError('INVALID_SCHEMA');
-  let binary: string;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
-    binary = atob(value.replaceAll('-', '+').replaceAll('_', '/'));
+    if (base64Arrays.fromBase64) {
+      bytes = base64Arrays.fromBase64(value, { alphabet: 'base64url' });
+    } else {
+      const binary = atob(value.replaceAll('-', '+').replaceAll('_', '/'));
+      bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    }
   } catch {
     throw new VaultCryptoError('INVALID_SCHEMA');
   }
-  // Allocate the final buffer directly rather than collecting a string iterator first.
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   if (bytes.length < minBytes || bytes.length > maxBytes || base64url(bytes) !== value)
     throw new VaultCryptoError('INVALID_SCHEMA');
   return bytes;

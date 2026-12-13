@@ -8,6 +8,10 @@ const expectBytes = (actual: Uint8Array, expected: Uint8Array) => {
   // Compare all bytes independently without a million-value pretty-printer or realm identity.
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
 };
+const spyOnDecoder = () => {
+  const native = Uint8Array as typeof Uint8Array & { fromBase64?(source: string): Uint8Array };
+  return native.fromBase64 ? vi.spyOn(native, 'fromBase64') : vi.spyOn(globalThis, 'atob');
+};
 
 describe('bounded canonical vault base64 conversions', () => {
   it.each(['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar'])(
@@ -32,7 +36,8 @@ describe('bounded canonical vault base64 conversions', () => {
   });
 
   it('retains full canonical re-encoding and rejects every unused-bit alias for single-byte inputs', () => {
-    const encode = vi.spyOn(globalThis, 'btoa');
+    const native = Uint8Array.prototype as Uint8Array & { toBase64?(): string };
+    const encode = native.toBase64 ? vi.spyOn(native, 'toBase64') : vi.spyOn(globalThis, 'btoa');
     for (let byte = 0; byte < 256; byte++) {
       const text = Buffer.from([byte]).toString('base64url');
       const final = alphabet.indexOf(text[1]);
@@ -64,8 +69,8 @@ describe('bounded canonical vault base64 conversions', () => {
     expect(unbase64url('-___', 3)).toEqual(Uint8Array.of(251, 255, 255));
   });
 
-  it('rejects wrong types, padding, whitespace, non-URL alphabet and impossible lengths before atob', () => {
-    const decode = vi.spyOn(globalThis, 'atob');
+  it('rejects wrong types, padding, whitespace, non-URL alphabet and impossible lengths before decoding', () => {
+    const decode = spyOnDecoder();
     for (const input of [
       null,
       undefined,
@@ -91,7 +96,7 @@ describe('bounded canonical vault base64 conversions', () => {
   });
 
   it('enforces minimum/exact/maximum byte bounds before allocating a decoded buffer', () => {
-    const decode = vi.spyOn(globalThis, 'atob');
+    const decode = spyOnDecoder();
     expect(() => unbase64url('AA', 2, 4)).toThrow(
       expect.objectContaining({ code: 'INVALID_SCHEMA' }),
     );
