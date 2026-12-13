@@ -20,13 +20,7 @@ import {
 } from './vault-indexes';
 import { VaultLogicalRecordCodec, type VaultLogicalProjection } from './vault-logical-record';
 import { VaultStorageError, type VaultPhysicalRecord } from './vault-storage';
-import {
-  isDiagramTopologyIndex,
-  readDiagramRecords,
-  VaultWorkspaceTable,
-  type VaultTableAccess,
-  type VaultTableEntry,
-} from './vault-table';
+import { VaultWorkspaceTable, type VaultTableAccess, type VaultTableEntry } from './vault-table';
 import type { VaultSession, VaultSessionOperation } from './vault-session';
 import {
   isWorkspaceTransferPending,
@@ -207,9 +201,7 @@ export class VaultWorkspaceRecordScope {
       ? await codec.partition(physical.context.keys, store, { index, value: encoded! })
       : await codec.rootPartition(physical.context.keys, store);
     const roots = await physical.select({ store, partition });
-    if (canSelectEquality && isDiagramTopologyIndex(store, index))
-      await readDiagramRecords(roots, (root) => this.adopt(store, root));
-    else for (const root of roots) await this.adopt(store, root);
+    for (const root of roots) await this.adopt(store, root);
     this.check(store);
     // The cache also contains staged inserts and records whose indexed value was
     // changed. Filtering uses their current projection, not the old ciphertext.
