@@ -40,7 +40,7 @@ Detta kör Chrome, Edge, WebKit och Firefox med det exporterade paketet. Före k
 
 Projekten använder seed 42 och samma 30 sekunders Score-sekvens med ett positionsspår per sprite. Varje mätning passar in hela Charts-vyn och kontrollerar att alla noder, kopplingar och sprites finns i DOM. Varje försök använder en ny webbläsarkontext efter att provprojektet och Player-paketet har förberetts. Filhash, revision, värd, versioner, storlek och inställningar finns i JSON.
 
-Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök, även för logisk Score-takt och bildrutecallbackar per sekund. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
+Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_LINK_STAGE_CHART=1` länkar varje sprite till en egen Chart-nod. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök, även för logisk Score-takt och bildrutecallbackar per sekund. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
 
 Långprovet kör editorn och den paketerade Playern i var sin Chromium-process under 30 minuters väggtid. Vite-servern på port 5294 kör utan filbevakning och liveomladdning. Rapporterna `editor.json` och `player.json` uppdateras varje minut med klockor, heap efter GC och det aktiva antalet Workers. Provet kontrollerar att körningen håller takt och att workern stängs när redigeraren väljer **Stop run** eller Player byter paket. Använd en ny rapportkatalog för varje körning. `VN_SOAK_SECONDS=7 VN_SOAK_SAMPLE_SECONDS=2` ger ett kort prov med samma kontroller.
 
@@ -271,6 +271,12 @@ Fem försök per profil och yta jämförde de rena kompilerade byggena `4e7a41ca
 | Stor, Player | 47,7 → 48,0 ms | 47,0–49,7 ms |
 
 Samtliga 40 försök slutfördes utan regressionsflaggor. I de separata diagnosproven före ändringen kördes två arbetsyteläsningar mellan Play-klicket och Worker-start. På kandidaten kördes en i vart och ett av tre försök. Workern skapades efter 165–180 ms i kandidatens diagnosprov. Mätning på den utsedda svagare fysiska enheten återstår. [Mätserie från `620ff2e3`](acceptance/studio-workspace-refresh-620ff2e3.json)
+
+### Första Play med Chart-länkade sprites
+
+På upplåst Studio efter **Fit view** tog första Play i `93bb270f` 204,3 ms i median med 250 fristående sprites och 299,8 ms med 250 sprites länkade till varsin Chart-nod. Projektet hade 500 noder och 750 kopplingar i båda fallen. Varje mätserie bestod av fem försök per variant och yta i Chrome 158.0.8127.109 på M5 Pro vid 1 440 × 900.
+
+Försöksbygget `a7f22df4` hämtade de länkade noderna i parallella omgångar inom samma valvtransaktion. Medianen blev 208,5 ms utan länkar och 297,3 ms med länkar. Skillnaden med länkar låg inom spridningen mellan körningarna, och försöksändringen togs bort. I Player låg medianerna mellan 47 och 49 ms. Provet omfattade en sekund uppspelning och en Pause/Reset efter varje start. Alla försök klarade de automatiska regressionskriterierna. Prestandakravet behöver fortfarande provas på den utsedda svagare fysiska enheten. [Försök och byggrevisioner](acceptance/studio-linked-stage-start-a7f22df4.json) · [CAR-356](https://linear.app/caripson/issue/CAR-356)
 
 ### Upplåsning och laddning av Studio
 

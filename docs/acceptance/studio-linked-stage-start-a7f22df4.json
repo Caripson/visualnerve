@@ -1,0 +1,190 @@
+{
+  "formatVersion": 1,
+  "issue": "CAR-356",
+  "environment": {
+    "os": "darwin 27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.109",
+    "browserType": "chromium",
+    "browserFlags": [],
+    "playwright": "1.63.0",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuThrottle": 1,
+    "cpuProfiling": false,
+    "editorMode": "compiled staging editor served from disk on its HTTPS origin",
+    "editorReadyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock",
+    "playerMode": "production-built Player served from the verified ZIP on loopback",
+    "seed": 42,
+    "attempts": 5,
+    "playbackMs": 1000,
+    "cycles": 1,
+    "profiles": [
+      "large"
+    ]
+  },
+  "comparisons": [
+    {
+      "linkedSprites": 0,
+      "baseline": {
+        "revision": "93bb270f24ed1776e220d1a7af0bd3f59dbaa9a9",
+        "harnessRevision": "93bb270f24ed1776e220d1a7af0bd3f59dbaa9a9",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json\n M frontend/perf/browser.spec.ts\n M frontend/perf/studio-fixtures.ts",
+        "capturedAt": "2026-12-13T12:53:12.857Z",
+        "build": {
+          "editorSha256": "ac12738755277915288c79ecfb4d144f9203e13ece27840e5649601e5bc74c9d",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a65aa1d3ab91dd1b184979acb9ccdfcb996a91dde8acaa4333ae692245e48e8b"
+        },
+        "fixture": {
+          "profile": "large",
+          "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+          "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+          "runtimeId": "13d42b7085f77edb2518b0e5d5c84f38931bb38700916796ca4c2c1eb22bebfa",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250,
+          "linkedSprites": 0
+        },
+        "firstPlayMs": {
+          "editor": [
+            211.1,
+            199,
+            204.3,
+            199.5,
+            210.2
+          ],
+          "player": [
+            46.3,
+            47.9,
+            47.8,
+            47.8,
+            47.9
+          ]
+        }
+      },
+      "candidate": {
+        "revision": "a7f22df4b4ba75370287057e0ceacc12aeae680f",
+        "harnessRevision": "a7f22df4b4ba75370287057e0ceacc12aeae680f",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json\n M frontend/playwright.studio.config.ts",
+        "capturedAt": "2026-12-13T13:06:05.936Z",
+        "build": {
+          "editorSha256": "75dfffbc32c9adbea583330a4fa276925f02572f4c2acc310a84eca530fd56db",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a65aa1d3ab91dd1b184979acb9ccdfcb996a91dde8acaa4333ae692245e48e8b"
+        },
+        "fixture": {
+          "profile": "large",
+          "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+          "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+          "runtimeId": "13d42b7085f77edb2518b0e5d5c84f38931bb38700916796ca4c2c1eb22bebfa",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250,
+          "linkedSprites": 0
+        },
+        "firstPlayMs": {
+          "editor": [
+            197,
+            208.5,
+            225.1,
+            205.6,
+            313
+          ],
+          "player": [
+            47.8,
+            47.6,
+            47.4,
+            47.5,
+            46.4
+          ]
+        }
+      },
+      "regressions": []
+    },
+    {
+      "linkedSprites": 250,
+      "baseline": {
+        "revision": "93bb270f24ed1776e220d1a7af0bd3f59dbaa9a9",
+        "harnessRevision": "93bb270f24ed1776e220d1a7af0bd3f59dbaa9a9",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json\n M frontend/perf/browser.spec.ts\n M frontend/perf/studio-fixtures.ts",
+        "capturedAt": "2026-12-13T12:53:40.106Z",
+        "build": {
+          "editorSha256": "ac12738755277915288c79ecfb4d144f9203e13ece27840e5649601e5bc74c9d",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a65aa1d3ab91dd1b184979acb9ccdfcb996a91dde8acaa4333ae692245e48e8b"
+        },
+        "fixture": {
+          "profile": "large",
+          "sourceSha256": "fcdd8bcfd84ccf1974874b05fec548989d3aec9f93481c25a71c61dba170efd8",
+          "playerContentSha256": "983c30e246eda2f9ac21a6e320800c92140c662d167a37e2e9ed046867a3f4ce",
+          "runtimeId": "13d42b7085f77edb2518b0e5d5c84f38931bb38700916796ca4c2c1eb22bebfa",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250,
+          "linkedSprites": 250
+        },
+        "firstPlayMs": {
+          "editor": [
+            299.8,
+            300.2,
+            279.9,
+            292.1,
+            403.6
+          ],
+          "player": [
+            49.4,
+            47.1,
+            49.2,
+            46.1,
+            47.3
+          ]
+        }
+      },
+      "candidate": {
+        "revision": "a7f22df4b4ba75370287057e0ceacc12aeae680f",
+        "harnessRevision": "a7f22df4b4ba75370287057e0ceacc12aeae680f",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json\n M frontend/playwright.studio.config.ts",
+        "capturedAt": "2026-12-13T13:06:33.428Z",
+        "build": {
+          "editorSha256": "75dfffbc32c9adbea583330a4fa276925f02572f4c2acc310a84eca530fd56db",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a65aa1d3ab91dd1b184979acb9ccdfcb996a91dde8acaa4333ae692245e48e8b"
+        },
+        "fixture": {
+          "profile": "large",
+          "sourceSha256": "fcdd8bcfd84ccf1974874b05fec548989d3aec9f93481c25a71c61dba170efd8",
+          "playerContentSha256": "983c30e246eda2f9ac21a6e320800c92140c662d167a37e2e9ed046867a3f4ce",
+          "runtimeId": "13d42b7085f77edb2518b0e5d5c84f38931bb38700916796ca4c2c1eb22bebfa",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250,
+          "linkedSprites": 250
+        },
+        "firstPlayMs": {
+          "editor": [
+            271.6,
+            377.4,
+            373.4,
+            297.3,
+            281.8
+          ],
+          "player": [
+            49.9,
+            47.8,
+            48.1,
+            49.8,
+            47.7
+          ]
+        }
+      },
+      "regressions": []
+    }
+  ]
+}
