@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
-import { blankGraph } from '../../src/model/types';
+import { blankGraph, newNode } from '../../src/model/types';
 import type { StudioReplayVerification, StudioWorkerCommand } from '../../src/simulation/protocol';
 import {
   emptyStudioProject,
@@ -2538,6 +2538,79 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
     await open.setInputFiles(zipPath);
     const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
     await checkPlayer(player);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('publishes the new Chart source of an existing sprite in offline Player', async ({
+  browser,
+  page,
+}, testInfo) => {
+  const graph = blankGraph('Publish the new Stage link');
+  const original = newNode(graph.diagram.id, { title: 'Private draft' });
+  const published = newNode(graph.diagram.id, { title: 'Public answer' });
+  graph.nodes.push(original, published);
+  const project = emptyStudioProject();
+  const sceneId = crypto.randomUUID();
+  const channelId = crypto.randomUUID();
+  const castId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  const spanId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 48 });
+  project.channels.push({ id: channelId, sceneId, name: 'Artwork' });
+  project.cast.push({ id: castId, name: 'Published chart', content: { kind: 'chartNode' } });
+  project.sprites.push({
+    id: spriteId,
+    nodeId: original.id,
+    castId,
+    name: 'Published sprite',
+    opacity: 1,
+    transform: { xPx: 40, yPx: 30, widthPx: 200, heightPx: 70, rotationRad: 0 },
+  });
+  project.spans.push({ id: spanId, channelId, spriteId, firstFrame: 0, endFrame: 48 });
+  project.stageFrame = { widthPx: 360, heightPx: 180, background: '#ffffff' };
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-relink-package.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await page.getByRole('button', { name: 'Select sprite Published sprite', exact: true }).click();
+  const chooser = page.getByRole('combobox', { name: 'Linked Chart node', exact: true });
+  await chooser.selectOption(published.id);
+  await expect(chooser).toHaveValue(published.id);
+  const archive = await downloadPackage(page);
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const projected = getStudioProject(content.graph)!;
+  expect(content.graph.nodes.map(({ id }) => id)).toEqual([published.id]);
+  expect(projected.sprites).toEqual([{ ...project.sprites[0], nodeId: published.id }]);
+  expect(projected.spans).toEqual(project.spans);
+
+  const zipPath = testInfo.outputPath(archive.name);
+  await writeFile(zipPath, archive.bytes);
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, true);
+    await open.setInputFiles(zipPath);
+    const stage = standalone.getByRole('region', { name: 'Stage', exact: true });
+    await expect(stage.getByText(published.title, { exact: true })).toBeVisible();
+    await expect(stage.getByText(original.title, { exact: true })).toHaveCount(0);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

@@ -376,6 +376,7 @@ const compiledAlphaCases = new RegExp(
     'keeps keyboard focus through source approval and Player mode changes',
     'activates a tiny overlapped Chart node from the text view in the reviewed offline ZIP',
     'publishes a Chart marker created in Inspector and activates it in an offline Player ZIP',
+    'publishes the new Chart source of an existing sprite in offline Player',
     'exports explicitly chosen Chart content for a saved Explain viewport',
     'keeps focus while changing route and numeric Explore controls in a reviewed Player',
     'keeps transport focus through playback, reset and completion in a reviewed offline Player',

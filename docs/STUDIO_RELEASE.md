@@ -500,6 +500,12 @@ På `a6a91656` stannade radering av en Chart-nod med egen klickåtgärd vid vali
 
 Sex Chart- och Player-prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. Två Chromiumprov över den lokala TLS-bryggan täckte bland annat samma raderingsregler i REST och MCP, bevarad Replay och ett nyregistrerat objekt med den gamla nodens ID. Två separata Chromiumprov täckte vanlig mindmap-redigering, ånger, redo och återöppning. Samtliga 5 743 frontendprov, TypeScript och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen var byte-identisk med föregående bygge. Alpha-konfigurationen innehåller totalt 352 prov. [Chart-prov](../frontend/tests/studio-e2e/chart-interactions.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
 
+### Byt Chart-länk på en placerad sprite
+
+På `d697e7d9` visade Sprite Inspector den sparade länken men saknade ett val för att byta den. I `2fa546829cc5841be6f430b30351a6571047242e` väljer man en sparad nod under **Shared Chart model → Linked Chart node**. Sprite-ID, Cast, Score-spann, nyckelbilder och Behavior-parametrar bevaras. För andra Cast-typer kan länken också rensas. Snapshoten för en öppen körning behåller sin Chart-länk. [Studio-hjälp](../hugo/content/help/studio-templates.md#arrange-the-workspace) · [REST och MCP](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
+Sex riktade prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. I ZIP-filen ingick den nya Chart-noden och samma sprite och Score-spann. Provets tidigare nod saknades i paketet. En separat offlineprofil vid 390 × 844 visade den nya noden utan nätanrop eller sparad arbetsyta. Tre Chromiumprov över den lokala TLS-bryggan täckte REST och MCP. TypeScript, 89 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen var byte-identisk med föregående bygge. Alpha-konfigurationen innehåller totalt 355 prov. [Cast-prov](../frontend/tests/studio-e2e/cast.spec.ts) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
