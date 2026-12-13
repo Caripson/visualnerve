@@ -720,16 +720,18 @@ export class Repository {
         const edgeIds = backup?.identity.edges ?? new Map<string, string>();
         for (const { id } of graph.nodes) nodeIds.set(id, collision ? crypto.randomUUID() : id);
         for (const { id } of graph.edges) edgeIds.set(id, collision ? crypto.randomUUID() : id);
-        const dangling = (collision || backup) && danglingStudioChartReferences(graph);
+        const dangling = danglingStudioChartReferences(graph);
         if (dangling) {
-          const usedNodes = collision ? [] : await scope.nodes.bulkGet(dangling.nodes);
-          const usedEdges = collision ? [] : await scope.edges.bulkGet(dangling.edges);
+          // A standalone import has no history that can legitimately restore a missing Chart ID.
+          const remapMissingIds = collision || !backup;
+          const usedNodes = remapMissingIds ? [] : await scope.nodes.bulkGet(dangling.nodes);
+          const usedEdges = remapMissingIds ? [] : await scope.edges.bulkGet(dangling.edges);
           dangling.nodes.forEach((id, index) => {
-            const reserved = collision || usedNodes[index] || backup?.nodeIds.has(id);
+            const reserved = remapMissingIds || usedNodes[index] || backup?.nodeIds.has(id);
             nodeIds.set(id, reserved ? crypto.randomUUID() : id);
           });
           dangling.edges.forEach((id, index) => {
-            const reserved = collision || usedEdges[index] || backup?.edgeIds.has(id);
+            const reserved = remapMissingIds || usedEdges[index] || backup?.edgeIds.has(id);
             edgeIds.set(id, reserved ? crypto.randomUUID() : id);
           });
         }

@@ -252,3 +252,5 @@ Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference
 ## Move an editable Studio project
 
 Choose **Export → JSON** to save an editable project file with its Cast originals, sprites, Score and Behaviors. In another Studio workspace, choose **Import** and select that file. Open **Review saved source** in the imported project before you allow a Behavior to run. The local API reference describes the same project transfer under **Studio development**.
+
+An imported Explain step or Explore control can still report a missing Chart node or connection. Edit the step or control to choose its new target.

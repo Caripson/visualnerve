@@ -329,6 +329,62 @@ it('round-trips an Explain step through authoring, cloning, history restore and 
   expect(getStudioExplainStepMissingReferences(updated, copiedStep)).toEqual(missing);
 });
 
+it('keeps missing Chart references detached when importing a Studio project without ID collisions', async () => {
+  const graph = blankGraph('Independent Studio import');
+  const missing = newNode(graph.diagram.id, { title: 'Removed node' });
+  const retained = newNode(graph.diagram.id, { title: 'Retained node' });
+  const removedConnection = newEdge(graph.diagram.id, missing.id, retained.id);
+  graph.nodes.push(retained);
+  const control: StudioExploreControl = {
+    id: crypto.randomUUID(),
+    label: 'Use the removed connection',
+    help: '',
+    unit: '',
+    target: { kind: 'edge-enabled', edgeId: removedConnection.id },
+    input: { kind: 'boolean', initial: true },
+  };
+  const step: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Original Chart route',
+    instruction: 'Show the route.',
+    nodeIds: [missing.id, retained.id],
+    edgeIds: [removedConnection.id],
+    exploreControlIds: [control.id],
+    pauseForExperiment: false,
+  };
+  const imported = await repo.importGraph(
+    withStudioProject(graph, {
+      ...emptyStudioProject(),
+      explainSteps: [step],
+      exploreControls: [control],
+    }),
+  );
+  const project = getStudioProject(imported)!;
+  const [importedStep] = project.explainSteps!;
+  const [importedControl] = project.exploreControls!;
+  const expectedMissing = {
+    nodeIds: [importedStep.nodeIds[0]],
+    edgeIds: importedStep.edgeIds,
+  };
+  expect(imported.diagram.id).toBe(graph.diagram.id);
+  expect(importedStep.nodeIds[1]).toBe(retained.id);
+  expect(importedControl.target).toEqual({
+    kind: 'edge-enabled',
+    edgeId: expectedMissing.edgeIds[0],
+  });
+  expect(getStudioExplainStepMissingReferences(imported, importedStep)).toEqual(expectedMissing);
+
+  await db.settings.put({ key: 'mcp-access', value: 'write' });
+  const updated = await repo.request<Graph>(`/diagrams/${imported.diagram.id}/bulk`, 'POST', {
+    baseVersion: imported.diagram.version,
+    nodes: [{ id: missing.id, title: 'Unrelated node' }],
+    edges: [{ id: removedConnection.id, sourceNodeId: missing.id, targetNodeId: retained.id }],
+  });
+  expect(updated.nodes.some(({ id }) => id === missing.id)).toBe(true);
+  expect(updated.edges.some(({ id }) => id === removedConnection.id)).toBe(true);
+  expect(getStudioExplainStepMissingReferences(updated, importedStep)).toEqual(expectedMissing);
+});
+
 it('persists Stage frame changes and preserves the diagram revision when clearing an absent frame', async () => {
   await db.settings.put({ key: 'mcp-access', value: 'write' });
   const saved = await repo.importGraph(parseImport('json', queueFixture));
