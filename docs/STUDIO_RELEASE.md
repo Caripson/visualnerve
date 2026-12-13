@@ -482,6 +482,12 @@ Revision `cb71ebea5e6b8d4e4e5ddb1b023ac25f5aa6769f` öppnar **Window** med **Alt
 
 51 Chromiumprov för dockning, flikar, touch och sparade layouter samt 39 frontendprov passerade. Det rena kompilerade bygget passerade fem riktade prov vardera i Chromium, Firefox och WebKit, inklusive 390 × 844 och 1 440 × 900. Go-sviten passerade, genererat OpenAPI matchade källan och Player-filerna var byte-identiska med föregående bygge. Alpha-konfigurationen omfattar de tidigare 345 proven och de två Window-proven. [Alpha-konfiguration](../frontend/playwright.studio.config.ts)
 
+### Från Chart-nod till Score-markör
+
+**Create marker at playhead…** under **Inspector → Behaviors → On click** öppnar markördialogen i den scen som redigeras i Score. Markören och länken sparas i samma revision och kan ångras tillsammans. Ett avbrutet krypterat skrivförsök behåller markörens namn och bildruta i dialogen. **Start from preview** i Score och knapparna för att fånga och rensa Chart-vyn i Explain har SVG-ikoner med verktygstips och tillgängliga namn. [Studio-hjälp](../hugo/content/help/studio-templates.md#edit-on-score-stage-and-cast) · [Motsvarande batch via REST och MCP](STUDIO_DEV_MCP.md)
+
+På det lokalt kompilerade bygget `39a39e5be7d865fb8b152624ab0b18582b348e39` passerade åtta riktade prov vardera i Chromium, Firefox och WebKit. De verifierade bland annat ett gemensamt Undo-steg, den publicerade markören i en offline-Player och kameraknapparna med touch och tangentbord. Två Chromiumprov via den lokala TLS-bryggan verifierade atomisk sparning via REST och MCP samt start från en Score-förhandsvisning. Samtliga 100 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-filerna var byte-identiska med föregående bygge. Alpha-konfigurationen innehåller två nya provfall för markörflödet, totalt 349. [Chart-prov](../frontend/tests/studio-e2e/chart-interactions.spec.ts) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
