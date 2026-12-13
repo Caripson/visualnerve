@@ -13,6 +13,95 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 
+for (const timing of ['before choosing the file', 'while reading the file'] as const) {
+  test(`rejects a project import when a sibling restores the workspace ${timing}`, async ({
+    context,
+    page,
+  }) => {
+    const restoredName = 'Restored Studio project';
+    const workingName = 'Working Studio project';
+    const importName = 'A separate Studio project';
+    const studioFile = (name: string) => {
+      const graph = blankGraph(name);
+      graph.diagram.settings.studio = emptyStudioProject();
+      return {
+        name: `${name}.json`,
+        mimeType: 'application/json',
+        buffer: Buffer.from(
+          JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph }),
+        ),
+      };
+    };
+    const password = await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(studioFile(restoredName));
+    const title = page.locator('.document-title h1');
+    await expect(title).toHaveText(restoredName);
+    const original = await exportStudio(page);
+    const backup = await downloadEncryptedWorkspaceBackup(page);
+    await title.getByRole('button').click();
+    const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+    await name.fill(workingName);
+    await name.press('Enter');
+    await expect(title).toHaveText(workingName);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+    const openPicker = async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      return chooser;
+    };
+    const incoming = studioFile(importName);
+    const pending = await openPicker();
+    if (timing === 'while reading the file') {
+      await page.evaluate((filename) => {
+        const read = File.prototype.text;
+        File.prototype.text = async function (this: File) {
+          if (this.name === filename) {
+            File.prototype.text = read;
+            await new Promise<void>((resolve) => {
+              document.body.dataset.projectReadHeld = 'true';
+              document.addEventListener('release-project-read', () => resolve(), { once: true });
+            });
+          }
+          return read.call(this);
+        };
+      }, incoming.name);
+      await pending.setFiles(incoming);
+      await expect(page.locator('body')).toHaveAttribute('data-project-read-held', 'true');
+    }
+
+    const sibling = await context.newPage();
+    try {
+      await sibling.goto(page.url());
+      await unlockStudioWorkspace(sibling, password);
+      await expect(sibling.locator('.document-title h1')).toHaveText(workingName);
+      await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+      await expect(title).toHaveText(restoredName);
+
+      if (timing === 'before choosing the file') await pending.setFiles(incoming);
+      else await page.evaluate(() => document.dispatchEvent(new Event('release-project-read')));
+
+      const alert = page.getByRole('alert').filter({ hasText: 'Import failed' });
+      await expect(
+        alert.getByText('Import failed: The workspace changed. Select the import file again.', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(title).toHaveText(restoredName);
+      const restored = await exportStudio(sibling);
+      expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+      expect(authored(restored)).toEqual(authored(original));
+      await expect(sibling.getByRole('button', { name: importName, exact: true })).toHaveCount(0);
+
+      await (await openPicker()).setFiles(incoming);
+      await expect(title).toHaveText(importName);
+      await expect(alert).toHaveCount(0);
+    } finally {
+      await sibling.close();
+    }
+  });
+}
+
 test('requires a fresh backup review before replacing a workspace restored in another tab', async ({
   page,
   context,

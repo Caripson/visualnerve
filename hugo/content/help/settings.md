@@ -246,6 +246,8 @@ Malformed or unsupported backup data rolls back the operation instead of partial
 
 If another tab replaces the workspace while you read a backup or review a replacement, select the backup again and confirm against the current workspace.
 
+If another tab replaces the workspace while the **Import** file picker is open or a diagram file is still being imported, open **Import** again and select the file for the restored workspace.
+
 This importer can remap conflicting identifiers and imports history and simulation archives through its normal import rules. For the complete move from the existing website to the isolated app with original identifiers, versions and archives preserved, use the separate [Transfer an existing workspace](#transfer-an-existing-workspace) flow. Importing either way cannot change or remove the original workspace or files on the other address.
 
 ## Inspect storage and request retention

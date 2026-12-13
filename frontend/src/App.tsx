@@ -21,7 +21,7 @@ import type { WorkspaceOperation } from './storage/contracts';
 import { parseImport } from './export/semantic';
 import type { Clip } from './state/clipboard';
 import type { Graph } from './model/types';
-import { useImportFiles } from './imports/useImportFiles';
+import { useImportFiles, type ImportFileSelection } from './imports/useImportFiles';
 import { useWorkspaceBackupReader } from './security/useWorkspaceBackupReader';
 import { importFileAccept } from './imports/fileRouting';
 import { currentImportLimitBytes } from './imports/preference';
@@ -314,6 +314,20 @@ export function App() {
   const message = useEditor((s) => s.message);
   const commandError = useEditor((s) => s.commandError);
   const file = useRef<HTMLInputElement>(null);
+  const importPicker = useRef<ImportFileSelection>(undefined);
+  const bindImportInput = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    file.current = input;
+    const clearSelection = () => {
+      importPicker.current = undefined;
+    };
+    input.addEventListener('cancel', clearSelection);
+    return () => {
+      input.removeEventListener('cancel', clearSelection);
+      clearSelection();
+      file.current = null;
+    };
+  }, []);
   const close = useCallback(() => {
     useEditor.setState({ mobilePanel: null });
     setDialog(null);
@@ -862,7 +876,9 @@ export function App() {
             studioCastRef={StudioWorkspace && !compact ? setStudioCastHost : undefined}
             importFile={() => {
               closeMobilePanel();
-              file.current?.click();
+              if (!file.current) return;
+              importPicker.current = { destination: workspace.backupRestoreDestination };
+              file.current.click();
             }}
           />
         </MobileWorkspacePanel>
@@ -1068,16 +1084,17 @@ export function App() {
         )}
       </div>
       <input
-        ref={file}
+        ref={bindImportInput}
         aria-label={t('app.importFilePicker')}
         className="file-input"
         type="file"
         accept={importFileAccept}
-        onChange={async (e) => {
-          const picked = e.target.files?.[0];
-          if (!picked) return;
-          await importFile(picked);
-          if (active.current && file.current) file.current.value = '';
+        onChange={(event) => {
+          const selection = importPicker.current;
+          importPicker.current = undefined;
+          const picked = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (picked) void importFile(picked, selection);
         }}
       />
       {collaborationLoaded && (

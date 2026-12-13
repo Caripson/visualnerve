@@ -4,6 +4,7 @@ import { assertImportBytes } from './limits';
 import { currentImportLimitBytes } from './preference';
 import { openCsvFile } from '../data/client';
 import { parseImport } from '../export/semantic';
+import { StorageError } from '../model/errors';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
 import type { WorkspaceBackup } from '../storage/database';
@@ -11,7 +12,7 @@ import type { CsvDataset } from '../data/types';
 import type { WorkspaceOperation } from '../storage/contracts';
 import {
   assertBackupRestoreDestination,
-  BackupRestoreDestinationChanged,
+  readWorkspaceIdentity,
 } from '../storage/migration-settings';
 import { decodeWorkspaceTransfer, isWorkspaceTransfer } from '../studio/transfer';
 
@@ -27,6 +28,15 @@ interface ImportFilesOptions {
   readBackup?: (file: File, destination?: string) => Promise<WorkspaceBackup>;
   failed: () => void;
 }
+
+export interface ImportFileSelection {
+  destination: string | undefined;
+}
+
+function importDestinationChanged() {
+  return new StorageError(409, 'The workspace changed. Select the import file again.');
+}
+
 /** File routing and browser drop lifecycle stay separate from the workspace UI. */
 export function useImportFiles(options: ImportFilesOptions) {
   const latest = useRef(options);
@@ -43,15 +53,17 @@ export function useImportFiles(options: ImportFilesOptions) {
     },
     [],
   );
-  const importFile = useCallback(async (picked: File) => {
+  const importFile = useCallback(async (picked: File, selection?: ImportFileSelection) => {
     const handlers = latest.current;
     if (!useEditor.getState().privacyAcknowledged || handlers.busy.current) return;
     handlers.busy.current = true;
     handlers.setImporting(true);
     const origin = lifecycle.current;
-    const backupDestination = workspace.backupRestoreDestination;
+    const destination = selection ? selection.destination : workspace.backupRestoreDestination;
     let operation: WorkspaceOperation | undefined;
     try {
+      if (destination === undefined || destination !== workspace.backupRestoreDestination)
+        throw importDestinationChanged();
       operation = await workspace.repo.db.captureOperation();
       operations.current.add(operation);
       const check = async () => {
@@ -91,23 +103,30 @@ export function useImportFiles(options: ImportFilesOptions) {
           const json = format === 'json' ? JSON.parse(text) : undefined;
           const encryptedBackup = json?.format === 'visualnerve-backup';
           if (!encryptedBackup && !isWorkspaceTransfer(json)) {
-            await workspace.create(parseImport(format, text, byteLimit), operation);
+            await workspace.create(
+              parseImport(format, text, byteLimit),
+              operation,
+              async (scope) => {
+                const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+                if (transferPending || incarnation !== destination)
+                  throw importDestinationChanged();
+              },
+            );
             break;
           }
-          if (backupDestination === undefined) throw new BackupRestoreDestinationChanged();
           if (encryptedBackup) {
             if (!handlers.readBackup)
               throw new Error('Use Restore backup to unlock this encrypted backup.');
-            const backup = await handlers.readBackup(picked, backupDestination);
+            const backup = await handlers.readBackup(picked, destination);
             await check();
-            handlers.backup(backup, backupDestination);
+            handlers.backup(backup, destination);
           } else {
             const backup = decodeWorkspaceTransfer(json);
             await operation.storage.atomic('r', ['settings'], (scope) =>
-              assertBackupRestoreDestination(scope, backupDestination),
+              assertBackupRestoreDestination(scope, destination),
             );
             await check();
-            handlers.backup(backup, backupDestination);
+            handlers.backup(backup, destination);
           }
         }
       }
