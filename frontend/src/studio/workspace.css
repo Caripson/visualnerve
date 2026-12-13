@@ -56,7 +56,7 @@
   min-height: 0;
 }
 
-button.studio-action-icon {
+:is(button, summary).studio-action-icon {
   flex: none;
   inline-size: 2rem;
   min-block-size: 2rem;
@@ -64,7 +64,7 @@ button.studio-action-icon {
 }
 
 @media (any-pointer: coarse) {
-  button.studio-action-icon {
+  :is(button, summary).studio-action-icon {
     inline-size: 2.75rem;
     min-block-size: 2.75rem;
   }
@@ -481,9 +481,27 @@ button.studio-action-icon {
   flex-basis: 100%;
 }
 
-.studio-scene-picker summary {
+.studio-scene-picker > details > summary {
+  display: inline-grid;
+  box-sizing: border-box;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
   cursor: pointer;
-  padding: 6px 0;
+}
+
+.studio-scene-picker > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-scene-picker > details > summary:hover {
+  background: var(--surface-alt);
+}
+
+.studio-scene-picker > details[open] > summary {
+  border-color: var(--accent);
+  background: var(--accent-bg);
 }
 
 .studio-scene-picker form,

@@ -423,6 +423,14 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
     await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
   }
 
+  const sceneSettings = score.getByLabel('Scene settings', { exact: true });
+  await expect(sceneSettings).toHaveText('');
+  await sceneSettings.tap();
+  const sceneName = score.getByLabel('Scene name', { exact: true });
+  await expect(sceneName).toBeVisible();
+  await sceneSettings.press('Space');
+  await expect(sceneName).toBeHidden();
+
   const firstSpan = authored(envelope).spans[0];
   await score.locator(`[data-span-id="${firstSpan.id}"]`).getByRole('button').press('Enter');
   const zoom = score.getByRole('combobox', { name: 'Score zoom', exact: true });

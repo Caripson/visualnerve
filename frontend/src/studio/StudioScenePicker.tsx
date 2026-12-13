@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Settings2, Trash2, X } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Scene, StudioProjectV1 } from './document';
 import {
@@ -155,11 +155,18 @@ export function StudioScenePicker({
       >
         <summary
           ref={summary}
+          className="studio-action-icon"
+          aria-label="Scene settings"
+          title="Scene settings"
+          onKeyDown={(event) => {
+            // Let the disclosure use Space before the canvas handles it as a pan shortcut.
+            if (event.key === ' ') event.stopPropagation();
+          }}
           onClick={(event) => {
             if (saving) event.preventDefault();
           }}
         >
-          Scene settings
+          <Settings2 size={16} aria-hidden="true" />
         </summary>
         <form
           onFocus={() => {

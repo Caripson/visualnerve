@@ -1073,7 +1073,7 @@ test('shares committed Score scenes between the editor, REST and MCP', async ({
       opening.name,
     ]);
     expect((await rest<StudioDocument>(path)).project!.scenes).toEqual([revised, opening]);
-    await picker.getByText('Scene settings', { exact: true }).click();
+    await picker.getByLabel('Scene settings', { exact: true }).click();
     await expect(picker.getByLabel('Scene length in frames', { exact: true })).toHaveValue('150');
     await picker.getByRole('button', { name: 'Remove scene', exact: true }).press('Enter');
     await picker.getByRole('button', { name: 'Confirm scene removal', exact: true }).press('Enter');
@@ -5251,7 +5251,7 @@ end`,
       }
 
       const scorePanel = page.getByRole('region', { name: 'Score panel', exact: true });
-      await scorePanel.getByText('Scene settings', { exact: true }).click();
+      await scorePanel.getByLabel('Scene settings', { exact: true }).click();
       await scorePanel.getByRole('button', { name: 'Remove scene', exact: true }).click();
       const sceneConfirmation = scorePanel.getByRole('group', {
         name: 'Remove Sequence',
@@ -9247,7 +9247,7 @@ test('keeps captured Score playback available after removing the last authored s
     const run = `${studio}/runs/${activeRunId}`;
     const captured = await rest<Run>(run);
 
-    await panel.getByText('Scene settings', { exact: true }).click();
+    await panel.getByLabel('Scene settings', { exact: true }).click();
     await panel.getByRole('button', { name: 'Remove scene', exact: true }).click();
     await panel.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
     const current = panel.getByRole('group', { name: 'Current Studio run', exact: true });
@@ -9255,7 +9255,7 @@ test('keeps captured Score playback available after removing the last authored s
     await expect(opening).toBeVisible();
     await expect(score.getByText('Live frame 0 · Captured opening', { exact: true })).toBeVisible();
     await expect(score.getByText('Markers and cues', { exact: true })).toHaveCount(0);
-    await expect(panel.getByText('Scene settings', { exact: true })).toHaveCount(0);
+    await expect(panel.getByLabel('Scene settings', { exact: true })).toHaveCount(0);
     await expect(panel.getByRole('region', { name: 'Score', exact: true })).toHaveCount(0);
     const saved = await rest<StudioDocument>(studio);
     expect(saved).toMatchObject({ activeRunId, project: { scenes: [] } });
@@ -9398,7 +9398,7 @@ test('previews captured scenes and frames after saved Score edits through Studio
     await panel
       .getByRole('combobox', { name: 'Scene to edit', exact: true })
       .selectOption(closing.id);
-    const settings = panel.getByText('Scene settings', { exact: true });
+    const settings = panel.getByLabel('Scene settings', { exact: true });
     await settings.click();
     await panel.getByRole('button', { name: 'Remove scene', exact: true }).click();
     await panel.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
@@ -9844,7 +9844,7 @@ for (const edit of ['moving a marker', 'reordering scenes'] as const) {
         await panel
           .getByRole('combobox', { name: 'Scene to edit', exact: true })
           .selectOption(second.id);
-        await panel.getByText('Scene settings', { exact: true }).click();
+        await panel.getByLabel('Scene settings', { exact: true }).click();
         await panel.getByRole('button', { name: 'Move scene earlier', exact: true }).click();
       }
       await expect

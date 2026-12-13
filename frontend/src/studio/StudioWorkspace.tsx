@@ -5295,12 +5295,15 @@ function StudioWorkspaceView({
           {livePosition && (
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Use playhead"
+              title="Use playhead"
               onClick={() => {
                 setCodeSceneId(livePosition.sceneId);
                 setCodeFrame(String(livePosition.frame));
               }}
             >
-              Use playhead
+              <LocateFixed size={16} aria-hidden="true" />
             </button>
           )}
         </div>

@@ -470,7 +470,7 @@ test('reuses Stage-drawn text and button bounds on Stage and Score after reopeni
   const stage = page.locator('.studio-dock-stage');
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
-  const sceneSettings = score.getByText('Scene settings', { exact: true });
+  const sceneSettings = score.getByLabel('Scene settings', { exact: true });
   await sceneSettings.click();
   await score.getByLabel('Scene length in frames', { exact: true }).fill('32');
   await score.getByRole('button', { name: 'Save scene', exact: true }).click();

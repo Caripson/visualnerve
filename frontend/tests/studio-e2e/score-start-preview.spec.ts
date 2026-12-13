@@ -388,7 +388,7 @@ test('cancels a paused preview, replaces it with chosen model and physics scenar
 
   const scorePanel = page.getByRole('region', { name: 'Score panel', exact: true });
   const editingScene = scorePanel.getByRole('combobox', { name: 'Scene to edit', exact: true });
-  const settings = scorePanel.getByText('Scene settings', { exact: true });
+  const settings = scorePanel.getByLabel('Scene settings', { exact: true });
   const updatedName = 'Updated saved replacement scene';
   await editingScene.selectOption(previewScene.id);
   await settings.click();

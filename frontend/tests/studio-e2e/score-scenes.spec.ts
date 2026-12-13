@@ -14,7 +14,10 @@ test('keeps unsaved scene fields and the previous Score after an encrypted save 
   await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
   const initial = authored(await exportStudio(page));
   const picker = page.locator('.studio-scene-picker');
-  await picker.getByText('Scene settings', { exact: true }).click();
+  const settings = picker.getByLabel('Scene settings', { exact: true });
+  await expect(settings).toHaveAttribute('title', 'Scene settings');
+  await expect(settings.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await settings.press('Enter');
   const name = picker.getByLabel('Scene name', { exact: true });
   const length = picker.getByLabel('Scene length in frames', { exact: true });
   const save = picker.getByRole('button', { name: 'Save scene', exact: true });
@@ -82,7 +85,7 @@ test('retries scene creation, order and removal in Score after encrypted writes 
   await expect(scene).toHaveValue(second.id);
   expect(created.channels.filter(({ sceneId }) => sceneId === second.id)).toHaveLength(1);
 
-  await picker.getByText('Scene settings', { exact: true }).click();
+  await picker.getByLabel('Scene settings', { exact: true }).click();
   const earlier = picker.getByRole('button', { name: 'Move scene earlier', exact: true });
   await page.evaluate(() => delete (window as StudioWriteTestWindow).studioWriteProbe);
   await injectStudioWriteFault(page, 'abort', 'diagrams');
@@ -122,7 +125,7 @@ test('preserves a newer scene edit and asks for a fresh review when another tab 
   const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture);
   const picker = page.locator('.studio-scene-picker');
-  const settings = picker.getByText('Scene settings', { exact: true });
+  const settings = picker.getByLabel('Scene settings', { exact: true });
   const name = picker.getByLabel('Scene name', { exact: true });
   const save = picker.getByRole('button', { name: 'Save scene', exact: true });
   await settings.click();
@@ -132,7 +135,7 @@ test('preserves a newer scene edit and asks for a fresh review when another tab 
     await sibling.goto(page.url());
     await unlockStudioWorkspace(sibling, password);
     const newer = sibling.locator('.studio-scene-picker');
-    await newer.getByText('Scene settings', { exact: true }).click();
+    await newer.getByLabel('Scene settings', { exact: true }).click();
     await newer.getByLabel('Scene name', { exact: true }).fill('Newer scene name');
     await newer.getByRole('button', { name: 'Save scene', exact: true }).click();
     await expect(newer.getByRole('option', { name: 'Newer scene name', exact: true })).toHaveCount(
@@ -197,7 +200,7 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   const panel = page.getByRole('region', { name: 'Score panel', exact: true });
   const timeline = panel.getByRole('region', { name: 'Score', exact: true });
   const scene = panel.getByRole('combobox', { name: 'Scene to edit', exact: true });
-  const settings = panel.getByText('Scene settings', { exact: true });
+  const settings = panel.getByLabel('Scene settings', { exact: true });
   const controls = panel.getByRole('region', { name: 'Score controls', exact: true });
 
   await expect(scene).toHaveValue('');
@@ -375,7 +378,7 @@ test('keeps Stop run available after the last authored scene is removed', async 
   const controls = panel.getByRole('region', { name: 'Score controls', exact: true });
   await controls.getByRole('button', { name: 'Play', exact: true }).click();
   await controls.getByRole('button', { name: 'Pause', exact: true }).click();
-  await panel.getByText('Scene settings', { exact: true }).click();
+  await panel.getByLabel('Scene settings', { exact: true }).click();
   await panel.getByRole('button', { name: 'Remove scene', exact: true }).click();
   await panel.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
   const capture = panel.getByRole('group', { name: 'Current Studio run', exact: true });

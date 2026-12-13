@@ -754,7 +754,7 @@ test('discards an unsaved Score toolbar cue after restoring the same project', a
 test('discards unsaved Scene settings after restoring the same project', async ({ page }) => {
   const { original, score, restore } = await openScoreRecovery(page);
   const [scene] = authored(original).scenes;
-  const settings = score.getByText('Scene settings', { exact: true });
+  const settings = score.getByLabel('Scene settings', { exact: true });
   const name = score.getByRole('textbox', { name: 'Scene name', exact: true });
   const save = score.getByRole('button', { name: 'Save scene', exact: true });
 
@@ -1011,9 +1011,18 @@ test('opens the saved frame code from its timeline position with the keyboard', 
   await point.focus();
   await page.keyboard.press('Enter');
   const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  const frame = code.getByLabel('Frame for code', { exact: true });
   await expect(code).toBeVisible();
-  await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue('60');
+  await expect(frame).toHaveValue('60');
   await expect(point).toHaveAttribute('aria-pressed', 'true');
+
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('Home');
+  const usePlayhead = code.getByRole('button', { name: 'Use playhead', exact: true });
+  await expect(usePlayhead).toHaveAttribute('title', 'Use playhead');
+  await expect(usePlayhead.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await usePlayhead.press('Enter');
+  await expect(frame).toHaveValue('0');
 });
 
 test('keeps keyboard transition and frame code selections visible while Score resizes', async ({

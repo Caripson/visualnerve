@@ -315,7 +315,7 @@ test('requires a new Player review after another tab replaces the same project f
   const backup = await downloadEncryptedWorkspaceBackup(page);
   const renameScene = async (tab: Page, name: string) => {
     const score = tab.getByRole('region', { name: 'Score panel', exact: true });
-    await score.getByText('Scene settings', { exact: true }).click();
+    await score.getByLabel('Scene settings', { exact: true }).click();
     await score.getByLabel('Scene name', { exact: true }).fill(name);
     await button(score, 'Save scene').click();
   };
@@ -446,7 +446,7 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
     const firstPlayer = first.page.getByRole('region', { name: 'Studio Player', exact: true });
 
     const score = page.getByRole('region', { name: 'Score panel', exact: true });
-    await score.getByText('Scene settings', { exact: true }).click();
+    await score.getByLabel('Scene settings', { exact: true }).click();
     await score
       .getByLabel('Scene length in frames', { exact: true })
       .fill(String(replacementFrameCount));
