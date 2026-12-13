@@ -354,6 +354,7 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
   const player = score(page);
   await action(player, 'Play').click();
   await action(player, 'Hold Score').click();
+  await expect(player.getByText('Playing · Score held', { exact: true })).toBeVisible();
   await action(player, 'Pause').click();
   await expect(player.getByText('Paused · Score held', { exact: true })).toBeVisible();
   const position = inspector.getByLabel('Body X (m)', { exact: true });
