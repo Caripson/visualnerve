@@ -654,6 +654,12 @@ På det kompilerade bygget `282c128b` behöll Inspector fokus på opacitetsfält
 
 I `cb84988c79b9c6f62ae11d7956786f0c8025a19f` använder **New Behavior** och **Edit source** SVG-ikoner med tillgängliga namn och verktygstips. Nio riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Playwright WebKit och Firefox. Ett extra Chrome-prov vid 390 × 844 aktiverade båda ikonerna med touch och verifierade minst 44 × 44 px stora tryckytor. Typkontrollen, 48 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade `282c128b` byte för byte. [Behavior-prov](../frontend/tests/studio-e2e/cast-behavior-attachments.spec.ts)
 
+### Synligt fokus för överlappande Stage-åtgärder i Player
+
+I det tidigare kompilerade bygget `cb84988c` kunde Tab fokusera en Stage-knapp som täcktes helt av en annan sprite. Pixlarna vid knappens kant visade fortfarande enbart den täckande formen. I `dde75843d59fc5a073e7fa2b94f7a51232e52b10` lägger Player fokusringen framför grafiken och visar den fokuserade åtgärdens namn under Stage. Offlineprovet verifierade den målade ringen, bevarad lagerordning, fokus efter rotation från 390 × 844 till 844 × 390 och att Enter öppnade rätt Score-markör. [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts) · [Player-tillgänglighet i Linear](https://linear.app/caripson/issue/CAR-356)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edge, Playwright WebKit och Firefox. Det granskade köpaketet gav samma SHA-256 vid förhandsvisning och nedladdning. Matrisen för det paketet omfattade 24 visningsprov, fyra offlineimporter och åtta Axe-skanningar med noll WCAG A/AA-träffar i de provade vyerna. Typkontrollen, 44 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. [Webbläsarmatris och filhashar](acceptance/studio-player-browser-matrix-dde75843.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
