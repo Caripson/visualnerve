@@ -249,6 +249,20 @@ Fem försök per profil och yta jämförde `515e0cb` och `6b914d1` i Chrome 158.
 
 I den stora editorn tog **Fit view** 323 → 229 ms i median fram till verifierad diagramvy. Vid två separata diagnosstarter i kandidaten tog det 272–274 ms från Play-klicket tills Workern skapades. Den kvarvarande väntan är mätt på M5 Pro. Prov på en svagare fysisk enhet återstår. [Kameramätningar per försök](acceptance/studio-viewport-save-6b914d1.json)
 
+### Samlad arbetsyteläsning på `620ff2e3`
+
+Arbetsytan samlar ändringsnotiser medan lokala sparningar väntar. När skrivkön har tömts räcker en läsning av diagram, ägare och inställningar för de notiserna. En ny notis under läsningen utlöser en ny kontroll. Stängning eller byte av arbetsytans session avbryter uppdateringen. [Prov för sparning och senare revisioner](../frontend/tests/workspace-sync.test.ts)
+
+Fem försök per profil och yta jämförde de rena kompilerade byggena `4e7a41ca` och `620ff2e3` i Chrome 158.0.8127.109 på M5 Pro med 24 GiB minne och 1 440 × 900. Provflödet var första Play efter **Fit view**, en sekund uppspelning och en Pause/Reset i ny kontext.
+
+| Profil och yta | Första Play, median före → efter | Min–max i kandidaten |
+| --- | ---: | --- |
+| Referens, editor | 46,3 → 47,1 ms | 32,2–48,6 ms |
+| Stor, editor | 274,3 → 202,3 ms | 194,8–209,1 ms |
+| Stor, Player | 47,7 → 48,0 ms | 47,0–49,7 ms |
+
+Samtliga 40 försök slutfördes utan regressionsflaggor. I de separata diagnosproven före ändringen kördes två arbetsyteläsningar mellan Play-klicket och Worker-start. På kandidaten kördes en i vart och ett av tre försök. Workern skapades efter 165–180 ms i kandidatens diagnosprov. Mätning på den utsedda svagare fysiska enheten återstår. [Mätserie från `620ff2e3`](acceptance/studio-workspace-refresh-620ff2e3.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
@@ -289,6 +303,8 @@ Den 12 december jämfördes arkiverade `b1b1c21` med kompilerade `b09cd63` i fyr
 Det första utfallet klassas som en regressionsflagga. Omkörningen bekräftade inte flaggan. I diagnosen efter väntan ändrades vyn senast 42,8–46,2 ms efter klicket i båda byggena. Alla objekt fanns i DOM redan vid klicket även i den omedelbara diagnosen. Skillnaderna mellan serierna lämnar tidpunkten direkt efter import öppen för kontroll i releasebygget och på den utsedda svagare enheten. [Mätserie från `b09cd63`](acceptance/studio-ordinary-charts-b09cd63.json)
 
 Fem alternerande par av vanliga Charts med arkiverade `b1b1c21` och kompilerade `6b914d1` verifierade 500 noder, 750 kopplingar och tangentbordsval med bibehållet fokus. Medianen för **Fit view** gick från 113,1 till 101,6 ms. Ett av fem par överskred gränsen på 20 procent. Ingen av tids- eller heapjämförelserna flaggades. [Mätserie från `6b914d1`](acceptance/studio-viewport-save-6b914d1.json)
+
+Fem par med samma arkiverade `b1b1c21` och kompilerade `620ff2e3` verifierade alla 500 noder och 750 kopplingar. Medianen var 152,4 → 152,0 ms för import, 158,4 → 99,0 ms för **Fit view** och 58,0 → 60,4 ms för tangentbordsvalets p95 med bibehållet fokus. Heap efter GC var 48,40 → 48,73 MB. Ingen jämförelse flaggades. [Mätserie från `620ff2e3`](acceptance/studio-workspace-refresh-620ff2e3.json)
 
 ## Körningscykler och fysik
 

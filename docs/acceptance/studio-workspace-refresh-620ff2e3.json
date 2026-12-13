@@ -1,0 +1,4145 @@
+{
+  "formatVersion": 1,
+  "environment": {
+    "os": "darwin 27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.109",
+    "browserType": "chromium",
+    "browserFlags": [],
+    "playwright": "1.63.0",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuThrottle": 1,
+    "cpuProfiling": false,
+    "editorMode": "compiled staging editor served from disk on its HTTPS origin",
+    "editorReadyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock",
+    "playerMode": "production-built Player served from the verified ZIP on loopback",
+    "seed": 42,
+    "attempts": 5,
+    "playbackMs": 1000,
+    "cycles": 1,
+    "profiles": [
+      "reference",
+      "large"
+    ]
+  },
+  "baseline": {
+    "formatVersion": 1,
+    "capturedAt": "2026-12-13T03:40:23.231Z",
+    "revision": "4e7a41ca93f2bc060327f7dff65e8fde5f992d9d",
+    "harnessRevision": "9999d1e03de4b6494526b671ddf416faa21b8a97",
+    "build": {
+      "editorSha256": "5642b8aa7e89ea183cf18c3c2a71c349d8119bee3a2ba59d49bc8f0880fee3c5",
+      "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "playerDescriptorSha256": "1a468ca9be14b81408bba7d2e46360c3bba35afe48b066e6aca2e8abe3b5e4dc"
+    },
+    "trackedEditsAtStart": "M docs/third-party-licenses.json",
+    "fixtures": [
+      {
+        "profile": "reference",
+        "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+        "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+        "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+        "nodes": 50,
+        "edges": 75,
+        "sprites": 25
+      },
+      {
+        "profile": "large",
+        "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+        "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+        "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+        "nodes": 500,
+        "edges": 750,
+        "sprites": 250
+      }
+    ],
+    "results": [
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 39.30000001192093,
+          "loadMs": 39.400000005960464,
+          "firstContentfulPaintMs": 32
+        },
+        "readyMs": 276.7999999821186,
+        "fitChartWallMs": 74.02533300000005,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1009.2999999940396,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.4471415836266,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.7235707918133,
+          "observedScoreUpdatesPerSecond": 29.7235707918133
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              49.30000001192093
+            ],
+            "p95Ms": 49.30000001192093
+          },
+          "pause": {
+            "values": [
+              31.700000017881393
+            ],
+            "p95Ms": 31.700000017881393
+          },
+          "reset": {
+            "values": [
+              31.700000017881393
+            ],
+            "p95Ms": 31.700000017881393
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 17612656
+          },
+          {
+            "cycle": 1,
+            "bytes": 19712444
+          }
+        ],
+        "profile": "reference",
+        "attempt": 1
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 35.400000005960464,
+          "loadMs": 35.69999998807907,
+          "firstContentfulPaintMs": 64
+        },
+        "readyMs": 79.69999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.8999999940395,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.23585743938501,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.617928719692504,
+          "observedScoreUpdatesPerSecond": 29.617928719692504
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48
+            ],
+            "p95Ms": 48
+          },
+          "pause": {
+            "values": [
+              30.5
+            ],
+            "p95Ms": 30.5
+          },
+          "reset": {
+            "values": [
+              31.399999976158142
+            ],
+            "p95Ms": 31.399999976158142
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139436
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558828
+          }
+        ],
+        "profile": "reference",
+        "attempt": 1
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37,
+          "loadMs": 37.099999994039536,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 286.80000001192093,
+        "fitChartWallMs": 71.34545799999978,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.799999988079,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.30025696847887,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.650128484239435,
+          "observedScoreUpdatesPerSecond": 29.650128484239435
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              46.29999998211861
+            ],
+            "p95Ms": 46.29999998211861
+          },
+          "pause": {
+            "values": [
+              32.19999998807907
+            ],
+            "p95Ms": 32.19999998807907
+          },
+          "reset": {
+            "values": [
+              32.900000005960464
+            ],
+            "p95Ms": 32.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 17320384
+          },
+          {
+            "cycle": 1,
+            "bytes": 19669860
+          }
+        ],
+        "profile": "reference",
+        "attempt": 2
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.599999994039536,
+          "loadMs": 31.69999998807907,
+          "firstContentfulPaintMs": 44
+        },
+        "readyMs": 76.59999999403954,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.9000000178814,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.235857437990695,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.617928718995348,
+          "observedScoreUpdatesPerSecond": 29.617928718995348
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.400000005960464
+            ],
+            "p95Ms": 48.400000005960464
+          },
+          "pause": {
+            "values": [
+              30.200000017881393
+            ],
+            "p95Ms": 30.200000017881393
+          },
+          "reset": {
+            "values": [
+              30.099999994039536
+            ],
+            "p95Ms": 30.099999994039536
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5141740
+          },
+          {
+            "cycle": 1,
+            "bytes": 6554872
+          }
+        ],
+        "profile": "reference",
+        "attempt": 2
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36,
+          "loadMs": 36.099999994039536,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 285.90000000596046,
+        "fitChartWallMs": 71.6962910000002,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1010.7999999940396,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.358923625201626,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.679461812600813,
+          "observedScoreUpdatesPerSecond": 29.679461812600813
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              43.19999998807907
+            ],
+            "p95Ms": 43.19999998807907
+          },
+          "pause": {
+            "values": [
+              33.79999998211861
+            ],
+            "p95Ms": 33.79999998211861
+          },
+          "reset": {
+            "values": [
+              34.5
+            ],
+            "p95Ms": 34.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 17388424
+          },
+          {
+            "cycle": 1,
+            "bytes": 19596752
+          }
+        ],
+        "profile": "reference",
+        "attempt": 3
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.30000001192093,
+          "loadMs": 31.30000001192093,
+          "firstContentfulPaintMs": 52
+        },
+        "readyMs": 76.09999999403954,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1014,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.171597633136095,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.585798816568047,
+          "observedScoreUpdatesPerSecond": 29.585798816568047
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.400000005960464
+            ],
+            "p95Ms": 47.400000005960464
+          },
+          "pause": {
+            "values": [
+              31
+            ],
+            "p95Ms": 31
+          },
+          "reset": {
+            "values": [
+              31.5
+            ],
+            "p95Ms": 31.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139332
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558828
+          }
+        ],
+        "profile": "reference",
+        "attempt": 3
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37.599999994039536,
+          "loadMs": 37.69999998807907,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 280.2000000178814,
+        "fitChartWallMs": 78.76749999999993,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.347181008902076,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.673590504451038,
+          "observedScoreUpdatesPerSecond": 29.673590504451038
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              46
+            ],
+            "p95Ms": 46
+          },
+          "pause": {
+            "values": [
+              34.099999994039536
+            ],
+            "p95Ms": 34.099999994039536
+          },
+          "reset": {
+            "values": [
+              33.80000001192093
+            ],
+            "p95Ms": 33.80000001192093
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 17383212
+          },
+          {
+            "cycle": 1,
+            "bytes": 19708736
+          }
+        ],
+        "profile": "reference",
+        "attempt": 4
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 32.30000001192093,
+          "loadMs": 32.400000005960464,
+          "firstContentfulPaintMs": 44
+        },
+        "readyMs": 77.5,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.8999999880791,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.23585743973358,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.61792871986679,
+          "observedScoreUpdatesPerSecond": 29.61792871986679
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.099999994039536
+            ],
+            "p95Ms": 48.099999994039536
+          },
+          "pause": {
+            "values": [
+              30.700000017881393
+            ],
+            "p95Ms": 30.700000017881393
+          },
+          "reset": {
+            "values": [
+              32.69999998807907
+            ],
+            "p95Ms": 32.69999998807907
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5141104
+          },
+          {
+            "cycle": 1,
+            "bytes": 6554216
+          }
+        ],
+        "profile": "reference",
+        "attempt": 4
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37.70000001788139,
+          "loadMs": 37.70000001788139,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 280.69999998807907,
+        "fitChartWallMs": 78.60612500000025,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1010.6999999880791,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.36479667627158,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.68239833813579,
+          "observedScoreUpdatesPerSecond": 29.68239833813579
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.599999994039536
+            ],
+            "p95Ms": 47.599999994039536
+          },
+          "pause": {
+            "values": [
+              32.79999998211861
+            ],
+            "p95Ms": 32.79999998211861
+          },
+          "reset": {
+            "values": [
+              32.5
+            ],
+            "p95Ms": 32.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 17374452
+          },
+          {
+            "cycle": 1,
+            "bytes": 19702632
+          }
+        ],
+        "profile": "reference",
+        "attempt": 5
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31,
+          "loadMs": 31.100000023841858,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 73.5,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1013.4999999821187,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.20078934490241,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.600394672451205,
+          "observedScoreUpdatesPerSecond": 29.600394672451205
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              49.10000002384186
+            ],
+            "p95Ms": 49.10000002384186
+          },
+          "pause": {
+            "values": [
+              31.799999982118607
+            ],
+            "p95Ms": 31.799999982118607
+          },
+          "reset": {
+            "values": [
+              30.200000017881393
+            ],
+            "p95Ms": 30.200000017881393
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5141852
+          },
+          {
+            "cycle": 1,
+            "bytes": 6554996
+          }
+        ],
+        "profile": "reference",
+        "attempt": 5
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37.5,
+          "loadMs": 37.599999994039536,
+          "firstContentfulPaintMs": 36
+        },
+        "readyMs": 964.4000000059605,
+        "fitChartWallMs": 200.99233299999833,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1001.3999999821185,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.916117436660066,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.958058718330033,
+          "observedScoreUpdatesPerSecond": 29.958058718330033
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              274.2999999821186
+            ],
+            "p95Ms": 274.2999999821186
+          },
+          "pause": {
+            "values": [
+              36
+            ],
+            "p95Ms": 36
+          },
+          "reset": {
+            "values": [
+              34.80000001192093
+            ],
+            "p95Ms": 34.80000001192093
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56495792
+          },
+          {
+            "cycle": 1,
+            "bytes": 60625268
+          }
+        ],
+        "profile": "large",
+        "attempt": 1
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.5,
+          "loadMs": 31.5,
+          "firstContentfulPaintMs": 52
+        },
+        "readyMs": 105.40000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1013.0999999880792,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.224163459388016,
+          "frameTimeP95Ms": 16.800000000000068,
+          "scoreFramesPerSecond": 29.612081729694008,
+          "observedScoreUpdatesPerSecond": 29.612081729694008
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47
+            ],
+            "p95Ms": 47
+          },
+          "pause": {
+            "values": [
+              28
+            ],
+            "p95Ms": 28
+          },
+          "reset": {
+            "values": [
+              32.5
+            ],
+            "p95Ms": 32.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7744944
+          },
+          {
+            "cycle": 1,
+            "bytes": 9715468
+          }
+        ],
+        "profile": "large",
+        "attempt": 1
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 38.70000001788139,
+          "loadMs": 38.70000001788139,
+          "firstContentfulPaintMs": 40
+        },
+        "readyMs": 969.7999999821186,
+        "fitChartWallMs": 147.93558300000223,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1001.799999988079,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.89219405142142,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.94609702571071,
+          "observedScoreUpdatesPerSecond": 29.94609702571071
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              306.40000000596046
+            ],
+            "p95Ms": 306.40000000596046
+          },
+          "pause": {
+            "values": [
+              36.79999998211861
+            ],
+            "p95Ms": 36.79999998211861
+          },
+          "reset": {
+            "values": [
+              36.900000005960464
+            ],
+            "p95Ms": 36.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56294996
+          },
+          {
+            "cycle": 1,
+            "bytes": 60640432
+          }
+        ],
+        "profile": "large",
+        "attempt": 2
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 32.29999998211861,
+          "loadMs": 32.29999998211861,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 108.19999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1013.1000000238419,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.224163457297394,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.612081728648697,
+          "observedScoreUpdatesPerSecond": 29.612081728648697
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.69999998807907
+            ],
+            "p95Ms": 47.69999998807907
+          },
+          "pause": {
+            "values": [
+              28.299999982118607
+            ],
+            "p95Ms": 28.299999982118607
+          },
+          "reset": {
+            "values": [
+              32.400000005960464
+            ],
+            "p95Ms": 32.400000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745168
+          },
+          {
+            "cycle": 1,
+            "bytes": 9710404
+          }
+        ],
+        "profile": "large",
+        "attempt": 2
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36.60000002384186,
+          "loadMs": 36.70000001788139,
+          "firstContentfulPaintMs": 28
+        },
+        "readyMs": 970.5,
+        "fitChartWallMs": 203.36812500000087,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1015.2999999940394,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.08076430646914,
+          "frameTimeP95Ms": 16.800000000000182,
+          "scoreFramesPerSecond": 29.547916872034005,
+          "observedScoreUpdatesPerSecond": 29.547916872034005
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              293.40000000596046
+            ],
+            "p95Ms": 293.40000000596046
+          },
+          "pause": {
+            "values": [
+              26.399999976158142
+            ],
+            "p95Ms": 26.399999976158142
+          },
+          "reset": {
+            "values": [
+              37.5
+            ],
+            "p95Ms": 37.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56876968
+          },
+          {
+            "cycle": 1,
+            "bytes": 60702720
+          }
+        ],
+        "profile": "large",
+        "attempt": 3
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.400000005960464,
+          "loadMs": 31.5,
+          "firstContentfulPaintMs": 52
+        },
+        "readyMs": 106.7000000178814,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.7999999821186,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.24170616218338,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.62085308109169,
+          "observedScoreUpdatesPerSecond": 29.62085308109169
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.30000001192093
+            ],
+            "p95Ms": 47.30000001192093
+          },
+          "pause": {
+            "values": [
+              30.19999998807907
+            ],
+            "p95Ms": 30.19999998807907
+          },
+          "reset": {
+            "values": [
+              29.799999982118607
+            ],
+            "p95Ms": 29.799999982118607
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745196
+          },
+          {
+            "cycle": 1,
+            "bytes": 9709484
+          }
+        ],
+        "profile": "large",
+        "attempt": 3
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 35.400000005960464,
+          "loadMs": 35.400000005960464,
+          "firstContentfulPaintMs": 28
+        },
+        "readyMs": 969.7999999821186,
+        "fitChartWallMs": 204.5947920000035,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1006.700000011921,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.59402006484321,
+          "frameTimeP95Ms": 16.799999999999727,
+          "scoreFramesPerSecond": 29.800337736808135,
+          "observedScoreUpdatesPerSecond": 29.800337736808135
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              267.59999999403954
+            ],
+            "p95Ms": 267.59999999403954
+          },
+          "pause": {
+            "values": [
+              36
+            ],
+            "p95Ms": 36
+          },
+          "reset": {
+            "values": [
+              36.900000005960464
+            ],
+            "p95Ms": 36.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56668400
+          },
+          {
+            "cycle": 1,
+            "bytes": 60636800
+          }
+        ],
+        "profile": "large",
+        "attempt": 4
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 34.19999998807907,
+          "loadMs": 34.19999998807907,
+          "firstContentfulPaintMs": 56
+        },
+        "readyMs": 111.90000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.1000000119209,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.341311442283256,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.670655721141628,
+          "observedScoreUpdatesPerSecond": 29.670655721141628
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.70000001788139
+            ],
+            "p95Ms": 48.70000001788139
+          },
+          "pause": {
+            "values": [
+              28.700000017881393
+            ],
+            "p95Ms": 28.700000017881393
+          },
+          "reset": {
+            "values": [
+              32.10000002384186
+            ],
+            "p95Ms": 32.10000002384186
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7744820
+          },
+          {
+            "cycle": 1,
+            "bytes": 9717512
+          }
+        ],
+        "profile": "large",
+        "attempt": 4
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37,
+          "loadMs": 37.099999994039536,
+          "firstContentfulPaintMs": 28
+        },
+        "readyMs": 978,
+        "fitChartWallMs": 199.58029199999874,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1003.4999999940396,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.790732436827476,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.895366218413738,
+          "observedScoreUpdatesPerSecond": 29.895366218413738
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              268.30000001192093
+            ],
+            "p95Ms": 268.30000001192093
+          },
+          "pause": {
+            "values": [
+              35.30000001192093
+            ],
+            "p95Ms": 35.30000001192093
+          },
+          "reset": {
+            "values": [
+              34.900000005960464
+            ],
+            "p95Ms": 34.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56697560
+          },
+          {
+            "cycle": 1,
+            "bytes": 60654608
+          }
+        ],
+        "profile": "large",
+        "attempt": 5
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 30.900000005960464,
+          "loadMs": 31,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 107.19999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.000000011921,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.28853754870872,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.64426877435436,
+          "observedScoreUpdatesPerSecond": 29.64426877435436
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              49.19999998807907
+            ],
+            "p95Ms": 49.19999998807907
+          },
+          "pause": {
+            "values": [
+              28.5
+            ],
+            "p95Ms": 28.5
+          },
+          "reset": {
+            "values": [
+              31.69999998807907
+            ],
+            "p95Ms": 31.69999998807907
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745472
+          },
+          {
+            "cycle": 1,
+            "bytes": 9709768
+          }
+        ],
+        "profile": "large",
+        "attempt": 5
+      }
+    ],
+    "failures": []
+  },
+  "candidate": {
+    "formatVersion": 1,
+    "capturedAt": "2026-12-13T03:48:34.583Z",
+    "revision": "620ff2e3d129ab04d6016c7183a0d5be1a0a9056",
+    "harnessRevision": "620ff2e3d129ab04d6016c7183a0d5be1a0a9056",
+    "build": {
+      "editorSha256": "4faa4b230f678351d50bf750a3bf476a5c78bcd0311e5471902c66cb551f1c80",
+      "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "playerDescriptorSha256": "1a468ca9be14b81408bba7d2e46360c3bba35afe48b066e6aca2e8abe3b5e4dc"
+    },
+    "trackedEditsAtStart": "M docs/third-party-licenses.json",
+    "fixtures": [
+      {
+        "profile": "reference",
+        "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+        "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+        "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+        "nodes": 50,
+        "edges": 75,
+        "sprites": 25
+      },
+      {
+        "profile": "large",
+        "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+        "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+        "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+        "nodes": 500,
+        "edges": 750,
+        "sprites": 250
+      }
+    ],
+    "results": [
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36,
+          "loadMs": 36,
+          "firstContentfulPaintMs": 28
+        },
+        "readyMs": 291.40000000596046,
+        "fitChartWallMs": 64.14941700000008,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1010.7000000059604,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.36479667522129,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.682398337610646,
+          "observedScoreUpdatesPerSecond": 29.682398337610646
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.19999998807907
+            ],
+            "p95Ms": 48.19999998807907
+          },
+          "pause": {
+            "values": [
+              33.099999994039536
+            ],
+            "p95Ms": 33.099999994039536
+          },
+          "reset": {
+            "values": [
+              34.80000001192093
+            ],
+            "p95Ms": 34.80000001192093
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 19010132
+          },
+          {
+            "cycle": 1,
+            "bytes": 19750068
+          }
+        ],
+        "profile": "reference",
+        "attempt": 1
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31,
+          "loadMs": 31,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 75.69999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1014.500000011921,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.14243469620006,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.57121734810003,
+          "observedScoreUpdatesPerSecond": 29.57121734810003
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              46.5
+            ],
+            "p95Ms": 46.5
+          },
+          "pause": {
+            "values": [
+              30
+            ],
+            "p95Ms": 30
+          },
+          "reset": {
+            "values": [
+              31.099999994039536
+            ],
+            "p95Ms": 31.099999994039536
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139428
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558820
+          }
+        ],
+        "profile": "reference",
+        "attempt": 1
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36.20000001788139,
+          "loadMs": 36.20000001788139,
+          "firstContentfulPaintMs": 28
+        },
+        "readyMs": 289.59999999403954,
+        "fitChartWallMs": 63.62720899999931,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 29,
+          "elapsedMs": 1010.6999999940394,
+          "longTasksMs": [],
+          "distinctObservedFrames": 29,
+          "callbackHz": 59.36479667592149,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 28.692985060028718,
+          "observedScoreUpdatesPerSecond": 28.692985060028718
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              32.20000001788139
+            ],
+            "p95Ms": 32.20000001788139
+          },
+          "pause": {
+            "values": [
+              27.100000023841858
+            ],
+            "p95Ms": 27.100000023841858
+          },
+          "reset": {
+            "values": [
+              33.400000005960464
+            ],
+            "p95Ms": 33.400000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 18081968
+          },
+          {
+            "cycle": 1,
+            "bytes": 19717876
+          }
+        ],
+        "profile": "reference",
+        "attempt": 2
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31,
+          "loadMs": 31.19999998807907,
+          "firstContentfulPaintMs": 44
+        },
+        "readyMs": 75.39999997615814,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1013.1000000178815,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.22416345764582,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.61208172882291,
+          "observedScoreUpdatesPerSecond": 29.61208172882291
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.89999997615814
+            ],
+            "p95Ms": 47.89999997615814
+          },
+          "pause": {
+            "values": [
+              31.5
+            ],
+            "p95Ms": 31.5
+          },
+          "reset": {
+            "values": [
+              31.5
+            ],
+            "p95Ms": 31.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5141168
+          },
+          {
+            "cycle": 1,
+            "bytes": 6554280
+          }
+        ],
+        "profile": "reference",
+        "attempt": 2
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 38.599999994039536,
+          "loadMs": 38.599999994039536,
+          "firstContentfulPaintMs": 44
+        },
+        "readyMs": 288.09999999403954,
+        "fitChartWallMs": 61.51208399999996,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 29,
+          "elapsedMs": 1009.7,
+          "longTasksMs": [],
+          "distinctObservedFrames": 29,
+          "callbackHz": 59.42359116569278,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 28.721402396751508,
+          "observedScoreUpdatesPerSecond": 28.721402396751508
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.099999994039536
+            ],
+            "p95Ms": 47.099999994039536
+          },
+          "pause": {
+            "values": [
+              32.19999998807907
+            ],
+            "p95Ms": 32.19999998807907
+          },
+          "reset": {
+            "values": [
+              31.5
+            ],
+            "p95Ms": 31.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 18020744
+          },
+          {
+            "cycle": 1,
+            "bytes": 19688648
+          }
+        ],
+        "profile": "reference",
+        "attempt": 3
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.80000001192093,
+          "loadMs": 31.900000005960464,
+          "firstContentfulPaintMs": 56
+        },
+        "readyMs": 75.80000001192093,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.9999999821187,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.23000987271383,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.615004936356915,
+          "observedScoreUpdatesPerSecond": 29.615004936356915
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.900000005960464
+            ],
+            "p95Ms": 47.900000005960464
+          },
+          "pause": {
+            "values": [
+              30.69999998807907
+            ],
+            "p95Ms": 30.69999998807907
+          },
+          "reset": {
+            "values": [
+              32.900000005960464
+            ],
+            "p95Ms": 32.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139568
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558832
+          }
+        ],
+        "profile": "reference",
+        "attempt": 3
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36.599999994039536,
+          "loadMs": 36.599999994039536,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 283.09999999403954,
+        "fitChartWallMs": 63.446249999999054,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 29,
+          "elapsedMs": 1009.8,
+          "longTasksMs": [],
+          "distinctObservedFrames": 29,
+          "callbackHz": 59.41770647653001,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 28.718558130322837,
+          "observedScoreUpdatesPerSecond": 28.718558130322837
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.599999994039536
+            ],
+            "p95Ms": 48.599999994039536
+          },
+          "pause": {
+            "values": [
+              30.69999998807907
+            ],
+            "p95Ms": 30.69999998807907
+          },
+          "reset": {
+            "values": [
+              31.69999998807907
+            ],
+            "p95Ms": 31.69999998807907
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 18442032
+          },
+          {
+            "cycle": 1,
+            "bytes": 19707752
+          }
+        ],
+        "profile": "reference",
+        "attempt": 4
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 30.80000001192093,
+          "loadMs": 31.099999994039536,
+          "firstContentfulPaintMs": 60
+        },
+        "readyMs": 75.90000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1014.499999988079,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.142434697589984,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.571217348794992,
+          "observedScoreUpdatesPerSecond": 29.571217348794992
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              46.5
+            ],
+            "p95Ms": 46.5
+          },
+          "pause": {
+            "values": [
+              30.299999982118607
+            ],
+            "p95Ms": 30.299999982118607
+          },
+          "reset": {
+            "values": [
+              30.400000005960464
+            ],
+            "p95Ms": 30.400000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139440
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558820
+          }
+        ],
+        "profile": "reference",
+        "attempt": 4
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 40.19999998807907,
+          "loadMs": 40.19999998807907,
+          "firstContentfulPaintMs": 36
+        },
+        "readyMs": 286.60000002384186,
+        "fitChartWallMs": 65.79645799999889,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.2,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.33544303797468,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.66772151898734,
+          "observedScoreUpdatesPerSecond": 29.66772151898734
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.10000002384186
+            ],
+            "p95Ms": 47.10000002384186
+          },
+          "pause": {
+            "values": [
+              31.400000005960464
+            ],
+            "p95Ms": 31.400000005960464
+          },
+          "reset": {
+            "values": [
+              33.900000005960464
+            ],
+            "p95Ms": 33.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 18067600
+          },
+          {
+            "cycle": 1,
+            "bytes": 19740848
+          }
+        ],
+        "profile": "reference",
+        "attempt": 5
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.400000005960464,
+          "loadMs": 31.400000005960464,
+          "firstContentfulPaintMs": 52
+        },
+        "readyMs": 74.19999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 50,
+        "chartEdgesInDom": 75,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1013.0999999940395,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.22416345903959,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.612081729519794,
+          "observedScoreUpdatesPerSecond": 29.612081729519794
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              49.20000001788139
+            ],
+            "p95Ms": 49.20000001788139
+          },
+          "pause": {
+            "values": [
+              29.099999994039536
+            ],
+            "p95Ms": 29.099999994039536
+          },
+          "reset": {
+            "values": [
+              31.5
+            ],
+            "p95Ms": 31.5
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 5139604
+          },
+          {
+            "cycle": 1,
+            "bytes": 6558780
+          }
+        ],
+        "profile": "reference",
+        "attempt": 5
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36.599999994039536,
+          "loadMs": 36.599999994039536,
+          "firstContentfulPaintMs": 40
+        },
+        "readyMs": 952.3000000119209,
+        "fitChartWallMs": 196.7393329999977,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1008.1000000178815,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.50987005150084,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.758952484344675,
+          "observedScoreUpdatesPerSecond": 29.758952484344675
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              198.59999999403954
+            ],
+            "p95Ms": 198.59999999403954
+          },
+          "pause": {
+            "values": [
+              35.5
+            ],
+            "p95Ms": 35.5
+          },
+          "reset": {
+            "values": [
+              38.20000001788139
+            ],
+            "p95Ms": 38.20000001788139
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56745444
+          },
+          {
+            "cycle": 1,
+            "bytes": 60627532
+          }
+        ],
+        "profile": "large",
+        "attempt": 1
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.099999994039536,
+          "loadMs": 31.200000017881393,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 104.90000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.3,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.27096710461326,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.63548355230663,
+          "observedScoreUpdatesPerSecond": 29.63548355230663
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47.5
+            ],
+            "p95Ms": 47.5
+          },
+          "pause": {
+            "values": [
+              30.700000017881393
+            ],
+            "p95Ms": 30.700000017881393
+          },
+          "reset": {
+            "values": [
+              32.79999998211861
+            ],
+            "p95Ms": 32.79999998211861
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745164
+          },
+          {
+            "cycle": 1,
+            "bytes": 9710860
+          }
+        ],
+        "profile": "large",
+        "attempt": 1
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 35.400000005960464,
+          "loadMs": 35.5,
+          "firstContentfulPaintMs": 36
+        },
+        "readyMs": 961.0999999940395,
+        "fitChartWallMs": 197.81945799999812,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1007.8000000059606,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.52788251601431,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.76781107344966,
+          "observedScoreUpdatesPerSecond": 29.76781107344966
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              202.30000001192093
+            ],
+            "p95Ms": 202.30000001192093
+          },
+          "pause": {
+            "values": [
+              36
+            ],
+            "p95Ms": 36
+          },
+          "reset": {
+            "values": [
+              36.900000005960464
+            ],
+            "p95Ms": 36.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56535612
+          },
+          {
+            "cycle": 1,
+            "bytes": 60638740
+          }
+        ],
+        "profile": "large",
+        "attempt": 2
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 30.599999994039536,
+          "loadMs": 30.69999998807907,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 106.19999998807907,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.000000023842,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.288537548010325,
+          "frameTimeP95Ms": 16.80000000000001,
+          "scoreFramesPerSecond": 29.644268774005162,
+          "observedScoreUpdatesPerSecond": 29.644268774005162
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48.10000002384186
+            ],
+            "p95Ms": 48.10000002384186
+          },
+          "pause": {
+            "values": [
+              31
+            ],
+            "p95Ms": 31
+          },
+          "reset": {
+            "values": [
+              31.099999994039536
+            ],
+            "p95Ms": 31.099999994039536
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745140
+          },
+          {
+            "cycle": 1,
+            "bytes": 9715444
+          }
+        ],
+        "profile": "large",
+        "attempt": 2
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36,
+          "loadMs": 36,
+          "firstContentfulPaintMs": 36
+        },
+        "readyMs": 966,
+        "fitChartWallMs": 188.01466699999946,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1007.7999999940394,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.52788251673029,
+          "frameTimeP95Ms": 16.800000000000182,
+          "scoreFramesPerSecond": 29.76781107380178,
+          "observedScoreUpdatesPerSecond": 29.76781107380178
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              194.7999999821186
+            ],
+            "p95Ms": 194.7999999821186
+          },
+          "pause": {
+            "values": [
+              34.400000005960464
+            ],
+            "p95Ms": 34.400000005960464
+          },
+          "reset": {
+            "values": [
+              37
+            ],
+            "p95Ms": 37
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56625200
+          },
+          {
+            "cycle": 1,
+            "bytes": 60657340
+          }
+        ],
+        "profile": "large",
+        "attempt": 3
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.400000005960464,
+          "loadMs": 31.700000017881393,
+          "firstContentfulPaintMs": 60
+        },
+        "readyMs": 104.90000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1012.8999999821185,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.235857440082164,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.617928720041082,
+          "observedScoreUpdatesPerSecond": 29.617928720041082
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              47
+            ],
+            "p95Ms": 47
+          },
+          "pause": {
+            "values": [
+              28.299999982118607
+            ],
+            "p95Ms": 28.299999982118607
+          },
+          "reset": {
+            "values": [
+              31.69999998807907
+            ],
+            "p95Ms": 31.69999998807907
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7744428
+          },
+          {
+            "cycle": 1,
+            "bytes": 9715508
+          }
+        ],
+        "profile": "large",
+        "attempt": 3
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 36.5,
+          "loadMs": 36.5,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 954.3000000119209,
+        "fitChartWallMs": 197.11108399999648,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1002.3000000178813,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.862316670587234,
+          "frameTimeP95Ms": 16.700000000000273,
+          "scoreFramesPerSecond": 29.931158335293617,
+          "observedScoreUpdatesPerSecond": 29.931158335293617
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              205.5
+            ],
+            "p95Ms": 205.5
+          },
+          "pause": {
+            "values": [
+              36.599999994039536
+            ],
+            "p95Ms": 36.599999994039536
+          },
+          "reset": {
+            "values": [
+              36.70000001788139
+            ],
+            "p95Ms": 36.70000001788139
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56697276
+          },
+          {
+            "cycle": 1,
+            "bytes": 60610476
+          }
+        ],
+        "profile": "large",
+        "attempt": 4
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 30.80000001192093,
+          "loadMs": 30.80000001192093,
+          "firstContentfulPaintMs": 52
+        },
+        "readyMs": 105.40000000596046,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.999999988079,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.28853755010551,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.644268775052755,
+          "observedScoreUpdatesPerSecond": 29.644268775052755
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              49.69999998807907
+            ],
+            "p95Ms": 49.69999998807907
+          },
+          "pause": {
+            "values": [
+              30.900000005960464
+            ],
+            "p95Ms": 30.900000005960464
+          },
+          "reset": {
+            "values": [
+              31.80000001192093
+            ],
+            "p95Ms": 31.80000001192093
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745680
+          },
+          {
+            "cycle": 1,
+            "bytes": 9715520
+          }
+        ],
+        "profile": "large",
+        "attempt": 4
+      },
+      {
+        "surface": "editor",
+        "navigation": {
+          "domContentLoadedMs": 37.400000005960464,
+          "loadMs": 37.400000005960464,
+          "firstContentfulPaintMs": 24
+        },
+        "readyMs": 965.0999999940395,
+        "fitChartWallMs": 196.61966699999903,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.4999999940396,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 60.30647553174439,
+          "frameTimeP95Ms": 16.799999999999955,
+          "scoreFramesPerSecond": 29.658922392661175,
+          "observedScoreUpdatesPerSecond": 29.658922392661175
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              209.09999999403954
+            ],
+            "p95Ms": 209.09999999403954
+          },
+          "pause": {
+            "values": [
+              27.099999994039536
+            ],
+            "p95Ms": 27.099999994039536
+          },
+          "reset": {
+            "values": [
+              35.69999998807907
+            ],
+            "p95Ms": 35.69999998807907
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 56641520
+          },
+          {
+            "cycle": 1,
+            "bytes": 60618876
+          }
+        ],
+        "profile": "large",
+        "attempt": 5
+      },
+      {
+        "surface": "player",
+        "navigation": {
+          "domContentLoadedMs": 31.30000001192093,
+          "loadMs": 31.30000001192093,
+          "firstContentfulPaintMs": 48
+        },
+        "readyMs": 106.5,
+        "fitChartWallMs": null,
+        "chartNodesInDom": 500,
+        "chartEdgesInDom": 750,
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 30,
+          "elapsedMs": 1011.9999999940396,
+          "longTasksMs": [],
+          "distinctObservedFrames": 30,
+          "callbackHz": 59.288537549756306,
+          "frameTimeP95Ms": 16.700000000000045,
+          "scoreFramesPerSecond": 29.644268774878153,
+          "observedScoreUpdatesPerSecond": 29.644268774878153
+        },
+        "controlMs": {
+          "play": {
+            "values": [
+              48
+            ],
+            "p95Ms": 48
+          },
+          "pause": {
+            "values": [
+              32.10000002384186
+            ],
+            "p95Ms": 32.10000002384186
+          },
+          "reset": {
+            "values": [
+              29.900000005960464
+            ],
+            "p95Ms": 29.900000005960464
+          }
+        },
+        "rendererHeapAfterGc": [
+          {
+            "cycle": 0,
+            "bytes": 7745052
+          },
+          {
+            "cycle": 1,
+            "bytes": 9715472
+          }
+        ],
+        "profile": "large",
+        "attempt": 5
+      }
+    ],
+    "failures": []
+  },
+  "comparison": {
+    "baseline": {
+      "revision": "4e7a41ca93f2bc060327f7dff65e8fde5f992d9d",
+      "capturedAt": "2026-12-13T03:40:23.231Z",
+      "trackedEditsAtStart": "M docs/third-party-licenses.json",
+      "fixtures": [
+        {
+          "profile": "reference",
+          "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+          "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+          "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+          "nodes": 50,
+          "edges": 75,
+          "sprites": 25
+        },
+        {
+          "profile": "large",
+          "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+          "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+          "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250
+        }
+      ]
+    },
+    "candidate": {
+      "revision": "620ff2e3d129ab04d6016c7183a0d5be1a0a9056",
+      "capturedAt": "2026-12-13T03:48:34.583Z",
+      "trackedEditsAtStart": "M docs/third-party-licenses.json",
+      "fixtures": [
+        {
+          "profile": "reference",
+          "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+          "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+          "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+          "nodes": 50,
+          "edges": 75,
+          "sprites": 25
+        },
+        {
+          "profile": "large",
+          "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+          "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+          "runtimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250
+        }
+      ]
+    },
+    "environment": {
+      "os": "darwin 27.2.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 15,
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.109",
+      "browserType": "chromium",
+      "browserFlags": [],
+      "playwright": "1.63.0",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuThrottle": 1,
+      "cpuProfiling": false,
+      "editorMode": "compiled staging editor served from disk on its HTTPS origin",
+      "editorReadyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock",
+      "playerMode": "production-built Player served from the verified ZIP on loopback",
+      "seed": 42,
+      "attempts": 5,
+      "playbackMs": 1000,
+      "cycles": 1,
+      "profiles": [
+        "reference",
+        "large"
+      ]
+    },
+    "hasRegression": false,
+    "groups": [
+      {
+        "group": "reference / editor",
+        "results": [
+          {
+            "metric": "readyMs",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 276.7999999821186,
+                "candidate": 291.40000000596046,
+                "changePercent": 5.274566482942566,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 286.80000001192093,
+                "candidate": 289.59999999403954,
+                "changePercent": 0.9762900913536345,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 285.90000000596046,
+                "candidate": 288.09999999403954,
+                "changePercent": 0.7694998209280186,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 280.2000000178814,
+                "candidate": 283.09999999403954,
+                "changePercent": 1.034975009269477,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 280.69999998807907,
+                "candidate": 286.60000002384186,
+                "changePercent": 2.1018881496306916,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "playP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 49.30000001192093,
+                "candidate": 48.19999998807907,
+                "changePercent": -2.2312373703364576,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 46.29999998211861,
+                "candidate": 32.20000001788139,
+                "changePercent": -30.453563649422755,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 43.19999998807907,
+                "candidate": 47.099999994039536,
+                "changePercent": 9.027777794066342,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 46,
+                "candidate": 48.599999994039536,
+                "changePercent": 5.652173900085947,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 47.599999994039536,
+                "candidate": 47.10000002384186,
+                "changePercent": -1.0504201055888394,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "pauseP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 31.700000017881393,
+                "candidate": 33.099999994039536,
+                "changePercent": 4.416403707786838,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 32.19999998807907,
+                "candidate": 27.100000023841858,
+                "changePercent": -15.838509211569287,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 33.79999998211861,
+                "candidate": 32.19999998807907,
+                "changePercent": -4.733727795520687,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 34.099999994039536,
+                "candidate": 30.69999998807907,
+                "changePercent": -9.970674506025698,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 32.79999998211861,
+                "candidate": 31.400000005960464,
+                "changePercent": -4.268292612565159,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "resetP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 31.700000017881393,
+                "candidate": 34.80000001192093,
+                "changePercent": 9.779179786406567,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 32.900000005960464,
+                "candidate": 33.400000005960464,
+                "changePercent": 1.519756838630442,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 34.5,
+                "candidate": 31.5,
+                "changePercent": -8.695652173913043,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 33.80000001192093,
+                "candidate": 31.69999998807907,
+                "changePercent": -6.21301781982606,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 32.5,
+                "candidate": 33.900000005960464,
+                "changePercent": 4.307692326032198,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "frameTimeP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 16.700000000000045,
+                "candidate": 16.799999999999955,
+                "changePercent": 0.5988023952090346,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 16.799999999999955,
+                "candidate": 16.700000000000045,
+                "changePercent": -0.5952380952375554,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 16.700000000000045,
+                "candidate": 16.799999999999955,
+                "changePercent": 0.5988023952090346,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "observedScoreUpdatesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.7235707918133,
+                "candidate": 29.682398337610646,
+                "changePercent": -0.13851786008831588,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.650128484239435,
+                "candidate": 28.692985060028718,
+                "changePercent": -3.2281257220166433,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.679461812600813,
+                "candidate": 28.721402396751508,
+                "changePercent": -3.2280215251158926,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.673590504451038,
+                "candidate": 28.718558130322837,
+                "changePercent": -3.218459100812039,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.68239833813579,
+                "candidate": 29.66772151898734,
+                "changePercent": -0.04944620371055114,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "scoreFramesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.7235707918133,
+                "candidate": 29.682398337610646,
+                "changePercent": -0.13851786008831588,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.650128484239435,
+                "candidate": 28.692985060028718,
+                "changePercent": -3.2281257220166433,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.679461812600813,
+                "candidate": 28.721402396751508,
+                "changePercent": -3.2280215251158926,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.673590504451038,
+                "candidate": 28.718558130322837,
+                "changePercent": -3.218459100812039,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.68239833813579,
+                "candidate": 29.66772151898734,
+                "changePercent": -0.04944620371055114,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "callbackHz",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 59.4471415836266,
+                "candidate": 59.36479667522129,
+                "changePercent": -0.13851786008831588,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 59.30025696847887,
+                "candidate": 59.36479667592149,
+                "changePercent": 0.10883545998278912,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 59.358923625201626,
+                "candidate": 59.42359116569278,
+                "changePercent": 0.10894324988011586,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 59.347181008902076,
+                "candidate": 59.41770647653001,
+                "changePercent": 0.11883541295306373,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 59.36479667627158,
+                "candidate": 59.33544303797468,
+                "changePercent": -0.04944620371055114,
+                "exceedsThreshold": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "group": "reference / player",
+        "results": [
+          {
+            "metric": "readyMs",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 79.69999998807907,
+                "candidate": 75.69999998807907,
+                "changePercent": -5.018820577915044,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 76.59999999403954,
+                "candidate": 75.39999997615814,
+                "changePercent": -1.5665796579305076,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 76.09999999403954,
+                "candidate": 75.80000001192093,
+                "changePercent": -0.39421811056781053,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 77.5,
+                "candidate": 75.90000000596046,
+                "changePercent": -2.0645161213413363,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 73.5,
+                "candidate": 74.19999998807907,
+                "changePercent": 0.9523809361620014,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "playP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 48,
+                "candidate": 46.5,
+                "changePercent": -3.125,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 48.400000005960464,
+                "candidate": 47.89999997615814,
+                "changePercent": -1.0330579126874946,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 47.400000005960464,
+                "candidate": 47.900000005960464,
+                "changePercent": 1.0548523205424598,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 48.099999994039536,
+                "candidate": 46.5,
+                "changePercent": -3.32640331442371,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 49.10000002384186,
+                "candidate": 49.20000001788139,
+                "changePercent": 0.20366597554170626,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "pauseP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 30.5,
+                "candidate": 30,
+                "changePercent": -1.639344262295082,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 30.200000017881393,
+                "candidate": 31.5,
+                "changePercent": 4.304635699830721,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 31,
+                "candidate": 30.69999998807907,
+                "changePercent": -0.9677419739384805,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 30.700000017881393,
+                "candidate": 30.299999982118607,
+                "changePercent": -1.3029317118234676,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 31.799999982118607,
+                "candidate": 29.099999994039536,
+                "changePercent": -8.490566005022965,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "resetP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 31.399999976158142,
+                "candidate": 31.099999994039536,
+                "changePercent": -0.9554139565171815,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 30.099999994039536,
+                "candidate": 31.5,
+                "changePercent": 4.651162811420915,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 31.5,
+                "candidate": 32.900000005960464,
+                "changePercent": 4.444444463366554,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 32.69999998807907,
+                "candidate": 30.400000005960464,
+                "changePercent": -7.033639091611871,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 30.200000017881393,
+                "candidate": 31.5,
+                "changePercent": 4.304635699830721,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "frameTimeP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 16.799999999999955,
+                "candidate": 16.700000000000045,
+                "changePercent": -0.5952380952375554,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 16.799999999999955,
+                "candidate": 16.700000000000045,
+                "changePercent": -0.5952380952375554,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 16.799999999999955,
+                "candidate": 16.700000000000045,
+                "changePercent": -0.5952380952375554,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "observedScoreUpdatesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.617928719692504,
+                "candidate": 29.57121734810003,
+                "changePercent": -0.15771316095245663,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.617928718995348,
+                "candidate": 29.61208172882291,
+                "changePercent": -0.0197413878192183,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.585798816568047,
+                "candidate": 29.615004936356915,
+                "changePercent": 0.09871668488637084,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.61792871986679,
+                "candidate": 29.571217348794992,
+                "changePercent": -0.15771315919355602,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.600394672451205,
+                "candidate": 29.612081729519794,
+                "changePercent": 0.03948277446268421,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "scoreFramesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.617928719692504,
+                "candidate": 29.57121734810003,
+                "changePercent": -0.15771316095245663,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.617928718995348,
+                "candidate": 29.61208172882291,
+                "changePercent": -0.0197413878192183,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.585798816568047,
+                "candidate": 29.615004936356915,
+                "changePercent": 0.09871668488637084,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.61792871986679,
+                "candidate": 29.571217348794992,
+                "changePercent": -0.15771315919355602,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.600394672451205,
+                "candidate": 29.612081729519794,
+                "changePercent": 0.03948277446268421,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "callbackHz",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 59.23585743938501,
+                "candidate": 59.14243469620006,
+                "changePercent": -0.15771316095245663,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 59.235857437990695,
+                "candidate": 59.22416345764582,
+                "changePercent": -0.0197413878192183,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 59.171597633136095,
+                "candidate": 59.23000987271383,
+                "changePercent": 0.09871668488637084,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 59.23585743973358,
+                "candidate": 59.142434697589984,
+                "changePercent": -0.15771315919355602,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 59.20078934490241,
+                "candidate": 59.22416345903959,
+                "changePercent": 0.03948277446268421,
+                "exceedsThreshold": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "group": "large / editor",
+        "results": [
+          {
+            "metric": "readyMs",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 964.4000000059605,
+                "candidate": 952.3000000119209,
+                "changePercent": -1.2546661130199868,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 969.7999999821186,
+                "candidate": 961.0999999940395,
+                "changePercent": -0.8970921827427804,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 970.5,
+                "candidate": 966,
+                "changePercent": -0.46367851622874806,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 969.7999999821186,
+                "candidate": 954.3000000119209,
+                "changePercent": -1.598267681015,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 978,
+                "candidate": 965.0999999940395,
+                "changePercent": -1.3190184055174299,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "playP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 274.2999999821186,
+                "candidate": 198.59999999403954,
+                "changePercent": -27.597520959902987,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 306.40000000596046,
+                "candidate": 202.30000001192093,
+                "changePercent": -33.97519581984806,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 293.40000000596046,
+                "candidate": 194.7999999821186,
+                "changePercent": -33.60599864411683,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 267.59999999403954,
+                "candidate": 205.5,
+                "changePercent": -23.206278025195342,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 268.30000001192093,
+                "candidate": 209.09999999403954,
+                "changePercent": -22.064852782426783,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "pauseP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 1,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 36,
+                "candidate": 35.5,
+                "changePercent": -1.3888888888888888,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 36.79999998211861,
+                "candidate": 36,
+                "changePercent": -2.173912995943838,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 26.399999976158142,
+                "candidate": 34.400000005960464,
+                "changePercent": 30.303030443284577,
+                "exceedsThreshold": true
+              },
+              {
+                "attempt": 4,
+                "baseline": 36,
+                "candidate": 36.599999994039536,
+                "changePercent": 1.6666666501098208,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 35.30000001192093,
+                "candidate": 27.099999994039536,
+                "changePercent": -23.229461799184776,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "resetP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 34.80000001192093,
+                "candidate": 38.20000001788139,
+                "changePercent": 9.770114956309701,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 36.900000005960464,
+                "candidate": 36.900000005960464,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 37.5,
+                "candidate": 37,
+                "changePercent": -1.3333333333333333,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 36.900000005960464,
+                "candidate": 36.70000001788139,
+                "changePercent": -0.5420053876606098,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 34.900000005960464,
+                "candidate": 35.69999998807907,
+                "changePercent": 2.2922635586876132,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "frameTimeP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 16.700000000000273,
+                "candidate": 16.700000000000273,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 16.700000000000273,
+                "candidate": 16.700000000000273,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 16.800000000000182,
+                "candidate": 16.800000000000182,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 16.799999999999727,
+                "candidate": 16.700000000000273,
+                "changePercent": -0.5952380952348567,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 16.700000000000273,
+                "candidate": 16.799999999999955,
+                "changePercent": 0.598802395207665,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "observedScoreUpdatesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.958058718330033,
+                "candidate": 29.758952484344675,
+                "changePercent": -0.6646166090312565,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.94609702571071,
+                "candidate": 29.76781107344966,
+                "changePercent": -0.595356223243313,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.547916872034005,
+                "candidate": 29.76781107380178,
+                "changePercent": 0.7441952768450404,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.800337736808135,
+                "candidate": 29.931158335293617,
+                "changePercent": 0.43899032165631263,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.895366218413738,
+                "candidate": 29.658922392661175,
+                "changePercent": -0.7909045971376247,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "scoreFramesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.958058718330033,
+                "candidate": 29.758952484344675,
+                "changePercent": -0.6646166090312565,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.94609702571071,
+                "candidate": 29.76781107344966,
+                "changePercent": -0.595356223243313,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.547916872034005,
+                "candidate": 29.76781107380178,
+                "changePercent": 0.7441952768450404,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.800337736808135,
+                "candidate": 29.931158335293617,
+                "changePercent": 0.43899032165631263,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.895366218413738,
+                "candidate": 29.658922392661175,
+                "changePercent": -0.7909045971376247,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "callbackHz",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 59.916117436660066,
+                "candidate": 60.50987005150084,
+                "changePercent": 0.9909731141515568,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 59.89219405142142,
+                "candidate": 60.52788251601431,
+                "changePercent": 1.0613878397026295,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 60.08076430646914,
+                "candidate": 60.52788251673029,
+                "changePercent": 0.7441952768450417,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 60.59402006484321,
+                "candidate": 59.862316670587234,
+                "changePercent": -1.2075505032888703,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 59.790732436827476,
+                "candidate": 60.30647553174439,
+                "changePercent": 0.8625803262434153,
+                "exceedsThreshold": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "group": "large / player",
+        "results": [
+          {
+            "metric": "readyMs",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 105.40000000596046,
+                "candidate": 104.90000000596046,
+                "changePercent": -0.4743833016809531,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 108.19999998807907,
+                "candidate": 106.19999998807907,
+                "changePercent": -1.8484288356934842,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 106.7000000178814,
+                "candidate": 104.90000000596046,
+                "changePercent": -1.6869728318831065,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 111.90000000596046,
+                "candidate": 105.40000000596046,
+                "changePercent": -5.80875781917227,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 107.19999998807907,
+                "candidate": 106.5,
+                "changePercent": -0.6529850635792098,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "playP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 47,
+                "candidate": 47.5,
+                "changePercent": 1.0638297872340425,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 47.69999998807907,
+                "candidate": 48.10000002384186,
+                "changePercent": 0.8385744986640519,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 47.30000001192093,
+                "candidate": 47,
+                "changePercent": -0.6342494965017347,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 48.70000001788139,
+                "candidate": 49.69999998807907,
+                "changePercent": 2.0533880283993904,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 49.19999998807907,
+                "candidate": 48,
+                "changePercent": -2.439024366605336,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "pauseP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 28,
+                "candidate": 30.700000017881393,
+                "changePercent": 9.642857206719261,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 28.299999982118607,
+                "candidate": 31,
+                "changePercent": 9.540636111616227,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 30.19999998807907,
+                "candidate": 28.299999982118607,
+                "changePercent": -6.291390750696877,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 28.700000017881393,
+                "candidate": 30.900000005960464,
+                "changePercent": 7.665505180168544,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 28.5,
+                "candidate": 32.10000002384186,
+                "changePercent": 12.631579031024064,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "resetP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 32.5,
+                "candidate": 32.79999998211861,
+                "changePercent": 0.923076868057251,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 32.400000005960464,
+                "candidate": 31.099999994039536,
+                "changePercent": -4.012345715067205,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.799999982118607,
+                "candidate": 31.69999998807907,
+                "changePercent": 6.375838950001857,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 32.10000002384186,
+                "candidate": 31.80000001192093,
+                "changePercent": -0.93457947569504,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 31.69999998807907,
+                "candidate": 29.900000005960464,
+                "changePercent": -5.678233384212949,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "frameTimeP95Ms",
+            "better": "lower",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 16.800000000000068,
+                "candidate": 16.700000000000045,
+                "changePercent": -0.5952380952382281,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 16.799999999999955,
+                "candidate": 16.80000000000001,
+                "changePercent": 3.383536836952867e-13,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 16.700000000000045,
+                "candidate": 16.799999999999955,
+                "changePercent": 0.5988023952090346,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 16.700000000000045,
+                "candidate": 16.700000000000045,
+                "changePercent": 0,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "observedScoreUpdatesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.612081729694008,
+                "candidate": 29.63548355230663,
+                "changePercent": 0.07902795496189843,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.612081728648697,
+                "candidate": 29.644268774005162,
+                "changePercent": 0.10869565217134253,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.62085308109169,
+                "candidate": 29.617928720041082,
+                "changePercent": -0.00987264290667307,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.670655721141628,
+                "candidate": 29.644268775052755,
+                "changePercent": -0.08893280396924846,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.64426877435436,
+                "candidate": 29.644268774878153,
+                "changePercent": 1.766932911116678e-09,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "scoreFramesPerSecond",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 29.612081729694008,
+                "candidate": 29.63548355230663,
+                "changePercent": 0.07902795496189843,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 29.612081728648697,
+                "candidate": 29.644268774005162,
+                "changePercent": 0.10869565217134253,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 29.62085308109169,
+                "candidate": 29.617928720041082,
+                "changePercent": -0.00987264290667307,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 29.670655721141628,
+                "candidate": 29.644268775052755,
+                "changePercent": -0.08893280396924846,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 29.64426877435436,
+                "candidate": 29.644268774878153,
+                "changePercent": 1.766932911116678e-09,
+                "exceedsThreshold": false
+              }
+            ]
+          },
+          {
+            "metric": "callbackHz",
+            "better": "higher",
+            "status": "clear",
+            "attempts": 5,
+            "regressions": 0,
+            "flaggedWindows": [],
+            "samples": [
+              {
+                "attempt": 1,
+                "baseline": 59.224163459388016,
+                "candidate": 59.27096710461326,
+                "changePercent": 0.07902795496189843,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 2,
+                "baseline": 59.224163457297394,
+                "candidate": 59.288537548010325,
+                "changePercent": 0.10869565217134253,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 3,
+                "baseline": 59.24170616218338,
+                "candidate": 59.235857440082164,
+                "changePercent": -0.00987264290667307,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 4,
+                "baseline": 59.341311442283256,
+                "candidate": 59.28853755010551,
+                "changePercent": -0.08893280396924846,
+                "exceedsThreshold": false
+              },
+              {
+                "attempt": 5,
+                "baseline": 59.28853754870872,
+                "candidate": 59.288537549756306,
+                "changePercent": 1.766932911116678e-09,
+                "exceedsThreshold": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "ordinaryCharts": {
+    "formatVersion": 1,
+    "capturedAt": "2026-12-13T03:49:39.688Z",
+    "title": "Studio performance \u00b7 Large",
+    "fixtures": {
+      "nodes": 500,
+      "edges": 750,
+      "studioEnabled": false,
+      "sha256": "8c53ae672a7d0761122fe4366295492c7ca30c22787f7a68d0b1af280c91222f"
+    },
+    "environment": {
+      "os": "darwin 27.2.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.109",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuEmulation": false,
+      "origin": "https://visualnerve.caripson.com",
+      "flags": []
+    },
+    "baseline": {
+      "revision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+      "editorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+      "appShellSha256": "196198be3d433e93e4ff03b6f03d469f867a553aadae44ff9a984e1d51839307"
+    },
+    "candidate": {
+      "revision": "620ff2e3d129ab04d6016c7183a0d5be1a0a9056",
+      "sourceDirty": false,
+      "editorSha256": "4faa4b230f678351d50bf750a3bf476a5c78bcd0311e5471902c66cb551f1c80",
+      "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14"
+    },
+    "samples": [
+      {
+        "lane": "baseline",
+        "attempt": 1,
+        "importMs": 142.09999999403954,
+        "fitMs": 112.80000001192093,
+        "keyboardSelectMs": [
+          60.400000005960464,
+          49.5,
+          49.099999994039536,
+          46.79999998211861,
+          46.30000001192093,
+          44.69999998807907,
+          45.400000005960464,
+          45
+        ],
+        "heapAfterGcBytes": 48314564
+      },
+      {
+        "lane": "candidate",
+        "attempt": 1,
+        "importMs": 151.90000000596046,
+        "fitMs": 81,
+        "keyboardSelectMs": [
+          60.400000005960464,
+          53.5,
+          47.099999994039536,
+          50.79999998211861,
+          52.19999998807907,
+          51.19999998807907,
+          51.599999994039536,
+          47.599999994039536
+        ],
+        "heapAfterGcBytes": 48730988
+      },
+      {
+        "lane": "candidate",
+        "attempt": 2,
+        "importMs": 152,
+        "fitMs": 80.59999999403954,
+        "keyboardSelectMs": [
+          61.19999998807907,
+          53.69999998807907,
+          47.099999994039536,
+          51.5,
+          51.400000005960464,
+          52.19999998807907,
+          48.30000001192093,
+          47.69999998807907
+        ],
+        "heapAfterGcBytes": 48954140
+      },
+      {
+        "lane": "baseline",
+        "attempt": 2,
+        "importMs": 152.7999999821186,
+        "fitMs": 158.40000000596046,
+        "keyboardSelectMs": [
+          58,
+          48.900000005960464,
+          43.80000001192093,
+          44.39999997615814,
+          45.19999998807907,
+          42.900000005960464,
+          44.29999998211861,
+          44.900000005960464
+        ],
+        "heapAfterGcBytes": 48397320
+      },
+      {
+        "lane": "baseline",
+        "attempt": 3,
+        "importMs": 152.19999998807907,
+        "fitMs": 159.2000000178814,
+        "keyboardSelectMs": [
+          58.69999998807907,
+          44,
+          46.099999994039536,
+          45.5,
+          45.20000001788139,
+          45.69999998807907,
+          43.400000005960464,
+          45
+        ],
+        "heapAfterGcBytes": 48370408
+      },
+      {
+        "lane": "candidate",
+        "attempt": 3,
+        "importMs": 152.7999999821186,
+        "fitMs": 99,
+        "keyboardSelectMs": [
+          57,
+          50.20000001788139,
+          45.20000001788139,
+          46.19999998807907,
+          45.900000005960464,
+          45,
+          44.70000001788139,
+          43.5
+        ],
+        "heapAfterGcBytes": 48713020
+      },
+      {
+        "lane": "candidate",
+        "attempt": 4,
+        "importMs": 153.30000001192093,
+        "fitMs": 114.10000002384186,
+        "keyboardSelectMs": [
+          67.5,
+          48.19999998807907,
+          52.099999994039536,
+          51.79999998211861,
+          52.10000002384186,
+          51.099999994039536,
+          51.20000001788139,
+          49.30000001192093
+        ],
+        "heapAfterGcBytes": 48728932
+      },
+      {
+        "lane": "baseline",
+        "attempt": 4,
+        "importMs": 152.40000000596046,
+        "fitMs": 136.90000000596046,
+        "keyboardSelectMs": [
+          57.400000005960464,
+          44.599999994039536,
+          46.5,
+          47.20000001788139,
+          47.400000005960464,
+          46.30000001192093,
+          50.099999994039536,
+          44
+        ],
+        "heapAfterGcBytes": 48396084
+      },
+      {
+        "lane": "baseline",
+        "attempt": 5,
+        "importMs": 153.69999998807907,
+        "fitMs": 158.40000000596046,
+        "keyboardSelectMs": [
+          56.900000005960464,
+          47.900000005960464,
+          44.5,
+          45.900000005960464,
+          47.5,
+          45.099999994039536,
+          45.69999998807907,
+          43
+        ],
+        "heapAfterGcBytes": 48397704
+      },
+      {
+        "lane": "candidate",
+        "attempt": 5,
+        "importMs": 142.2000000178814,
+        "fitMs": 145.09999999403954,
+        "keyboardSelectMs": [
+          60.39999997615814,
+          52.19999998807907,
+          44.599999994039536,
+          50.89999997615814,
+          49.900000005960464,
+          50,
+          46.30000001192093,
+          46.30000001192093
+        ],
+        "heapAfterGcBytes": 48902236
+      }
+    ],
+    "comparison": {
+      "importMs": {
+        "baselineMedian": 152.40000000596046,
+        "candidateMedian": 152,
+        "pairsOver20Percent": [],
+        "flagged": false
+      },
+      "fitMs": {
+        "baselineMedian": 158.40000000596046,
+        "candidateMedian": 99,
+        "pairsOver20Percent": [],
+        "flagged": false
+      },
+      "keyboardSelectP95Ms": {
+        "baselineMedian": 58,
+        "candidateMedian": 60.400000005960464,
+        "pairsOver20Percent": [],
+        "flagged": false
+      },
+      "heapAfterGcBytes": {
+        "baselineMedian": 48396084,
+        "candidateMedian": 48730988,
+        "pairsOver20Percent": [],
+        "flagged": false
+      }
+    }
+  },
+  "startupDiagnostics": {
+    "clock": "Capture phase of the first Play click after Fit view",
+    "baseline": {
+      "revision": "4e7a41ca93f2bc060327f7dff65e8fde5f992d9d",
+      "measurements": [
+        {
+          "attempt": 1,
+          "firstPlayMs": 296.4,
+          "workerOpenedMs": 233.2,
+          "vaultScopesWithIndexScans": 2
+        },
+        {
+          "attempt": 2,
+          "firstPlayMs": 264.4,
+          "workerOpenedMs": 223.3,
+          "vaultScopesWithIndexScans": 2
+        },
+        {
+          "attempt": 3,
+          "firstPlayMs": 273,
+          "workerOpenedMs": 232.6,
+          "vaultScopesWithIndexScans": 2
+        }
+      ]
+    },
+    "baselineWithStacks": {
+      "revision": "4e7a41ca93f2bc060327f7dff65e8fde5f992d9d",
+      "measurements": [
+        {
+          "attempt": 1,
+          "firstPlayMs": 270.1,
+          "workerOpenedMs": 228.2,
+          "vaultScopesWithIndexScans": 2,
+          "tracedWorkspaceRefreshes": 2
+        }
+      ]
+    },
+    "candidate": {
+      "revision": "620ff2e3d129ab04d6016c7183a0d5be1a0a9056",
+      "measurements": [
+        {
+          "attempt": 1,
+          "firstPlayMs": 216.9,
+          "workerOpenedMs": 175.3,
+          "vaultScopesWithIndexScans": 1,
+          "tracedWorkspaceRefreshes": 1
+        },
+        {
+          "attempt": 2,
+          "firstPlayMs": 212.9,
+          "workerOpenedMs": 180.2,
+          "vaultScopesWithIndexScans": 1,
+          "tracedWorkspaceRefreshes": 1
+        },
+        {
+          "attempt": 3,
+          "firstPlayMs": 205,
+          "workerOpenedMs": 164.7,
+          "vaultScopesWithIndexScans": 1,
+          "tracedWorkspaceRefreshes": 1
+        }
+      ]
+    }
+  }
+}
