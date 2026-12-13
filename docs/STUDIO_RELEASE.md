@@ -476,6 +476,12 @@ Provet från stagingstartsidan kontrollerade att vanliga Charts och den låsta S
 
 Alla 345 Chromiumprov i alpha-konfigurationen passerade på det rena kompilerade bygget, med 61 mot TLS-bryggan och 284 i editorn eller offline-Player. De två grupperna motsvarade tillsammans hela testlistan. Tolv riktade prov passerade i Chromium, Firefox och WebKit. Samtliga 5 741 frontendprov, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade källan och Player-filerna var byte-identiska med `b29a5075`. Återgång till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Resultat för alpha-körningen](acceptance/studio-integrated-alpha-3c78517e.json) · [Återställningsprov](acceptance/studio-release-rollback.md)
 
+### Window med tangentbord
+
+Revision `cb71ebea5e6b8d4e4e5ddb1b023ac25f5aa6769f` öppnar **Window** med **Alt/Option + W**. Tab och Skift+Tab går genom synliga menyval. Mellanslag öppnar avsnitt utan att panorera Charts. Escape återför fokus till den ursprungliga kontrollen eller till **Window** om kontrollen har försvunnit. Proven för genvägen och mellanslag saknade det beteendet på baslinjen `024c8ba7`. [Tangentbordsprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts) · [Arbetsyta i Linear](https://linear.app/caripson/issue/CAR-346/studio-flyttbar-arbetsyta-med-tangentbord-touch-och-sparade-layouter)
+
+51 Chromiumprov för dockning, flikar, touch och sparade layouter samt 39 frontendprov passerade. Det rena kompilerade bygget passerade fem riktade prov vardera i Chromium, Firefox och WebKit, inklusive 390 × 844 och 1 440 × 900. Go-sviten passerade, genererat OpenAPI matchade källan och Player-filerna var byte-identiska med föregående bygge. Alpha-konfigurationen omfattar de tidigare 345 proven och de två Window-proven. [Alpha-konfiguration](../frontend/playwright.studio.config.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
