@@ -1,4 +1,4 @@
-import { RotateCcw, X } from 'lucide-react';
+import { FilePlus2, Pencil, RotateCcw, X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
@@ -700,14 +700,24 @@ export function StudioBehaviorEditor({
       <div className="studio-behavior-actions">
         <button
           type="button"
+          className="studio-action-icon"
+          aria-label="New Behavior"
+          title="New Behavior"
           disabled={busy || definitions.length >= behaviorDocumentLimits.definitions}
           onClick={() => openDraft()}
         >
-          New Behavior
+          <FilePlus2 size={16} aria-hidden="true" />
         </button>
         {selectedDefinition && (
-          <button type="button" disabled={busy} onClick={() => openDraft(selectedDefinition)}>
-            Edit source
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Edit source"
+            title="Edit source"
+            disabled={busy}
+            onClick={() => openDraft(selectedDefinition)}
+          >
+            <Pencil size={16} aria-hidden="true" />
           </button>
         )}
         {selected?.compiled.ok && !approved && (

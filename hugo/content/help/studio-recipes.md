@@ -23,7 +23,7 @@ The numbers and card motion are authored illustrations. They describe the sequen
 
 ## Change state on click
 
-Open a **Whiteboard walkthrough** copy. Open **Window → Score**, choose **Create Score**, then save a **Scene length in frames** of `600` under **Scene settings** to give yourself time for both activations. Select **Checkout sketch** from **Stage sprite** in Inspector. In **Sprite Behaviors**, choose **New Behavior**, name it `Toggle dimming`, paste the source and choose **Save source**. Select the saved Behavior, choose **Review saved source** and **Allow saved source**, then choose **Attach Behavior**. Check **Enabled** if needed.
+Open a **Whiteboard walkthrough** copy. Open **Window → Score**, choose **Create Score**, then save a **Scene length in frames** of `600` under **Scene settings** to give yourself time for both activations. Select **Checkout sketch** from **Stage sprite** in Inspector. In **Sprite Behaviors**, choose the **New Behavior** icon (a document with a plus), name it `Toggle dimming`, paste the source and choose **Save source**. Select the saved Behavior, choose **Review saved source** and **Allow saved source**, then choose **Attach Behavior**. Check **Enabled** if needed.
 
 <!-- vn-studio-script: toggle-dimming v4 -->
 ```text

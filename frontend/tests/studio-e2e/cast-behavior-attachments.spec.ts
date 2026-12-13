@@ -173,7 +173,9 @@ test('discards an unsaved span script when the workspace restores the same proje
   const source = form.getByRole('textbox', { name: 'Visual Nerve Script · v4', exact: true });
   const save = form.getByRole('button', { name: 'Save source', exact: true });
   await savedBehavior.selectOption(spriteBehavior.id);
-  await editSource.click();
+  await expect(editSource).toHaveAttribute('title', 'Edit source');
+  await expect(editSource.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await editSource.press('Enter');
   await source.fill('on spriteEntered\n  set opacity of sprite to 35\nend');
   await expect(save).toBeEnabled();
 
@@ -349,7 +351,10 @@ test('opens Script directly for one of two Score spans of the same sprite', asyn
   await expect(target).toBeVisible();
   const savedBehavior = target.getByRole('combobox', { name: 'Saved Behavior', exact: true });
   await expect(savedBehavior).toBeFocused();
-  await target.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  const create = target.getByRole('button', { name: 'New Behavior', exact: true });
+  await expect(create).toHaveAttribute('title', 'New Behavior');
+  await expect(create.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await create.press('Enter');
   const form = target.getByRole('form', { name: 'Edit Studio Behavior source', exact: true });
   const scriptInput = form.getByRole('textbox', { name: /Visual Nerve Script/ });
   await expect(scriptInput).toHaveValue(/^on spriteEntered/);

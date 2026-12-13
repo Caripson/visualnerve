@@ -194,6 +194,7 @@ const compiledAlphaCases = new RegExp(
     'requires a new sprite removal confirmation after restoring the same project',
     'closes an unsaved Cast script when the workspace restores the same project UUID',
     'discards an unsaved span script when the workspace restores the same project',
+    'opens Script directly for one of two Score spans of the same sprite',
     'discards an unsaved Score transition after restoring the same project',
     'draft open until its encrypted save commits',
     'preserves a newer saved Score transition when another tab submits an old draft',
