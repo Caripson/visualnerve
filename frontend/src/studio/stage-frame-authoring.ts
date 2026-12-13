@@ -1,6 +1,12 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { withStudioProject } from './authoring';
+import {
+  reorderStudioSprite,
+  reviewStudioSpriteLayerRange,
+  withStudioProject,
+  type StudioSpriteOrder,
+} from './authoring';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -16,6 +22,48 @@ export const defaultStudioStageFrame = {
   heightPx: 720,
   background: 'transparent',
 } as const satisfies StudioStageFrame;
+
+export type StudioStageLayerChange =
+  | { kind: 'mode'; previous: StudioStageLayerOrder; order: StudioStageLayerOrder }
+  | {
+      kind: 'sprite';
+      spriteId: string;
+      mode: StudioStageLayerOrder;
+      order: StudioSpriteOrder;
+      layers: readonly string[];
+    };
+
+export function applyReviewedStageLayerChange(graph: Graph, change: StudioStageLayerChange): Graph {
+  const project = getStudioProject(graph);
+  if (!project && graph.diagram.settings.studio !== undefined)
+    throw new StorageError(422, 'Open a supported Studio project first.');
+  const mode = project ? getStudioStageLayerOrder(project) : 'score';
+  if (change.kind === 'mode') {
+    if (mode === change.order) return graph;
+    if (mode !== change.previous)
+      throw new StorageError(409, 'The saved Stage layer mode changed. Choose it again.');
+    return setStudioStageLayerOrder(graph, change.order);
+  }
+
+  const sprite = project?.sprites.find(({ id }) => id === change.spriteId);
+  if (!project || !sprite)
+    throw new StorageError(409, 'The saved Stage sprite was removed. Select another sprite.');
+  if (
+    mode !== change.mode ||
+    (mode === 'score' && project.spans.some(({ spriteId }) => spriteId === sprite.id))
+  )
+    throw new StorageError(
+      409,
+      'The saved control of this sprite’s depth changed. Select it again.',
+    );
+  const layers = reviewStudioSpriteLayerRange(project, sprite.id, change.order);
+  if (stableJson(layers) !== stableJson(change.layers))
+    throw new StorageError(
+      409,
+      `The saved layers around “${sprite.name}” changed. Choose the layer move again.`,
+    );
+  return reorderStudioSprite(graph, sprite.id, change.order);
+}
 
 export function setStudioStageLayerOrder(graph: Graph, order: StudioStageLayerOrder): Graph {
   if (!isStudioStageLayerOrder(order))

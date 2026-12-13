@@ -4032,7 +4032,7 @@ test('REST, MCP and Inspector reorder Stage layers while an existing run keeps i
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,

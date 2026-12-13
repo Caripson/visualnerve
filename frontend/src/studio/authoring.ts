@@ -209,6 +209,29 @@ export function updateStudioSpriteGroup(
   return changed ? withStudioProject(graph, { ...project, sprites }) : graph;
 }
 
+function spriteLayerDestination(index: number, count: number, order: StudioSpriteOrder) {
+  const last = count - 1;
+  return {
+    forward: Math.min(last, index + 1),
+    backward: Math.max(0, index - 1),
+    front: last,
+    back: 0,
+  }[order];
+}
+
+export function reviewStudioSpriteLayerRange(
+  project: StudioProjectV1,
+  spriteId: string,
+  order: StudioSpriteOrder,
+): string[] | undefined {
+  const index = project.sprites.findIndex(({ id }) => id === spriteId);
+  if (index < 0) return;
+  const destination = spriteLayerDestination(index, project.sprites.length, order);
+  return project.sprites
+    .slice(Math.min(index, destination), Math.max(index, destination) + 1)
+    .map(({ id }) => id);
+}
+
 export function reorderStudioSprite(
   graph: Graph,
   spriteId: string,
@@ -217,13 +240,7 @@ export function reorderStudioSprite(
   const project = editableProject(graph);
   const index = project.sprites.findIndex(({ id }) => id === spriteId);
   if (index < 0) throw new StorageError(422, 'Choose a sprite in this project.');
-  const last = project.sprites.length - 1;
-  const destination = {
-    forward: Math.min(last, index + 1),
-    backward: Math.max(0, index - 1),
-    front: last,
-    back: 0,
-  }[order];
+  const destination = spriteLayerDestination(index, project.sprites.length, order);
   if (destination === index) return graph;
 
   const sprites = [...project.sprites];

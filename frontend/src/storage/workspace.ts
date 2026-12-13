@@ -84,6 +84,7 @@ import type { StudioScoreClipboard, StudioScorePasteReview } from '../studio/sco
 import type { StudioScoreSequenceReview } from '../studio/score-sequence';
 import type { StageSpriteArrangementReview } from '../studio/stage-sprite-arrangement';
 import type { StageSpriteGeometryReview } from '../studio/stage-sprite-geometry';
+import type { StudioStageLayerChange } from '../studio/stage-frame-authoring';
 import type {
   StudioScoreChannelChange,
   StudioScoreEntryChange,
@@ -1934,6 +1935,25 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => applyReviewedStageSpriteGeometry(graph, review),
+    );
+  }
+  async saveStudioStageLayerChange(
+    destination: StudioEditDestination,
+    change: StudioStageLayerChange,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStageLayerChange } = await import('../studio/stage-frame-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: change.kind === 'mode' ? 'Set Stage layer order' : 'Reorder Stage sprite',
+        recovery: 'Review the Stage layers again before changing their order.',
+        action: 'editing Stage layer order',
+        conflict:
+          'Stage layer order was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStageLayerChange(graph, change), result: undefined }),
     );
   }
   async saveStudioCastContent(

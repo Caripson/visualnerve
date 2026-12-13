@@ -149,7 +149,7 @@ import {
   type StudioStageBounds,
   type StudioStageCoordinates,
 } from './StudioStageViewport';
-import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
+import { setStudioStageFrame, type StudioStageLayerChange } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
   stageSpriteArrangementTarget,
@@ -249,7 +249,7 @@ import {
   studioStillSpanDurationPreference,
 } from './placement-preferences';
 import {
-  reorderStudioSprite,
+  reviewStudioSpriteLayerRange,
   studioSpriteCastMemberChoices,
   withStudioProject,
   type StudioSpritePropertyValues,
@@ -320,6 +320,11 @@ type StudioSpriteScheduleDraft = {
 };
 type StudioStageArrangementDraft = StageSpriteArrangementReview & {
   documentSession: number;
+  error?: { message: string; retryable: boolean };
+};
+type StudioStageLayerDraft = {
+  documentSession: number;
+  change: StudioStageLayerChange;
   error?: { message: string; retryable: boolean };
 };
 type StudioStageSpriteGeometryDraft = StageSpriteGeometryReview & { documentSession: number };
@@ -413,6 +418,7 @@ function StageLayerOrder({
   editable,
   captured,
   scoreDriven,
+  saving,
   onReorder,
 }: {
   index: number;
@@ -420,6 +426,7 @@ function StageLayerOrder({
   editable: boolean;
   captured: boolean;
   scoreDriven: boolean;
+  saving: boolean;
   onReorder: (order: StudioSpriteOrder) => void;
 }) {
   return (
@@ -438,9 +445,9 @@ function StageLayerOrder({
                 className="studio-action-icon"
                 aria-label={label}
                 title={label}
-                aria-disabled={atEdge || undefined}
+                aria-disabled={atEdge || saving || undefined}
                 onClick={() => {
-                  if (editable && !atEdge) onReorder(order);
+                  if (editable && !atEdge && !saving) onReorder(order);
                 }}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -818,6 +825,8 @@ function StudioWorkspaceView({
   const [stageArrangementError, setStageArrangementError] = useState('');
   const [stageArrangementDraft, setStageArrangementDraft] = useState<StudioStageArrangementDraft>();
   const stageArrangementWrite = useRef<StudioStageArrangementDraft>(undefined);
+  const [stageLayerDraft, setStageLayerDraft] = useState<StudioStageLayerDraft>();
+  const stageLayerWrite = useRef<StudioStageLayerDraft>(undefined);
   const [stageGeometrySave, setStageGeometrySave] = useState<StudioStageSpriteGeometrySave>();
   const stageGeometryWrite = useRef<{
     documentSession: number;
@@ -1141,6 +1150,13 @@ function StudioWorkspaceView({
     [editable, project, selected],
   );
   const stageLayerOrder = project ? getStudioStageLayerOrder(project) : 'score';
+  const activeStageLayer =
+    stageLayerDraft?.documentSession === documentSession ? stageLayerDraft : undefined;
+  const stageLayerSaving = !!activeStageLayer && !activeStageLayer.error;
+  const stageLayerRetryAvailable =
+    editable &&
+    (activeStageLayer?.change.kind === 'mode' ||
+      activeStageLayer?.change.spriteId === selection.spriteId);
   const availablePlayerPreparation =
     editable &&
     playerPreparation?.summary.diagramId === diagramId &&
@@ -1743,6 +1759,53 @@ function StudioWorkspaceView({
       }
     } finally {
       if (stageArrangementWrite.current === draft) stageArrangementWrite.current = undefined;
+    }
+  }
+
+  function reorderStageSprite(spriteId: string, order: StudioSpriteOrder) {
+    const layers = project && reviewStudioSpriteLayerRange(project, spriteId, order);
+    if (!layers) return;
+    void saveStageLayer({
+      documentSession,
+      change: { kind: 'sprite', spriteId, order, mode: stageLayerOrder, layers },
+    });
+  }
+
+  async function saveStageLayer(draft: StudioStageLayerDraft) {
+    const isCurrent = () => {
+      const state = useEditor.getState();
+      return (
+        state.documentSession === draft.documentSession && state.graph?.diagram.id === diagramId
+      );
+    };
+    if (
+      !editable ||
+      !isCurrent() ||
+      stageLayerWrite.current?.documentSession === draft.documentSession ||
+      (draft.change.kind === 'sprite' && selection.spriteId !== draft.change.spriteId)
+    )
+      return;
+    stageLayerWrite.current = draft;
+    setStageLayerDraft({ ...draft, error: undefined });
+    try {
+      await workspace.saveStudioStageLayerChange(
+        { diagramId, documentSession: draft.documentSession },
+        draft.change,
+      );
+      if (isCurrent()) setStageLayerDraft(undefined);
+    } catch (issue) {
+      if (isCurrent()) {
+        const message =
+          issue instanceof Error ? issue.message : 'The Stage layer order could not be saved.';
+        const retryable = !(
+          issue instanceof StorageError &&
+          issue.status >= 400 &&
+          issue.status < 500
+        );
+        setStageLayerDraft({ ...draft, error: { message, retryable } });
+      }
+    } finally {
+      if (stageLayerWrite.current === draft) stageLayerWrite.current = undefined;
     }
   }
 
@@ -4393,11 +4456,8 @@ function StudioWorkspaceView({
               editable={editable}
               captured={capture !== project}
               scoreDriven={stageLayerOrder === 'score' && selectedSpans.length > 0}
-              onReorder={(order) =>
-                editAndReport('Reorder Stage sprite', (current) => ({
-                  graph: reorderStudioSprite(current, selected.id, order),
-                }))
-              }
+              saving={stageLayerSaving}
+              onReorder={(order) => reorderStageSprite(selected.id, order)}
             />
           }
           behaviorEditor={
@@ -4759,13 +4819,13 @@ function StudioWorkspaceView({
             <select
               value={stageLayerOrder}
               disabled={!editable}
+              aria-disabled={stageLayerSaving || undefined}
               onChange={(event) => {
                 const order = event.currentTarget.value === 'score' ? 'score' : 'sprite';
-                editAndReport(
-                  'Set Stage layer order',
-                  (current) => ({ graph: setStudioStageLayerOrder(current, order) }),
-                  setFrameError,
-                );
+                void saveStageLayer({
+                  documentSession,
+                  change: { kind: 'mode', previous: stageLayerOrder, order },
+                });
               }}
             >
               <option value="score">Score channels</option>
@@ -5655,6 +5715,47 @@ function StudioWorkspaceView({
         <p className="notice" role="alert">
           {stageArrangementError}
         </p>
+      )}
+      {activeStageLayer && (
+        <div
+          className="notice studio-placement-notice studio-stage-layer-notice"
+          data-saving={stageLayerSaving}
+        >
+          {activeStageLayer.error ? (
+            <>
+              <span role="alert">{activeStageLayer.error.message}</span>
+              {activeStageLayer.error.retryable && (
+                <>
+                  {activeStageLayer.change.kind === 'sprite' &&
+                    activeStageLayer.change.spriteId !== selection.spriteId && (
+                      <span>Select the original sprite to retry.</span>
+                    )}
+                  <button
+                    type="button"
+                    className="studio-action-icon"
+                    aria-label="Retry Stage layer order"
+                    title="Retry Stage layer order"
+                    disabled={!stageLayerRetryAvailable}
+                    onClick={() => void saveStageLayer(activeStageLayer)}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Discard Stage layer order"
+                title="Discard Stage layer order"
+                onClick={() => setStageLayerDraft(undefined)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <span role="status">Saving Stage layer order…</span>
+          )}
+        </div>
       )}
       {activeStageGeometry && (
         <div

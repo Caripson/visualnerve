@@ -123,8 +123,10 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 - **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**, to edit its name, first frame, end frame and volume. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
 
 If an audio placement fails, use **Retry audio placement** to try again at the original frame. If an edit or removal fails, the clip editor keeps your draft open. When another tab has saved changes to the same clip, close the dialog and reopen the saved clip to edit it again.
+
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.
 - **Adjust saved sprite order.** Under **Inspector → Stage layer order** for the selected sprite, use the arrows to move it one layer. The arrows with a bar bring the sprite to the front or send it to the back.
+- **Recover a layer change.** Stage shows layer moves and changes to the order mode after the encrypted save. If the save fails, use **Retry Stage layer order** or **Discard Stage layer order**. If the layers involved in the move have changed, select the sprite and choose the move again.
 - **Remove a span or channel.** Select it in Score, then choose the trash icon in its controls and confirm the removal.
 - **Move a channel.** Select the channel in Score, then choose **Edit → Move Channel Up** or **Move Channel Down**. Its spans move with it and keep their timing. In a new run, simultaneous sprite entry and exit events follow the new channel order.
 - **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.
