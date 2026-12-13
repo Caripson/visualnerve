@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { MousePointerClick } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Graph, GraphNode } from '../../model/types';
 import type { StoryboardView } from '../../presentation/storyboard';
 import type { StudioRunState } from '../../simulation/protocol';
@@ -216,8 +216,29 @@ export function PlayerCharts({
   const arrow = useId();
   const chartText = useId();
   const chart = useRef<SVGSVGElement>(null);
+  const chartActions = useRef<HTMLDivElement>(null);
+  const chartTextDetails = useRef<HTMLDetailsElement>(null);
   const [size, setSize] = useState({ width: 640, height: 380 });
   const [chartTextOpen, setChartTextOpen] = useState(false);
+  const keepChartActionFocus = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      const { ownerDocument, dataset } = button;
+      const id = dataset.chartActivationId;
+      if (!id || ownerDocument.activeElement !== button) return;
+      // Wait until the updated diagram and the text alternative have committed.
+      requestAnimationFrame(() => {
+        if (button.isConnected || ownerDocument.activeElement !== ownerDocument.body) return;
+        const selector = `button[data-chart-activation-id="${CSS.escape(id)}"]:not([aria-disabled="true"])`;
+        const visible = chartActions.current?.querySelector<HTMLButtonElement>(selector);
+        const details = chartTextDetails.current;
+        const textAction = details?.open
+          ? details.querySelector<HTMLButtonElement>(selector)
+          : undefined;
+        (visible ?? textAction ?? details?.querySelector('summary'))?.focus();
+      });
+    };
+  }, []);
   useLayoutEffect(() => {
     const element = chart.current;
     if (!element) return;
@@ -370,7 +391,7 @@ export function PlayerCharts({
           })}
         </svg>
         {onActivate && !!chartActivationIds?.size && (
-          <div className="standalone-chart-actions">
+          <div className="standalone-chart-actions" ref={chartActions}>
             {graph.nodes.map((node) => {
               if (!chartActivationIds.has(node.id)) return null;
               const area = chartNodeArea(node, bounds, size);
@@ -378,6 +399,7 @@ export function PlayerCharts({
               return (
                 <button
                   key={node.id}
+                  ref={keepChartActionFocus}
                   type="button"
                   className="standalone-chart-action"
                   data-chart-activation-id={node.id}
@@ -426,6 +448,7 @@ export function PlayerCharts({
       <details
         id={chartText}
         className="standalone-chart-text"
+        ref={chartTextDetails}
         onToggle={({ currentTarget }) => setChartTextOpen(currentTarget.open)}
       >
         <summary>Chart as text</summary>
@@ -449,6 +472,7 @@ export function PlayerCharts({
                         <button
                           type="button"
                           className="standalone-chart-text-action"
+                          data-chart-activation-id={node.id}
                           aria-label={`Activate Chart node ${node.title}`}
                           aria-disabled={!enabled}
                           tabIndex={enabled ? undefined : -1}

@@ -222,6 +222,8 @@ If a Stage placement links to a Chart node, its review shows the node's title an
 
 Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
 
+If a focused Chart action leaves the diagram when the view changes, focus moves to its action under **Chart as text** when it is visible and available. When the text view is closed, its summary takes focus and you can open it with Enter.
+
 Open **Animation tracks** under an included Stage placement to review its published keyframes, values and easing at their Score frames.
 
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.

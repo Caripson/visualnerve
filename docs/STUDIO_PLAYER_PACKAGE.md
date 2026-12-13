@@ -160,6 +160,8 @@ A published Chart node with a saved **Go to marker** action is a playback contro
 
 When a Chart action starts the first run, keyboard focus stays on the action while Player opens the run.
 
+If the Chart view changes and a focused action leaves the diagram, Player moves focus to the same action under **Chart as text** when it is visible and available. Otherwise focus moves to the **Chart as text** summary.
+
 When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 
 When the system requests reduced motion, whole-Stage fades switch between visible and hidden at their usual endpoints. Score and simulation keep their authored timing, and sprite keyframes and video play normally.

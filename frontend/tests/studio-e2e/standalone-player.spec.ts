@@ -664,6 +664,119 @@ test('keeps keyboard focus through source approval and Player mode changes', asy
   }
 });
 
+test('recovers Chart action focus when a narrow offline Player crops the diagram', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const graph = blankGraph('Responsive Chart action');
+  const actionNode = newNode(graph.diagram.id, { title: 'Inspect the checkpoint', x: 40, y: 80 });
+  const highlighted = newNode(graph.diagram.id, { title: 'Further along', x: 820, y: 80 });
+  graph.nodes.push(actionNode, highlighted);
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const scene = { id: crypto.randomUUID(), name: 'Walkthrough', frameCount: 60 };
+  const marker = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Checkpoint', frame: 15 };
+  const step: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Follow the Chart',
+    instruction: '',
+    nodeIds: [highlighted.id],
+    edgeIds: [],
+    view: { mode: '2d', viewport: { x: 0, y: 0, zoom: 1 } },
+    pauseForExperiment: true,
+  };
+  project.scenes = [scene];
+  project.markers = [marker];
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: scene.id,
+      frame: marker.frame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  project.chartBindings = [
+    {
+      id: crypto.randomUUID(),
+      nodeId: actionNode.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: marker.id },
+    },
+  ];
+  project.explainSteps = [step];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [scene.id], explainStepIds: [step.id], nodeIds: [actionNode.id], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const wide = { width: 1280, height: 900 };
+  const narrow = { width: 390, height: 844 };
+  const viewer = await browser.newContext({
+    viewport: wide,
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'chart-focus.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    await playerButton(player, 'Explain').press('Enter');
+    await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const summary = charts.getByText('Chart as text', { exact: true });
+    const actionName = `Activate Chart node ${actionNode.title}`;
+    const chartAction = playerButton(charts.locator('.standalone-chart-frame'), actionName);
+    const textAction = playerButton(charts.locator('.standalone-chart-text-content'), actionName);
+    await chartAction.focus();
+    await expect(chartAction).toBeFocused();
+    await page.setViewportSize(narrow);
+    await expect(chartAction).toHaveCount(0);
+    await expect(summary).toBeFocused();
+    await expect(summary).toHaveCSS('outline-style', 'solid');
+
+    await page.keyboard.press('Enter');
+    await expect(textAction).toBeVisible();
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
+    await expect(textAction).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(player.getByText('Live frame 15', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(textAction).toBeFocused();
+
+    await page.setViewportSize(wide);
+    await chartAction.focus();
+    await page.setViewportSize(narrow);
+    await expect(chartAction).toHaveCount(0);
+    await expect(textAction).toBeFocused();
+    await expect(textAction).toHaveCSS('outline-style', 'solid');
+
+    await page.setViewportSize(wide);
+    await expect(chartAction).toBeVisible();
+    await open.focus();
+    await page.setViewportSize(narrow);
+    await expect(chartAction).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('reads published Chart connections and live Work values as text on a narrow offline Player', async ({
   browser,
   browserName,
