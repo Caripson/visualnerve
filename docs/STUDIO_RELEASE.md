@@ -622,6 +622,20 @@ På det kompilerade bygget `1a83ec6d` försvann tangentbordsfokus när en fokuse
 
 Sju riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edge, Playwright WebKit och Firefox. De täckte synligt fokus, textalternativet för överlappande noder, Score-väntan, återställning, Explore-reglage och publicering på en separat lokal HTTPS-värd. Typkontroll, 34 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Bygget hade Player-runtime `1772bca02dee8fa352ca68d7e18b6d2d21f1459c7a3e752c1459c1f7e4c31e66` i paketformat 1. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
+### Använd ikoner för panelordning och kanalverktyg
+
+I `f7a258c7` har **Window → Arrange panels** pilar för att ordna paneler längs dockan och flytta flytande paneler längst fram eller längst bak. **Add channel** i Score har samma ikon även i en tom scen. Kontrollerna har verktygstips och tillgängliga namn. Fyra riktade prov vardera passerade i Chrome, WebKit och Firefox med bland annat tangentbord, touch och sparad panelordning. [Panelprov](../frontend/tests/studio-e2e/dock-arrangement.spec.ts) · [Score-prov](../frontend/tests/studio-e2e/score-editor-tools.spec.ts)
+
+### Skydda återställda arbetsytor från pågående projektimporter
+
+På `f7a258c7` kunde en projektfil hamna i den återställda arbetsytan när importen redan läste filen eller filväljaren fortfarande väntade på ett val. I `cc2f6627cae734a59eab94f35552d27ebe7df246` kontrollerar **Import** arbetsytan när filväljaren öppnas och vid den krypterade skrivningen. Båda proven kontrollerade att det återställda projektet bevarades och att det gick att importera samma fil efter ett nytt val. [Importprov](../frontend/tests/studio-e2e/workspace-replacement.spec.ts) · [Lagring och migration i Linear](https://linear.app/caripson/issue/CAR-355)
+
+### Behåll användarens diagramval vid upplåsning
+
+I WebKit kunde både `f8a20111` och `cc2f6627` återöppna det tidigare diagrammet efter att användaren klickat på ett annat. I `4784ed7de6cdbeef86c91206f87792dd94f8f719` får användarens klick företräde. Provet höll tillbaka det sparade valet under upplåsningen och kontrollerade att det manuellt öppnade diagrammet låg kvar på arbetsytan och sparades som det senast öppnade. [Synkroniseringsprov](../frontend/tests/workspace-sync.test.ts) · [Återställningsprov](../frontend/tests/studio-e2e/media-restore.spec.ts)
+
+Sju prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte ikonerna i Score, import efter återställning, krypterad återställning av media och avbrott eller kvotfel i IndexedDB. Typkontrollen, 56 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Score-prov](../frontend/tests/studio-e2e/score-editor-tools.spec.ts) · [Importprov](../frontend/tests/studio-e2e/workspace-replacement.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
