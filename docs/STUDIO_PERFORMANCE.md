@@ -263,6 +263,14 @@ Fem försök per profil och yta jämförde de rena kompilerade byggena `4e7a41ca
 
 Samtliga 40 försök slutfördes utan regressionsflaggor. I de separata diagnosproven före ändringen kördes två arbetsyteläsningar mellan Play-klicket och Worker-start. På kandidaten kördes en i vart och ett av tre försök. Workern skapades efter 165–180 ms i kandidatens diagnosprov. Mätning på den utsedda svagare fysiska enheten återstår. [Mätserie från `620ff2e3`](acceptance/studio-workspace-refresh-620ff2e3.json)
 
+### Upplåsning och laddning av Studio
+
+I `3c78517e` hämtas noder, kopplingar, data och simuleringsmodell parallellt inom samma valvtransaktion. Studio-ingången börjar ladda Studio-koden efter att valvet har öppnats, medan editorn läser projektet. Vanliga Charts laddar fortfarande sin vanliga editor utan Studio-koden.
+
+Fem försök per profil och yta jämförde de rena kompilerade byggena `b29a5075` och `3c78517e` i Chrome 158.0.8127.109 på M5 Pro med 24 GiB minne och 1 440 × 900. För det stora projektet gick medianen från 1 017 till 989 ms från upplåsningsklicket tills diagramtiteln, Charts och Stage med 250 sprites syntes. Kandidatens intervall var 981–1 051 ms. Referenseditorns median gick från 290 till 304 ms. Samtliga 40 försök slutfördes utan regressionsflaggor.
+
+I två separata diagnosprov på det stora projektet började begäran för Studio-koden efter 523–526 ms på baslinjen och efter 84 ms på kandidaten. Den sista observerade dekrypteringen avslutades efter 516–518 ms respektive 518–520 ms. Diagnosproven gav ungefär samma totala öppningstid i båda byggena. Ett försök med paketerad valvläsning i omgångar om åtta gav 1 021 ms i median och togs bort i `b5936148`. [Mätserier och diagnosprov](acceptance/studio-unlock-3c78517e.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
@@ -305,6 +313,8 @@ Det första utfallet klassas som en regressionsflagga. Omkörningen bekräftade 
 Fem alternerande par av vanliga Charts med arkiverade `b1b1c21` och kompilerade `6b914d1` verifierade 500 noder, 750 kopplingar och tangentbordsval med bibehållet fokus. Medianen för **Fit view** gick från 113,1 till 101,6 ms. Ett av fem par överskred gränsen på 20 procent. Ingen av tids- eller heapjämförelserna flaggades. [Mätserie från `6b914d1`](acceptance/studio-viewport-save-6b914d1.json)
 
 Fem par med samma arkiverade `b1b1c21` och kompilerade `620ff2e3` verifierade alla 500 noder och 750 kopplingar. Medianen var 152,4 → 152,0 ms för import, 158,4 → 99,0 ms för **Fit view** och 58,0 → 60,4 ms för tangentbordsvalets p95 med bibehållet fokus. Heap efter GC var 48,40 → 48,73 MB. Ingen jämförelse flaggades. [Mätserie från `620ff2e3`](acceptance/studio-workspace-refresh-620ff2e3.json)
+
+Fem par med arkiverade `b1b1c21` och kompilerade `3c78517e` verifierade också alla 500 noder och 750 kopplingar med Studio avstängt. Medianen var 159,4 → 155,6 ms för import, 166,8 → 99,0 ms för **Fit view** och 66,1 → 68,8 ms för tangentbordsvalets p95 med bibehållet fokus. Ingen jämförelse flaggades. [Mätserie från `3c78517e`](acceptance/studio-unlock-3c78517e.json)
 
 ## Körningscykler och fysik
 
