@@ -562,6 +562,12 @@ På det kompilerade bygget `7cfaf8ca` försvann den fokuserade Cast-sökningen n
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även fokus i Code och Window, panelbyte från maximerad vy och återförsök när namnredigeringens krypterade sparning avbryts. Typkontroll, 11 Cast-komponentprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cast-prov](../frontend/tests/studio-e2e/cast.spec.ts)
 
+### Granska Score-scener och kanalordning före publicering
+
+På det kompilerade bygget `42d911bf` saknade paketgranskningen en läsbar Score-lista för scener utan markörer, cues, tempoändringar eller övergångar. I `a4f38cadd479363274d3186854dd5d7ddd9c59cb` visar **Included Score scenes and timing** bildruteintervallet och de sparade kanalerna i Score-ordning, med antalet placeringar per kanal. Vid 390 × 844 matchade granskningens tomma kanal och kanal med en placering innehållet i ZIP-filen. En scen inkluderad via en cue visade sitt intervall och att den saknade kanaler. [Delning i Linear](https://linear.app/caripson/issue/CAR-350) · [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
+Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte ZIP-filer förberedda genom REST och MCP över lokal TLS, den binära jämförelsen mellan publikförhandsvisning och nedladdning, animation samt publicering, ersättning och borttagning på en separat lokal HTTPS-värd. Typkontroll, 35 Player-prov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
