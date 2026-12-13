@@ -2493,11 +2493,9 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
   ).toHaveText(['Node · Intake', 'Node · Review', 'Connection · Handoff · Intake → Review']);
   await reviewed.getByText('Included Chart content', { exact: true }).click();
   const listedNodes = reviewed.getByRole('list', { name: 'Included Chart nodes', exact: true });
-  await expect(listedNodes.getByRole('listitem')).toHaveText([
-    intake.title,
-    reviewNode.title,
-    caption.title,
-  ]);
+  await expect(listedNodes.getByRole('listitem')).toHaveText(
+    [intake, reviewNode, caption].map(({ title, id }) => `${title} · ${id}`),
+  );
   const listedEdges = reviewed.getByRole('list', {
     name: 'Included Chart connections',
     exact: true,

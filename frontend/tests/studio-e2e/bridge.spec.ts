@@ -12727,9 +12727,17 @@ test('REST and MCP prepare one Player package for local review of the exact save
     ).toBeVisible();
     await preparedContent.getByText('Included Chart content', { exact: true }).press('Enter');
     const chart = preparedContent.getByRole('list', { name: 'Included Chart nodes', exact: true });
-    await expect(chart.getByRole('listitem')).toHaveText([includedNode.title]);
+    await expect(chart.getByRole('listitem')).toHaveText([
+      `${includedNode.title} · ${includedNode.id}`,
+    ]);
     await expect(chart).not.toContainText(updatedNodeTitle);
     await expect(chart).not.toContainText(omittedNode.title);
+    await preparedContent.getByText('Included Stage artwork (1)', { exact: true }).press('Enter');
+    const artwork = preparedContent.getByText('Rectangle · Published sketch', { exact: true });
+    await artwork.press('Enter');
+    await expect(artwork.locator('..').getByText(/^Linked Chart node/)).toHaveText(
+      `Linked Chart node · ${includedNode.title} · ${includedNode.id}`,
+    );
     await preparedContent
       .getByText('Included audio and video originals (1)', { exact: true })
       .press('Enter');

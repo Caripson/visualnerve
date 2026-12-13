@@ -598,6 +598,12 @@ På det kompilerade bygget `28c838ce` visade förhandsvisningen **Workshop card 
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte också återförsök efter skrivfel, projektåterställning i en annan flik, återanvändning av exakta skriptkällor och delning via REST och MCP. I Cast öppnade Enter skriptredigeraren från den nya SVG-ikonen. Med emulerad touch i Chrome vid 390 × 844 hade de två ikonerna tryckytor på minst 44 × 44 pixlar och öppnade sina respektive dialoger. Typkontroll, 5 745 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Skriptprov](../frontend/tests/studio-e2e/cast-behavior-library.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
 
+### Granska Stage-spritens Chart-länk i Player-paketet
+
+På det kompilerade bygget `414a276b` visade **Included Stage artwork** två placeringar av samma Cast-medlem utan att visa deras respektive Chart-länkar. I `81f31479fa3ab8d7755575cc35ecdd6296c73dd2` visar varje länkad placering nodens namn och ID från paketet. Samma ID finns under **Included Chart content** och skiljer noder med samma namn. Provet vid 390 × 844 jämförde länkarna mot den nedladdade ZIP-filen och såg att en länkad nod från en utelämnad scen saknades i granskningen och i paketet. Publikförhandsvisningen och nedladdningen hade samma SHA-256. [Delning i Linear](https://linear.app/caripson/issue/CAR-350) · [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte också publicering, ersättning, borttagning och redan laddad offlineuppspelning på en separat lokal HTTPS-värd. Paketet förberett via REST och MCP behöll nodens namn och ID från den granskade revisionen efter ett namnbyte i arbetsprojektet. Typkontroll, 26 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI och Player-runtimen matchade föregående bygge. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
