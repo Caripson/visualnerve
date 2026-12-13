@@ -208,8 +208,14 @@ it('reveals sprite references in compact Cast and keeps rename and deletion on t
   const name = within(cast).getByRole('textbox', { name: 'Cast member name' });
   expect(name).toHaveFocus();
   expect(name).toHaveValue('Whiteboard');
+  const save = within(cast).getByRole('button', { name: 'Save name' });
+  const cancel = within(cast).getByRole('button', { name: 'Cancel' });
+  expect(save).toHaveAttribute('title', 'Save name');
+  expect(cancel).toHaveAttribute('title', 'Cancel');
+  expect(save.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  expect(cancel.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   fireEvent.change(name, { target: { value: '  Checkout sketch  ' } });
-  fireEvent.click(within(cast).getByRole('button', { name: 'Save name' }));
+  fireEvent.click(save);
   expect(props.onRename).toHaveBeenCalledExactlyOnceWith(imageId, 'Whiteboard', 'Checkout sketch');
   await waitFor(() =>
     expect(

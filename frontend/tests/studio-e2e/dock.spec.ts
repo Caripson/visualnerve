@@ -580,6 +580,43 @@ test('cancels a panel resize when the workspace changes bounds and keeps the sav
   await expect(handle).toBeFocused();
 });
 
+test('keeps the Cast search, selection and focus when the workspace becomes compact', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const dock = page.locator('.studio-dock');
+  const cast = panel(page, 'Cast');
+  const member = cast.getByRole('button', { name: 'Intake card', exact: true });
+  const search = cast.getByRole('searchbox', { name: 'Search Cast by name', exact: true });
+  await expect(cast).toHaveAttribute('data-inline', 'true');
+  await member.click();
+  await expect(member).toHaveAttribute('aria-pressed', 'true');
+  await search.fill('Intake');
+  await expect(search).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dock).toHaveAttribute('data-studio-compact', 'true');
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Intake');
+  await page.keyboard.type(' card');
+  await expect(search).toHaveValue('Intake card');
+  await expect(member).toHaveAttribute('aria-pressed', 'true');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dock).toHaveAttribute('data-studio-compact', 'false');
+  await expect(cast).toHaveAttribute('data-inline', 'true');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Intake card');
+  await expect(member).toHaveAttribute('aria-pressed', 'true');
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(cast).toHaveAttribute('data-inline', 'false');
+  await expect(dock).toHaveAttribute('data-studio-compact', 'false');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Intake card');
+});
+
 test('keeps focus and the Code draft when the workspace becomes compact', async ({ page }) => {
   await openStudio(page);
   await windowAction(page, 'Open Code');

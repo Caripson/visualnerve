@@ -316,7 +316,11 @@ interface StudioDockProps {
 }
 
 type Bounds = Pick<FloatingRect, 'width' | 'height'>;
-type DockFocus = { element: HTMLElement; id: StudioPanelId | SurfaceId | 'window' };
+type DockFocus = {
+  element: HTMLElement;
+  id: StudioPanelId | SurfaceId | 'window';
+  castParent?: HTMLElement | null;
+};
 type GestureKind = 'dock-size' | 'float-size' | 'panel-move';
 interface Gesture {
   id: StudioPanelId;
@@ -632,6 +636,8 @@ export function StudioDock({
         return { element: target, id: 'stage' };
       if (chartsPane.current?.contains(target) || surfaceSwitchers.current.charts === target)
         return { element: target, id: 'charts' };
+      if (castMount?.contains(target))
+        return { element: target, id: 'cast', castParent: castMount.parentElement };
       const id = panelIds.find((panel) =>
         doc.getElementById(`${idPrefix}-${panel}`)?.contains(target),
       );
@@ -655,10 +661,17 @@ export function StudioDock({
       const narrow = width < narrowDockWidth;
       const changedCompact = compact !== isCompactDock(previous);
       const changedNarrow = narrow !== previous.width < narrowDockWidth;
-      if (changedCompact || changedNarrow) {
-        // A media query can hide a focused desktop control before ResizeObserver runs.
+      // Cast can move out of the removed sidebar before the dock observes the new size.
+      const movedCast =
+        doc.activeElement === doc.body &&
+        lastFocus?.castParent &&
+        lastFocus.castParent !== castMount?.parentElement;
+      if (changedCompact || changedNarrow || movedCast) {
+        // A focused control can lose focus before ResizeObserver runs.
         const focused =
-          doc.activeElement === doc.body && lastFocus && !lastFocus.element.getClientRects().length
+          doc.activeElement === doc.body &&
+          lastFocus &&
+          (movedCast || !lastFocus.element.getClientRects().length)
             ? lastFocus
             : dockFocus(doc.activeElement);
         if ((compact && changedCompact) || (narrow && changedNarrow)) {
@@ -692,7 +705,7 @@ export function StudioDock({
       doc.removeEventListener('focusin', rememberFocus, true);
       doc.removeEventListener('pointerdown', rememberPointerFocus, true);
     };
-  }, [cancelDrag, idPrefix]);
+  }, [cancelDrag, castMount, idPrefix]);
 
   const desk = charts !== undefined;
   const fullCharts = desk && chartsOnly && !stageOnly;

@@ -108,6 +108,8 @@ If the encrypted save fails while placing a Cast member, choose **Retry Cast pla
 
 For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
+To rename a Cast member, select it and choose **Rename**. Use the **Save name** checkmark to apply the new name or the **Cancel** cross to discard it. Cast keeps the search and selection when the workspace changes size. A focused search stays open and ready for typing.
+
 To change an existing sprite, select it on Stage or in Score and choose **Sprite Inspector → Shared Chart model → Linked Chart node**. The sprite keeps its Cast source, Score spans, keyframes and Behaviors. Choose **No linked Chart node** to clear an optional link. Chart artwork needs a node. An open run keeps the Chart link it captured. A new run uses the saved link.
 
 Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.

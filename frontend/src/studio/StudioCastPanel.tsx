@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Check,
   Circle,
   FolderOpen,
   Image,
@@ -17,6 +18,7 @@ import {
   Type,
   Workflow,
   Video,
+  X,
 } from 'lucide-react';
 import {
   useCallback,
@@ -888,11 +890,24 @@ export function StudioCastPanel({
             />
           </label>
           <div>
-            <button type="submit" disabled={busy || !rename.name.trim()}>
-              Save name
+            <button
+              type="submit"
+              className="studio-action-icon"
+              aria-label="Save name"
+              title="Save name"
+              disabled={busy || !rename.name.trim()}
+            >
+              <Check size={16} aria-hidden="true" />
             </button>
-            <button type="button" disabled={busy} onClick={closeRename}>
-              Cancel
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Cancel"
+              title="Cancel"
+              disabled={busy}
+              onClick={closeRename}
+            >
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
           {rename.error && !savingMember && (
