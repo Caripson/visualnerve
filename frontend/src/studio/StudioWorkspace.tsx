@@ -77,7 +77,6 @@ import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/docume
 import { compileStudioBehavior, type BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
-  emptyStudioProject,
   getStudioProject,
   getStudioStageLayerOrder,
   studioBodyOwnsTrack,
@@ -230,7 +229,6 @@ import {
 import {
   reviewStudioSpriteLayerRange,
   studioSpriteCastMemberChoices,
-  withStudioProject,
   type StudioSpritePropertyValues,
   type StudioSpriteOrder,
   type StudioStageScoreTarget,
@@ -357,8 +355,7 @@ type StudioPreviewStartRequest = {
   controller: AbortController;
   submitting: boolean;
 };
-type StudioEdit = {
-  graph: Graph;
+type StudioEditSelection = {
   castId?: string;
   spriteId?: string;
   spanId?: string;
@@ -1797,46 +1794,12 @@ function StudioWorkspaceView({
     }
   }
 
-  function edit(label: string, change: (current: Graph) => StudioEdit) {
-    const state = useEditor.getState();
-    if (state.documentSession !== documentSession)
-      throw new Error('The Studio project changed. Open the editor again.');
-    if (state.graph?.diagram.id !== diagramId || collaborationPermissions.role(diagramId))
-      throw new Error('Open an editable Studio diagram first.');
-    const current = state.graph;
-    const result = change(
-      current.diagram.settings.studio === undefined
-        ? withStudioProject(current, emptyStudioProject())
-        : current,
-    );
-    state.command(label, () => result.graph);
-    const next = useEditor.getState();
-    if (result.graph !== current && next.editRevision === state.editRevision)
-      throw new Error(next.commandError || 'The Studio edit was rejected.');
-    applyStudioEditSelection(result);
-  }
-
-  function applyStudioEditSelection(result: Omit<StudioEdit, 'graph'>) {
+  function applyStudioEditSelection(result: StudioEditSelection) {
     if (result.castId) setCastId(result.castId);
     if (result.spriteId) chooseSprite(result.spriteId, result.spanId, result.behaviorScope);
     const currentPanels = currentLayout.current;
     if (result.openStage && !currentPanels.stageOpen)
       rearrangePanels({ ...currentPanels, stageOpen: true });
-  }
-
-  function editAndReport(
-    label: string,
-    change: (current: Graph) => StudioEdit,
-    reportError: (message: string) => void = setError,
-  ) {
-    reportError('');
-    try {
-      edit(label, change);
-      return true;
-    } catch (cause) {
-      reportError(cause instanceof Error ? cause.message : String(cause));
-      return false;
-    }
   }
 
   function requestRemoval(target: StudioRemoval) {
