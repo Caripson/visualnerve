@@ -178,9 +178,8 @@ import { createStudioPhysicsExample, type StudioPhysicsExampleKind } from './phy
 import { StudioShapeDrawing } from './StudioShapeDrawing';
 import { StudioStageContentDraft, type StudioStageDraftSelection } from './StudioStageContentDraft';
 import {
-  enableStudioSpritePhysics,
-  setStudioSpritePhysicsBody,
   studioShapeContent,
+  studioSpritePhysicsShape,
   studioSpriteResizeKeepsSquare,
   type StudioPhysicsEdit,
   type StudioShape,
@@ -3549,22 +3548,14 @@ function StudioWorkspaceView({
             inspectorTarget === (sprite ? 'sprite' : 'physics') &&
             !stageOnly
           }
-          onEnable={(id) =>
-            editAndReport('Enable sprite physics', (current) => ({
-              graph: enableStudioSpritePhysics(current, id),
-            }))
-          }
           bodyChoices={bodyChoices}
-          onBodyLinkChange={
+          onSaveSpritePhysics={sprite ? savePhysics : undefined}
+          onBodyLinkCommit={
             sprite
-              ? (nextBodyId) => {
-                  edit('Set sprite physics body', (current) => ({
-                    graph: setStudioSpritePhysicsBody(current, sprite.id, nextBodyId),
-                  }));
+              ? (previousBodyId, bodyId) =>
                   setVisibleCollider((before) =>
-                    before && before === sprite.bodyId ? (nextBodyId ?? undefined) : before,
-                  );
-                }
+                    before === previousBodyId ? (bodyId ?? undefined) : before,
+                  )
               : undefined
           }
           onUpdateBody={(expected, changes) =>
@@ -4581,14 +4572,7 @@ function StudioWorkspaceView({
         {renderPhysicsInspector({
           body: selectedBody,
           sprite: selected,
-          shape:
-            selectedMember.content.kind === 'shape'
-              ? selectedMember.content.shape === 'ellipse'
-                ? 'circle'
-                : 'rectangle'
-              : selectedMember.content.kind === 'asset'
-                ? 'image'
-                : undefined,
+          shape: studioSpritePhysicsShape(selectedMember.content),
         })}
         {project && selectedSpan && (
           <StudioKeyframesPanel

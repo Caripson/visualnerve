@@ -5,6 +5,7 @@ import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { withStudioProject } from '../../src/studio/authoring';
 import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 import {
   openPresentationBindingFixture,
@@ -78,7 +79,12 @@ async function draw(
   await page.mouse.move(from.x + width, from.y + height, { steps: 6 });
   await page.mouse.up();
   await surface.press('Escape');
-  if (enablePhysics) await action(physics(page), 'Enable physics').click();
+  if (enablePhysics) {
+    await action(physics(page), 'Enable physics').click();
+    await expect(
+      physics(page).getByRole('checkbox', { name: 'Show collider', exact: true }),
+    ).toBeVisible();
+  }
 }
 
 async function setNumber(panel: Locator, name: string, value: string) {
@@ -128,6 +134,198 @@ function stagePhysicsRow(page: Page, body: string) {
     .locator(':scope > div')
     .filter({ hasText: body });
 }
+
+test('retries enabling physics without publishing a partial body or sprite link', async ({
+  page,
+}) => {
+  await createBlank(page, 'Retry first physics body');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 75, 58, 58, false);
+  const inspector = physics(page);
+  const enable = action(inspector, 'Enable physics');
+  const outline = inspector.getByRole('checkbox', { name: 'Show collider', exact: true });
+  const projections = stage(page).locator('.studio-stage-sprite[data-body-id]');
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await enable.press('Enter');
+  await expect(inspector.getByRole('alert')).toContainText(
+    'Encrypted workspace transaction aborted.',
+  );
+  await expect(enable).toBeVisible();
+  await expect(outline).toHaveCount(0);
+  await expect(projections).toHaveCount(0);
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+
+  await action(inspector, 'Retry enabling physics').tap();
+  await expect(outline).toBeVisible();
+  await expect(projections).toHaveCount(1);
+  const created = await exportStudio(page);
+  const project = authored(created);
+  expect(created.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(project.physics).toBeDefined();
+  expect(project.bodies).toHaveLength(1);
+  expect(project.sprites).toMatchObject([{ bodyId: project.bodies![0].id }]);
+
+  await action(page, 'Undo').click();
+  await expect(projections).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await action(page, 'Redo').click();
+  await expect(projections).toHaveCount(1);
+  expect(authored(await exportStudio(page))).toEqual(project);
+});
+
+test('requires a new Enable physics choice after the sprite moves', async ({ page }) => {
+  await createBlank(page, 'Review moved physics sprite');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 75, 58, 58, false);
+  const inspector = physics(page);
+  const initial = await exportStudio(page);
+  const sprite = authored(initial).sprites[0];
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await action(inspector, 'Enable physics').click();
+  await expect(inspector.getByRole('alert')).toContainText(
+    'Encrypted workspace transaction aborted.',
+  );
+
+  await action(stage(page), 'Select sprite Circle').press('Shift+ArrowRight');
+  await expect(stage(page).locator(`[data-sprite-id="${sprite.id}"]`)).toHaveCSS(
+    'left',
+    `${sprite.transform.xPx + 10}px`,
+  );
+  const moved = await exportStudio(page);
+  await action(inspector, 'Retry enabling physics').click();
+  await expect(inspector.getByRole('alert')).toContainText(
+    'The sprite geometry, Cast source or physics scale changed.',
+  );
+  expect((await exportStudio(page)).graph).toEqual(moved.graph);
+  await action(inspector, 'Discard enabling physics draft').click();
+  const enable = action(inspector, 'Enable physics');
+  await expect(enable).toBeFocused();
+  await enable.press('Enter');
+  await expect(inspector.getByRole('checkbox', { name: 'Show collider' })).toBeVisible();
+  const reviewed = authored(await exportStudio(page));
+  expect(reviewed.bodies).toHaveLength(1);
+  expect(reviewed.sprites[0].transform).toEqual(authored(moved).sprites[0].transform);
+});
+
+test('keeps the saved physics link and collider visible when unlinking fails', async ({ page }) => {
+  await createBlank(page, 'Recoverable physics link');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 72, 44, 44);
+  await draw(page, 'rectangle', 158, 66, 26, false);
+  const inspector = physics(page);
+  const picker = inspector.getByRole('combobox', { name: 'Linked physics body' });
+  const original = await exportStudio(page);
+  const [body] = authored(original).bodies!;
+  const projections = stage(page).locator(`.studio-stage-sprite[data-body-id="${body.id}"]`);
+  const outline = stage(page).locator(`.studio-stage-collider[data-body-id="${body.id}"]`);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await picker.selectOption(body.id);
+  await expect(inspector.getByRole('alert')).toContainText(
+    'Encrypted workspace transaction aborted.',
+  );
+  await expect(inspector.getByRole('alert')).toContainText('Circle');
+  await expect(picker).toHaveValue('');
+  await expect(projections).toHaveCount(1);
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+  await action(inspector, 'Retry physics body link').click();
+  await expect(picker).toHaveValue(body.id);
+  await expect(picker).toBeFocused();
+  await expect(projections).toHaveCount(2);
+  await inspector.getByRole('checkbox', { name: 'Show collider', exact: true }).check();
+  await expect(outline).toHaveCount(1);
+  const linked = await exportStudio(page);
+  expect(linked.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await picker.selectOption('');
+  await expect(inspector.getByRole('alert')).toContainText('Injected Studio write quota failure.');
+  await expect(picker).toHaveValue(body.id);
+  await expect(projections).toHaveCount(2);
+  await expect(outline).toHaveCount(1);
+  expect((await exportStudio(page)).graph).toEqual(linked.graph);
+  await action(inspector, 'Retry physics body link').click();
+  await expect(picker).toHaveValue('');
+  await expect(projections).toHaveCount(1);
+  await expect(outline).toHaveCount(0);
+  const unlinked = await exportStudio(page);
+  expect(unlinked.graph.diagram.version).toBe(linked.graph.diagram.version + 1);
+  expect(authored(unlinked)).toEqual(authored(original));
+});
+
+test('preserves a newer sprite physics link when another tab retries an older choice', async ({
+  page,
+  context,
+}) => {
+  const graph = drawStudioShape(createStudioPhysicsExample('impulse'), 'rectangle', {
+    xPx: 90,
+    yPx: 140,
+    widthPx: 60,
+    heightPx: 36,
+  }).graph;
+  const project = getStudioProject(graph)!;
+  const [light, heavy] = project.bodies!;
+  const rectangle = project.sprites.find(({ name }) => name === 'Rectangle')!;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'physics-links.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Stage sprite', exact: true })
+    .selectOption({ label: 'Rectangle' });
+  const inspector = physics(page);
+  const picker = inspector.getByRole('combobox', { name: 'Linked physics body' });
+  await exportStudio(page);
+  await expect(picker).toHaveValue('');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await picker.selectOption(light.id);
+  await expect(inspector.getByRole('alert')).toContainText(
+    'Encrypted workspace transaction aborted.',
+  );
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling
+      .getByRole('combobox', { name: 'Stage sprite', exact: true })
+      .selectOption({ label: 'Rectangle' });
+    const siblingPicker = physics(sibling).getByRole('combobox', { name: 'Linked physics body' });
+    await siblingPicker.selectOption(heavy.id);
+    await expect(siblingPicker).toHaveValue(heavy.id);
+    const newer = await exportStudio(sibling);
+
+    await expect(picker).toHaveValue(heavy.id);
+    await action(inspector, 'Retry physics body link').click();
+    await expect(inspector.getByRole('alert')).toContainText(
+      'The saved physics body link changed.',
+    );
+    await expect(picker).toHaveValue(heavy.id);
+    expect((await exportStudio(page)).graph).toEqual(newer.graph);
+
+    await action(inspector, 'Discard physics body link draft').press('Enter');
+    await expect(picker).toBeFocused();
+    await picker.selectOption(light.id);
+    await expect(picker).toHaveValue(light.id);
+    const reviewed = await exportStudio(page);
+    expect(reviewed.graph.diagram.version).toBe(newer.graph.diagram.version + 1);
+    expect(authored(reviewed).sprites.find(({ id }) => id === rectangle.id)?.bodyId).toBe(light.id);
+    expect(authored(reviewed).bodies).toEqual(authored(newer).bodies);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('keeps physics edits available for retry after encrypted storage failures', async ({
   page,
@@ -518,6 +716,7 @@ test('links two drawn sprites to one saved body and retains both visual offsets'
   const controls = score(page);
   await action(controls, 'Play').click();
   await action(controls, 'Hold Score').click();
+  await expect(controls.getByText('Playing · Score held', { exact: true })).toBeVisible();
   await action(controls, 'Pause').click();
   await expect(controls.getByText('Paused · Score held', { exact: true })).toBeVisible();
   const leftPositions = () =>

@@ -187,7 +187,7 @@ function inspectorProps() {
     transform: { xPx: 25, yPx: 25, widthPx: 50, heightPx: 50, rotationRad: 0 },
     opacity: 1,
   };
-  return { sprite, onEnable: vi.fn(), onUpdateBody: vi.fn(), onUpdateSettings: vi.fn() };
+  return { sprite, onSaveSpritePhysics: vi.fn(), onUpdateBody: vi.fn(), onUpdateSettings: vi.fn() };
 }
 
 it('enables physics on a supported shape and commits only valid material and world input', async () => {
@@ -195,8 +195,16 @@ it('enables physics on a supported shape and commits only valid material and wor
   const world = { id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 };
   const { rerender } = render(<StudioPhysicsInspector {...props} shape="circle" />);
   expect(screen.getByText('Dynamic circle')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
-  expect(props.onEnable).toHaveBeenCalledExactlyOnceWith('falling-ball');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
+  });
+  expect(props.onSaveSpritePhysics).toHaveBeenCalledExactlyOnceWith({
+    kind: 'enable',
+    expected: props.sprite,
+    shape: 'circle',
+    pixelsPerMetre: 100,
+    bodyId: expect.any(String),
+  });
   rerender(
     <StudioPhysicsInspector
       {...props}
@@ -276,8 +284,16 @@ it('edits an image collider, selects the moving platform preset and validates co
     friction: 0.3,
   };
   const { rerender } = render(<StudioPhysicsInspector {...props} shape="image" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
-  expect(props.onEnable).toHaveBeenCalledExactlyOnceWith(props.sprite.id);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
+  });
+  expect(props.onSaveSpritePhysics).toHaveBeenCalledExactlyOnceWith({
+    kind: 'enable',
+    expected: props.sprite,
+    shape: 'image',
+    pixelsPerMetre: 100,
+    bodyId: expect.any(String),
+  });
   rerender(
     <StudioPhysicsInspector
       {...props}

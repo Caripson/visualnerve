@@ -1999,6 +1999,8 @@ export class Workspace {
           body: 'Edit physics body',
           world: 'Edit physics world',
           scenario: 'Save physics scenario',
+          enable: 'Enable sprite physics',
+          link: 'Set sprite physics body',
         }[edit.kind],
         recovery: 'Open the Physics Inspector again before editing.',
         action: 'editing saved physics',

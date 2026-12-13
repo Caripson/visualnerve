@@ -5,11 +5,13 @@ import type {
   StudioPhysicsBodyChange,
   StudioPhysicsSettingsChange,
   StudioShape,
+  StudioSpritePhysicsEdit,
 } from './physics-authoring';
 import {
   studioPhysicsDefaultCollision,
   studioPhysicsDefaultImpactThresholdNs,
   studioPhysicsLimits,
+  studioPhysicsPixelsPerMetre,
   validateStudioPhysicsCommand,
   type StudioPhysicsBody,
   type StudioPhysicsCommand,
@@ -30,9 +32,9 @@ interface StudioPhysicsInspectorProps {
   live?: StudioPhysicsBodyState;
   running?: boolean;
   disabled?: boolean;
-  onEnable?: (spriteId: string) => void;
+  onSaveSpritePhysics?: (edit: StudioSpritePhysicsEdit) => Promise<void>;
   bodyChoices?: readonly { id: string; label: string }[];
-  onBodyLinkChange?: (bodyId: string | null) => void;
+  onBodyLinkCommit?: (previousBodyId: string | null, bodyId: string | null) => void;
   onUpdateBody: (body: StudioPhysicsBody, changes: StudioPhysicsBodyChange) => Promise<void>;
   onUpdateSettings: (
     world: StudioPhysicsSettings,
@@ -554,9 +556,9 @@ export function StudioPhysicsInspector({
   live,
   running = false,
   disabled = false,
-  onEnable,
+  onSaveSpritePhysics,
   bodyChoices,
-  onBodyLinkChange,
+  onBodyLinkCommit,
   onUpdateBody,
   onUpdateSettings,
   onPhysicsCommand,
@@ -566,14 +568,20 @@ export function StudioPhysicsInspector({
 }: StudioPhysicsInspectorProps) {
   const heading = useId();
   const dampingHelp = useId();
-  const linkErrorId = useId();
-  const [linkError, setLinkError] = useState('');
-  const [bodyAction, setBodyAction] = useState<{ label: string; submit: () => Promise<void> }>();
+  const linkPicker = useRef<HTMLSelectElement>(null);
+  const enableButton = useRef<HTMLButtonElement>(null);
+  const [bodyAction, setBodyAction] = useState<{
+    label: string;
+    description?: string;
+    submit: () => Promise<void>;
+    onCommit?: () => void;
+    focus?: () => void;
+  }>();
   const actionSave = useStudioDraftSave('The physics change could not be saved.');
   const linked = !sprite || body?.id === sprite.bodyId ? body : undefined;
   const runtime = liveBody ?? linked;
-  const canEnable = !!sprite && !!shape && !!onEnable;
-  const canLink = !!sprite && !!bodyChoices?.length && !!onBodyLinkChange;
+  const canEnable = !!sprite && !!shape && !!onSaveSpritePhysics;
+  const canLink = !!sprite && !!bodyChoices?.length && !!onSaveSpritePhysics;
   if (!runtime && (sprite ? !canEnable && !canLink : !settings)) return null;
   const active = live?.id === runtime?.id ? live : undefined;
   const definition = linked ?? runtime;
@@ -589,7 +597,10 @@ export function StudioPhysicsInspector({
   function submitBodyAction(draft: NonNullable<typeof bodyAction>) {
     if (disabled || actionSave.saving) return;
     setBodyAction(draft);
-    void actionSave.save(draft.submit, () => setBodyAction(undefined));
+    void actionSave.save(draft.submit, () => {
+      draft.onCommit?.();
+      setBodyAction(undefined);
+    });
   }
 
   function changeBody(label: string, changes: StudioPhysicsBodyChange) {
@@ -636,53 +647,65 @@ export function StudioPhysicsInspector({
       {bodyAction && actionSave.error && (
         <div>
           <p ref={actionSave.alert} tabIndex={-1} role="alert" className="studio-physics-error">
-            {bodyAction.label}. {actionSave.error}
+            {bodyAction.description ?? bodyAction.label}. {actionSave.error}
           </p>
           <PhysicsRecovery
             label={bodyAction.label}
             disabled={disabled}
-            retry={() => submitBodyAction(bodyAction)}
+            retry={() => {
+              bodyAction.focus?.();
+              submitBodyAction(bodyAction);
+            }}
             discard={() => {
+              bodyAction.focus?.();
               setBodyAction(undefined);
               actionSave.clearError();
             }}
           />
         </div>
       )}
+      {actionSave.saving && (
+        <p className="studio-physics-help" role="status">
+          Saving physics change…
+        </p>
+      )}
       {canLink && (
-        <div>
-          <label className="studio-physics-choice">
-            Linked physics body
-            <select
-              value={sprite.bodyId ?? ''}
-              disabled={disabled}
-              aria-invalid={!!linkError || undefined}
-              aria-describedby={linkError ? linkErrorId : undefined}
-              onChange={(event) => {
-                try {
-                  onBodyLinkChange(event.currentTarget.value || null);
-                  setLinkError('');
-                } catch (issue) {
-                  setLinkError(
-                    issue instanceof Error ? issue.message : 'The physics link could not be saved.',
-                  );
-                }
-              }}
-            >
-              <option value="">No body</option>
-              {bodyChoices.map(({ id, label }) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {linkError && (
-            <small className="studio-physics-error" role="alert" id={linkErrorId}>
-              {linkError}
-            </small>
-          )}
-        </div>
+        <label className="studio-physics-choice">
+          Linked physics body
+          <select
+            ref={linkPicker}
+            value={sprite.bodyId ?? ''}
+            disabled={disabled}
+            aria-disabled={actionSave.saving || undefined}
+            onChange={(event) => {
+              const { value, selectedOptions } = event.currentTarget;
+              const bodyId = value || null;
+              const previousBodyId = sprite.bodyId ?? null;
+              submitBodyAction({
+                label: 'physics body link',
+                description: bodyId
+                  ? `Link to ${selectedOptions[0].label}`
+                  : 'Release the body link',
+                submit: () =>
+                  onSaveSpritePhysics({
+                    kind: 'link',
+                    spriteId: sprite.id,
+                    previousBodyId,
+                    bodyId,
+                  }),
+                onCommit: () => onBodyLinkCommit?.(previousBodyId, bodyId),
+                focus: () => linkPicker.current?.focus({ preventScroll: true }),
+              });
+            }}
+          >
+            <option value="">No body</option>
+            {bodyChoices.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {!linked ? (
         runtime ? (
@@ -691,7 +714,26 @@ export function StudioPhysicsInspector({
             {colliderToggle}
           </>
         ) : canEnable ? (
-          <button type="button" disabled={disabled} onClick={() => onEnable(sprite.id)}>
+          <button
+            ref={enableButton}
+            type="button"
+            disabled={disabled || actionSave.saving}
+            onClick={() => {
+              const request: StudioSpritePhysicsEdit = {
+                kind: 'enable',
+                expected: sprite,
+                shape,
+                pixelsPerMetre: settings?.pixelsPerMetre ?? studioPhysicsPixelsPerMetre,
+                bodyId: crypto.randomUUID(),
+              };
+              submitBodyAction({
+                label: 'enabling physics',
+                description: 'Enable physics',
+                submit: () => onSaveSpritePhysics(request),
+                focus: () => enableButton.current?.focus({ preventScroll: true }),
+              });
+            }}
+          >
             Enable physics
           </button>
         ) : sprite ? null : (

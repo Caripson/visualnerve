@@ -43,6 +43,7 @@ type Transform = SpriteInstance['transform'];
 type Bounds = Pick<Transform, 'xPx' | 'yPx' | 'widthPx' | 'heightPx'>;
 
 export type StudioShape = 'circle' | 'rectangle';
+type StudioPhysicsShape = StudioShape | 'image';
 type StudioPhysicsColliderChange =
   | { kind: 'circle'; radiusM?: number }
   | { kind: 'rectangle'; widthM?: number; heightM?: number };
@@ -69,6 +70,21 @@ export interface StudioPhysicsScenarioEdit {
   scenario: StudioPhysicsScenario;
 }
 
+export type StudioSpritePhysicsEdit =
+  | {
+      kind: 'enable';
+      expected: Pick<SpriteInstance, 'id' | 'castId' | 'transform'>;
+      shape: StudioPhysicsShape;
+      pixelsPerMetre: number;
+      bodyId: string;
+    }
+  | {
+      kind: 'link';
+      spriteId: string;
+      previousBodyId: string | null;
+      bodyId: string | null;
+    };
+
 export type StudioPhysicsEdit =
   | {
       kind: 'body';
@@ -81,7 +97,8 @@ export type StudioPhysicsEdit =
       expected: StudioPhysicsSettings;
       changes: StudioPhysicsSettingsChange;
     }
-  | StudioPhysicsScenarioEdit;
+  | StudioPhysicsScenarioEdit
+  | StudioSpritePhysicsEdit;
 export type StudioPhysicsMaterialChange = Pick<
   StudioPhysicsBodyChange,
   'massKg' | 'restitution' | 'friction' | 'linearDamping'
@@ -144,6 +161,13 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
   });
 }
 
+export function studioSpritePhysicsShape(
+  content: CastMember['content'] | undefined,
+): StudioPhysicsShape | undefined {
+  if (content?.kind === 'asset') return 'image';
+  if (content?.kind === 'shape') return content.shape === 'ellipse' ? 'circle' : 'rectangle';
+}
+
 export function enableStudioSpritePhysics(
   graph: Graph,
   spriteId: string,
@@ -155,8 +179,8 @@ export function enableStudioSpritePhysics(
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const member = project.cast.find(({ id }) => id === sprite?.castId);
-  if (!sprite || (member?.content.kind !== 'shape' && member?.content.kind !== 'asset'))
-    throw new StorageError(422, 'Select a shape or image to enable physics.');
+  const shape = studioSpritePhysicsShape(member?.content);
+  if (!sprite || !shape) throw new StorageError(422, 'Select a shape or image to enable physics.');
   if (sprite.bodyId) {
     if (bodyId !== undefined && bodyId !== sprite.bodyId)
       throw new StudioDocumentError(
@@ -183,7 +207,7 @@ export function enableStudioSpritePhysics(
   };
   const { pixelsPerMetre } = physics;
   const { widthPx, heightPx } = sprite.transform;
-  const round = member.content.kind === 'shape' && member.content.shape === 'ellipse';
+  const round = shape === 'circle';
   const common = {
     id: bodyId ?? crypto.randomUUID(),
     pose: bodyPose(sprite.transform, pixelsPerMetre),
@@ -393,6 +417,34 @@ function physicsBodyEditValues(
 
 export function applyReviewedStudioPhysicsEdit(graph: Graph, edit: StudioPhysicsEdit): Graph {
   const project = projectOf(graph);
+  if (edit.kind === 'link' || edit.kind === 'enable') {
+    const spriteId = edit.kind === 'link' ? edit.spriteId : edit.expected.id;
+    const sprite = project.sprites.find(({ id }) => id === spriteId);
+    if (!sprite)
+      throw new StorageError(409, 'The saved sprite was removed. Select another sprite.');
+    const currentBodyId = sprite.bodyId ?? null;
+    if (currentBodyId === edit.bodyId) return graph;
+    const previousBodyId = edit.kind === 'link' ? edit.previousBodyId : null;
+    if (currentBodyId !== previousBodyId)
+      throw new StorageError(
+        409,
+        'The saved physics body link changed. Choose again from the saved sprite.',
+      );
+    if (edit.kind === 'link') return setStudioSpritePhysicsBody(graph, spriteId, edit.bodyId);
+
+    const member = project.cast.find(({ id }) => id === sprite.castId);
+    if (
+      sprite.castId !== edit.expected.castId ||
+      stableJson(sprite.transform) !== stableJson(edit.expected.transform) ||
+      studioSpritePhysicsShape(member?.content) !== edit.shape ||
+      (project.physics?.pixelsPerMetre ?? studioPhysicsPixelsPerMetre) !== edit.pixelsPerMetre
+    )
+      throw new StorageError(
+        409,
+        'The sprite geometry, Cast source or physics scale changed. Review the saved sprite before enabling physics.',
+      );
+    return enableStudioSpritePhysics(graph, spriteId, { bodyId: edit.bodyId });
+  }
   if (edit.kind === 'scenario') {
     const { scenario, worldId, expected } = edit;
     if (project.physics?.id !== worldId)

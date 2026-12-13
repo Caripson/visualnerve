@@ -574,6 +574,8 @@ When `capabilities.physicsEnableBodyId` is true, add a new UUID as `bodyId` to `
 
 Use `{"type":"physics.link","spriteId":"<sprite UUID>","bodyId":"<saved body UUID>"}` to share a saved body with another Stage sprite. The sprite retains its visual transform as an offset from the body. An explicit `bodyId: null` detaches the sprite and keeps both records. Linking returns the sprite UUID and leaves the revision unchanged if the same link is already saved. An incompatible transform track or property binding prevents the edit. Existing runs retain their captured links. In Studio, make the same edit with the sprite's **Linked physics body** selector in Inspector.
 
+Inspector uses the same body creation and link rules. It publishes these changes after the encrypted save and compares a retried choice with the current saved link.
+
 Submit the following as `actions` in a batch at the current version, replacing the example UUID with the ellipse sprite's ID. Mass is measured in kilograms and gravity in metres per second squared. The linear damping field applies to dynamic bodies.
 
 ```json
