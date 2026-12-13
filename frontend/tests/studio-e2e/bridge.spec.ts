@@ -12802,7 +12802,12 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
     nodeIds: [caption.id],
     edgeIds: [handoff.id],
   };
-  authored(envelope).explainSteps!.push(highlightedStep);
+  const project = authored(envelope);
+  const scene = { id: randomUUID(), name: 'Packaged opening', frameCount: 1 };
+  const channel = { id: randomUUID(), sceneId: scene.id, name: 'Intentionally empty' };
+  project.scenes.push(scene);
+  project.channels.push(channel);
+  project.explainSteps!.push(highlightedStep);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'selected-chart-package.json',
@@ -12828,6 +12833,7 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
       baseVersion: saved.baseVersion,
       selection: {
         ...baseSelection,
+        sceneIds: [scene.id],
         explainStepIds: [step.id, highlightedStep.id],
         nodeIds: [caption.id],
         edgeIds: [handoff.id],
@@ -12856,6 +12862,10 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
       await page.getByRole('button', { name: 'Window', exact: true }).click();
       await page.getByRole('button', { name: title, exact: true }).click();
       const dialog = page.getByRole('dialog', { name: title, exact: true });
+      await dialog.getByText('Included Score scenes and timing', { exact: true }).press('Enter');
+      const score = dialog.getByRole('region', { name: scene.name, exact: true });
+      await expect(score.getByText('Frame 0', { exact: true })).toBeVisible();
+      await expect(score.getByRole('listitem')).toHaveText(['Intentionally empty · 0 placements']);
       await dialog.getByText('Explain steps and Explore controls', { exact: true }).click();
       await dialog.getByText('Chart highlights', { exact: true }).click();
       await expect(
@@ -12882,7 +12892,11 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
         caption.id,
       ]);
       expect(content.graph.edges.map(({ id }: { id: string }) => id)).toEqual([handoff.id]);
-      expect(getStudioProject(content.graph)?.explainSteps).toEqual([step, highlightedStep]);
+      expect(getStudioProject(content.graph)).toMatchObject({
+        scenes: [scene],
+        channels: [channel],
+        explainSteps: [step, highlightedStep],
+      });
       expect(await verify<StudioDocument>(studio)).toEqual(saved);
       archives.push({ manifest, content });
     }

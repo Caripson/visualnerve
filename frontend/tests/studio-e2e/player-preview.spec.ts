@@ -883,6 +883,15 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const dialog = await openExport(page);
   const included = await review(dialog);
   await page.setViewportSize({ width: 390, height: 844 });
+  const scoreSummary = included.getByText('Included Score scenes and timing', { exact: true });
+  await expect(scoreSummary).toBeVisible();
+  await scoreSummary.press('Enter');
+  const scene = included.getByRole('region', { name: opening.name, exact: true });
+  await expect(scene.getByText('Frames 0–59', { exact: true })).toBeVisible();
+  await expect(
+    scene.getByRole('list', { name: `${opening.name} Score channels` }).getByRole('listitem'),
+  ).toHaveText(['Background layer · 0 placements', 'Published layer · 1 placement']);
+  await expect(included.getByText(omittedLayer.name, { exact: true })).toHaveCount(0);
   await expect(included.getByText(/Stage layer order · Lower active Score rows/)).toBeVisible();
   const artwork = included.getByText('Included Stage artwork (1)', { exact: true });
   await expect(artwork).toBeVisible();
@@ -947,6 +956,8 @@ test('discloses off-frame and later Stage artwork in a reviewed Player package',
   const published = getStudioProject(data.graph)!;
   expect(published.cast).toEqual([member]);
   expect(published.sprites).toEqual([clipped, later, transparent]);
+  expect(published.scenes).toEqual([opening]);
+  expect(published.channels).toEqual([background, layer]);
   expect(published.spans).toEqual([laterSpan]);
   expect(writes).toEqual([]);
   await tab.close();
@@ -1718,13 +1729,16 @@ test('discloses Score cues, markers, tempo and fades from the exact published sc
   await expect(
     included.getByText('Referenced scenes included · Referenced Outro', { exact: true }),
   ).toBeVisible();
-  const summary = included.getByText('Included Score timing', { exact: true });
+  const summary = included.getByText('Included Score scenes and timing', { exact: true });
   await expect(summary).toBeVisible();
   const scoreTiming = summary.locator('..');
   const sceneItems = (name: string, category: string) =>
     scoreTiming.getByRole('list', { name: `${name} ${category}`, exact: true });
   await expect(sceneItems(opening.name, 'cues')).toBeHidden();
   await summary.press('Enter');
+  const outroReview = scoreTiming.getByRole('region', { name: outro.name, exact: true });
+  await expect(outroReview.getByText('Frames 0–47', { exact: true })).toBeVisible();
+  await expect(outroReview.getByText('No Score channels', { exact: true })).toBeVisible();
   await expect(sceneItems(opening.name, 'cues').getByRole('listitem')).toHaveText([
     'Frame 0 · Wait for signal release opening · Then go to marker Audience outro · Referenced Outro · Frame 6',
   ]);

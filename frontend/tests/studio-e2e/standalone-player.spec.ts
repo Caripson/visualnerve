@@ -1304,7 +1304,7 @@ test('discloses the published animation played by the reviewed Player ZIP', asyn
     .selectOption(`marker:${opening.id}`);
   await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('0.075');
   const included = await review(dialog);
-  await included.getByText('Included Score timing', { exact: true }).press('Enter');
+  await included.getByText('Included Score scenes and timing', { exact: true }).press('Enter');
   await included.getByText('Included Stage artwork (1)', { exact: true }).press('Enter');
   await included.getByText('Rectangle · Changing shape', { exact: true }).press('Enter');
   await expect(

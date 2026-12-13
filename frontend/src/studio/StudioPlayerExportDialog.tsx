@@ -48,7 +48,7 @@ import { StudioPlayerParticleAttributesReview } from './StudioPlayerParticleAttr
 import {
   StudioPlayerExplainPlaybackReview,
   StudioPlayerPlaybackReview,
-  StudioPlayerScoreTimingReview,
+  StudioPlayerScoreReview,
 } from './StudioPlayerPlaybackReview';
 import { StudioObjectChoices, studioChartObjectChoices } from './StudioObjectChoices';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
@@ -902,7 +902,7 @@ export function StudioPlayerExportDialog({
                   .join(', ')}
               </p>
             )}
-            <StudioPlayerScoreTimingReview project={prepared} />
+            <StudioPlayerScoreReview project={prepared} />
             {!!prepared.explainSteps?.length && (
               <details>
                 <summary>Explain steps and Explore controls</summary>

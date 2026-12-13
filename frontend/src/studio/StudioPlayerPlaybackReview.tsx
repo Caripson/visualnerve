@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { SimulationModel } from '../simulation/types';
-import type { StudioExplainStep, StudioProjectV1 } from './document';
+import type { ScoreChannel, StudioExplainStep, StudioProjectV1 } from './document';
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
 import { studioTransitionLabels } from './score-transitions';
 
@@ -16,10 +17,30 @@ function scorePointsByScene<T extends { sceneId: string; frame: number }>(
   return grouped;
 }
 
-export function StudioPlayerScoreTimingReview({ project }: { project: StudioProjectV1 }) {
-  const { cues, markers, scenes, tempoPoints, transitionPoints } = project;
-  if (!cues?.length && !markers?.length && !tempoPoints?.length && !transitionPoints?.length)
-    return null;
+export function StudioPlayerScoreReview({ project }: { project: StudioProjectV1 }) {
+  const [open, setOpen] = useState(false);
+  if (!project.scenes.length) return null;
+
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Included Score scenes and timing</summary>
+      {open && <ScoreSceneDetails project={project} />}
+    </details>
+  );
+}
+
+function ScoreSceneDetails({ project }: { project: StudioProjectV1 }) {
+  const { channels, cues, markers, scenes, spans, tempoPoints, transitionPoints } = project;
+  const channelsByScene = new Map<string, ScoreChannel[]>();
+  for (const channel of channels) {
+    const sceneChannels = channelsByScene.get(channel.sceneId);
+    if (sceneChannels) sceneChannels.push(channel);
+    else channelsByScene.set(channel.sceneId, [channel]);
+  }
+  const placementsByChannel = new Map<string, number>();
+  for (const { channelId } of spans) {
+    placementsByChannel.set(channelId, (placementsByChannel.get(channelId) ?? 0) + 1);
+  }
 
   const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
   const destinations = new Map(
@@ -34,22 +55,36 @@ export function StudioPlayerScoreTimingReview({ project }: { project: StudioProj
   const transitionsByScene = scorePointsByScene(transitionPoints);
 
   return (
-    <details>
-      <summary>Included Score timing</summary>
+    <>
       {cues?.some(({ action }) => action.kind === 'wait') && (
         <p>
           In Player, a wait responds to a matching signal from the published model or Behaviors.
         </p>
       )}
-      {scenes.map(({ id, name }) => {
+      {scenes.map(({ id, name, frameCount }) => {
+        const sceneChannels = channelsByScene.get(id);
         const sceneCues = cuesByScene.get(id);
         const sceneMarkers = markersByScene.get(id);
         const sceneTempo = tempoByScene.get(id);
         const sceneTransitions = transitionsByScene.get(id);
-        if (!sceneCues && !sceneMarkers && !sceneTempo && !sceneTransitions) return null;
         return (
-          <div key={id}>
+          <div key={id} role="region" aria-label={name}>
             <h4>{name}</h4>
+            <p>{frameCount === 1 ? 'Frame 0' : `Frames 0–${frameCount - 1}`}</p>
+            {sceneChannels ? (
+              <ol aria-label={`${name} Score channels`}>
+                {sceneChannels.map(({ id: channelId, name: channelName }) => {
+                  const placements = placementsByChannel.get(channelId) ?? 0;
+                  return (
+                    <li key={channelId}>
+                      {channelName} · {placements} {placements === 1 ? 'placement' : 'placements'}
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p>No Score channels</p>
+            )}
             {sceneMarkers && (
               <ul aria-label={`${name} markers`}>
                 {sceneMarkers.map(({ id, name: markerName, frame }) => (
@@ -107,7 +142,7 @@ export function StudioPlayerScoreTimingReview({ project }: { project: StudioProj
           </div>
         );
       })}
-    </details>
+    </>
   );
 }
 

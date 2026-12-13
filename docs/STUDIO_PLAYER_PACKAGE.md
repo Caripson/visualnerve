@@ -36,7 +36,7 @@ Use **Additional Chart content** in the package selection to include nodes and c
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
-Expand **Included Score timing** to inspect markers, waits, jumps, loops, tempo changes and fades in each published scene, including scenes pulled in by a cue. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame and duration of each fade. A published wait responds to a matching signal from the packaged model or Behaviors.
+Expand **Included Score scenes and timing** to see each published scene's zero-based frame range and the channels in Score order. The review shows how many placements each channel carries, including empty channels. Scenes included through references also appear here. For each scene, inspect its markers, waits, jumps, loops, tempo changes and fades. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame and duration of each fade. A published wait responds to a matching signal from the packaged model or Behaviors.
 
 Expand **Included image originals** to inspect the exact images carried in the ZIP. Each original is listed once with its Cast names, format and dimensions. Image, audio and video originals carry the metadata embedded in their files.
 
