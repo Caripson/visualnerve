@@ -92,7 +92,16 @@ it('keeps the collection open when its original workspace rejects an import', as
   fireEvent.click(await screen.findByRole('button', { name: 'Import selected' }));
 
   expect(onImport).toHaveBeenCalledOnce();
-  expect(onImport).toHaveBeenCalledWith('original-workspace', collection, selection, {});
+  expect(onImport).toHaveBeenCalledWith(
+    'original-workspace',
+    collection,
+    selection,
+    {},
+    {
+      members: [{ id: member.id, name: 'Title (2)' }],
+      behaviors: [],
+    },
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Import selected' })).toBeEnabled();

@@ -592,6 +592,12 @@ På det kompilerade bygget `3afe585c` fortsatte Score att visa den tidigare vän
 
 Fyra riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox med den lokala TLS-bryggan. Chrome klarade dessutom 100 Play-, Pause- och Reset-cykler med en Stage-aktivering per cykel. Typkontroll, 21 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+### Spara det granskade Cast-urvalet
+
+På det kompilerade bygget `28c838ce` visade förhandsvisningen **Workshop card (2)**. När en annan flik döpte om den befintliga medlemmen under importen sparades kopian som **Workshop card** direkt. I `414a276b0583506d8be86e3f97a4ecfa46e0151e` kontrollerar Studio de granskade namnen och Behavior-referenserna innan importen sparas. Ändras de ligger dialogen kvar med den aktuella förhandsvisningen. Exporten efter den avvisade importen innehöll bara flikens namnändring. Ett nytt godkänt försök sparade en kopia med namnet som visades vid granskningen. [Cast-prov](../frontend/tests/studio-e2e/cast-collections.spec.ts) · [Lagring och Cast i Linear](https://linear.app/caripson/issue/CAR-343)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte också återförsök efter skrivfel, projektåterställning i en annan flik, återanvändning av exakta skriptkällor och delning via REST och MCP. I Cast öppnade Enter skriptredigeraren från den nya SVG-ikonen. Med emulerad touch i Chrome vid 390 × 844 hade de två ikonerna tryckytor på minst 44 × 44 pixlar och öppnade sina respektive dialoger. Typkontroll, 5 745 frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Skriptprov](../frontend/tests/studio-e2e/cast-behavior-library.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
