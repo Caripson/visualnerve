@@ -67,11 +67,13 @@ export function Toolbar({
   showFilters,
   toggleFilters,
   behaviorLibraryRequest,
+  studioOpen,
 }: {
   open: (name: DialogName) => void;
   showFilters: boolean;
   toggleFilters: () => void;
   behaviorLibraryRequest?: BehaviorLibraryRequest;
+  studioOpen?: boolean;
 }) {
   const { t } = useI18n();
   const graph = useEditor((s) => s.graph);
@@ -279,20 +281,22 @@ export function Toolbar({
             <span>{t('toolbar.playerLabel')}</span>
           </button>
           <button
+            className={studioOpen ? 'studio-action-icon' : undefined}
             aria-label={t('collaboration.open')}
             title={t('collaboration.open')}
             onClick={() => open('collaboration')}
           >
-            <Users size={15} />
-            <span>{t('collaboration.action')}</span>
+            <Users size={15} aria-hidden="true" />
+            {!studioOpen && <span>{t('collaboration.action')}</span>}
           </button>
           <button
+            className={studioOpen ? 'studio-action-icon' : undefined}
             aria-label={t('dialogs.exportField')}
             title={t('dialogs.exportField')}
             onClick={() => open('export')}
           >
-            <Download size={14} />
-            <span>{t('dialogs.exportField')}</span>
+            <Download size={15} aria-hidden="true" />
+            {!studioOpen && <span>{t('dialogs.exportField')}</span>}
           </button>
           <button
             className="desktop-tools"

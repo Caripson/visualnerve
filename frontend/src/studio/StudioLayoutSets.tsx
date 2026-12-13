@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import './layout-sets.css';
 
@@ -156,19 +157,25 @@ export function StudioLayoutSets({
             <>
               <button
                 type="button"
+                className="studio-action-icon"
+                aria-label="Rename layout"
+                title="Rename layout"
                 aria-disabled={busy || !!edit}
                 onClick={(event) =>
                   start({ kind: 'rename', id: picked.id, name: picked.name }, event.currentTarget)
                 }
               >
-                Rename layout
+                <Pencil size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
+                className="studio-action-icon"
+                aria-label="Remove layout"
+                title="Remove layout"
                 aria-disabled={busy || !!edit}
                 onClick={(event) => start({ kind: 'remove', id: picked.id }, event.currentTarget)}
               >
-                Remove layout
+                <Trash2 size={16} aria-hidden="true" />
               </button>
             </>
           )}

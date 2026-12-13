@@ -28,6 +28,13 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
   await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
   const heading = page.getByRole('heading', { name: title, level: 1 });
   await expect(heading).toBeVisible();
+  const documentActions = page.locator('.document-actions');
+  for (const name of ['Open collaboration and participants', 'Export']) {
+    const action = documentActions.getByRole('button', { name, exact: true });
+    await expect(action).toHaveAttribute('title', name);
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
   const original = await exportStudio(page);
 
   const window = page.getByRole('button', { name: 'Window', exact: true });
@@ -77,7 +84,11 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
 
   const picker = await openLayoutSets(page);
   await picker.selectOption({ label: 'Score above' });
-  await page.getByRole('button', { name: 'Rename layout', exact: true }).click();
+  const rename = page.getByRole('button', { name: 'Rename layout', exact: true });
+  await expect(rename).toHaveAttribute('title', 'Rename layout');
+  await expect(rename).toHaveText('');
+  await expect(rename.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await rename.press('Enter');
   await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill('Review animation');
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
   await expect(picker).toContainText('Review animation');
@@ -96,7 +107,11 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
   await page.setViewportSize({ width: 390, height: 844 });
   const narrowPicker = await openLayoutSets(page);
   await narrowPicker.selectOption({ label: 'Review animation' });
-  await page.getByRole('button', { name: 'Remove layout', exact: true }).click();
+  const remove = page.getByRole('button', { name: 'Remove layout', exact: true });
+  await expect(remove).toHaveAttribute('title', 'Remove layout');
+  await expect(remove).toHaveText('');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await remove.click();
   await page.getByRole('button', { name: 'Confirm removal', exact: true }).click();
   await expect(narrowPicker).not.toContainText('Review animation');
   await window.press('Escape');

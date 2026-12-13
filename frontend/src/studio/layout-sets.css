@@ -48,6 +48,10 @@
   overflow-wrap: anywhere;
 }
 
+.studio-layout-sets-actions .studio-action-icon {
+  justify-content: center;
+}
+
 .studio-layout-sets-actions button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;

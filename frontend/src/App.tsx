@@ -879,6 +879,7 @@ export function App() {
                   showFilters={filters}
                   toggleFilters={() => setFilters((v) => !v)}
                   behaviorLibraryRequest={behaviorLibraryRequest}
+                  studioOpen={studioOpen}
                 />
               )}
               {filters && <FilterBar />}
