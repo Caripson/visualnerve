@@ -2442,6 +2442,14 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
     privateLink,
   } = selectedChartPackageFixture();
   const { graph } = envelope;
+  const highlightedStep = {
+    ...step,
+    id: crypto.randomUUID(),
+    title: 'Highlight the handoff',
+    view: undefined,
+    edgeIds: [handoff.id],
+  };
+  getStudioProject(graph)!.explainSteps!.push(highlightedStep);
   const { writes } = await auditAudienceTraffic(context, page);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
@@ -2472,10 +2480,17 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
   await chooseChart.click();
   await expect(publicContext).toBeChecked();
   await expect(publicLink).toBeChecked();
+  await dialog.getByRole('checkbox', { name: highlightedStep.title, exact: true }).check();
 
   const reviewed = await review(dialog);
   await reviewed.getByText('Explain steps and Explore controls', { exact: true }).click();
   await expect(reviewed.getByText('Chart view · Saved 2D viewport', { exact: true })).toBeVisible();
+  const highlightSummary = reviewed.getByText('Chart highlights', { exact: true });
+  await expect(highlightSummary).toBeVisible();
+  await highlightSummary.press('Enter');
+  await expect(
+    reviewed.getByRole('list', { name: 'Chart highlights', exact: true }).getByRole('listitem'),
+  ).toHaveText(['Node · Intake', 'Node · Review', 'Connection · Handoff · Intake → Review']);
   await reviewed.getByText('Included Chart content', { exact: true }).click();
   const listedNodes = reviewed.getByRole('list', { name: 'Included Chart nodes', exact: true });
   await expect(listedNodes.getByRole('listitem')).toHaveText([
@@ -2499,6 +2514,17 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
     await expect(charts.locator('[data-node-id]')).toHaveCount(3);
     await expect(charts.locator(`[data-edge-id="${handoff.id}"]`)).toBeVisible();
     await expect(charts.locator('[data-highlighted="true"]')).toHaveCount(0);
+    await player
+      .getByRole('combobox', { name: 'Explain step', exact: true })
+      .selectOption({ label: highlightedStep.title });
+    await expect(charts.locator('[data-node-id][data-highlighted="true"]')).toHaveText([
+      /Intake/,
+      /Review/,
+    ]);
+    await expect(charts.locator('[data-edge-id][data-highlighted="true"]')).toHaveAttribute(
+      'data-edge-id',
+      handoff.id,
+    );
   };
   const audience = await preview(context, dialog, graph.diagram.name);
   await checkPlayer(audience.player);

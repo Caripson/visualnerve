@@ -19,6 +19,7 @@ import { projectStudioStage } from '../stage-projection';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
 import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
+import { studioPlayerChartHighlights } from './chart-focus';
 import '@xyflow/react/dist/style.css';
 import './player.css';
 
@@ -238,19 +239,16 @@ export function PlayerCharts({
     return () => observer.disconnect();
   }, []);
   const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+  const edges = useMemo(() => new Map(graph.edges.map((edge) => [edge.id, edge])), [graph.edges]);
   const workNodes = useMemo(
     () =>
       new Set(graph.simulation?.nodes.filter(({ type }) => type === 'work').map(({ id }) => id)),
     [graph.simulation],
   );
-  const focusEdges = new Set(focus?.edgeIds);
-  const focusNodes = new Set(focus?.nodeIds);
-  for (const edge of graph.edges) {
-    if (focusEdges.has(edge.id)) {
-      focusNodes.add(edge.sourceNodeId);
-      focusNodes.add(edge.targetNodeId);
-    }
-  }
+  const { nodeIds: focusNodes, edgeIds: focusEdges } = useMemo(
+    () => studioPlayerChartHighlights(edges, focus),
+    [edges, focus],
+  );
   const highlighted = graph.nodes.filter(({ id }) => focusNodes.has(id));
   const saved = focus?.view?.mode === '2d' ? focus.view.viewport : undefined;
   const bounds =

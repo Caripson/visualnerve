@@ -12176,6 +12176,14 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
     caption,
     handoff,
   } = selectedChartPackageFixture();
+  const highlightedStep = {
+    ...step,
+    id: randomUUID(),
+    title: 'Highlight the handoff',
+    nodeIds: [caption.id],
+    edgeIds: [handoff.id],
+  };
+  authored(envelope).explainSteps!.push(highlightedStep);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'selected-chart-package.json',
@@ -12199,7 +12207,12 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
     const baseSelection = { sceneIds: [], explainStepIds: [step.id], controlIds: [] };
     const input = {
       baseVersion: saved.baseVersion,
-      selection: { ...baseSelection, nodeIds: [caption.id], edgeIds: [handoff.id] },
+      selection: {
+        ...baseSelection,
+        explainStepIds: [step.id, highlightedStep.id],
+        nodeIds: [caption.id],
+        edgeIds: [handoff.id],
+      },
       options: { seed: 42, durationSeconds: 8 },
     };
     const archives = [];
@@ -12224,6 +12237,16 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
       await page.getByRole('button', { name: 'Window', exact: true }).click();
       await page.getByRole('button', { name: title, exact: true }).click();
       const dialog = page.getByRole('dialog', { name: title, exact: true });
+      await dialog.getByText('Explain steps and Explore controls', { exact: true }).click();
+      await dialog.getByText('Chart highlights', { exact: true }).click();
+      await expect(
+        dialog.getByRole('list', { name: 'Chart highlights', exact: true }).getByRole('listitem'),
+      ).toHaveText([
+        'Node · Public context',
+        'Node · Intake',
+        'Node · Review',
+        'Connection · Handoff · Intake → Review',
+      ]);
       const downloading = page.waitForEvent('download');
       await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
       const bytes = await readFile((await (await downloading).path())!);
@@ -12240,7 +12263,7 @@ test('prepares the same explicitly selected Chart content through REST and MCP',
         caption.id,
       ]);
       expect(content.graph.edges.map(({ id }: { id: string }) => id)).toEqual([handoff.id]);
-      expect(getStudioProject(content.graph)?.explainSteps).toEqual([step]);
+      expect(getStudioProject(content.graph)?.explainSteps).toEqual([step, highlightedStep]);
       expect(await verify<StudioDocument>(studio)).toEqual(saved);
       archives.push({ manifest, content });
     }

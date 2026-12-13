@@ -4,12 +4,17 @@ import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import { assertExportActive, checkExportActive, type ExportGuard } from '../export/guard';
 import { download, safeName } from '../export/semantic';
-import type { Graph } from '../model/types';
+import type { Graph, GraphEdge } from '../model/types';
 import type { StudioSimulationStart } from '../simulation/service';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
-import { getStudioProject, type StudioExploreControl, type StudioProjectV1 } from './document';
+import {
+  getStudioProject,
+  type StudioExplainStep,
+  type StudioExploreControl,
+  type StudioProjectV1,
+} from './document';
 import { formatStudioExploreValue } from './explore-controls';
 import {
   studioPhysicsDefaultCollision,
@@ -23,6 +28,7 @@ import {
   type StudioPlayerRunOptions,
   type StudioPlayerSelection,
 } from './player/document';
+import { studioPlayerChartHighlights } from './player/chart-focus';
 import {
   discardPreparedStudioPlayerPackage,
   getPreparedStudioPlayerPackage,
@@ -47,6 +53,10 @@ import {
 import { StudioObjectChoices, studioChartObjectChoices } from './StudioObjectChoices';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
 import { StudioPlayerRoutingReview } from './StudioPlayerRoutingReview';
+import {
+  StudioPlayerReviewPagePicker,
+  studioPlayerReviewPageSize,
+} from './StudioPlayerReviewPagePicker';
 import { StudioPlayerStageReview } from './StudioPlayerStageReview';
 import './player-export-dialog.css';
 
@@ -355,6 +365,62 @@ function PackagePhysics({
 
 const connectionMarker = { forward: '→', backward: '←', both: '↔', none: '–' } as const;
 
+function packageChartConnectionLabel(edge: GraphEdge, titles: ReadonlyMap<string, string>) {
+  const { label, sourceNodeId, targetNodeId, direction } = edge;
+  const endpoints = `${titles.get(sourceNodeId) ?? sourceNodeId} ${connectionMarker[direction]} ${titles.get(targetNodeId) ?? targetNodeId}`;
+  return label?.trim() ? `${label} · ${endpoints}` : endpoints;
+}
+
+function PackageExplainChartHighlights({
+  step,
+  nodeTitles,
+  edges,
+}: {
+  step: StudioExplainStep;
+  nodeTitles: ReadonlyMap<string, string>;
+  edges: ReadonlyMap<string, GraphEdge>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const highlights = useMemo(() => {
+    if (!open) return [];
+    const { nodeIds, edgeIds } = studioPlayerChartHighlights(edges, step);
+    return [
+      ...Array.from(nodeIds, (id) => ({ kind: 'node' as const, id })),
+      ...Array.from(edgeIds, (id) => ({ kind: 'edge' as const, id })),
+    ];
+  }, [open, step, edges]);
+  if (!step.nodeIds.length && !step.edgeIds.length) return null;
+  const first = page * studioPlayerReviewPageSize;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Chart highlights</summary>
+      {open && (
+        <>
+          <StudioPlayerReviewPagePicker
+            label="Chart highlight entries"
+            count={highlights.length}
+            page={page}
+            onChange={setPage}
+          />
+          <ul aria-label="Chart highlights">
+            {highlights.slice(first, first + studioPlayerReviewPageSize).map(({ kind, id }) => {
+              const edge = kind === 'edge' ? edges.get(id) : undefined;
+              return (
+                <li key={`${kind}:${id}`}>
+                  {kind === 'node'
+                    ? `Node · ${nodeTitles.get(id) ?? id}`
+                    : `Connection · ${edge ? packageChartConnectionLabel(edge, nodeTitles) : id}`}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
 function PackageChartContent({ graph }: { graph: Graph }) {
   const [open, setOpen] = useState(false);
   const { diagram, nodes, edges } = graph;
@@ -389,14 +455,10 @@ function PackageChartContent({ graph }: { graph: Graph }) {
             <div>
               <h4>Connections</h4>
               <ul aria-label="Included Chart connections">
-                {edges.map(({ id, label, sourceNodeId, targetNodeId, direction, description }) => (
-                  <li key={id}>
-                    <strong>
-                      {label?.trim() ? `${label} · ` : ''}
-                      {nodeTitles.get(sourceNodeId)} {connectionMarker[direction]}{' '}
-                      {nodeTitles.get(targetNodeId)}
-                    </strong>
-                    {description?.trim() && <p>{description}</p>}
+                {edges.map((edge) => (
+                  <li key={edge.id}>
+                    <strong>{packageChartConnectionLabel(edge, nodeTitles)}</strong>
+                    {edge.description?.trim() && <p>{edge.description}</p>}
                   </li>
                 ))}
               </ul>
@@ -756,6 +818,15 @@ export function StudioPlayerExportDialog({
   const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
   const modelAssumptions = model?.description?.trim();
+  const explainChart = prepared?.explainSteps?.length ? reviewed?.content.graph : undefined;
+  const explainChartIndex = useMemo(
+    () =>
+      explainChart && {
+        nodeTitles: new Map(explainChart.nodes.map(({ id, title }) => [id, title])),
+        edges: new Map(explainChart.edges.map((edge) => [edge.id, edge])),
+      },
+    [explainChart],
+  );
 
   return (
     <Modal
@@ -812,6 +883,9 @@ export function StudioPlayerExportDialog({
                           model={model}
                           step={step}
                         />
+                        {explainChartIndex && (
+                          <PackageExplainChartHighlights step={step} {...explainChartIndex} />
+                        )}
                         <p>
                           {shown.length
                             ? `Explore controls and readout · ${shown.map(({ label }) => label).join(', ')}`
