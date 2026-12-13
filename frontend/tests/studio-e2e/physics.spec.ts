@@ -146,12 +146,22 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
   const score = page.getByRole('region', { name: 'Score editing', exact: true });
   const timeline = score.getByRole('region', { name: 'Score channels and frames', exact: true });
   await timeline.hover();
-  await timeline.evaluate((port) => {
+  await timeline.evaluate(async (port) => {
     port.scrollTop = port.scrollHeight;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
-  const scrollBefore = await score.evaluate((panel) => panel.scrollTop);
-  await page.mouse.wheel(0, 150);
-  await expect.poll(() => score.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(scrollBefore);
+  const { scrollTop: scrollBefore, remaining } = await score.evaluate((panel) => ({
+    scrollTop: panel.scrollTop,
+    remaining: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+  }));
+  expect(remaining).toBeGreaterThan(0);
+  await expect
+    .poll(async () => {
+      const current = await score.evaluate((panel) => panel.scrollTop);
+      if (current <= scrollBefore) await page.mouse.wheel(0, 150);
+      return current;
+    })
+    .toBeGreaterThan(scrollBefore);
 
   const contactsHeading = score.getByText(/^Physics contacts \([1-9]\d*\)$/);
   const timelineBottom = await timeline.evaluate((port) => port.getBoundingClientRect().bottom);
