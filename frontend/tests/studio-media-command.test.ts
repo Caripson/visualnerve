@@ -38,7 +38,6 @@ function commandFixture() {
     },
   );
   const repo = {
-    getGraph: async () => saved,
     inspect: async <Result>(
       inspect: (graph: Graph) => Result,
       authorize: (scope: WorkspaceStorage) => Promise<void>,
@@ -56,12 +55,13 @@ function commandFixture() {
     },
     send: (data: string, suffix = '/commands') =>
       studioCommand(
-        repo,
+        { db: scope, getGraph: async () => saved, importGraph: vi.fn() },
         graph.diagram.id,
         new URL(`/diagrams/${graph.diagram.id}/studio${suffix}`, 'http://browser.local'),
         'POST',
         { baseVersion: 7, actions: [{ type: 'cast.image.import', castId, name: 'Image', data }] },
         {},
+        repo,
       ),
   };
 }

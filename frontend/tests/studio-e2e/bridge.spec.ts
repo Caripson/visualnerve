@@ -484,6 +484,86 @@ end`,
   }
 });
 
+test('duplicates a saved Studio diagram through REST and MCP without changing the open source', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const { graph } = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fileURLToPath(fixture));
+  const heading = page.getByRole('heading', { name: graph.diagram.name, level: 1 });
+  await expect(heading).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const sourcePath = `/diagrams/${graph.diagram.id}`;
+    const studioPath = `${sourcePath}/studio`;
+    const duplicatePath = `${studioPath}/duplicate`;
+    await bridgeAccess(page, request, 'read', bridge);
+    const { capabilities, baseVersion } = await rest<StudioDocument>(studioPath);
+    expect(capabilities.duplicateProject).toBe(true);
+    const body = { name: 'Intake experiment', baseVersion };
+    await mcp(duplicatePath, 'POST', body, 403);
+    await bridgeAccess(page, request, 'write');
+    const saved = await rest<Graph>(sourcePath);
+    const before = await rest<Diagram[]>('/diagrams');
+    expect(await mcp(duplicatePath, 'POST', { name: body.name }, 428)).toMatchObject({
+      code: 'VERSION_REQUIRED',
+    });
+    expect(
+      await rest(duplicatePath, 'POST', { ...body, baseVersion: baseVersion + 1 }, 409),
+    ).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await mcp(duplicatePath, 'POST', { ...body, name: '   ' }, 422)).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+    });
+    expect(await rest<Diagram[]>('/diagrams')).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    type Copy = { diagramId: string; baseVersion: number; name: string };
+    const copy = await mcp<Copy>(duplicatePath, 'POST', body, 201, operationId);
+    expect(copy).toEqual({
+      diagramId: expect.any(String),
+      baseVersion: expect.any(Number),
+      name: body.name,
+    });
+    expect(copy.diagramId).not.toBe(graph.diagram.id);
+    expect(await rest(duplicatePath, 'POST', body, 201, operationId)).toEqual(copy);
+    const second = await rest<Copy>(duplicatePath, 'POST', body, 201);
+    expect(second.diagramId).not.toBe(copy.diagramId);
+    expect(second.diagramId).not.toBe(graph.diagram.id);
+    expect((await rest<Diagram[]>('/diagrams')).map(({ id }) => id).sort()).toEqual(
+      [...before.map(({ id }) => id), copy.diagramId, second.diagramId].sort(),
+    );
+
+    const copied = await mcp<Graph>(`/diagrams/${copy.diagramId}`);
+    expect(copied.diagram.version).toBe(copy.baseVersion);
+    const originalProject = getStudioProject(saved)!;
+    const copiedProject = getStudioProject(copied)!;
+    const [sprite] = copiedProject.sprites;
+    const [span] = copiedProject.spans;
+    const node = copied.nodes.find(({ id }) => id === sprite.nodeId);
+    expect(copiedProject.sprites.map(({ name }) => name)).toEqual(
+      originalProject.sprites.map(({ name }) => name),
+    );
+    expect(sprite.id).not.toBe(originalProject.sprites[0].id);
+    expect(sprite.castId).toBe(copiedProject.cast[0].id);
+    expect(node?.title).toBe(saved.nodes[0].title);
+    expect(node?.id).not.toBe(saved.nodes[0].id);
+    expect(span.spriteId).toBe(sprite.id);
+    expect(span.channelId).toBe(copiedProject.channels[0].id);
+    expect(copiedProject.behaviorInstances?.[0]?.spriteId).toBe(sprite.id);
+    expect(await rest<Graph>(sourcePath)).toEqual(saved);
+    await expect(heading).toBeVisible();
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('shares saved Chart click actions across Inspector, REST, MCP and the running Score', async ({
   page,
   playwright,

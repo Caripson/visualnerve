@@ -80,6 +80,18 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 
 Use the copied project's IDs and current `baseVersion` from `GET /studio` for subsequent authoring or run commands. For the queue, set `scenarioId` with the selected scenario ID and `queueSignals` with `upper: 20`, `lower: 10`, `upSignal: "rush"` and `downSignal: "normal"` in the run request to move Score as the live queue crosses the thresholds. For a downloaded presentation, use **Review prepared Player package** in the connected browser after the [package preparation request](#prepare-a-player-package).
 
+## Duplicate a saved diagram
+
+Read `GET /diagrams/{diagramId}/studio` for `capabilities.duplicateProject` and the saved `baseVersion`. With **Read + write**, reserve an operation ID and send `POST /diagrams/{diagramId}/studio/duplicate` with the following body. REST uses the `X-Visual-Nerve-Operation-Id` header. MCP uses `visual_nerve_request` with that path, `method: "POST"`, the body as `data` and the ID as `operationId`.
+
+```json
+{"baseVersion":3,"name":"Checkout experiment"}
+```
+
+The browser saves a new diagram with the same Chart, Cast, Stage, Score and Behavior content as **Duplicate diagram** in Studio. The copy has fresh project object IDs and remapped saved references. Continue editing the source in the active tab. A copied Behavior source needs its own execution approval when used, and a run captures the copy separately.
+
+The response is `201` with `{diagramId, baseVersion, name}` for the copy. Read its own Studio document before targeting copied objects. A missing `baseVersion` returns `428 VERSION_REQUIRED`. A stale revision returns `409 VERSION_CONFLICT`, including a source edit during copy preparation. Supply a nonblank name of up to 500 characters. An identical request with the same retained operation ID recovers the original copy. A fresh operation ID starts a new copy. [Operation receipts](../API.md#recover-writes-after-a-timeout)
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across sprites, spans and frames. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.

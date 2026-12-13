@@ -469,6 +469,7 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPost, diagram + "/simulation/runs"},
 		{http.MethodPost, diagram + "/simulation/compare/extra"},
 		{http.MethodPost, diagram + "/studio/commands"},
+		{http.MethodPost, diagram + "/studio/duplicate"},
 		{http.MethodPost, diagram + "/studio/commands/validate?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate/extra"},
 		{http.MethodPost, diagram + "/studio/frame-exports"},

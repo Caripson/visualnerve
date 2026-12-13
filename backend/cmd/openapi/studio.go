@@ -2,6 +2,7 @@ package main
 
 const studioPath = "/diagrams/{diagramId}/studio"
 const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
+const studioDuplicatePath = studioPath + "/duplicate"
 const studioActionLimit = 32
 const studioSpanRangeEditLimit = 256
 const studioStageArrangementLimit = 256
@@ -327,6 +328,13 @@ func addStudioSchemas(schemas object) {
 		"diagramId": id, "baseVersion": revision, "project": ref("StudioProjectRecord"), "definitions": behaviorArray(ref("StudioDefinitionRecord")), "activeRunId": id,
 		"capabilities": ref("StudioAuthoringCapabilities"), "preparedPlayerPackage": ref("StudioPreparedPlayerPackage"),
 	})
+	copyName := object{"type": "string", "minLength": 1, "maxLength": 500, "pattern": `\S`, "description": "Nonblank diagram name. The browser trims surrounding whitespace."}
+	schemas["StudioDuplicateInput"] = strictObject([]string{"baseVersion", "name"}, object{
+		"baseVersion": revision, "name": copyName,
+	})
+	schemas["StudioDuplicateResult"] = strictObject([]string{"diagramId", "baseVersion", "name"}, object{
+		"diagramId": id, "baseVersion": revision, "name": copyName,
+	})
 	material := strictObject(nil, object{
 		"massKg": studioNumber(0.001, 10000), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10), "linearDamping": studioNumber(0, 100),
 	})
@@ -505,6 +513,7 @@ func addStudioSchemas(schemas object) {
 		"authoringActions":         object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
 		"maxBatchActions":          object{"type": "integer", "enum": []int{studioActionLimit}},
 		"validateBatch":            object{"type": "boolean"},
+		"duplicateProject":         object{"type": "boolean", "description": "The connected browser can create a private Studio diagram copy from a saved baseVersion."},
 		"preparePlayerPackage":     object{"type": "boolean"},
 		"spriteActivation":         object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
 		"chartActivation":          object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
@@ -901,6 +910,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
+	add("POST", studioDuplicatePath, "Duplicate a saved Studio diagram", "StudioDuplicateInput", "StudioDuplicateResult", "201")
 	add("POST", studioPlayerPreparePath, "Prepare a Player package for local Studio review", "StudioPlayerPackageInput", "StudioPreparedPlayerPackage", "200")
 	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
@@ -910,6 +920,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
 		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:              "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+		studioDuplicatePath:     "Read + write. When capabilities.duplicateProject is true, create a private diagram copy from a saved baseVersion and the supplied name. The browser verifies original media and remaps internal references with the same import transaction as Studio's Duplicate diagram action. The response identifies the newly saved diagram and version. A missing baseVersion returns 428 VERSION_REQUIRED. A stale baseVersion, including during original verification, returns 409 VERSION_CONFLICT. An identical retry with the same retained operation ID returns the same copy.",
 		studioPlayerPreparePath: "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
 		runs:                    "Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. " + ordinaryStart + " " + previewReplacement + " " + readyReplacement + " Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
 		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",

@@ -3,9 +3,9 @@ import { collaborationPermissions } from '../collaboration/access';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import { useEditor } from '../state/editor';
-import { readWorkspaceIdentity } from '../storage/migration-settings';
 import { Repository } from '../storage/repository';
 import { workspace } from '../storage/workspace';
+import { prepareStudioDuplicate } from './duplicate';
 import { useStudioDraftSave } from './useStudioDraftSave';
 
 async function duplicateDiagram(diagramId: string, documentSession: number, name: string) {
@@ -18,28 +18,18 @@ async function duplicateDiagram(diagramId: string, documentSession: number, name
   };
   const operation = await workspace.repo.db.captureOperation();
   try {
-    assertSourceOpen();
-    const identity = await readWorkspaceIdentity(operation.storage);
-    if (identity.transferPending)
-      throw new Error('Wait for the encrypted transfer to be verified before duplicating.');
-    useEditor.getState().finishEditing();
-    await workspace.settled();
-    await operation.check();
-    const source = await new Repository(operation.storage).getGraph(diagramId);
-    assertSourceOpen();
-    await workspace.create(
-      { ...source, diagram: { ...source.diagram, name } },
-      operation,
-      async (scope) => {
-        const current = await readWorkspaceIdentity(scope);
-        if (current.transferPending || current.incarnation !== identity.incarnation)
-          throw new Error('The workspace changed. Open the saved original to make a copy.');
-        const original = await scope.diagrams.get(diagramId);
-        if (original?.version !== source.diagram.version)
-          throw new Error('The original changed before the copy was saved. Try again.');
-        assertSourceOpen();
+    const duplicate = await prepareStudioDuplicate(
+      new Repository(operation.storage),
+      { diagramId, name },
+      assertSourceOpen,
+      async () => {
+        useEditor.getState().finishEditing();
+        await workspace.settled();
+        await operation.check();
       },
     );
+    assertSourceOpen();
+    await workspace.create(duplicate.graph, operation, duplicate.beforeWrite);
   } finally {
     operation.dispose();
   }

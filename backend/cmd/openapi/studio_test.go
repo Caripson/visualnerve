@@ -19,6 +19,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		{studioPath, "get", "200", "StudioDocument", false},
 		{studioPath + "/commands", "post", "200", "StudioCommandResult", true},
 		{studioPath + "/commands/validate", "post", "200", "StudioCommandValidation", false},
+		{studioDuplicatePath, "post", "201", "StudioDuplicateResult", true},
 		{studioPlayerPreparePath, "post", "200", "StudioPreparedPlayerPackage", true},
 		{studioPath + "/runs", "post", "201", "StudioRun", true},
 		{studioPath + "/runs/{runId}", "get", "200", "StudioRun", false},

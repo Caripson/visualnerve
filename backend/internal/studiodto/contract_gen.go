@@ -1138,6 +1138,7 @@ type StudioAuthoringCapabilities struct {
 	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
 	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
 	DecimalPhysicsVectors           *bool    `json:"decimalPhysicsVectors,omitempty"`
+	DuplicateProject                *bool    `json:"duplicateProject,omitempty"`
 	ExplainPlayback                 *bool    `json:"explainPlayback,omitempty"`
 	ExploreAdmission                *bool    `json:"exploreAdmission,omitempty"`
 	MaxBatchActions                 int64    `json:"maxBatchActions"`
@@ -1421,6 +1422,17 @@ type StudioDocument struct {
 	DiagramID             string                       `json:"diagramId"`
 	PreparedPlayerPackage *StudioPreparedPlayerPackage `json:"preparedPlayerPackage,omitempty"`
 	Project               *StudioProjectRecord         `json:"project"`
+}
+
+type StudioDuplicateInput struct {
+	BaseVersion int64  `json:"baseVersion"`
+	Name        string `json:"name"`
+}
+
+type StudioDuplicateResult struct {
+	BaseVersion int64  `json:"baseVersion"`
+	DiagramID   string `json:"diagramId"`
+	Name        string `json:"name"`
 }
 
 type StudioExplainScoreTarget struct {

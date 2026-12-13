@@ -47,6 +47,7 @@ const compiledAlphaCases = new RegExp(
   [
     'starts a blank Studio with the Stage, Cast and Score',
     'duplicates a Studio diagram with remapped presentations and keeps a failed copy retryable',
+    'duplicates a saved Studio diagram through REST and MCP without changing the open source',
     'rejects a stale duplicate while another tab saves the original',
     'starts on Stage and keeps the compact Charts and Score switches',
     'uses compact Score icons with touch and keyboard',

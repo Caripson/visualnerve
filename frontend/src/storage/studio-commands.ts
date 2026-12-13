@@ -18,6 +18,7 @@ import {
   studioBridgeOriginalRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import { prepareStudioDuplicate } from '../studio/duplicate';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import type { StudioPlayerRunOptions, StudioPlayerSelection } from '../studio/player/document';
@@ -28,7 +29,7 @@ import {
 import { reviewStudioPlayerPackage } from '../studio/player/review';
 import type { StageFrameExportSourceSelection } from '../studio/stage-frame-export-jobs';
 import type { WorkspaceStorage } from './contracts';
-import type { CommandOptions } from './repository';
+import type { CommandOptions, Repository } from './repository';
 
 type StudioWrite = (
   change: (graph: Graph) => Graph,
@@ -511,12 +512,13 @@ async function stageFrameExportCommand(
 }
 
 export async function studioCommand(
-  repo: { getGraph(id: string): Promise<Graph>; inspect: StudioInspect; mutate: StudioWrite },
+  repo: Pick<Repository, 'db' | 'getGraph' | 'importGraph'>,
   diagramId: string,
   url: URL,
   method: string,
   payload: unknown,
   options: CommandOptions,
+  { inspect, mutate }: { inspect: StudioInspect; mutate: StudioWrite },
 ) {
   assertStudioBridgeAccess(diagramId);
   const base = `/diagrams/${diagramId}/studio`;
@@ -549,7 +551,9 @@ export async function studioCommand(
     !uuid.test(diagramId) ||
     url.search ||
     url.hash ||
-    (!['', '/commands', '/commands/validate', '/runs', preparePath].includes(tail ?? '?') &&
+    (!['', '/commands', '/commands/validate', '/duplicate', '/runs', preparePath].includes(
+      tail ?? '?',
+    ) &&
       (!runPath || !uuid.test(runPath[1])))
   )
     throw new StorageError(404, 'Unknown Studio endpoint.');
@@ -565,6 +569,25 @@ export async function studioCommand(
       throw new StorageError(403, 'Studio writes through MCP require Read + write access.');
     check();
   };
+  if (tail === '/duplicate') {
+    const request = fields(payload, ['baseVersion', 'name'], 'a Studio duplicate');
+    if (!Object.hasOwn(request, 'baseVersion'))
+      throw new StudioBridgeCommandError(
+        428,
+        'VERSION_REQUIRED',
+        'baseVersion',
+        'Read the saved Studio revision before duplicating a diagram.',
+      );
+    const baseVersion = nonnegative(request.baseVersion, 'Base version');
+    if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
+    const copy = await prepareStudioDuplicate(
+      repo,
+      { diagramId, name: request.name, baseVersion },
+      beforeWrite,
+    );
+    const { diagram } = await repo.importGraph(copy.graph, copy.beforeWrite);
+    return { diagramId: diagram.id, baseVersion: diagram.version, name: diagram.name };
+  }
   if (tail === preparePath) {
     const request = fields(
       payload,
@@ -617,14 +640,14 @@ export async function studioCommand(
       grant,
       options.signal,
       async (guard) => {
-        const saved = await repo.inspect(readRevision, beforeWrite);
+        const saved = await inspect(readRevision, beforeWrite);
         const reviewed = await reviewStudioPlayerPackage(
           saved,
           selection,
           request.options as StudioPlayerRunOptions,
           guard,
         );
-        await repo.inspect(readRevision, beforeWrite);
+        await inspect(readRevision, beforeWrite);
         return reviewed;
       },
     );
@@ -634,10 +657,7 @@ export async function studioCommand(
     const requests = studioBridgeOriginalRequests(batch.actions);
     let originals: Awaited<ReturnType<typeof prepareStudioBridgeOriginals>> | undefined;
     if (requests.length) {
-      await repo.inspect(
-        (graph) => assertStudioBridgeVersion(graph, batch.baseVersion),
-        beforeWrite,
-      );
+      await inspect((graph) => assertStudioBridgeVersion(graph, batch.baseVersion), beforeWrite);
       const signal = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
       originals = await prepareStudioBridgeOriginals(requests, signal);
     }
@@ -646,13 +666,13 @@ export async function studioCommand(
       return applyStudioBridgeCommands(graph, batch, originals);
     };
     if (tail === '/commands/validate') {
-      return repo.inspect((graph): StudioValidationResult => {
+      return inspect((graph): StudioValidationResult => {
         const { results } = apply(graph);
         return { diagramId, baseVersion: graph.diagram.version, actionCount: results.length };
       }, beforeWrite);
     }
     let results: ReturnType<typeof applyStudioBridgeCommands>['results'] = [];
-    const graph = await repo.mutate((current) => {
+    const graph = await mutate((current) => {
       const update = apply(current);
       results = update.results;
       return update.graph;

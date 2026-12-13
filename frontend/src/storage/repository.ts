@@ -1681,30 +1681,22 @@ export class Repository {
               return run(repo, await repo.getGraph(id), scope);
             },
           );
-        return (await studioCommand(
-          {
-            getGraph: (key) => this.getGraph(key),
-            inspect: (validate, authorize) =>
-              transact('r', async (_repo, current, scope) => {
-                await authorize(scope);
-                const result = validate(current);
-                await authorize(scope);
-                return result;
-              }),
-            mutate: (change, beforeWrite) =>
-              transact('rw', async (repo, current, scope) => {
-                await beforeWrite(scope);
-                const next = change(current);
-                if (next === current) return current;
-                return repo.saveGraph(next, current.diagram.version, beforeWrite);
-              }),
-          },
-          id,
-          url,
-          method,
-          payload,
-          options,
-        )) as T;
+        return (await studioCommand(this, id, url, method, payload, options, {
+          inspect: (validate, authorize) =>
+            transact('r', async (_repo, current, scope) => {
+              await authorize(scope);
+              const result = validate(current);
+              await authorize(scope);
+              return result;
+            }),
+          mutate: (change, beforeWrite) =>
+            transact('rw', async (repo, current, scope) => {
+              await beforeWrite(scope);
+              const next = change(current);
+              if (next === current) return current;
+              return repo.saveGraph(next, current.diagram.version, beforeWrite);
+            }),
+        })) as T;
       }
       if (id && action === 'simulation') {
         const { simulationCommand } = await loadOptionalCommand('simulation');

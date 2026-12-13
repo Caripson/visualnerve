@@ -963,6 +963,7 @@ it('scopes a bridge signal to the published wait occurrence and keeps unscoped s
     await studioPreviewFixture();
   const { simulationService } = await import('../src/simulation/service');
   const { studioCommand } = await import('../src/storage/studio-commands');
+  const { Repository } = await import('../src/storage/repository');
   const { sceneId } = position;
   const markerId = crypto.randomUUID();
   const cueId = crypto.randomUUID();
@@ -980,10 +981,19 @@ it('scopes a bridge signal to the published wait occurrence and keeps unscoped s
     vi.spyOn(simulationService, 'controlStudio').mockImplementation(
       service.controlStudio.bind(service),
     );
-    const repo = { getGraph: async () => graph, inspect: vi.fn(), mutate: vi.fn() };
+    const repo = new Repository(db);
+    const transactions = { inspect: vi.fn(), mutate: vi.fn() };
     const base = `http://browser.local/diagrams/${diagramId}/studio/runs/${id}`;
     const send = (payload: unknown) =>
-      studioCommand(repo, diagramId, new URL(`${base}/controls`), 'POST', payload, {});
+      studioCommand(
+        repo,
+        diagramId,
+        new URL(`${base}/controls`),
+        'POST',
+        payload,
+        {},
+        transactions,
+      );
     const worker = workers[0];
     const step = (tick: number) => {
       worker.run!.play();
@@ -1029,7 +1039,7 @@ it('scopes a bridge signal to the published wait occurrence and keeps unscoped s
     expect(unscoped.score.waits).toEqual([]);
     expect(unscoped.trace.at(-1)).toMatchObject({ kind: 'signal', outcome: 'matched', cueId });
     expect(unscoped.inputs.at(-1)?.intent).toEqual({ kind: 'signal', signal: 'continue' });
-    expect(repo.mutate).not.toHaveBeenCalled();
+    expect(transactions.mutate).not.toHaveBeenCalled();
   } finally {
     await cleanup();
   }
