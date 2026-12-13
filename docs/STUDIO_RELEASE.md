@@ -648,6 +648,12 @@ I `282c128b2d4825651cb0ec5186b93dab25ab6fa2` har stora listor under **Charts →
 
 Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edge, Playwright WebKit och Firefox. Det granskade köpaketet hade samma SHA-256 vid förhandsvisning och nedladdning. Matrisen för det paketet omfattade 24 visningsprov, fyra offlineimporter och åtta Axe-skanningar med noll WCAG A/AA-träffar i de provade vyerna. Typkontrollen, 52 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. [Webbläsarmatris och filhashar](acceptance/studio-player-browser-matrix-282c128.json)
 
+### Synliga redigeringsfält vid storleksbyte och ikoner för Behavior-källor
+
+På det kompilerade bygget `282c128b` behöll Inspector fokus på opacitetsfältet när fönstret krympte till 1440 × 660 och Cast behöll fokus på namnfältet vid 844 × 390. Fältens mittpunkter hamnade utanför respektive synliga panel. I `c05a41e9` rullas fälten fram. Proven växlade också vidare till stående 390 × 844 och sparade både opacitetsändringen och det fortsatta namnbytet. Cast behöll textmarkeringen och **Window** låg kvar i synfältet. [Panelprov](../frontend/tests/studio-e2e/dock-arrangement.spec.ts) · [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346)
+
+I `cb84988c79b9c6f62ae11d7956786f0c8025a19f` använder **New Behavior** och **Edit source** SVG-ikoner med tillgängliga namn och verktygstips. Nio riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Playwright WebKit och Firefox. Ett extra Chrome-prov vid 390 × 844 aktiverade båda ikonerna med touch och verifierade minst 44 × 44 px stora tryckytor. Typkontrollen, 48 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade `282c128b` byte för byte. [Behavior-prov](../frontend/tests/studio-e2e/cast-behavior-attachments.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
