@@ -2229,7 +2229,7 @@ export function reconcileDeletedStudioChartNodes(graph: Graph, previous: Graph):
         422,
         'STUDIO_CHART_NODE_IN_USE',
         `${projectPath}.sprites.${index}.nodeId`,
-        `“${node.title}” is used on Stage by “${sprite.name}”. Remove its linked sprites from Stage before deleting this Chart node.`,
+        `“${node.title}” is used on Stage by “${sprite.name}”. Relink or remove its sprites on Stage before deleting this Chart node.`,
       );
   }
 

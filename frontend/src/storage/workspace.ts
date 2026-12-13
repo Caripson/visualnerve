@@ -1863,7 +1863,12 @@ export class Workspace {
     await this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
-        label: property === 'castId' ? 'Change sprite Cast member' : 'Edit sprite',
+        label:
+          property === 'castId'
+            ? 'Change sprite Cast member'
+            : property === 'nodeId'
+              ? 'Change sprite Chart node'
+              : 'Edit sprite',
         recovery: 'Select the sprite again before editing.',
         action: 'editing a sprite property',
         conflict:
@@ -1873,11 +1878,17 @@ export class Workspace {
       (graph) => {
         const sprite = getStudioProject(graph)?.sprites.find(({ id }) => id === spriteId);
         if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
-        const { transform, color, locked, ...fields } = sprite;
-        const values = { ...fields, ...transform, color: color ?? null, locked: !!locked };
+        const { transform, color, locked, nodeId, ...fields } = sprite;
+        const values = {
+          ...fields,
+          ...transform,
+          color: color ?? null,
+          locked: !!locked,
+          nodeId: nodeId ?? null,
+        };
         if (
           values[property] !== expected ||
-          (property === 'color' && sprite.castId !== expectedCastId)
+          ((property === 'color' || property === 'nodeId') && sprite.castId !== expectedCastId)
         )
           throw new StorageError(
             409,

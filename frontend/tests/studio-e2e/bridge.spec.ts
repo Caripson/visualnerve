@@ -1514,6 +1514,165 @@ test('schedules existing sprites with the same Score and Stage placement through
   }
 });
 
+test('relinks Stage artwork through REST and MCP while a run keeps its Chart capture', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Independent Stage Chart links');
+  const intake = newNode(graph.diagram.id, { title: 'Linked intake' });
+  const review = newNode(graph.diagram.id, { title: 'Linked review' });
+  graph.nodes.push(intake, review);
+  const project = emptyStudioProject();
+  const chart = {
+    id: randomUUID(),
+    name: 'Chart artwork',
+    content: { kind: 'chartNode' as const },
+  };
+  const caption = {
+    id: randomUUID(),
+    name: 'Caption artwork',
+    content: { kind: 'text' as const, text: 'Public caption' },
+  };
+  const [first, second] = [25, 205].map((xPx, index) => ({
+    id: randomUUID(),
+    castId: chart.id,
+    nodeId: intake.id,
+    name: `Chart sprite ${index + 1}`,
+    locked: true,
+    opacity: 1,
+    transform: { xPx, yPx: 40, widthPx: 140, heightPx: 70, rotationRad: 0 },
+  }));
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 48 };
+  const channel = { id: randomUUID(), sceneId: scene.id, name: 'Artwork' };
+  const span = {
+    id: randomUUID(),
+    channelId: channel.id,
+    spriteId: first.id,
+    firstFrame: 0,
+    endFrame: 48,
+  };
+  project.stageFrame = { widthPx: 400, heightPx: 180, background: '#ffffff' };
+  project.cast.push(chart, caption);
+  project.sprites.push(first, second);
+  project.scenes.push(scene);
+  project.channels.push(channel);
+  project.spans.push(span);
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: span.id,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 6, value: 0.6 }],
+    },
+  ];
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, project),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'sprite-chart-links.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const artwork = (id: string) => page.locator(`.studio-dock-stage [data-sprite-id="${id}"]`);
+  await expect(artwork(first.id).getByText(intake.title, { exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const saved = await rest<StudioDocument>(studio);
+    const relink = { type: 'sprite.update', spriteId: first.id, changes: { nodeId: review.id } };
+    const missing = { ...relink, changes: { nodeId: randomUUID() } };
+    const badId = await mcp(
+      validate,
+      'POST',
+      { baseVersion: saved.baseVersion, actions: [missing] },
+      422,
+    );
+    expect(badId).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.changes.nodeId' }],
+    });
+    expect(
+      await rest(commands, 'POST', { baseVersion: saved.baseVersion, actions: [missing] }, 422),
+    ).toEqual(badId);
+    const impossible = {
+      baseVersion: saved.baseVersion,
+      actions: [relink, { ...relink, changes: { nodeId: null } }],
+    };
+    const badClear = await rest(validate, 'POST', impossible, 422);
+    expect(badClear).toMatchObject({
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [{ path: 'actions.1' }],
+    });
+    expect(await mcp(commands, 'POST', impossible, 422)).toEqual(badClear);
+    expect(await rest<StudioDocument>(studio)).toEqual(saved);
+
+    const started = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 2 },
+      201,
+    );
+    const running = `${studio}/runs/${started.id}`;
+    const captured = await mcp<Run>(running);
+    const change = { baseVersion: saved.baseVersion, actions: [relink] };
+    expect(await rest(validate, 'POST', change)).toEqual(await mcp(validate, 'POST', change));
+    const committed = await mcp<AuthoringResult>(commands, 'POST', change);
+    const updated = await rest<StudioDocument>(studio);
+    expect(committed.baseVersion).toBe(saved.baseVersion + 1);
+    expect(updated.project).toEqual({
+      ...project,
+      sprites: [{ ...first, nodeId: review.id }, second],
+    });
+    expect(await mcp<StudioDocument>(studio)).toEqual(updated);
+    await expect(artwork(first.id).getByText(intake.title, { exact: true })).toBeVisible();
+    expect(await mcp<Run>(running)).toEqual(captured);
+
+    const swapped = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: updated.baseVersion,
+      actions: [
+        {
+          type: 'sprite.update',
+          spriteId: second.id,
+          changes: { castId: caption.id, nodeId: null },
+        },
+      ],
+    });
+    const { nodeId: _oldNode, ...unlinked } = second;
+    const final = {
+      ...project,
+      sprites: [
+        { ...first, nodeId: review.id },
+        { ...unlinked, castId: caption.id },
+      ],
+    };
+    expect((await mcp<StudioDocument>(studio)).project).toEqual(final);
+    await rest(`/nodes/${intake.id}`, 'DELETE', undefined, 204);
+    const afterDelete = await rest<StudioDocument>(studio);
+    expect(afterDelete.baseVersion).toBe(swapped.baseVersion + 1);
+    expect(afterDelete.project).toEqual(final);
+    expect(await mcp<Run>(running)).toEqual(captured);
+    await expect(artwork(first.id).getByText(intake.title, { exact: true })).toBeVisible();
+    await mcp(`${running}/controls`, 'POST', { kind: 'stop' });
+    await expect(artwork(first.id).getByText(review.title, { exact: true })).toBeVisible();
+    await expect(artwork(second.id).getByText(caption.content.text, { exact: true })).toBeVisible();
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('changes one sprite’s Cast source atomically through REST and MCP', async ({
   page,
   playwright,

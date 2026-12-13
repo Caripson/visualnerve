@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { blankGraph } from '../../src/model/types';
+import { blankGraph, newNode } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import {
   authored,
@@ -578,6 +578,111 @@ test('changes one animated sprite’s Cast member and preserves its authored pla
   await expect(firstArtwork.getByText(replacement.content.text, { exact: true })).toBeVisible();
   await expect(secondArtwork.getByText(original.content.text, { exact: true })).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(authored(changed));
+});
+
+test('relinks one timed Stage sprite and rejects a retry against a newer Chart link', async ({
+  context,
+  page,
+}) => {
+  const file = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(file, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = authored(envelope);
+  const [intake, review] = graph.nodes;
+  const other = newNode(graph.diagram.id, { title: 'Archive' });
+  graph.nodes.push(other);
+  const [first, second] = project.sprites;
+  const [span] = project.spans;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: span.id,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 3, value: 0.6 }],
+    },
+  ];
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'relink-stage-chart.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const artwork = (tab: Page) => tab.locator(`.studio-dock-stage [data-sprite-id="${first.id}"]`);
+  const inspector = (tab: Page) =>
+    tab.getByRole('complementary', { name: 'Sprite Inspector', exact: true });
+  const link = (tab: Page) =>
+    inspector(tab).getByRole('combobox', { name: 'Linked Chart node', exact: true });
+  const selectSprite = async (tab: Page) => {
+    const playhead = tab.getByRole('slider', { name: 'Score playhead', exact: true });
+    await playhead.press('ArrowRight');
+    await expect(playhead).toHaveAttribute('aria-valuenow', '1');
+    await expect(artwork(tab)).toHaveAttribute('data-span-id', span.id);
+    await artwork(tab)
+      .getByRole('button', { name: `Select sprite ${first.name}`, exact: true })
+      .click();
+    await expect(link(tab)).toBeVisible();
+  };
+  await selectSprite(page);
+  await expect(link(page)).toHaveValue(intake.id);
+  await expect(link(page).getByRole('option', { name: 'No linked Chart node' })).toHaveCount(0);
+  const before = authored(await exportStudio(page));
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await link(page).selectOption(review.id);
+  const localInspector = inspector(page);
+  const retry = localInspector.getByRole('button', {
+    name: 'Retry Linked Chart node save',
+    exact: true,
+  });
+  const discard = localInspector.getByRole('button', {
+    name: 'Discard Linked Chart node draft',
+    exact: true,
+  });
+  await expect(retry).toBeVisible();
+  await expect(localInspector.getByRole('alert')).toContainText('Linked Chart node (Review)');
+  await expect(artwork(page).getByText(intake.title, { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await selectSprite(sibling);
+    await link(sibling).selectOption(other.id);
+    await expect(link(sibling)).toHaveValue(other.id);
+    const updated = authored(await exportStudio(sibling));
+    expect(updated).toEqual({ ...before, sprites: [{ ...first, nodeId: other.id }, second] });
+
+    await page.bringToFront();
+    await expect(link(page)).toHaveValue(other.id);
+    await retry.press('Enter');
+    await expect(localInspector.getByRole('alert')).toContainText(
+      'The saved sprite property changed',
+    );
+    await expect(artwork(page).getByText(other.title, { exact: true })).toBeVisible();
+    expect(authored(await exportStudio(page))).toEqual(updated);
+    await discard.press('Enter');
+    await link(page).selectOption(review.id);
+    await expect(link(page)).toHaveValue(review.id);
+    await expect(artwork(page).getByText(review.title, { exact: true })).toBeVisible();
+    await expect(artwork(page)).toHaveAttribute('data-selected', 'true');
+    await expect(artwork(page)).toHaveAttribute('data-span-id', span.id);
+    const relinked = authored(await exportStudio(page));
+    expect(relinked).toEqual({ ...before, sprites: [{ ...first, nodeId: review.id }, second] });
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(link(page)).toHaveValue(other.id);
+    expect(authored(await exportStudio(page))).toEqual(updated);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(link(page)).toHaveValue(review.id);
+    expect(authored(await exportStudio(page))).toEqual(relinked);
+    await page.reload();
+    await unlockStudioWorkspace(page, password);
+    await expect(artwork(page).getByText(review.title, { exact: true })).toBeVisible();
+    expect(authored(await exportStudio(page))).toEqual(relinked);
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('centers a reused Cast rectangle when placing it directly in Score', async ({ page }) => {

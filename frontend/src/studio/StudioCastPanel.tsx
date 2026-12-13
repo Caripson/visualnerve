@@ -35,6 +35,7 @@ import { Modal } from '../components/Modal';
 import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
+import { StudioChartNodeOptions } from './StudioChartNodeOptions';
 import {
   reviewStudioBehaviorRemoval,
   studioBehaviorDefinitionRemovalBlocker,
@@ -327,15 +328,7 @@ export function StudioCastPanel({
   }
   const selectedUses = selected ? uses.get(selected.id) : undefined;
   const chartNodes = graph?.nodes;
-  const { chartNodeIds, chartTitles } = useMemo(() => {
-    const chartNodeIds = new Set<string>();
-    const chartTitles = new Map<string, number>();
-    for (const { id, title } of chartNodes ?? []) {
-      chartNodeIds.add(id);
-      chartTitles.set(title, (chartTitles.get(title) ?? 0) + 1);
-    }
-    return { chartNodeIds, chartTitles };
-  }, [chartNodes]);
+  const chartNodeIds = useMemo(() => new Set(chartNodes?.map(({ id }) => id)), [chartNodes]);
   const chartPlacementNode = (castId: string) => {
     const chosen = chartPlacementNodes?.[castId];
     return chosen && chartNodeIds.has(chosen) ? chosen : uses.get(castId)?.[0]?.nodeId;
@@ -1056,13 +1049,7 @@ export function StudioCastPanel({
                 <option value="" disabled>
                   {chartNodes?.length ? 'Choose a Chart node' : 'Add a node in Charts first'}
                 </option>
-                {chartNodes?.map(({ id, title, x, y }, index) => (
-                  <option key={id} value={id}>
-                    {title}
-                    {(chartTitles.get(title) ?? 0) > 1 &&
-                      ` · X ${Math.round(x)}, Y ${Math.round(y)} (${index + 1})`}
-                  </option>
-                ))}
+                {chartNodes && <StudioChartNodeOptions nodes={chartNodes} />}
               </select>
             </label>
           )}

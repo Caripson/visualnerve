@@ -102,6 +102,8 @@ If the encrypted save fails while placing a Cast member, choose **Retry Cast pla
 
 For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
+To change an existing sprite, select it on Stage or in Score and choose **Sprite Inspector → Shared Chart model → Linked Chart node**. The sprite keeps its Cast source, Score spans, keyframes and Behaviors. Choose **No linked Chart node** to clear an optional link. Chart artwork needs a node. An open run keeps the Chart link it captured. A new run uses the saved link.
+
 Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
 
 When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use the connected nodes icon (**Charts**) or the clapperboard icon (**Stage**) to switch canvases. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
@@ -120,7 +122,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 To open a Score frame from a Chart node, select the node in Build and use **Inspector → Behaviors → On click**. Choose a saved marker or **Create marker at playhead…**. Name the marker and confirm its frame. **Add marker** saves the marker and links the node in one Undo step. Use **Preview interactions** and activate the node to try the jump.
 
-Deleting a Chart node also removes its click action. **Undo** restores both, and the destination marker stays available in Score. When a Stage sprite uses the node, Studio names that sprite and keeps the project as saved. Review the sprite's Score placements before removing it from Stage. If a separate Behavior targets the node, retarget or detach that Behavior before deleting the node.
+Deleting a Chart node also removes its click action. **Undo** restores both, and the destination marker stays available in Score. When a Stage sprite uses the node, Studio names that sprite and keeps the project as saved. Relink it in Sprite Inspector or review its Score placements before removing it from Stage. If a separate Behavior targets the node, retarget or detach that Behavior before deleting the node.
 
 After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline and keyframe dialogs and shows the restored span ranges at your current zoom. Stage ends position recording. Reopen **Markers and cues**, **Scene settings** or a keyframe to edit the restored values.
 

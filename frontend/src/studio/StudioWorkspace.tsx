@@ -2408,7 +2408,7 @@ function StudioWorkspaceView({
     value: StudioSpritePropertyValues[Property],
     original: StudioSpritePropertyValues[Property],
   ) {
-    await workspace.saveStudioSpriteProperty(
+    const write = workspace.saveStudioSpriteProperty(
       { diagramId, documentSession },
       sprite.id,
       property,
@@ -2416,6 +2416,7 @@ function StudioWorkspaceView({
       original,
       sprite.castId,
     );
+    await (property === 'nodeId' ? trackPlaybackAuthoringWrite(write) : write);
     if (property === 'castId' && typeof value === 'string') {
       const editor = useEditor.getState();
       if (editor.documentSession === documentSession && editor.graph?.diagram.id === diagramId)
@@ -4408,6 +4409,7 @@ function StudioWorkspaceView({
             )
           }
           node={graph.nodes.find(({ id }) => id === selected.nodeId)}
+          chartNodes={graph.nodes}
           instances={project?.behaviorInstances?.filter(({ definitionId }) =>
             legacyBehaviorIds.has(definitionId),
           )}

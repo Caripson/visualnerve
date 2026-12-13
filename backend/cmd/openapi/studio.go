@@ -195,9 +195,12 @@ func addStudioSchemas(schemas object) {
 	spriteColorChange["description"] = "Set a saved per-sprite fill on a shape or tint on an image or video. Null clears the saved color and omission preserves it. This change leaves the shared Cast content intact."
 	spriteCastChange := clone(id)
 	spriteCastChange["description"] = "Choose another compatible visual Cast member for this sprite. The sprite, its geometry, Score placements, keyframes and Behavior attachments keep their identities."
+	spriteNodeChange := clone(id)
+	spriteNodeChange["nullable"] = true
+	spriteNodeChange["description"] = "Link this sprite to a saved Chart node. Null clears the link when the resulting Cast member is not Chart artwork. Omission preserves the link. Geometry, Score placements, keyframes and Behaviors stay with the sprite."
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
-		"color": spriteColorChange, "castId": spriteCastChange,
+		"color": spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
 	})
 	spriteChanges["minProperties"] = 1
 	schemas["StudioSpriteChanges"] = spriteChanges

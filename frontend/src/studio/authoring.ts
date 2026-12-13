@@ -95,10 +95,10 @@ export function addStudioChannel(
 
 export type StudioSpriteChanges = Partial<
   Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity'>
-> & { color?: string | null };
+> & { color?: string | null; nodeId?: string | null };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
-  SpriteInstance['transform'] & { locked: boolean; color: string | null };
+  SpriteInstance['transform'] & { locked: boolean; color: string | null; nodeId: string | null };
 
 export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
   const videoIds = new Set(
@@ -126,11 +126,16 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
 export function applyStudioSpriteChanges(
   project: StudioProjectV1,
   current: SpriteInstance,
-  { color, ...changes }: StudioSpriteChanges,
+  { color, nodeId, ...changes }: StudioSpriteChanges,
 ): SpriteInstance {
   if (current.locked && changes.transform && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (nodeId === null) {
+    if (project.cast.find(({ id }) => id === updated.castId)?.content.kind === 'chartNode')
+      throw new StorageError(422, 'Chart artwork needs a linked Chart node. Choose another node.');
+    delete updated.nodeId;
+  } else if (nodeId !== undefined) updated.nodeId = nodeId;
   if (color === null) delete updated.color;
   else if (color !== undefined) {
     const member = project.cast.find(({ id }) => id === updated.castId);

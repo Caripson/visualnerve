@@ -318,7 +318,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 6 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 7 || len(transformChanges["properties"].(map[string]any)) != 5 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -326,6 +326,10 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	castChange := spriteFields["castId"].(map[string]any)
 	if castChange["type"] != "string" || castChange["format"] != "uuid" || castChange["nullable"] == true {
 		t.Fatal("Cast source changes must use a saved Cast UUID", castChange)
+	}
+	nodeChange := spriteFields["nodeId"].(map[string]any)
+	if nodeChange["type"] != "string" || nodeChange["nullable"] != true || nodeChange["format"] != "uuid" {
+		t.Fatal("Sprite Chart links must accept saved Chart UUIDs or explicit null", nodeChange)
 	}
 	sprite := schemas["StudioSprite"].(map[string]any)
 	savedColor := sprite["properties"].(map[string]any)["color"].(map[string]any)

@@ -73,7 +73,7 @@ test('deletes a Chart node with its click action and preserves linked Stage spri
   await node(intakeNodeId).click();
   await page.keyboard.press('Delete');
   await expect(page.getByRole('alert').filter({ hasText: 'Intake front' }).first()).toContainText(
-    'Remove its linked sprites from Stage before deleting this Chart node.',
+    'Relink or remove its sprites on Stage before deleting this Chart node.',
   );
   await expect(node(intakeNodeId)).toBeVisible();
   await page.getByRole('button', { name: 'Dismiss edit error', exact: true }).click();

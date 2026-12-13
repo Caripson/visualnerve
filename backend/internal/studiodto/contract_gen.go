@@ -2393,6 +2393,7 @@ type StudioSpriteChanges struct {
 	Color     Nullable[string]              `json:"color,omitzero"`
 	Locked    *bool                         `json:"locked,omitempty"`
 	Name      *string                       `json:"name,omitempty"`
+	NodeID    Nullable[string]              `json:"nodeId,omitzero"`
 	Opacity   *float64                      `json:"opacity,omitempty"`
 	Transform *StudioSpriteChangesTransform `json:"transform,omitempty"`
 }

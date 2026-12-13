@@ -628,12 +628,19 @@ function applyAction(
         input.changes,
         changesPath,
         [],
-        ['castId', 'name', 'locked', 'opacity', 'color', 'transform'],
+        ['castId', 'name', 'locked', 'opacity', 'color', 'nodeId', 'transform'],
       );
       if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
       const changes: StudioSpriteChanges = {};
       if (Object.hasOwn(raw, 'castId'))
         changes.castId = stableId(raw.castId, `${changesPath}.castId`);
+      if (Object.hasOwn(raw, 'nodeId')) {
+        const nodePath = `${changesPath}.nodeId`;
+        const nodeId = raw.nodeId === null ? null : stableId(raw.nodeId, nodePath);
+        if (nodeId !== null && !graph.nodes.some(({ id }) => id === nodeId))
+          invalid(nodePath, 'Choose a saved Chart node in this diagram.');
+        changes.nodeId = nodeId;
+      }
       if (Object.hasOwn(raw, 'name')) changes.name = text(raw.name, `${changesPath}.name`);
       if (Object.hasOwn(raw, 'opacity'))
         changes.opacity = number(raw.opacity, `${changesPath}.opacity`);

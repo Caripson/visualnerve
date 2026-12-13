@@ -22,6 +22,7 @@ import type {
 } from './document';
 import { isHexColor, isStudioSpriteColorEditable } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
+import { StudioChartNodeOptions } from './StudioChartNodeOptions';
 import './sprite-inspector.css';
 
 export interface StudioSpriteInspectorProps {
@@ -29,6 +30,7 @@ export interface StudioSpriteInspectorProps {
   member: CastMember;
   alternateCastMembers?: readonly CastMember[];
   node?: GraphNode;
+  chartNodes?: readonly GraphNode[];
   onUpdate: <Property extends keyof StudioSpritePropertyValues>(
     property: Property,
     value: StudioSpritePropertyValues[Property],
@@ -507,6 +509,7 @@ export function StudioSpriteInspector({
   member,
   alternateCastMembers,
   node,
+  chartNodes,
   onUpdate,
   onRevealNode,
   onAddToScore,
@@ -569,16 +572,44 @@ export function StudioSpriteInspector({
       {propertyBindings}
       <section>
         <h3>Shared Chart model</h3>
+        {chartNodes?.length ? (
+          <Field title="Linked Chart node">
+            <select
+              value={linkedId ?? ''}
+              disabled={disabled || isSaving('nodeId')}
+              onChange={(event) => {
+                const { value, selectedOptions } = event.currentTarget;
+                changeProperty(
+                  'nodeId',
+                  'Linked Chart node',
+                  value || null,
+                  linkedId ?? null,
+                  selectedOptions[0]?.text,
+                );
+              }}
+            >
+              {member.content.kind !== 'chartNode' && (
+                <option value="">No linked Chart node</option>
+              )}
+              <StudioChartNodeOptions nodes={chartNodes} />
+            </select>
+          </Field>
+        ) : null}
         {linked ? (
           <dl className="studio-inspector-facts">
-            <dt>{t('editor.properties.nodeTitle')}</dt>
-            <dd>{linked.title}</dd>
+            {!chartNodes?.length && (
+              <>
+                <dt>{t('editor.properties.nodeTitle')}</dt>
+                <dd>{linked.title}</dd>
+              </>
+            )}
             <dt>{t('editor.properties.status')}</dt>
             <dd>{statusLabel(t, linked.status ?? '')}</dd>
           </dl>
-        ) : (
+        ) : !chartNodes?.length ? (
           <p>{linkedId ? 'Linked node unavailable.' : 'No linked Chart node.'}</p>
-        )}
+        ) : null}
+        {propertySaveError('nodeId')}
         {linkedId && (
           <button
             type="button"
