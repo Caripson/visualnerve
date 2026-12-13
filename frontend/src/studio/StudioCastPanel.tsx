@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Circle,
   FolderOpen,
   Image,
@@ -1350,10 +1351,12 @@ function CastBehaviors({
                           {onOpenBehavior && usageTarget && usageTarget.kind !== 'library' && (
                             <button
                               type="button"
+                              className="studio-action-icon"
                               aria-label={`Open ${label} · ${definition.name}`}
+                              title={`Open ${label}`}
                               onClick={() => onOpenBehavior(definition.id, usageTarget)}
                             >
-                              Open
+                              <ArrowRight size={16} aria-hidden="true" />
                             </button>
                           )}
                         </li>
@@ -1363,45 +1366,48 @@ function CastBehaviors({
                 ) : (
                   <small>Unused</small>
                 )}
-                {onOpenBehavior &&
-                  target &&
-                  (uses.length > 0 ||
-                    !onEditScript ||
-                    definition.version !== BEHAVIOR_STUDIO_VERSION) && (
+                <div className="studio-cast-behavior-actions">
+                  {onOpenBehavior &&
+                    target &&
+                    (uses.length > 0 ||
+                      !onEditScript ||
+                      definition.version !== BEHAVIOR_STUDIO_VERSION) && (
+                      <button
+                        type="button"
+                        aria-label={`${behaviorActions[target.kind]} · ${definition.name}`}
+                        onClick={() => onOpenBehavior(definition.id, target)}
+                      >
+                        {behaviorActions[target.kind]}
+                      </button>
+                    )}
+                  {diagramId && onAttachBehavior && attachScopes.length > 0 && (
                     <button
                       type="button"
-                      aria-label={`${behaviorActions[target.kind]} · ${definition.name}`}
-                      onClick={() => onOpenBehavior(definition.id, target)}
+                      draggable
+                      data-behavior-definition-id={definition.id}
+                      className="studio-cast-behavior-attach"
+                      aria-label={`Attach Behavior · ${definition.name}`}
+                      onClick={() => onAttachBehavior(definition.id, attachScopes)}
+                      onDragStart={(event) => {
+                        event.stopPropagation();
+                        writeStudioBehaviorDrag(event.dataTransfer, diagramId, definition.id);
+                      }}
                     >
-                      {behaviorActions[target.kind]}
+                      Attach Behavior
                     </button>
                   )}
-                {diagramId && onAttachBehavior && attachScopes.length > 0 && (
-                  <button
-                    type="button"
-                    draggable
-                    data-behavior-definition-id={definition.id}
-                    className="studio-cast-behavior-attach"
-                    aria-label={`Attach Behavior · ${definition.name}`}
-                    onClick={() => onAttachBehavior(definition.id, attachScopes)}
-                    onDragStart={(event) => {
-                      event.stopPropagation();
-                      writeStudioBehaviorDrag(event.dataTransfer, diagramId, definition.id);
-                    }}
-                  >
-                    Attach Behavior
-                  </button>
-                )}
-                {requestRemoveBehavior && definition.version === BEHAVIOR_STUDIO_VERSION && (
-                  <button
-                    type="button"
-                    className="danger"
-                    aria-label={`Delete Behavior definition · ${definition.name}`}
-                    onClick={() => requestRemoveBehavior(definition.id)}
-                  >
-                    Delete definition
-                  </button>
-                )}
+                  {requestRemoveBehavior && definition.version === BEHAVIOR_STUDIO_VERSION && (
+                    <button
+                      type="button"
+                      className="studio-action-icon danger"
+                      aria-label={`Delete Behavior definition · ${definition.name}`}
+                      title="Delete Behavior definition"
+                      onClick={() => requestRemoveBehavior(definition.id)}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

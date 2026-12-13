@@ -87,7 +87,15 @@ test('Cast opens the exact saved Studio sprite, frame and model source', async (
   await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
   const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
   await cast.getByText('Behaviors (4)', { exact: true }).click();
-  await cast.getByRole('button', { name: 'Open in Code · Present the rush', exact: true }).click();
+  const frameScript = cast.getByRole('listitem').filter({ hasText: 'Present the rush' });
+  await frameScript.getByText('1 use', { exact: true }).click();
+  const openFrame = frameScript
+    .getByRole('list', { name: 'Uses of Present the rush', exact: true })
+    .getByRole('button', { name: /^Open .+ · Present the rush$/ });
+  await expect(openFrame).toHaveAttribute('title', /^Open .+/);
+  await expect(openFrame).toHaveText('');
+  await expect(openFrame.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await openFrame.press('Enter');
   const frame = page.getByRole('region', { name: 'Frame Behaviors for Checkout · Frame 60' });
   await expect(
     frame.getByRole('combobox', { name: 'Saved Behavior' }).locator('option:checked'),
@@ -170,6 +178,9 @@ test('Cast deletes a reusable source with sprite and span attachments in one und
   });
   const dialog = page.getByRole('dialog', { name: 'Delete Behavior definition', exact: true });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(remove).toHaveAttribute('title', 'Delete Behavior definition');
+  await expect(remove).toHaveText('');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
   await remove.press('Enter');
   await expect(dialog.getByText(name, { exact: true })).toBeVisible();
   await expect(

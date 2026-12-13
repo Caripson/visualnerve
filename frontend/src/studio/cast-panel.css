@@ -338,7 +338,20 @@
   padding-inline-start: 1rem;
 }
 
-.studio-cast-behaviors-content button {
+.studio-cast-behavior-uses button {
+  margin-inline-start: 0.25rem;
+  vertical-align: middle;
+}
+
+.studio-cast-behavior-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.studio-cast-behaviors-content button:not(.studio-action-icon) {
   max-width: 100%;
   min-height: 1.65rem;
   padding: 0.125rem 0.375rem;

@@ -5304,8 +5304,14 @@ function StudioWorkspaceView({
             <div className="studio-queue-controls">
               <p>The current run uses the scenes that were saved when it started.</p>
               {!scoreControls && (
-                <button type="button" onClick={stopRun}>
-                  Stop run
+                <button
+                  type="button"
+                  className="studio-action-icon"
+                  aria-label="Stop run"
+                  title="Stop run"
+                  onClick={stopRun}
+                >
+                  <Square size={16} aria-hidden="true" />
                 </button>
               )}
             </div>

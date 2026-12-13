@@ -42,6 +42,8 @@ Open a panel from **Window** to show its contents again when its tab group is fo
 
 Use the expand icon for **Workspace fullscreen** and the inward corners for **Exit fullscreen**. When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.
 
+Use the plus icon (**Add scene**) next to **Scene to edit** in Score to create another scene.
+
 With no active run, choose **Scene to edit** in Score to start at frame 0 of a different scene. Click an empty spot in a Score channel to choose the channel and first frame together, or move the playhead with the ruler. Draw a rectangle or circle on Stage to save a reusable Cast member, a sprite on Stage and a span in Score in one edit. Stage outlines the new sprite at the editing playhead. Adding text or a button and dragging an image file or a visual Cast member onto Stage also place a timed sprite. A free channel you select in Score gets the new sprite unless the channel is hidden. Otherwise Studio prefers a free solo channel and can use another visible channel or create one. A placement outside the solo channel ends solo so you can see the new sprite. Still artwork continues to the next span on that channel or the end of the scene. Video also ends when its clip ends.
 
 If the encrypted save fails after you drop an image file, choose **Retry Stage image import** to use the original drop position and Score frame. Use the **Cancel Stage image import** icon to discard the pending image.
@@ -159,7 +161,7 @@ For a sprite, Score span or channel, saved body, or physics scenario, the confir
 
 If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
 
-For a Studio script you no longer need, open **Cast → Behaviors** and choose **Delete Behavior definition**. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
+In **Cast → Behaviors**, use the arrow in a script's list of uses to open the corresponding attachment. Use the trash icon (**Delete Behavior definition**) to remove a script. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
 
 ## Pick an example
 

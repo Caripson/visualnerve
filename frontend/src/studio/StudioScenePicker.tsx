@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Scene, StudioProjectV1 } from './document';
 import {
@@ -137,8 +137,15 @@ export function StudioScenePicker({
           ))}
         </select>
       </label>
-      <button type="button" disabled={saving} onClick={addScene}>
-        Add scene
+      <button
+        type="button"
+        className="studio-action-icon"
+        aria-label="Add scene"
+        title="Add scene"
+        disabled={saving}
+        onClick={addScene}
+      >
+        <Plus size={16} aria-hidden="true" />
       </button>
       <details
         onToggle={(event) => {

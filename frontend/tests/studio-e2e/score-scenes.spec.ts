@@ -201,7 +201,11 @@ test('authors and restores ordered scenes while preserving the live playhead', a
   const controls = panel.getByRole('region', { name: 'Score controls', exact: true });
 
   await expect(scene).toHaveValue('');
-  await panel.getByRole('button', { name: 'Add scene', exact: true }).click();
+  const add = panel.getByRole('button', { name: 'Add scene', exact: true });
+  await expect(add).toHaveAttribute('title', 'Add scene');
+  await expect(add).toHaveText('');
+  await expect(add.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await add.press('Enter');
   await expect(timeline.getByText('Scene 2', { exact: true })).toBeVisible();
   const secondId = await scene.inputValue();
   expect(secondId).toBeTruthy();
@@ -376,7 +380,11 @@ test('keeps Stop run available after the last authored scene is removed', async 
   await panel.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
   const capture = panel.getByRole('group', { name: 'Current Studio run', exact: true });
   await expect(capture).toBeVisible();
-  await capture.getByRole('button', { name: 'Stop run', exact: true }).click();
+  const stop = capture.getByRole('button', { name: 'Stop run', exact: true });
+  await expect(stop).toHaveAttribute('title', 'Stop run');
+  await expect(stop).toHaveText('');
+  await expect(stop.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await stop.press('Enter');
   await expect(capture).toHaveCount(0);
   const create = panel.getByRole('button', { name: 'Create Score', exact: true });
   await expect(create).toBeVisible();
