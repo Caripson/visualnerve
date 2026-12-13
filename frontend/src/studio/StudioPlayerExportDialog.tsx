@@ -429,16 +429,102 @@ function PackageExplainChartHighlights({
   );
 }
 
+type ChartReviewEntry = { id: string; label: string; description?: string };
+
+function PackageChartEntries({
+  kind,
+  entries,
+}: {
+  kind: 'node' | 'connection';
+  entries: readonly ChartReviewEntry[];
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const normalized = query.trim().toLocaleLowerCase();
+  const matches = useMemo(
+    () =>
+      normalized
+        ? entries.filter(({ id, label, description }) =>
+            [id, label, description].some((value) =>
+              value?.toLocaleLowerCase().includes(normalized),
+            ),
+          )
+        : entries,
+    [entries, normalized],
+  );
+  const first = page * studioPlayerReviewPageSize;
+  const name = `Chart ${kind}s`;
+
+  return (
+    <div>
+      <h4>{kind === 'node' ? 'Nodes' : 'Connections'}</h4>
+      <Field title={`Search included ${name}`}>
+        <input
+          type="search"
+          value={query}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+          }}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+            setPage(0);
+          }}
+        />
+      </Field>
+      <p role="status">
+        {normalized &&
+          (matches.length
+            ? `${matches.length} of ${entries.length} ${name}.`
+            : `No matching ${name}.`)}
+      </p>
+      <StudioPlayerReviewPagePicker
+        label={`Chart ${kind} page`}
+        count={matches.length}
+        page={page}
+        onChange={setPage}
+      />
+      {matches.length > 0 && (
+        <ul
+          key={`${normalized}:${page}`}
+          className="studio-player-chart-entries"
+          aria-label={`Included ${name}`}
+          tabIndex={0}
+        >
+          {matches
+            .slice(first, first + studioPlayerReviewPageSize)
+            .map(({ id, label, description }) => (
+              <li key={id}>
+                <strong>{label}</strong> · <code>{id}</code>
+                {description?.trim() && <p>{description}</p>}
+              </li>
+            ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PackageChartContent({ graph }: { graph: Graph }) {
   const [open, setOpen] = useState(false);
   const { diagram, nodes, edges } = graph;
-  const nodeTitles = open ? new Map(nodes.map(({ id, title }) => [id, title])) : undefined;
+  const entries = useMemo(() => {
+    if (!open) return;
+    const nodeTitles = new Map(nodes.map(({ id, title }) => [id, title]));
+    return {
+      nodes: nodes.map(({ id, title, description }) => ({ id, label: title, description })),
+      edges: edges.map((edge) => ({
+        id: edge.id,
+        label: packageChartConnectionLabel(edge, nodeTitles),
+        description: edge.description,
+      })),
+    };
+  }, [open, nodes, edges]);
   if (!diagram.description?.trim() && !nodes.length && !edges.length) return null;
 
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Included Chart content</summary>
-      {nodeTitles && (
+      {entries && (
         <div className="studio-player-chart-review">
           {diagram.description?.trim() && (
             <div>
@@ -446,31 +532,9 @@ function PackageChartContent({ graph }: { graph: Graph }) {
               <p>{diagram.description}</p>
             </div>
           )}
-          {nodes.length > 0 && (
-            <div>
-              <h4>Nodes</h4>
-              <ul aria-label="Included Chart nodes">
-                {nodes.map(({ id, title, description }) => (
-                  <li key={id}>
-                    <strong>{title}</strong> · <code>{id}</code>
-                    {description?.trim() && <p>{description}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {edges.length > 0 && (
-            <div>
-              <h4>Connections</h4>
-              <ul aria-label="Included Chart connections">
-                {edges.map((edge) => (
-                  <li key={edge.id}>
-                    <strong>{packageChartConnectionLabel(edge, nodeTitles)}</strong>
-                    {edge.description?.trim() && <p>{edge.description}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {entries.nodes.length > 0 && <PackageChartEntries kind="node" entries={entries.nodes} />}
+          {entries.edges.length > 0 && (
+            <PackageChartEntries kind="connection" entries={entries.edges} />
           )}
         </div>
       )}

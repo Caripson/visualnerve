@@ -399,6 +399,7 @@ const compiledAlphaCases = new RegExp(
     'publishes a Chart marker created in Inspector and activates it in an offline Player ZIP',
     'publishes the new Chart source of an existing sprite in offline Player',
     'exports explicitly chosen Chart content for a saved Explain viewport',
+    'searches and pages the exact Chart content of a large reviewed Player package',
     'keeps focus while changing route and numeric Explore controls in a reviewed Player',
     'keeps transport focus through playback, reset and completion in a reviewed offline Player',
     'announces Score waits and continuation without moving focus in an offline Player ZIP',

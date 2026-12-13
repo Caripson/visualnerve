@@ -218,7 +218,7 @@ Open **Included Score scenes and timing** to check each published scene's frame 
 
 Use **Additional Chart content** to choose nodes and connections for a saved Explain viewport or to include them alongside the selected scenes and steps. Player includes the endpoints of selected connections. Check the final list under **Included Chart content** before downloading.
 
-If a Stage placement links to a Chart node, its review shows the node's title and ID. Match the ID in **Included Chart content** when several nodes share a title.
+Search the included nodes or connections by label, description or ID. Use the page selectors to browse long lists. If a Stage placement links to a Chart node, its review shows the node's title and ID. Search for that ID when several nodes share a title.
 
 Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
 

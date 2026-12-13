@@ -77,6 +77,16 @@
   margin-block: 0.25rem 0.5rem;
 }
 
+.studio-player-chart-entries {
+  max-block-size: min(16rem, 27vh);
+  overflow: auto;
+}
+
+.studio-player-chart-entries:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .studio-player-review-image {
   display: block;
   max-inline-size: 100%;

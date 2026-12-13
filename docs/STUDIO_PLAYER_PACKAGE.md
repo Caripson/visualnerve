@@ -22,7 +22,7 @@ Expand **Model assumptions** in the review to read the model description include
 
 Expand **Included model budget and costs** to read the saved budget cap and cost rates in the model's currency. The review shows Base values and the changes saved on each retained scenario, including when a scenario clears a value. A budget cap can end the audience run before the chosen duration.
 
-Expand **Included Chart content** to see every Chart node and connection carried in the reviewed ZIP, along with their descriptions and the diagram description. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
+Expand **Included Chart content** to see the diagram description and browse every Chart node and connection carried in the reviewed ZIP. Search either list by label, description or object ID. Connections with the same label and endpoints have distinct IDs. Long lists show up to 100 entries per page. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
 
 Expand **Included model routing** to inspect the connections and routing rules carried in the ZIP. Use **Routing scenario** to see the Base settings or the effective settings of any packaged scenario, including those used only by Explain. Open a node to inspect the order of its rules, conditions, weights and fallback destination. The review also shows connection filters and travel times, accepted particle types and overflow destinations at work nodes, and the paths and paired join of parallel branches.
 

@@ -12732,6 +12732,16 @@ test('REST and MCP prepare one Player package for local review of the exact save
     ]);
     await expect(chart).not.toContainText(updatedNodeTitle);
     await expect(chart).not.toContainText(omittedNode.title);
+    const searchChart = preparedContent.getByRole('searchbox', {
+      name: 'Search included Chart nodes',
+      exact: true,
+    });
+    await searchChart.fill(updatedNodeTitle);
+    await expect(preparedContent.getByText('No matching Chart nodes.')).toBeVisible();
+    await searchChart.fill(includedNode.id);
+    await expect(chart.getByRole('listitem')).toHaveText([
+      `${includedNode.title} · ${includedNode.id}`,
+    ]);
     await preparedContent.getByText('Included Stage artwork (1)', { exact: true }).press('Enter');
     const artwork = preparedContent.getByText('Rectangle · Published sketch', { exact: true });
     await artwork.press('Enter');

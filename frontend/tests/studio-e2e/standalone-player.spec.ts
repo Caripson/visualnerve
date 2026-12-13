@@ -2613,7 +2613,9 @@ test('exports explicitly chosen Chart content for a saved Explain viewport', asy
     name: 'Included Chart connections',
     exact: true,
   });
-  await expect(listedEdges.getByRole('listitem')).toHaveText(['Handoff · Intake → Review']);
+  await expect(listedEdges.getByRole('listitem')).toHaveText([
+    `Handoff · Intake → Review · ${handoff.id}`,
+  ]);
 
   const checkPlayer = async (player: Locator) => {
     await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();

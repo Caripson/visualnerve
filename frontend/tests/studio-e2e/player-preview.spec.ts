@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { blankGraph, newNode } from '../../src/model/types';
+import { blankGraph, newEdge, newNode } from '../../src/model/types';
 import { createSimulationGraph } from '../../src/simulation/document';
 import { createBasicModel } from '../../src/simulation/examples';
 import type { SimulationModel } from '../../src/simulation/types';
@@ -47,6 +47,118 @@ async function allowEditorSource(page: Page) {
   await button(sources, 'Allow saved source').click();
   await expect(button(sources, 'Revoke execution trust')).toBeVisible();
 }
+
+test('searches and pages the exact Chart content of a large reviewed Player package', async ({
+  page,
+}) => {
+  const graph = blankGraph('Large Chart package');
+  const diagramId = graph.diagram.id;
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const nodes = Array.from({ length: 500 }, (_, index) =>
+    newNode(diagramId, {
+      title: `Station ${index + 1}`,
+      x: (index % 25) * 240,
+      y: Math.floor(index / 25) * 120,
+    }),
+  );
+  const edges = Array.from({ length: 748 }, (_, index) =>
+    newEdge(diagramId, nodes[index % 500].id, nodes[(index + (index < 500 ? 1 : 2)) % 500].id, {
+      label: `Route ${index + 1}`,
+    }),
+  );
+  const sharedRoute = [0, 1].map(() =>
+    newEdge(diagramId, nodes[0].id, nodes[1].id, {
+      label: 'Shared route',
+      description: 'Same label and endpoints',
+    }),
+  );
+  nodes.at(-1)!.description = 'Reference for the receiving team';
+  edges.push(...sharedRoute);
+  graph.nodes = [...nodes, newNode(diagramId, { title: 'Private planning note' })];
+  graph.edges = edges;
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Review the published network',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: edges.map(({ id }) => id),
+    pauseForExperiment: false,
+  } satisfies StudioExplainStep;
+  project.explainSteps = [step];
+
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'large-chart-review.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog.getByRole('checkbox', { name: step.title, exact: true }).check();
+  const included = await review(dialog);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const summary = included.getByText('Included Chart content', { exact: true });
+  const inventory = summary.locator('..');
+  const nodeList = inventory.getByRole('list', { name: 'Included Chart nodes' });
+  const nodeRows = nodeList.getByRole('listitem');
+  const edgeRows = inventory
+    .getByRole('list', { name: 'Included Chart connections' })
+    .getByRole('listitem');
+  await expect(nodeRows).toHaveCount(0);
+  await summary.press('Enter');
+  await expect(nodeRows).toHaveCount(100);
+  await expect(edgeRows).toHaveCount(100);
+  await nodeList.press('ArrowDown');
+  await expect(nodeList).toHaveCSS('outline-style', 'solid');
+  await expect.poll(() => nodeList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+
+  const nodePage = inventory.getByRole('combobox', { name: 'Chart node page' });
+  const edgePage = inventory.getByRole('combobox', { name: 'Chart connection page' });
+  await nodePage.selectOption({ label: '401–500 of 500' });
+  await edgePage.selectOption({ label: '701–750 of 750' });
+  await expect(nodeList).toHaveJSProperty('scrollTop', 0);
+  await expect(nodeRows).toHaveCount(100);
+  await expect(edgeRows).toHaveCount(50);
+
+  const nodeSearch = inventory.getByRole('searchbox', { name: 'Search included Chart nodes' });
+  const edgeSearch = inventory.getByRole('searchbox', {
+    name: 'Search included Chart connections',
+  });
+  await nodeSearch.fill('receiving TEAM');
+  await expect(nodeRows).toHaveCount(1);
+  await expect(nodeRows.locator('code')).toHaveText(nodes.at(-1)!.id);
+  await expect(nodeSearch).toBeFocused();
+  await nodeSearch.fill('Private planning note');
+  await expect(inventory.getByText('No matching Chart nodes.')).toBeVisible();
+  await nodeSearch.clear();
+  await expect(nodePage).toHaveValue('0');
+  await expect(edgePage).toHaveValue('7');
+
+  await edgeSearch.fill('Shared route');
+  await expect(edgeRows).toHaveCount(2);
+  expect(new Set(await edgeRows.locator('code').allTextContents())).toEqual(
+    new Set(sharedRoute.map(({ id }) => id)),
+  );
+  await edgeSearch.fill(sharedRoute[1].id);
+  await expect(edgeRows.locator('code')).toHaveText(sharedRoute[1].id);
+  await edgeSearch.press('Enter');
+  await expect(edgeSearch).toBeFocused();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const archive = unzipSync(await readFile((await (await downloading).path())!));
+  const downloaded = JSON.parse(
+    new TextDecoder().decode(archive['content.json']),
+  ) as StudioPlayerContent;
+  expect(new Set(downloaded.graph.nodes.map(({ id }) => id))).toEqual(
+    new Set(nodes.map(({ id }) => id)),
+  );
+  expect(new Set(downloaded.graph.edges.map(({ id }) => id))).toEqual(
+    new Set(edges.map(({ id }) => id)),
+  );
+});
 
 test('discloses a body without a sprite and deduplicated image and audio originals in Player review', async ({
   page,
