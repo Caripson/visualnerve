@@ -150,6 +150,13 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   await expect(editContent).toHaveText('');
   await editContent.press('Enter');
   const form = inspector.getByRole('form', { name: 'Cast content', exact: true });
+  await expect(form).toBeVisible();
+  await inspector.getByRole('button', { name: 'Sprite', exact: true }).press('Enter');
+  const editFromSprite = inspector.getByRole('button', { name: 'Edit Cast content', exact: true });
+  await expect(editFromSprite).toHaveAttribute('title', 'Edit Cast content');
+  await expect(editFromSprite).toHaveText('');
+  await expect(editFromSprite.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await editFromSprite.press('Enter');
   await form.getByRole('textbox', { name: 'Text', exact: true }).fill('Shared revision');
   await color(form, 'Text color', '#005588');
   await form.getByRole('button', { name: 'Save content', exact: true }).click();

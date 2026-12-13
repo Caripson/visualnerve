@@ -13,7 +13,7 @@ Choose a layout to make the diagram easier to read. Layout changes placement; it
 3. Type the new topic's title. Press **Enter** to create a sibling at the same level.
 4. Double-click or press **F2** to edit an existing topic. Longer explanations belong in Description.
 5. Collapse a branch to keep the central story readable; expand it when discussing the detail.
-6. Use **Focus map** to give the map the whole workspace by hiding surrounding panels. **Exit focus** restores the panels; the graph itself stays intact.
+6. Select the **Focus map** expand icon to hide the surrounding panels and give the map the whole workspace. Select the **Exit map focus** icon to restore the panels.
 
 ![Mind map arranged around its central idea with branches and editing controls.](/help/images/layouts.webp "Balanced branches distributes the main topics on both sides. A topic's parent defines its hierarchy, while additional connections can cross branches.")
 

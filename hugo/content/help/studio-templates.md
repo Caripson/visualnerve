@@ -80,7 +80,7 @@ Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizi
 
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
 
-For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. In Inspector, choose **Save content**. Stage updates all placements when the encrypted save completes. If the save fails, Inspector keeps the draft so you can correct it or use **Save content** to retry.
+For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. You can also select a sprite on Stage and choose the **Edit Cast content** pencil icon in Inspector. Choose **Save content** in Inspector to update all placements. If the save fails, Inspector keeps the draft so you can correct it or retry.
 
 **Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
 

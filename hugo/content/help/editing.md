@@ -135,7 +135,7 @@ Use Ctrl/Cmd+F or Ctrl/Cmd+K for global search. Search covers diagrams, titles, 
 
 ### Narrow what is visible
 
-Open **Filters** and choose owner, status, type, tag or date criteria. **Dim** keeps nonmatching objects as context; **Hide** removes them from the current view. Filters do not delete saved objects. Reset filters to get the overview back. A CSV's row filters are separate: they change which source rows contribute to an analysis. [CSV filters](/help/csv/).
+Select the **Filters** sliders icon in the toolbar and choose owner, status, type, tag or date criteria. **Dim** keeps nonmatching objects as context. **Hide** removes them from the current view. Filters do not delete saved objects. Reset filters to get the overview back. A CSV's row filters control which source rows contribute to an analysis. [CSV filters](/help/csv/).
 
 ### Organize projects
 

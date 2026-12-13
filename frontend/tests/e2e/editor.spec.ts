@@ -515,7 +515,14 @@ test('timeline dates, filters, dark preference and local Swagger assets', async 
   await page.getByLabel('Timeline zoom').selectOption('week');
   await saved(page);
   await page.getByRole('button', { name: 'Fit diagram', exact: true }).click();
-  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const filters = page.getByRole('button', { name: 'Filters', exact: true });
+  await expect(filters).toHaveAttribute('title', 'Filters');
+  await expect(filters).toHaveAttribute('aria-pressed', 'false');
+  await expect(filters).toHaveText('');
+  await expect(filters.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await filters.press('Enter');
+  await expect(filters).toHaveAttribute('aria-pressed', 'true');
+  await expect(filters).toBeFocused();
   await page.getByLabel('Filter status').selectOption('done');
   await page.getByLabel('Filter visibility').selectOption('hide');
   await expect(page.locator('.canvas-shell [data-testid="graph-node"]')).toHaveCount(1);

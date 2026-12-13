@@ -13,6 +13,7 @@ import {
   Maximize,
   Minimize,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   ScanLine,
@@ -4373,10 +4374,13 @@ function StudioWorkspaceView({
           <div className="studio-edit-cast-actions">
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Edit Cast content"
+              title="Edit Cast content"
               disabled={!editable || !!run}
               onClick={() => editCastContent(selectedMember.id)}
             >
-              Edit Cast content
+              <Pencil size={16} aria-hidden="true" />
             </button>
           </div>
         )}

@@ -460,8 +460,11 @@ export function Toolbar({
               }, 80);
             }}
           >
-            {focusMap ? <Minimize2 size={14} /> : <Expand size={14} />}
-            <span>{focusMap ? t('toolbar.exitFocusLabel') : t('toolbar.focusMap')}</span>
+            {focusMap ? (
+              <Minimize2 size={16} aria-hidden="true" />
+            ) : (
+              <Expand size={16} aria-hidden="true" />
+            )}
           </button>
         )}
         {graph.diagram.type === 'timeline' && (
@@ -488,9 +491,14 @@ export function Toolbar({
             ))}
           </select>
         )}
-        <button className={`desktop-tools ${showFilters ? 'active' : ''}`} onClick={toggleFilters}>
-          <SlidersHorizontal size={14} />
-          {t('toolbar.filters')}
+        <button
+          className={`desktop-tools ${showFilters ? 'active' : ''}`}
+          aria-label={t('toolbar.filters')}
+          aria-pressed={showFilters}
+          title={t('toolbar.filters')}
+          onClick={toggleFilters}
+        >
+          <SlidersHorizontal size={16} aria-hidden="true" />
         </button>
         <ToolbarDataTools graph={graph} open={open} />
         <UnderstandingTools open={open} />

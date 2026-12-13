@@ -52,7 +52,13 @@ test('mind maps have colored balanced branches, direct topic editing and distinc
   await page.getByRole('button', { name: 'Fit diagram', exact: true }).click();
   await saved(page);
   await page.screenshot({ path: '../docs/acceptance/mindmap-workspace.png' });
-  await page.getByRole('button', { name: 'Focus map', exact: true }).click();
+  const focusMap = page.getByRole('button', { name: 'Focus map', exact: true });
+  const exitFocus = page.getByRole('button', { name: 'Exit map focus', exact: true });
+  await expect(focusMap).toHaveAttribute('title', 'Give the map the whole workspace');
+  await expect(focusMap).toHaveText('');
+  await expect(focusMap.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await focusMap.press('Enter');
+  await expect(exitFocus).toBeFocused();
   await expect(page.locator('.sidebar')).toBeHidden();
   await expect(page.locator('.properties')).toBeHidden();
   await expect(page.locator('.canvas-shell')).toHaveCSS('width', '1440px');
@@ -64,7 +70,8 @@ test('mind maps have colored balanced branches, direct topic editing and distinc
     })
     .toBe(720);
   await page.screenshot({ path: '../docs/acceptance/mindmap-focus.png' });
-  await page.getByRole('button', { name: 'Exit map focus', exact: true }).click();
+  await exitFocus.press('Space');
+  await expect(focusMap).toBeFocused();
   await expect(page.getByLabel('Diagram mode')).toBeVisible();
   const beforeMode = await getGraph();
   await page.getByLabel('Diagram mode').selectOption('flowchart');
