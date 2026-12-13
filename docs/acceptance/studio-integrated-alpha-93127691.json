@@ -1,0 +1,202 @@
+{
+  "revision": "93127691d36c9b7ccfab70aefbb12270dd3aef17",
+  "environment": "Local compiled Studio staging build with the Go bridge over loopback TLS",
+  "sourceDirty": false,
+  "configuration": "frontend/playwright.studio.config.ts",
+  "editorSha256": "4c393dfa4c1f848a65963c64f2b7454018b26952131fbf3a47914ede38aad46d",
+  "playerRuntimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+  "playwrightVersion": "1.63.0",
+  "browser": "Chromium 153.0.8010.12",
+  "host": "macOS 27.2.1, Apple M5 Pro",
+  "workers": 1,
+  "startedAt": "2026-12-13T02:56:00.217Z",
+  "durationMs": 1483631,
+  "results": {
+    "expected": 342,
+    "unexpected": 1,
+    "flaky": 0,
+    "skipped": 0
+  },
+  "testFiles": [
+    {
+      "file": "behavior-runtime.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "bridge-concurrency.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "bridge-lifecycle.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "bridge.spec.ts",
+      "expected": 54
+    },
+    {
+      "file": "cast-behavior-attachments.spec.ts",
+      "expected": 12
+    },
+    {
+      "file": "cast-behavior-library.spec.ts",
+      "expected": 7
+    },
+    {
+      "file": "cast-collections.spec.ts",
+      "expected": 4
+    },
+    {
+      "file": "cast.spec.ts",
+      "expected": 19
+    },
+    {
+      "file": "chart-connection-defaults.spec.ts",
+      "expected": 2
+    },
+    {
+      "file": "chart-interactions.spec.ts",
+      "expected": 2
+    },
+    {
+      "file": "dock-surfaces.spec.ts",
+      "expected": 3
+    },
+    {
+      "file": "dock-tabs.spec.ts",
+      "expected": 4
+    },
+    {
+      "file": "dock.spec.ts",
+      "expected": 9
+    },
+    {
+      "file": "explain.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "explore.spec.ts",
+      "expected": 7
+    },
+    {
+      "file": "keyframe-authoring.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "keyframes.spec.ts",
+      "expected": 3
+    },
+    {
+      "file": "media-restore.spec.ts",
+      "expected": 3
+    },
+    {
+      "file": "media-score.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "physics-controls.spec.ts",
+      "expected": 13
+    },
+    {
+      "file": "physics-scenarios.spec.ts",
+      "expected": 5
+    },
+    {
+      "file": "physics.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "player-explain-focus.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "player-preview.spec.ts",
+      "expected": 10
+    },
+    {
+      "file": "player-publication.spec.ts",
+      "expected": 2
+    },
+    {
+      "file": "property-sources.spec.ts",
+      "expected": 4
+    },
+    {
+      "file": "score-editor-tools.spec.ts",
+      "expected": 22
+    },
+    {
+      "file": "score-replay.spec.ts",
+      "expected": 3
+    },
+    {
+      "file": "score-runtime.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "score-scenes.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "score-start-preview.spec.ts",
+      "expected": 2
+    },
+    {
+      "file": "score-timeline.spec.ts",
+      "expected": 25
+    },
+    {
+      "file": "sprite-group-inspector.spec.ts",
+      "expected": 5
+    },
+    {
+      "file": "stage-artwork.spec.ts",
+      "expected": 1
+    },
+    {
+      "file": "stage-content.spec.ts",
+      "expected": 20
+    },
+    {
+      "file": "stage-frame.spec.ts",
+      "expected": 5
+    },
+    {
+      "file": "stage-layer-order.spec.ts",
+      "expected": 2
+    },
+    {
+      "file": "stage-motion-path.spec.ts",
+      "expected": 4
+    },
+    {
+      "file": "stage-sprite-arrangement.spec.ts",
+      "expected": 5
+    },
+    {
+      "file": "stage-sprite-sizing.spec.ts",
+      "expected": 6
+    },
+    {
+      "file": "standalone-player.spec.ts",
+      "expected": 27
+    },
+    {
+      "file": "templates.spec.ts",
+      "expected": 7,
+      "unexpected": 1
+    },
+    {
+      "file": "workspace-replacement.spec.ts",
+      "expected": 10
+    }
+  ],
+  "failures": [
+    {
+      "file": "templates.spec.ts",
+      "title": "uses the opening Score frame in idle Stage Preview",
+      "status": "unexpected"
+    }
+  ]
+}

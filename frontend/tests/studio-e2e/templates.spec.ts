@@ -206,7 +206,12 @@ test('uses the opening Score frame in idle Stage Preview', async ({ page }) => {
   await cue.getByLabel('Cue frame').fill('0');
   await cue.getByLabel('Signal name').fill('opening-review');
   await cue.getByRole('button', { name: 'Add cue', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(
+    score.getByRole('button', {
+      name: 'Edit cue at frame 0, Wait for opening-review',
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.reload();
   await page.getByLabel('Workspace password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();

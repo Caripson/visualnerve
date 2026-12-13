@@ -454,6 +454,10 @@ Revision `246a57ba99a3f89097e2d813711d160baaa2a742` lägger tre Explain-steg i *
 
 Fyra riktade prov vardera passerade mot det kompilerade bygget i Chromium, Firefox och WebKit. De verifierade även Explain-omstart, publiceringsgranskning av experimentreglage och den befintliga Whiteboard-vägen till Player. Samtliga 5 739 frontendprov, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade filen i repot. Player-filerna var byte-identiska med `93127691` och återgången till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Återställningsprov](acceptance/studio-release-rollback.md)
 
+Den 13 december 2026 kördes 343 alphaprov i 43 filer mot det rena kompilerade `93127691`. Chromium med den lokala TLS-bryggan klarade 342 prov. Provet för Stage-förhandsvisning vid öppningsbildrutan läste statusen för den tidigare sparningen och laddade om innan den nya Score-cuen var sparad. Provet väntar nu tills cuen visas i listan. Det passerade tre gånger per webbläsare i Chromium, Firefox och WebKit mot `246a57ba`. [Resultat för hela alpha-körningen](acceptance/studio-integrated-alpha-93127691.json) · [Rättat Stage-prov](../frontend/tests/studio-e2e/templates.spec.ts)
+
+På `246a57ba` passerade också fyra Chromiumprov via macOS standard-Bash 3.2 och den lokala TLS-bryggan efter ändringen i `051cffdc`. Körningen verifierade Chart-åtgärder via REST och MCP, publicering och borttagning på den separata lokala HTTPS-värden, Stage-förhandsvisningen och nätverksmallens offline-Player. [Startskript](../scripts/e2e-server.sh)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
