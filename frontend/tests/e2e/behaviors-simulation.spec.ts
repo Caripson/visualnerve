@@ -308,18 +308,24 @@ test('a concurrent camera save keeps a Behavior run valid while a model edit rej
   );
   expect(workers).toHaveLength(1);
 
-  const revised = await mcp<Graph>(diagram);
-  const model = revised.simulation!;
-  const changed = { ...model, defaults: { ...model.defaults, seed: 43 } };
   const rejected = await duringAdmission(
     () => mcp<{ code: string }>(runs, 'POST', options, 409),
     async () => {
-      expect(
-        await rest<Graph>(simulation, 'PUT', {
-          baseVersion: revised.diagram.version,
-          model: changed,
-        }),
-      ).toMatchObject({ simulation: changed });
+      // Automatic camera saves can advance the document version while the run is held.
+      await expect
+        .poll(async () => {
+          const revised = await mcp<Graph>(diagram);
+          const model = revised.simulation!;
+          const changed = { ...model, defaults: { ...model.defaults, seed: 43 } };
+          const response = await request.put(`/api/v1${simulation}`, {
+            data: { baseVersion: revised.diagram.version, model: changed },
+          });
+          if (response.status() === 409) return false;
+          expect(response.status(), await response.text()).toBe(200);
+          expect(await response.json()).toMatchObject({ simulation: changed });
+          return true;
+        })
+        .toBe(true);
     },
   );
   expect(rejected.code).toBe('VERSION_CONFLICT');
