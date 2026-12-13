@@ -71,9 +71,17 @@ npm test -- tests/studio-baseline.test.ts tests/simulation-runtime.test.ts
 
 ## Known baseline race
 
-A previous live staging smoke run at `d505f40` returned REST 201 followed by MCP 409 `VERSION_CONFLICT` for starting a Behavior simulation. In that revision, the start guard returned this code when the saved diagram version at admission differed from the captured version. The failure record contains no before-and-after document, so the specific competing change is unknown. [Guard at `d505f40`](https://github.com/Caripson/visualnerve/blob/d505f40a3d7837d9eb7ad356b459fd2981f178c8/frontend/src/storage/simulation-commands.ts#L446) · [Studio concurrency QA](https://linear.app/caripson/issue/CAR-354)
+A live staging smoke run at `d505f40` returned REST 201 and then MCP 409 `VERSION_CONFLICT` for the same reviewed Behavior scenario. The guard treated every change to the diagram version as a change to the simulation inputs. The surviving original log identifies the rejected MCP call. Its before-and-after diagram is unavailable. [Staging deployment](https://github.com/Caripson/visualnerve/actions/runs/46865699104) · [Guard at `d505f40`](https://github.com/Caripson/visualnerve/blob/d505f40a3d7837d9eb7ad356b459fd2981f178c8/frontend/src/storage/simulation-commands.ts#L446)
 
-The original admission check rejected any changed document version, including a view-only save. A Chromium run reproduced the same error by saving an editor zoom after a REST request captured the model. The fixed build started one worker with the original inputs and returned the expected checkout result and Behavior trace. A real REST model edit during an MCP start still returned `409 VERSION_CONFLICT` before recording a run or starting a worker. Focused runtime tests also check that a changed Behavior binding rejects the capture. Independent concurrent starts on the same unchanged diagram still return two distinct runs with the same ordered result. [Runtime test](../frontend/tests/simulation-runtime.test.ts) · [Bridge test](../frontend/tests/e2e/behaviors-simulation.spec.ts)
+On 13 December 2026, the clean archive build of `d505f40` reproduced the same REST 201 followed by MCP 409 in three of 15 runs of the original checkout flow. Chromium 158.0.8127.18 used a fresh workspace each time, with the archived staging assets and the real Go bridge over local TLS. The browser recorded IndexedDB diagram writes during the MCP request. In all three failures, the only diagram setting changed by those writes was `viewport`. The test issued no camera input. The table gives offsets from the start of the MCP request.
+
+| Attempt | Diagram versions written during the request | MCP response |
+| --- | --- | --- |
+| 7 | 5 at 26.5 ms, 6 at 31.1 ms, 7 at 42.3 ms | 409 at 46.7 ms |
+| 11 | 5 at 10.4 ms, 6 at 30.5 ms, 7 at 40.2 ms | 409 at 45.3 ms |
+| 12 | 5 at 18.4 ms, 6 at 33.5 ms | 409 at 41.2 ms |
+
+The fix in `0ec47044` allows view changes when the captured simulation inputs remain unchanged. The clean `5ab9b3ce` build passed all 15 repetitions while continuing to save view changes. The test waited for the selected replay ID before reading its result, after both start requests had resolved. The deterministic admission regression also passed three times. A saved zoom during REST admission started one Worker and produced the expected checkout result and Behavior trace. An actual model change during MCP admission returned `409 VERSION_CONFLICT` before recording a run or starting a Worker. Focused runtime tests also cover changes to Behavior bindings. [Fix](https://github.com/Caripson/visualnerve/commit/0ec47044c632973723d14c3bc48f8bba01a456ad) · [Bridge test](../frontend/tests/e2e/behaviors-simulation.spec.ts) · [Studio concurrency QA](https://linear.app/caripson/issue/CAR-354)
 
 ## Dev sprint order and estimate
 
