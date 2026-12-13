@@ -2,21 +2,23 @@
 
 Här samlas vad som har verifierats och vad som behöver provas på den revision som ska publiceras. Den här checklistan följer [CAR-363](https://linear.app/caripson/issue/CAR-363). Beslutet om att gå vidare från utvecklingsdemon finns i [CAR-320](https://linear.app/caripson/issue/CAR-320).
 
-## Verifierade miljöer den 5 december 2026
+## Verifierade miljöer den 13 december 2026
 
 De publika manifesten nedan rapporterade rena källbyggen med bryggversion `0.11.1`. GitHub Actions visar samma fullständiga revision i respektive publiceringskörning.
 
 | Miljö | Publicerad revision | Studio och Behaviors |
 | --- | --- | --- |
-| [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) | `874ee6b604d0357f1ef54bf2b23ca8a6960ed41a` · [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348) | Behavior-förhandsvisning via `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1` och `?behaviors=1`. Studio-redigeraren är tillgänglig i en separat lokal utvecklingskörning vid den revisionen. |
+| [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) | `8863f80cb5252de9191a910ab6bd9ca34a080740` · [CI](https://github.com/Caripson/visualnerve/actions/runs/49157137151) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/49164633765) | `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1` och `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. **Open the Studio preview** leder till `/app/?studio=1` och öppnar ett separat krypterat valv. |
 | [Publik webbplats](https://www.visualnerve.com/downloads/bridge-release.json) | `b1b1c21b64e357222ff97caea360b6483d92f343` · [Deploy production](https://github.com/Caripson/visualnerve/actions/runs/46913878335) | Startsidan länkar till appens separata domän. |
 | [Krypterad produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json) | `b1b1c21b64e357222ff97caea360b6483d92f343` · [Deploy isolated app](https://github.com/Caripson/visualnerve/actions/runs/46913877800) | `VITE_VISUAL_NERVE_BEHAVIORS=1`. Studio-förhandsvisningen är avstängd. |
 
-Revisionskontrollen i manifestet gäller det publicerade källpaketet. Kontrollera även att webbläsaren laddar den byggda editorn och att funktionerna stämmer med flaggorna, särskilt efter en service worker-uppdatering. [Historisk stagingkontroll](STUDIO_DEV_BASELINE.md#5-december-2026-staging-verification) · [Kontrollerad appuppdatering](DEPLOYMENT.md#controlled-app-update-protocol)
+Från staging matchade bryggmanifestet, editorns JavaScript, OpenAPI och Player-manifestet det rena lokala bygget byte för byte. Studio har runtimeversion `1` och använder `planck@1.4.2` med ett fast steg på `50` tick. Player-manifestets runtime-ID är `739e13e4fed2d922a0da29bb6b2ddb2b301934ac4e5b855affe77998fa8b7792`. I Chromium öppnade produktionsappen Behavior library från ett vanligt sparat 2D-diagram. Samma krypterade arbetsyta gick att låsa upp efter navigering till `/?studio=1` och laddade den ordinarie editorn. [Player-manifest](https://visualnerve.caripson.com/player-runtime/runtime.json) · [Runtime och fysik](STUDIO_DEV_CONTRACT.md)
 
-Direktläsningar den 6, 12 och 13 december 2026 bekräftade revisionerna i tabellen. Den 13 december låg även den senaste lyckade **Deploy S3**-körningen och CI på huvudgrenen kvar på `874ee6b`. [GitHub Actions](https://github.com/Caripson/visualnerve/actions)
+Tre prov i installerad Chrome verifierade produktionsappens krypterade återöppning offline, behörigheter via UI, REST och MCP, navigering med simulerad touch och fungerande hjälp- och API-sidor. Appens svarshuvuden matchade releasepolicyn med det konfigurerade samarbetsreläet. [Produktionsprov](../frontend/tests/production/production-smoke.spec.ts) · [Konfiguration av samarbetsreläet](COLLABORATION_DEPLOYMENT.md)
 
-`54f4822cf7ce2020f9320a556b5a86b23c16bad3` förberedde den manuella stagingbyggnaden med `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. Den byggda appen provades lokalt under stagingens URL. Länken från startsidan öppnade ett separat krypterat valv. **Bouncing ball** gav golvkontakt, Reset nollställde räknaren och den lokala Go-bryggan gav samma sparade projekt via REST och MCP. Det ordinarie stagingdiagrammet låg kvar i sin arbetsyta. Studio använder runtimeversion `1` och `planck@1.4.2` med ett fast steg på `50` tick. [Stagingtest](../frontend/tests/e2e/app-routing.spec.ts) · [Runtime och fysik](STUDIO_DEV_CONTRACT.md)
+Revisionskontrollen i manifestet gäller det publicerade källpaketet. Vid varje publicering kontrolleras även den editor och de funktioner som faktiskt laddas, särskilt efter en service worker-uppdatering. [Historisk stagingkontroll](STUDIO_DEV_BASELINE.md#5-december-2026-staging-verification) · [Kontrollerad appuppdatering](DEPLOYMENT.md#controlled-app-update-protocol)
+
+`54f4822cf7ce2020f9320a556b5a86b23c16bad3` förberedde den manuella stagingbyggnaden med `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. Den byggda appen provades lokalt under stagingens URL. Länken från startsidan öppnade ett separat krypterat valv. **Bouncing ball** gav golvkontakt, Reset nollställde räknaren och den lokala Go-bryggan gav samma sparade projekt via REST och MCP. Det ordinarie stagingdiagrammet låg kvar i sin arbetsyta. [Stagingtest](../frontend/tests/e2e/app-routing.spec.ts)
 
 ## Alpha på den integrerade kandidaten
 
