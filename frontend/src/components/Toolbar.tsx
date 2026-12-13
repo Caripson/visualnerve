@@ -39,7 +39,6 @@ import type { GraphNode, NodeKind, TimelineScale } from '../model/types';
 import type { DialogName } from '../App';
 import { DocumentTitle } from '../ui/DocumentTitle';
 import { getSpatialView, setSpatialView } from '../spatial/types';
-import { createSpatialExample } from '../spatial/examples';
 import { workspace } from '../storage/workspace';
 import { ToolbarMenu } from './ToolbarMenu';
 import { DataToolActions, ToolbarDataTools } from './ToolbarDataTools';
@@ -111,6 +110,7 @@ export function Toolbar({
   };
   const newSpatialExample = async () => {
     try {
+      const { createSpatialExample } = await import('../spatial/examples');
       await workspace.create(createSpatialExample());
     } catch (error) {
       useEditor.setState({ status: 'error', message: (error as Error).message });
