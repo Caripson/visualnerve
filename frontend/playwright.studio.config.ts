@@ -338,6 +338,7 @@ const compiledAlphaCases = new RegExp(
     'keeps queue, Score and physics deterministic with sparse or suspended display callbacks',
     'starts Score at a newly selected marker or scene start after Reset',
     'makes a shareable explanation from the Whiteboard template',
+    'follows the Network redundancy template from Studio to an offline Explain walkthrough',
     'connects vertically arranged chart nodes with keyboard defaults',
     'requires an explicit target for a lone chart node and allows a self-loop',
     'discloses published property bindings and their static fallback before sharing',

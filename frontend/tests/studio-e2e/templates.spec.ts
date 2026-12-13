@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { openExport, review, servePackage } from './player-preview-fixtures';
 import { injectStudioWriteFault } from './studio-write-fault-fixtures';
 
 type Template =
@@ -608,6 +610,121 @@ test('reroutes deliveries in the Network redundancy example', async ({ page }) =
   await expect(readout.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
   await inspector.getByRole('button', { name: 'Reset Explore', exact: true }).click();
   await expect(primary).toBeChecked();
+});
+
+test('follows the Network redundancy template from Studio to an offline Explain walkthrough', async ({
+  browser,
+  page,
+}) => {
+  const title = 'Delivery failover';
+  const steps = ['Follow the primary route', 'Switch to the reserve', 'Test a full outage'];
+  await openWorkspace(page, { fromHomepage: true });
+  await createExample(page, 'Network redundancy', title);
+  const charts = page.locator('.studio-dock-charts');
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
+  await charts.locator('.react-flow__node').getByText('Reserve path', { exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await revealPanel(page, 'Inspector', inspector);
+  await inspector.getByRole('button', { name: 'Diagram', exact: true }).click();
+  await inspector.getByRole('textbox', { name: 'Node title', exact: true }).fill('Backup station');
+
+  await mode(page, 'Explain').click();
+  const explain = page.getByRole('region', { name: 'Explain', exact: true });
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const active = player.locator('.presentation-current');
+  const result = player.getByLabel('Experiment results', { exact: true });
+  const next = player.getByRole('button', { name: 'Next Explain step', exact: true });
+  const primary = player.getByRole('checkbox', { name: 'Primary route', exact: true });
+  const reserve = player.getByRole('checkbox', { name: 'Reserve route', exact: true });
+  await expect(active).toHaveText(steps[0]);
+  await expect(result.getByText('Primary route', { exact: true })).toBeVisible();
+  await next.press('Enter');
+  await expect(active).toHaveText(steps[1]);
+  await expect(primary).toBeEnabled();
+  await primary.press('Space');
+  await expect(result.getByText('Reserve route', { exact: true })).toBeVisible();
+  await next.press('Enter');
+  await expect(active).toHaveText(steps[2]);
+  await expect(reserve).toBeEnabled();
+  await reserve.press('Space');
+  await expect(result.getByText('No open route', { exact: true })).toBeVisible();
+  const failed = result.locator('div').filter({ hasText: 'Failed deliveries' }).locator('dd');
+  await expect(failed).toHaveText(/^[1-9]\d*$/);
+  await player.getByRole('button', { name: 'Restart Explain', exact: true }).press('Enter');
+  await expect(active).toHaveText(steps[0]);
+  await expect(result.getByText('Primary route', { exact: true })).toBeVisible();
+  await expect(primary).toBeChecked();
+  await expect(failed).toHaveText('0');
+  await player.getByRole('button', { name: 'Close diagram player', exact: true }).click();
+
+  const dialog = await openExport(page);
+  for (const name of [...steps, 'Offered load', 'Primary route', 'Reserve route'])
+    await dialog.getByRole('checkbox', { name, exact: true }).check();
+  const reviewed = await review(dialog);
+  await expect(
+    reviewed.getByText('Explain steps and Explore controls', { exact: true }),
+  ).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  const files = unzipSync(archive);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const backup = content.graph.nodes.find(({ title }) => title === 'Backup station');
+  const published = content.graph.diagram.settings.studio as ReturnType<typeof authored>;
+  expect(backup).toBeDefined();
+  expect(published.explainSteps?.map(({ title }) => title)).toEqual(steps);
+  expect(published.explainSteps?.[1].nodeIds).toContain(backup!.id);
+  expect(published.exploreControls?.map(({ input }) => input.initial)).toEqual([3600, true, true]);
+
+  await createExample(page, 'Network redundancy', 'New redundancy copy');
+  const copy = await exportStudio(page);
+  expect(copy.graph.nodes.some(({ title }) => title === 'Reserve path')).toBe(true);
+  expect(authored(copy).explainSteps?.[1].id).not.toBe(published.explainSteps?.[1].id);
+  await page.close();
+
+  const hosting = await servePackage(files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const network: string[] = [];
+    await viewer.route(/^https?:\/\//, (route) => {
+      network.push(route.request().url());
+      return route.abort();
+    });
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    const audience = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(audience.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await audience.getByRole('button', { name: 'Explain', exact: true }).press('Enter');
+    const current = audience.getByRole('region', { name: 'Current Explain step', exact: true });
+    const readout = audience.getByRole('region', { name: 'Charts Explore readout', exact: true });
+    await expect(current.getByRole('heading', { name: steps[0], exact: true })).toBeVisible();
+    await expect(readout.getByText('Last route: Primary route', { exact: true })).toBeVisible();
+    await audience.getByRole('button', { name: 'Next step', exact: true }).press('Enter');
+    await expect(current.getByRole('heading', { name: steps[1], exact: true })).toBeVisible();
+    const route = audience.getByRole('checkbox', { name: 'Primary route', exact: true });
+    await expect(route).toBeEnabled();
+    await route.press('Space');
+    await expect(readout.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+    await audience.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
+    await expect(current.getByRole('heading', { name: steps[0], exact: true })).toBeVisible();
+    await expect(route).toBeChecked();
+    await expect(readout.getByText('Last route: Primary route', { exact: true })).toBeVisible();
+    expect(network).toEqual([]);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
 });
 
 test('reviews, runs and resets a contact Behavior in the Bouncing ball example', async ({

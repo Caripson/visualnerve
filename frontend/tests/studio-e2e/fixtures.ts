@@ -21,11 +21,17 @@ export async function routeCompiledStudio(context: BrowserContext, build: string
   });
 }
 
-export async function openWorkspace(page: Page) {
+export async function openWorkspace(page: Page, { fromHomepage = false } = {}) {
   const password = 'Disposable Studio browser testing passphrase';
   const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
   if (compiledBuild) await routeCompiledStudio(page.context(), compiledBuild);
-  await page.goto(compiledBuild ? `${compiledOrigin}/app/?studio=1` : '/?studio=1');
+  if (compiledBuild && fromHomepage) {
+    await page.goto(compiledOrigin);
+    await page.getByRole('link', { name: 'Open the Studio preview' }).click();
+    await expect(page).toHaveURL(`${compiledOrigin}/app/?studio=1`);
+  } else {
+    await page.goto(compiledBuild ? `${compiledOrigin}/app/?studio=1` : '/?studio=1');
+  }
   await page.getByLabel('New workspace password', { exact: true }).fill(password);
   await page.getByLabel('Confirm new password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Create encrypted workspace', exact: true }).click();

@@ -174,6 +174,8 @@ On the **Markers**, **Cues**, **Transitions** or **Frame code** track, focus the
 
 ## Add an experiment to an Explain step
 
+When a step has Explore controls, **Experiment results** shows the live model values below the instruction. A route experiment shows the latest route, completed deliveries and failures as the model advances.
+
 When you preview an Explain step in Studio, a step with Chart objects or a saved camera view shows Charts. A Stage-only step shows Stage. Explain opens the view temporarily if you closed it. Close Explain to return to your workspace layout.
 
 A step set to **Reset to scenario** starts a fresh Score run. Studio keeps the current run while the new one starts and enters its marker. If the step fails to start, Explain shows the error and the earlier run is still available in Score.

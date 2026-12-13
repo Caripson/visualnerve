@@ -25,6 +25,7 @@ import { getStudioProject, type StudioExplainStep } from '../studio/document';
 import { selectStudioExploreControls } from '../studio/explore-controls';
 import { studioDevEnabled } from '../studio/feature';
 import { StudioExploreControls } from '../studio/StudioExploreControls';
+import { studioExploreReadout } from '../studio/StudioExploreReadout';
 import {
   autoNumber,
   assignPresentationNumber,
@@ -155,8 +156,23 @@ function ExplainStepControls({
   const state = run?.state;
   const ended = state?.status === 'completed' || state?.status === 'failed';
   const unavailable = controls.length < (step.exploreControlIds?.length ?? 0);
+  const results = state
+    ? studioExploreReadout(controls, run.model, state).facts.filter(
+        ({ id }) => !controls.some((control) => control.id === id),
+      )
+    : [];
   return (
     <div className="presentation-explain-controls">
+      {results.length > 0 && (
+        <dl className="presentation-explain-values" aria-label="Experiment results">
+          {results.map(({ id, label, value }) => (
+            <div key={id}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <StudioExploreControls
         key={`${step.id}:${run?.id ?? 'waiting'}`}
         controls={controls}

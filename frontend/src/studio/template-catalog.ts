@@ -86,8 +86,8 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     assumptions:
       'One item arrives per second at the initial load. The router tries the primary path first and uses the reserve when the primary is closed.',
     steps: [
-      'Open Explore and choose Play Explore. Turn Primary route off while Reserve route stays on.',
-      'Turn Reserve route off to observe failures. Choose Reset Explore to restore both routes.',
+      'Open Explain and choose Preview saved step to follow the primary path, switch to the reserve and test an outage.',
+      'Restart Explain to restore both routes. In Explore you can try the same controls without the guided steps.',
     ],
     result:
       'The reserve path handles new arrivals after the primary closes. New arrivals fail when both routes are closed.',

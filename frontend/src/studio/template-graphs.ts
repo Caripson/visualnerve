@@ -2,7 +2,12 @@ import { base, blankGraph, newEdge, newNode, type Graph } from '../model/types';
 import { createSimulationGraph } from '../simulation/document';
 import { createBasicModel } from '../simulation/examples';
 import { ensureStudioScene, withStudioProject } from './authoring';
-import { emptyStudioProject, type StudioEnvelope, type StudioProjectV1 } from './document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type StudioEnvelope,
+  type StudioProjectV1,
+} from './document';
 import { remapStudioGraph } from './graph-remap';
 import { createStudioExploreExample } from './explore-examples';
 import { createStudioPhysicsExample } from './physics-examples';
@@ -171,12 +176,64 @@ function countdownGraph(name: string) {
   return remapStudioGraph(graph, new Map(), { clone: true });
 }
 
+function redundancyGraph() {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const [load, primary, reserve] = project.exploreControls!;
+  const nodes = new Map(graph.nodes.map(({ externalId, id }) => [externalId, id]));
+  const edges = new Map(graph.edges.map(({ externalId, id }) => [externalId, id]));
+  return withStudioProject(graph, {
+    ...project,
+    explainSteps: [
+      {
+        id: uuid(),
+        title: 'Follow the primary route',
+        instruction:
+          'Watch the latest route in the readout. Both routes start open, and the router sends new items along the primary path first. Try changing the offered load.',
+        nodeIds: [
+          nodes.get('arrivals')!,
+          nodes.get('router')!,
+          nodes.get('primary')!,
+          nodes.get('delivered')!,
+        ],
+        edgeIds: [
+          edges.get('arrivals-router')!,
+          edges.get('primary-route')!,
+          edges.get('primary-delivered')!,
+        ],
+        exploreControlIds: [load.id, primary.id],
+        pauseForExperiment: false,
+      },
+      {
+        id: uuid(),
+        title: 'Switch to the reserve',
+        instruction:
+          'Turn off Primary route while Reserve route stays on. New items take the reserve path and deliveries continue.',
+        nodeIds: [nodes.get('router')!, nodes.get('reserve')!, nodes.get('delivered')!],
+        edgeIds: [edges.get('reserve-route')!, edges.get('reserve-delivered')!],
+        exploreControlIds: [primary.id, reserve.id],
+        pauseForExperiment: false,
+      },
+      {
+        id: uuid(),
+        title: 'Test a full outage',
+        instruction:
+          'Close both routes to see failed deliveries increase. Open either route to resume deliveries. Restart Explain to restore both routes and the original load.',
+        nodeIds: [nodes.get('router')!, nodes.get('primary')!, nodes.get('reserve')!],
+        edgeIds: [edges.get('primary-route')!, edges.get('reserve-route')!],
+        exploreControlIds: [primary.id, reserve.id],
+        pauseForExperiment: false,
+      },
+    ],
+  });
+}
+
 const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-blank': blankStudioGraph,
   'studio-whiteboard': whiteboardGraph,
   'studio-queue': checkoutGraph,
   'studio-countdown': countdownGraph,
-  'studio-redundancy': () => createStudioExploreExample('redundancy'),
+  'studio-redundancy': redundancyGraph,
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
   'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),
 };
