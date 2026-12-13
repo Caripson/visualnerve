@@ -200,6 +200,8 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	bundle := decodeEndpointDocument(t, []byte(full))
 	const studio = "/diagrams/{diagramId}/studio"
 	const frameJob = studio + "/frame-exports/{jobId}"
+	const castCatalog = studio + "/cast-collections"
+	const castPreview = castCatalog + "/{collectionId}/preview"
 	for _, endpoint := range []struct {
 		method, path, request, status, response string
 		dependencies                            []string
@@ -208,6 +210,10 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
+		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
+		{"POST", castCatalog, "StudioCastCollectionCreate", "201", "StudioCastCollectionSummary", []string{"StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
+		{"POST", castPreview, "StudioCastCollectionSelection", "200", "StudioCastCollectionPreview", []string{"StudioCastCollectionSourceMarker", "StudioCastCollectionBehaviorReference", "StudioMarker"}},
+		{"POST", castCatalog + "/{collectionId}/import", "StudioCastCollectionImport", "201", "StudioCastCollectionImportResult", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
 		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
@@ -273,7 +279,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 					t.Fatal("unexpected access error contract", code, responses[code])
 				}
 			}
-			receipt := endpoint.method != "GET" && endpoint.path != studio+"/commands/validate"
+			receipt := endpoint.method != "GET" && endpoint.path != studio+"/commands/validate" && endpoint.path != castPreview
 			requireStudioDiscoveryParameters(t, operation, endpoint.path, receipt)
 			if receipt {
 				for code, name := range map[string]string{"409": "OperationConflict", "410": "OperationExpired", "422": "OperationValidation", "426": "OperationProtocolRequired", "429": "OperationLimit", "502": "OperationInvalidAcknowledgment", "503": "OperationUnavailable", "504": "OperationTimeout"} {
@@ -317,7 +323,7 @@ func studioDiscoveryJSONRef(body map[string]any) any {
 func requireStudioDiscoveryParameters(t *testing.T, operation map[string]any, path string, receipt bool) {
 	t.Helper()
 	expected := map[string]string{}
-	for _, id := range []string{"diagramId", "runId", "jobId"} {
+	for _, id := range []string{"diagramId", "runId", "jobId", "collectionId"} {
 		if strings.Contains(path, "{"+id+"}") {
 			expected[id] = "path"
 		}

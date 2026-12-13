@@ -43,6 +43,10 @@ func pureReadCommand(path, method string) bool {
 		"simulation/compare", "studio/commands/validate":
 		return true
 	}
+	if collection, ok := strings.CutPrefix(action, "studio/cast-collections/"); ok {
+		id, exact := strings.CutSuffix(collection, "/preview")
+		return exact && validAuthorityID(id)
+	}
 	// Query and export also support paging parameters, checked by the browser.
 	action, _, _ = strings.Cut(action, "?")
 	return action == "analytics/query" || action == "analytics/export"

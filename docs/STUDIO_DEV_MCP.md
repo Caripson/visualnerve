@@ -92,6 +92,18 @@ The browser saves a new diagram with the same Chart, Cast, Stage, Score and Beha
 
 The response is `201` with `{diagramId, baseVersion, name}` for the copy. Read its own Studio document before targeting copied objects. A missing `baseVersion` returns `428 VERSION_REQUIRED`. A stale revision returns `409 VERSION_CONFLICT`, including a source edit during copy preparation. Supply a nonblank name of up to 500 characters. An identical request with the same retained operation ID recovers the original copy. A fresh operation ID starts a new copy. [Operation receipts](../API.md#recover-writes-after-a-timeout)
 
+## Reuse a Cast collection
+
+Read `GET /diagrams/{diagramId}/studio` for `capabilities.castCollections`, the current `baseVersion` and the saved IDs. Use `GET /diagrams/{diagramId}/studio/cast-collections` with either read grant to list collection names and member and Behavior IDs from the encrypted workspace. The catalog contains metadata. Use the same path and JSON through REST or `visual_nerve_request`.
+
+1. With **Read + write**, post `{baseVersion, name, memberIds, behaviorIds}` to `/diagrams/{sourceId}/studio/cast-collections` with a reserved operation ID. Choose at least one entry across the two arrays and use a unique collection name of up to 120 characters. The response is `201` with the new collection's `{id, name, members, behaviors}`.
+2. Read the destination's saved Studio revision. With **Read + write**, post `{baseVersion, memberIds, behaviorIds}` to `/diagrams/{destinationId}/studio/cast-collections/{collectionId}/preview` and omit the operation ID. The response lists the proposed names after handling conflicts, the source marker on each linked button, the saved destination markers and references found in saved or draft Behavior source.
+3. Post the same destination selection to `/diagrams/{destinationId}/studio/cast-collections/{collectionId}/import` with a new reserved operation ID. Add `markerTargets` with each selected linked button's collection Cast ID as the key and its chosen destination Score marker ID as the value. The `201` response contains the destination `diagramId`, its new `baseVersion` and the imported `memberIds` and `behaviorIds`.
+
+Studio uses the same preview and import rules as **Cast → Collections**. Import gives members and definitions fresh IDs, reuses matching originals in the destination and retains the copied saved and draft source. Review copied Behavior source in the destination before allowing it to run. The open destination records the import as one Undo action.
+
+A missing revision returns `428 VERSION_REQUIRED`, a stale revision returns `409 VERSION_CONFLICT` and a duplicate collection name returns `409`. Unknown selections or invalid destination marker mappings return `422`. An identical retry with the same retained operation ID recovers the original creation or import result. [Operation receipts](../API.md#recover-writes-after-a-timeout)
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across sprites, spans and frames. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.

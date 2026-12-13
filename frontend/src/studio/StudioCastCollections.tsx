@@ -5,10 +5,10 @@ import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { workspace, type StudioCastCollectionCatalog } from '../storage/workspace';
 import {
+  appendStudioCastCollection,
   createStudioCastCollection,
   previewStudioCastCollectionImport,
   studioCastCollectionLimits,
-  studioCastCollectionNameKey,
   type StudioCastCollection,
   type StudioCastCollectionSelection,
 } from './cast-collections';
@@ -421,14 +421,9 @@ export function StudioCastCollections({
     setSubmitting(true);
     try {
       const saved = createStudioCastCollection(graph, name, selection);
-      const key = studioCastCollectionNameKey(saved.name);
       const collections = await workspace.updateStudioCastCollections(
         catalog.workspaceIdentity,
-        (current) => {
-          if (current.some((item) => studioCastCollectionNameKey(item.name) === key))
-            throw new Error('A Cast collection with this name already exists.');
-          return [...current, saved];
-        },
+        (current) => appendStudioCastCollection(current, saved),
       );
       setCatalog({ ...catalog, collections });
       setMode('save');

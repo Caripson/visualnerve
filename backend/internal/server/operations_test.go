@@ -453,6 +453,7 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		"analytics/import/inspect", "analytics/import/preview", "analytics/indicator", "analytics/measure",
 		"analytics/project", "analytics/query", "analytics/query?offset=2&limit=5", "analytics/validate",
 		"analytics/waterfall", "simulation/compare", "studio/commands/validate",
+		"studio/cast-collections/" + operationWorkspace + "/preview",
 	} {
 		if !pureReadCommand(diagram+"/"+path, http.MethodPost) {
 			t.Errorf("documented synchronous read uses an operation receipt: %s", path)
@@ -470,6 +471,9 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPost, diagram + "/simulation/compare/extra"},
 		{http.MethodPost, diagram + "/studio/commands"},
 		{http.MethodPost, diagram + "/studio/duplicate"},
+		{http.MethodPost, diagram + "/studio/cast-collections"},
+		{http.MethodPost, diagram + "/studio/cast-collections/" + operationWorkspace + "/import"},
+		{http.MethodPost, diagram + "/studio/cast-collections/" + operationWorkspace + "/preview?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate/extra"},
 		{http.MethodPost, diagram + "/studio/frame-exports"},

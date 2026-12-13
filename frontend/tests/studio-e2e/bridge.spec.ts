@@ -565,6 +565,218 @@ test('duplicates a saved Studio diagram through REST and MCP without changing th
   }
 });
 
+test('shares encrypted Cast collections across Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQCFj1HwADqAISPsQJ+QAAAABJRU5ErkJggg==';
+  const bytes = Buffer.from(png, 'base64');
+  const original = {
+    formatVersion: 1 as const,
+    mime: 'image/png' as const,
+    encoding: 'base64' as const,
+    data: png,
+    byteLength: bytes.length,
+    widthPx: 1,
+    heightPx: 1,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  const definition = {
+    id: 'workshop-navigation',
+    name: 'Workshop navigation',
+    version: 4 as const,
+    source: 'parameter destination as text\non spriteActivated\n  go to marker destination\nend',
+    draftSource: 'on spriteEntered\n  set opacity of sprite to 87\nend',
+  };
+  function project(title: string, markerName: string) {
+    const graph = blankGraph(title);
+    const saved = emptyStudioProject();
+    const scene = { id: randomUUID(), name: 'Opening', frameCount: 48 };
+    const marker = { id: randomUUID(), sceneId: scene.id, name: markerName, frame: 16 };
+    const asset = { ...original, id: randomUUID() };
+    const image = {
+      id: randomUUID(),
+      name: 'Workshop sketch',
+      content: { kind: 'asset' as const, assetId: asset.id },
+    };
+    saved.scenes.push(scene);
+    saved.markers = [marker];
+    saved.assets.push(asset);
+    saved.cast.push(image);
+    graph.diagram.settings.behaviors = { bindings: [], definitions: [definition] };
+    return { graph, saved, marker, image, asset };
+  }
+  const source = project('Cast bridge source', 'Source detail');
+  const destination = project('Cast bridge destination', 'Destination detail');
+  const button = {
+    id: randomUUID(),
+    name: 'Continue workshop',
+    content: {
+      kind: 'button' as const,
+      text: 'Continue',
+      action: { kind: 'goto' as const, markerId: source.marker.id },
+    },
+  };
+  source.saved.cast.push(button);
+  const openProject = async (fixture: typeof source) => {
+    const { graph, saved } = fixture;
+    const envelope: StudioEnvelope = {
+      format: 'visual-nerve-studio',
+      formatVersion: 1,
+      graph: withStudioProject(graph, saved),
+    };
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'studio-cast-collection-project.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await expect(
+      page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+    ).toBeVisible();
+    return `/diagrams/${graph.diagram.id}`;
+  };
+
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const sourcePath = await openProject(source);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const sourceCatalog = `${sourcePath}/studio/cast-collections`;
+    await bridgeAccess(page, request, 'write', bridge);
+    const savedSource = await rest<Graph>(sourcePath);
+    const document = await mcp<StudioDocument>(`${sourcePath}/studio`);
+    expect(document.capabilities.castCollections).toBe(true);
+    const selection = { memberIds: [source.image.id, button.id], behaviorIds: [definition.id] };
+    const create = { ...selection, name: 'Workshop', baseVersion: document.baseVersion };
+    const reserved = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [collection, replayed] = await Promise.all([
+      mcp<{ id: string }>(sourceCatalog, 'POST', create, 201, reserved.operationId),
+      rest(sourceCatalog, 'POST', create, 201, reserved.operationId),
+    ]);
+    expect(replayed).toEqual(collection);
+    expect(collection).toEqual({
+      id: expect.any(String),
+      name: 'Workshop',
+      members: [
+        { id: source.image.id, name: source.image.name, kind: 'asset' },
+        { id: button.id, name: button.name, kind: 'button' },
+      ],
+      behaviors: [{ id: definition.id, name: definition.name, version: 4 }],
+    });
+    await mcp(sourceCatalog, 'POST', { ...create, name: 'workshop' }, 409);
+    expect(await rest<Graph>(sourcePath)).toEqual(savedSource);
+
+    const destinationPath = await openProject(destination);
+    const catalog = `${destinationPath}/studio/cast-collections`;
+    const collectionPath = `${catalog}/${collection.id}`;
+    const before = await rest<Graph>(destinationPath);
+    const requested = { ...selection, baseVersion: before.diagram.version };
+    await bridgeAccess(page, request, 'read');
+    expect(await rest(catalog)).toEqual({ collections: [collection] });
+    await mcp(`${collectionPath}/preview`, 'POST', requested, 403);
+    await rest(`${collectionPath}/import`, 'POST', requested, 403);
+    await bridgeAccess(page, request, 'write');
+
+    const receipt = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    expect(
+      await mcp(`${collectionPath}/preview`, 'POST', requested, 422, receipt.operationId),
+    ).toMatchObject({ code: 'INVALID_OPERATION_READ' });
+    const preview = await rest(`${collectionPath}/preview`, 'POST', requested);
+    expect(await mcp(`${collectionPath}/preview`, 'POST', requested)).toEqual(preview);
+    expect(preview).toEqual({
+      diagramId: before.diagram.id,
+      baseVersion: before.diagram.version,
+      members: [
+        { id: source.image.id, name: 'Workshop sketch (2)' },
+        {
+          id: button.id,
+          name: button.name,
+          marker: { id: source.marker.id, name: source.marker.name },
+        },
+      ],
+      behaviors: [
+        {
+          id: definition.id,
+          name: 'Workshop navigation (2)',
+          references: [{ kind: 'marker', name: 'destination' }],
+        },
+      ],
+      destinationMarkers: [destination.marker],
+    });
+    await rest(`${collectionPath}/import`, 'POST', requested, 422);
+    await mcp(
+      `${collectionPath}/import`,
+      'POST',
+      { ...requested, markerTargets: { [button.id]: source.marker.id } },
+      422,
+    );
+    const body = { ...requested, markerTargets: { [button.id]: destination.marker.id } };
+    expect(
+      await mcp(
+        `${collectionPath}/import`,
+        'POST',
+        { ...body, baseVersion: body.baseVersion + 1 },
+        409,
+      ),
+    ).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await rest<Graph>(destinationPath)).toEqual(before);
+    const imported = await rest<{
+      baseVersion: number;
+      memberIds: string[];
+      behaviorIds: string[];
+    }>(`${collectionPath}/import`, 'POST', body, 201, receipt.operationId);
+    expect(await mcp(`${collectionPath}/import`, 'POST', body, 201, receipt.operationId)).toEqual(
+      imported,
+    );
+    expect(await rest(`${collectionPath}/import`, 'POST', body, 409)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+    });
+    expect(imported.baseVersion).toBe(before.diagram.version + 1);
+    expect(imported.memberIds).not.toContain(button.id);
+    expect(imported.memberIds).not.toContain(source.image.id);
+    expect(imported.behaviorIds).not.toContain(definition.id);
+
+    const saved = await mcp<Graph>(destinationPath);
+    const savedProject = getStudioProject(saved)!;
+    expect(savedProject.assets).toEqual([destination.asset]);
+    expect(savedProject.cast.slice(1)).toEqual([
+      {
+        ...source.image,
+        id: imported.memberIds[0],
+        name: 'Workshop sketch (2)',
+        content: destination.image.content,
+      },
+      {
+        ...button,
+        id: imported.memberIds[1],
+        content: { ...button.content, action: { kind: 'goto', markerId: destination.marker.id } },
+      },
+    ]);
+    expect(saved.diagram.settings.behaviors).toEqual({
+      bindings: [],
+      definitions: [
+        definition,
+        { ...definition, id: imported.behaviorIds[0], name: 'Workshop navigation (2)' },
+      ],
+    });
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    const undone = await rest<Graph>(destinationPath);
+    expect(undone.diagram.settings).toEqual(before.diagram.settings);
+    expect(await mcp(catalog)).toEqual({ collections: [collection] });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('shares saved Chart click actions across Inspector, REST, MCP and the running Score', async ({
   page,
   playwright,

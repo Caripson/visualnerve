@@ -982,7 +982,7 @@ it('scopes a bridge signal to the published wait occurrence and keeps unscoped s
       service.controlStudio.bind(service),
     );
     const repo = new Repository(db);
-    const transactions = { inspect: vi.fn(), mutate: vi.fn() };
+    const transactions = { inspect: vi.fn(), mutate: vi.fn(), transact: vi.fn() };
     const base = `http://browser.local/diagrams/${diagramId}/studio/runs/${id}`;
     const send = (payload: unknown) =>
       studioCommand(

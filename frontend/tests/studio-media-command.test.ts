@@ -38,6 +38,7 @@ function commandFixture() {
     },
   );
   const repo = {
+    transact: vi.fn(),
     inspect: async <Result>(
       inspect: (graph: Graph) => Result,
       authorize: (scope: WorkspaceStorage) => Promise<void>,

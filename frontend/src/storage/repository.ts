@@ -1682,6 +1682,7 @@ export class Repository {
             },
           );
         return (await studioCommand(this, id, url, method, payload, options, {
+          transact,
           inspect: (validate, authorize) =>
             transact('r', async (_repo, current, scope) => {
               await authorize(scope);

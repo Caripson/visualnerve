@@ -51,7 +51,6 @@ import {
   workspaceIncarnation,
   WORKSPACE_MIGRATION_SETTING,
 } from './migration-settings';
-import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
 import type { addStudioStageMember } from '../studio/cast-authoring';
 import type {
@@ -297,7 +296,7 @@ interface PreferenceFailure {
 }
 function mutatesDocument(path: string, method: string) {
   if (method === 'GET') return false;
-  const [collection, id, action, entity, operation] = new URL(
+  const [collection, id, action, entity, operation, suboperation] = new URL(
     path.replace(/^\/api\/v1/, ''),
     'http://browser.local',
   ).pathname
@@ -310,6 +309,7 @@ function mutatesDocument(path: string, method: string) {
     action === 'studio' &&
     (entity === 'runs' ||
       (entity === 'commands' && operation === 'validate') ||
+      (entity === 'cast-collections' && suboperation === 'preview') ||
       (entity === 'player-packages' && operation === 'prepare'))
   )
     return false;
@@ -1208,13 +1208,6 @@ export class Workspace {
       workflowPath[0] === 'diagrams' &&
       (workflowPath[2] === 'graph' ||
         (workflowPath[2] === 'history' && workflowPath[4] === 'restore'));
-    const studioBatch =
-      (import.meta.env.DEV || studioDevEnabled) &&
-      workflowPath[0] === 'diagrams' &&
-      workflowPath[2] === 'studio' &&
-      workflowPath[3] === 'commands' &&
-      workflowPath.length === 4 &&
-      method === 'POST';
     // Owner-mediated actions persist via applySharedProjection. Do not hold this
     // same queue while awaiting their acknowledgement (that would deadlock).
     if (liveWorkflow || !mutatesDocument(path, method)) {
@@ -1231,11 +1224,18 @@ export class Workspace {
       await options.beforeRequest?.();
       const result = await repo.request<T>(path, method, data, options);
       if (before) {
-        const committed = await this.apiCommittedGraph(before, path, method, result, repo);
+        const committed = await this.apiCommittedGraph(before, workflowPath, method, result, repo);
         await job.check();
         if (committed !== undefined)
           this.acknowledgeGraphWrite(before, committed, graphReplacement, {
-            historyLabel: studioBatch ? 'Edit Studio project' : undefined,
+            historyLabel:
+              workflowPath[2] === 'studio'
+                ? workflowPath[3] === 'commands'
+                  ? 'Edit Studio project'
+                  : workflowPath[5] === 'import'
+                    ? 'Import Cast collection'
+                    : undefined
+                : undefined,
           });
       }
       return result;
@@ -1250,14 +1250,11 @@ export class Workspace {
   }
   private async apiCommittedGraph(
     before: Graph,
-    path: string,
+    parts: string[],
     method: string,
     result: unknown,
     repo: Repository = this.repo,
   ) {
-    const parts = new URL(path.replace(/^\/api\/v1/, ''), 'http://browser.local').pathname
-      .split('/')
-      .filter(Boolean);
     const graphResult =
       parts[2] === 'history' && parts[4] === 'restore'
         ? (result as { graph?: Graph } | null)?.graph
@@ -1274,7 +1271,10 @@ export class Workspace {
     if (
       parts[0] === 'diagrams' &&
       parts[1] === before.diagram.id &&
-      (parts[2] === 'analytics' || (parts[2] === 'studio' && parts[3] === 'commands')) &&
+      (parts[2] === 'analytics' ||
+        (parts[2] === 'studio' &&
+          (parts[3] === 'commands' ||
+            (parts[3] === 'cast-collections' && parts[5] === 'import')))) &&
       method !== 'GET' &&
       value?.diagramId === before.diagram.id &&
       typeof value.baseVersion === 'number' &&
@@ -1433,14 +1433,12 @@ export class Workspace {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
-      const { readStudioCastCollections } = await import('../studio/cast-collections');
+      const { readStudioCastCatalog } = await import('./studio-cast-catalog');
       await job.check();
       return job.operation.storage.atomic('r', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
         const workspaceIdentity = await studioEditWorkspaceIdentity(scope);
-        const collections = readStudioCastCollections(
-          (await scope.settings.get(studioCastCollectionsPreference))?.value,
-        );
+        const collections = await readStudioCastCatalog(scope);
         return { collections, workspaceIdentity };
       });
     });
@@ -2484,7 +2482,7 @@ export class Workspace {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
-      const { readStudioCastCollections } = await import('../studio/cast-collections');
+      const { updateStudioCastCatalog } = await import('./studio-cast-catalog');
       await job.check();
       return job.operation.storage.atomic('rw', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
@@ -2494,17 +2492,7 @@ export class Workspace {
             'The workspace changed. Reopen Cast collections before saving.',
           );
         await job.check();
-        const key = studioCastCollectionsPreference;
-        const current = readStudioCastCollections((await scope.settings.get(key))?.value);
-        const collections = readStudioCastCollections({
-          formatVersion: 1,
-          collections: change(current),
-        });
-        await job.check();
-        if (collections.length)
-          await scope.settings.put({ key, value: { formatVersion: 1, collections } });
-        else await scope.settings.delete(key);
-        return collections;
+        return updateStudioCastCatalog(scope, change, job.check);
       });
     });
   }

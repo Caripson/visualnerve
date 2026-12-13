@@ -30,6 +30,7 @@ import { reviewStudioPlayerPackage } from '../studio/player/review';
 import type { StageFrameExportSourceSelection } from '../studio/stage-frame-export-jobs';
 import type { WorkspaceStorage } from './contracts';
 import type { CommandOptions, Repository } from './repository';
+import type { StudioTransaction } from './studio-cast-collections-command';
 
 type StudioWrite = (
   change: (graph: Graph) => Graph,
@@ -518,7 +519,11 @@ export async function studioCommand(
   method: string,
   payload: unknown,
   options: CommandOptions,
-  { inspect, mutate }: { inspect: StudioInspect; mutate: StudioWrite },
+  {
+    inspect,
+    mutate,
+    transact,
+  }: { inspect: StudioInspect; mutate: StudioWrite; transact: StudioTransaction },
 ) {
   assertStudioBridgeAccess(diagramId);
   const base = `/diagrams/${diagramId}/studio`;
@@ -547,6 +552,9 @@ export async function studioCommand(
       check,
     );
   const runPath = /^\/runs\/([\da-f-]{36})(\/controls)?$/i.exec(tail ?? '');
+  const castPath = /^\/cast-collections(?:\/([\da-fA-F-]{36})\/(preview|import))?$/.exec(
+    tail ?? '',
+  );
   if (
     !uuid.test(diagramId) ||
     url.search ||
@@ -554,10 +562,12 @@ export async function studioCommand(
     (!['', '/commands', '/commands/validate', '/duplicate', '/runs', preparePath].includes(
       tail ?? '?',
     ) &&
-      (!runPath || !uuid.test(runPath[1])))
+      (!runPath || !uuid.test(runPath[1])) &&
+      (!castPath || (castPath[1] !== undefined && !uuid.test(castPath[1]))))
   )
     throw new StorageError(404, 'Unknown Studio endpoint.');
-  const read = tail === '' || !!(runPath && !runPath[2]);
+  const read =
+    tail === '' || !!(runPath && !runPath[2]) || (tail === '/cast-collections' && method === 'GET');
   if (method !== (read ? 'GET' : 'POST'))
     throw new StorageError(405, `Use ${read ? 'GET' : 'POST'} for this Studio endpoint.`);
   if (read && payload !== undefined && payload !== null)
@@ -569,6 +579,36 @@ export async function studioCommand(
       throw new StorageError(403, 'Studio writes through MCP require Read + write access.');
     check();
   };
+  if (castPath) {
+    const { studioCastCollectionsCommand } = await import('./studio-cast-collections-command');
+    if (read)
+      return studioCastCollectionsCommand(transact, { kind: 'list' }, async (scope) => {
+        await options.beforeWrite?.(scope);
+        check();
+      });
+    const collectionId = castPath[1];
+    const kind = castPath[2] as 'preview' | 'import' | undefined;
+    const keys = ['baseVersion', 'memberIds', 'behaviorIds'];
+    if (kind === undefined) keys.push('name');
+    if (kind === 'import') keys.push('markerTargets');
+    const body = fields(payload, keys, 'a Studio Cast collection request');
+    if (!Object.hasOwn(body, 'baseVersion'))
+      throw new StudioBridgeCommandError(
+        428,
+        'VERSION_REQUIRED',
+        'baseVersion',
+        'Read the saved Studio revision before using Cast collections.',
+      );
+    const baseVersion = nonnegative(body.baseVersion, 'Base version');
+    if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
+    return studioCastCollectionsCommand(
+      transact,
+      kind === undefined
+        ? { kind: 'create', baseVersion, body }
+        : { kind, collectionId, baseVersion, body },
+      beforeWrite,
+    );
+  }
   if (tail === '/duplicate') {
     const request = fields(payload, ['baseVersion', 'name'], 'a Studio duplicate');
     if (!Object.hasOwn(request, 'baseVersion'))

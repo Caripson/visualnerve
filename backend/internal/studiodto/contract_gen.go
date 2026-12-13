@@ -1135,6 +1135,7 @@ type StudioAudioClip struct {
 type StudioAuthoringCapabilities struct {
 	AuthoringActions                []string `json:"authoringActions"`
 	BehaviorFaultPause              *bool    `json:"behaviorFaultPause,omitempty"`
+	CastCollections                 *bool    `json:"castCollections,omitempty"`
 	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
 	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
 	DecimalPhysicsVectors           *bool    `json:"decimalPhysicsVectors,omitempty"`
@@ -1293,6 +1294,89 @@ type StudioBodyVelocity struct {
 	AngularRadps float64 `json:"angularRadps"`
 	XMps         float64 `json:"xMps"`
 	YMps         float64 `json:"yMps"`
+}
+
+type StudioCastCollectionBehavior struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version int64  `json:"version"`
+}
+
+type StudioCastCollectionBehaviorPreview struct {
+	ID         string                                  `json:"id"`
+	Name       string                                  `json:"name"`
+	References []StudioCastCollectionBehaviorReference `json:"references"`
+}
+
+type StudioCastCollectionBehaviorReference struct {
+	Draft   *bool   `json:"draft,omitempty"`
+	Kind    string  `json:"kind"`
+	Missing *bool   `json:"missing,omitempty"`
+	Name    string  `json:"name"`
+	Value   *string `json:"value,omitempty"`
+}
+
+type StudioCastCollectionCatalog struct {
+	Collections []StudioCastCollectionSummary `json:"collections"`
+}
+
+type StudioCastCollectionCreate struct {
+	BaseVersion int64    `json:"baseVersion"`
+	BehaviorIDs []string `json:"behaviorIds"`
+	MemberIDs   []string `json:"memberIds"`
+	Name        string   `json:"name"`
+}
+
+type StudioCastCollectionImport struct {
+	BaseVersion   int64              `json:"baseVersion"`
+	BehaviorIDs   []string           `json:"behaviorIds"`
+	MarkerTargets *map[string]string `json:"markerTargets,omitempty"`
+	MemberIDs     []string           `json:"memberIds"`
+}
+
+type StudioCastCollectionImportResult struct {
+	BaseVersion int64    `json:"baseVersion"`
+	BehaviorIDs []string `json:"behaviorIds"`
+	DiagramID   string   `json:"diagramId"`
+	MemberIDs   []string `json:"memberIds"`
+}
+
+type StudioCastCollectionMember struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+type StudioCastCollectionMemberPreview struct {
+	ID     string                            `json:"id"`
+	Marker *StudioCastCollectionSourceMarker `json:"marker,omitempty"`
+	Name   string                            `json:"name"`
+}
+
+type StudioCastCollectionPreview struct {
+	BaseVersion        int64                                 `json:"baseVersion"`
+	Behaviors          []StudioCastCollectionBehaviorPreview `json:"behaviors"`
+	DestinationMarkers []StudioMarker                        `json:"destinationMarkers"`
+	DiagramID          string                                `json:"diagramId"`
+	Members            []StudioCastCollectionMemberPreview   `json:"members"`
+}
+
+type StudioCastCollectionSelection struct {
+	BaseVersion int64    `json:"baseVersion"`
+	BehaviorIDs []string `json:"behaviorIds"`
+	MemberIDs   []string `json:"memberIds"`
+}
+
+type StudioCastCollectionSourceMarker struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type StudioCastCollectionSummary struct {
+	Behaviors []StudioCastCollectionBehavior `json:"behaviors"`
+	ID        string                         `json:"id"`
+	Members   []StudioCastCollectionMember   `json:"members"`
+	Name      string                         `json:"name"`
 }
 
 type StudioCastMember struct {

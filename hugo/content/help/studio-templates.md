@@ -78,6 +78,8 @@ When another tab restores the project from a backup, Inspector shows the restore
 
 Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member. New video placements take their size from the video in Cast, scaled proportionally to fit within 480 × 480 pixels.
 
+Use **Cast → Collections** to save selected artwork and Behaviors for another project in the same encrypted workspace. In the destination, preview the entries and choose a destination Score marker for each linked button before importing. If both projects have a member with the same name, the preview shows the name the imported member will receive.
+
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
 
 For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. You can also select a sprite on Stage and choose the **Edit Cast content** pencil icon in Inspector. Choose **Save content** in Inspector to update all placements. If the save fails, Inspector keeps the draft so you can correct it or retry.

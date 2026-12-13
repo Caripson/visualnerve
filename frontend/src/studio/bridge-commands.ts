@@ -235,6 +235,7 @@ export interface StudioBridgeProjection {
     maxBatchActions: number;
     validateBatch: boolean;
     duplicateProject?: boolean;
+    castCollections?: boolean;
     preparePlayerPackage: boolean;
     stageFrameExport?: boolean;
     stageFrameExportAnimationToggle?: boolean;
@@ -387,6 +388,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       maxBatchActions: actionLimit,
       validateBatch: true,
       duplicateProject: true,
+      castCollections: true,
       preparePlayerPackage: true,
       stageFrameExport: true,
       stageFrameExportAnimationToggle: true,

@@ -113,6 +113,16 @@ export function studioCastCollectionNameKey(name: string) {
   return name.trim().normalize('NFC').toLowerCase();
 }
 
+export function appendStudioCastCollection(
+  collections: StudioCastCollection[],
+  saved: StudioCastCollection,
+) {
+  const key = studioCastCollectionNameKey(saved.name);
+  if (collections.some((item) => studioCastCollectionNameKey(item.name) === key))
+    throw new StorageError(409, 'A Cast collection with this name already exists.');
+  return [...collections, saved];
+}
+
 function destinationName(source: string, names: Set<string>, limit?: number) {
   const base = source.trim();
   let candidate = base;

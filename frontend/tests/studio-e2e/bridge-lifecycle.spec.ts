@@ -1029,6 +1029,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     const rest = bridgeClient(request, 'rest');
     const mcp = bridgeClient(request, 'mcp');
     const studio = { path: `/diagrams/${graph.diagram.id}/studio` };
+    const catalog = { path: `${studio.path}/cast-collections` };
     const presentation = { path: '/presentation' };
     const readStudio = () => rest<StudioDocument>(studio);
     const settings = () =>
@@ -1101,6 +1102,12 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     expect(saved).toMatchObject({ status: 200, body: { project: { scenes: [scene] } } });
     expect(await mcp(studio)).toEqual(saved);
     const revision = saved.body.baseVersion;
+    const castSelection = { memberIds: [castId], behaviorIds: [] };
+    const saveCollection = (baseVersion: number) => ({
+      ...catalog,
+      method: 'POST' as const,
+      data: { baseVersion, ...castSelection, name: 'Stage artwork collection' },
+    });
     const editedScene = { ...scene, name: 'Saved before the next vault lock' };
     const author = {
       path: `${studio.path}/commands`,
@@ -1112,10 +1119,11 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       method: 'POST' as const,
       data: { baseVersion: revision, seed: 42, durationSeconds: 2 },
     };
-    const writes = [author, start, prepare(revision), opening];
+    const writes = [author, start, prepare(revision), opening, saveCollection(revision)];
 
     await test.step('Read only permits projection and exact Stage export', async () => {
       expect(await mcp(presentation)).toMatchObject({ status: 200, body: { open: false } });
+      expect(await rest(catalog)).toMatchObject({ status: 200, body: { collections: [] } });
       await denied(writes, 403, {
         error: 'MCP has read-only access. Enable Read + write to change diagrams.',
       });
@@ -1138,7 +1146,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     await test.step('explicit Off disconnects all representative routes', async () => {
       await chooseAccess('off');
       await waitForDisconnect();
-      await denied([studio, ...writes, readOnlyResult], 503, unavailable);
+      await denied([studio, catalog, ...writes, readOnlyResult], 503, unavailable);
     });
 
     await chooseAccess('write');
@@ -1151,6 +1159,10 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       operationId: expect.any(String),
     });
     const editedRevision = committed.body.baseVersion;
+    const collection = await rest<{ id: string }>(saveCollection(editedRevision));
+    expect(collection).toMatchObject({ status: 201, body: { id: expect.any(String) } });
+    const collectionPath = `${catalog.path}/${collection.body.id}`;
+    const destinationSelection = { baseVersion: editedRevision, ...castSelection };
     const opened = await rest(opening);
     expect(opened).toMatchObject({
       status: 200,
@@ -1178,7 +1190,19 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
       method: 'POST' as const,
       data: { kind: 'play' },
     };
-    const probes = [studio, run, author, liveWrite, jobResult, prepare(editedRevision), opening];
+    const probes = [
+      studio,
+      run,
+      author,
+      liveWrite,
+      jobResult,
+      prepare(editedRevision),
+      opening,
+      catalog,
+      saveCollection(editedRevision),
+      { path: `${collectionPath}/preview`, method: 'POST' as const, data: destinationSelection },
+      { path: `${collectionPath}/import`, method: 'POST' as const, data: destinationSelection },
+    ];
     await test.step('vault lock leaves control transport but blocks content', async () => {
       expect(await rest({ path: '/workspace/lock', method: 'POST', data: {} })).toMatchObject({
         status: 200,
@@ -1204,6 +1228,10 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
         body: { baseVersion: editedRevision, project: beforeLock.body.project },
       });
       expect(await mcp(studio)).toEqual(restored);
+      expect(await mcp(catalog)).toMatchObject({
+        status: 200,
+        body: { collections: [collection.body] },
+      });
       expect(restored.body.activeRunId).toBeUndefined();
       expect(restored.body.preparedPlayerPackage).toBeUndefined();
       expect(await rest(run)).toMatchObject({ status: 404 });
