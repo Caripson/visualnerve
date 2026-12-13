@@ -610,6 +610,12 @@ På det kompilerade bygget `81f31479` slog ett äldre namnutkast igenom efter at
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även layout vid diagrambyte, återförsök efter skrivfel, tangentbordsfokus mellan bred och kompakt vy samt samtidiga ändringar vid Cast-import. Typkontroll, 29 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Fokusprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts) · [Cast-prov](../frontend/tests/studio-e2e/cast-collections.spec.ts)
 
+### Bevara nya Score-nycklar under positionsinspelning på Stage
+
+På det kompilerade bygget `1f10a6e8` drog den första fliken en sprite från den interpolerade positionen på bildruta 15. Den andra fliken sparade en nyckel med samma position och egen easing. När draget släpptes kunde den första fliken skriva över nyckelns position. I `1a83ec6da2453cf2b4eb042cb6d2c663df5ee739` använder **Record position on Stage** den nyckel eller tomma bildruta som granskades när musknappen trycktes ned. Den nya nyckeln bevaras och nästa drag kan redigera den med samma ID och easing. Ett Undo återställde den nyare nyckelns position. Spritens grundposition bevarades. [Score i Linear](https://linear.app/caripson/issue/CAR-345) · [Keyframe-prov](../frontend/tests/studio-e2e/keyframe-authoring.spec.ts)
+
+Sju riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även ett misslyckat skrivförsök med nytt sparförsök, Stage-rörelsebanan, samma sparade bildruta genom REST och MCP samt ett granskat Player-paket som spelades offline. Typkontroll, 45 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Bygget hade Player-runtime `654cb600e46c3581a57f19899777b25c8cabd479125dd07765775d137afc544f` i paketformat 1. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
