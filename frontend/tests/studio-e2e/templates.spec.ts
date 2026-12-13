@@ -4,7 +4,13 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import type { StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
-import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import {
+  authored,
+  exportStudio,
+  openWorkspace,
+  unlockStudioWorkspace,
+  whiteboard,
+} from './fixtures';
 import { openExport, review, servePackage } from './player-preview-fixtures';
 import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
@@ -20,6 +26,9 @@ type Template =
 const markerName = 'Review step';
 const sketchName = 'Walkthrough sketch.png';
 const reviewFrame = 24;
+const sharedCastFixture = fileURLToPath(
+  new URL('../fixtures/studio/project.json', import.meta.url),
+);
 
 async function createTemplate(page: Page, template: Template, name: string) {
   await page
@@ -95,8 +104,7 @@ test('duplicates a Studio diagram with remapped presentations and keeps a failed
   page,
 }) => {
   const password = await openWorkspace(page);
-  const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
-  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const envelope = JSON.parse(await readFile(sharedCastFixture, 'utf8')) as StudioEnvelope;
   const { graph } = envelope;
   const [intake, review] = graph.nodes;
   graph.diagram.settings.presentation = {
@@ -234,6 +242,82 @@ test('duplicates a Studio diagram with remapped presentations and keeps a failed
     page.getByRole('heading', { name: originalName, exact: true, level: 1 }),
   ).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(authored(original));
+});
+
+test('rejects a stale duplicate while another tab saves the original', async ({
+  context,
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(sharedCastFixture);
+  const cast = (tab: Page) => tab.getByRole('complementary', { name: 'Cast', exact: true });
+  const image = await whiteboard(page, 'Shared original.png', '#225577');
+  await cast(page).getByLabel('Import image to Cast', { exact: true }).setInputFiles(image);
+  await expect(cast(page).getByRole('button', { name: image.name, exact: true })).toBeVisible();
+  await exportStudio(page);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const member = cast(sibling).getByRole('button', { name: image.name, exact: true });
+    await expect(member).toBeVisible();
+    await page.evaluate((size) => {
+      const decode = window.createImageBitmap;
+      const gate = new Promise<void>((release) =>
+        document.addEventListener('release-copy', () => release(), { once: true }),
+      );
+      window.createImageBitmap = (async (source: ImageBitmapSource, ...options: unknown[]) => {
+        if (source instanceof Blob && source.type === 'image/png' && source.size === size) {
+          window.createImageBitmap = decode;
+          document.documentElement.dataset.copyImage = 'checking';
+          await gate;
+        }
+        return Reflect.apply(decode, window, [source, ...options]);
+      }) as typeof createImageBitmap;
+    }, image.buffer.length);
+
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Duplicate diagram', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Duplicate diagram', exact: true });
+    const name = dialog.getByRole('textbox', { name: 'Copy name', exact: true });
+    await name.fill('Reviewed branch');
+    const duplicate = dialog.getByRole('button', { name: 'Duplicate', exact: true });
+    await duplicate.click();
+    await expect(page.locator('html')).toHaveAttribute('data-copy-image', 'checking');
+
+    const savedName = 'Latest shared artwork';
+    await member.click();
+    await cast(sibling).getByRole('button', { name: 'Rename', exact: true }).click();
+    await cast(sibling).getByLabel('Cast member name', { exact: true }).fill(savedName);
+    await cast(sibling).getByRole('button', { name: 'Save name', exact: true }).click();
+    await expect(cast(sibling).getByRole('button', { name: savedName, exact: true })).toBeVisible();
+    const current = await exportStudio(sibling);
+
+    await page.evaluate(() => document.dispatchEvent(new Event('release-copy')));
+    const error = dialog.getByRole('alert');
+    await expect(error).toHaveText('The original changed before the copy was saved. Try again.');
+    await expect(error).toBeFocused();
+    await expect(name).toHaveValue('Reviewed branch');
+    await expect(
+      sibling.locator('.diagram-item').filter({ hasText: 'Reviewed branch' }),
+    ).toHaveCount(0);
+
+    await duplicate.click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole('heading', { name: 'Reviewed branch', exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(cast(page).getByRole('button', { name: savedName, exact: true })).toBeVisible();
+    const copied = await exportStudio(page);
+    expect(copied.graph.diagram.id).not.toBe(current.graph.diagram.id);
+    expect(authored(copied).assets.map(({ sha256 }) => sha256)).toEqual(
+      authored(current).assets.map(({ sha256 }) => sha256),
+    );
+    expect(authored(await exportStudio(sibling))).toEqual(authored(current));
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('starts a blank Studio with the Stage, Cast and Score ready for the first drawing', async ({
