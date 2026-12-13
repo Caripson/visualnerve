@@ -528,6 +528,16 @@ Samma byggrevision passerade 30 minuters sammanhängande uppspelning i editorn o
 
 Publika manifest rapporterade fortfarande `874ee6b` för staging och `b1b1c21` för webbplatsen och den krypterade produktionsappen. Senaste lyckade CI och Deploy S3 för staging rapporterade `874ee6b`. [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) · [Krypterad produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json) · [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348)
 
+### Samlad alpha på revision 1a6b17b6
+
+Det rena kompilerade bygget `1a6b17b689ee301f89027801c5ca991aab7d1d47` passerade samtliga 359 planerade alpha-prov i Chromium. 296 prov körde editorn och offline-Player och 63 körde REST och MCP genom den lokala TLS-bryggan. Typkontroll, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade källan. [Integrerad alpha](acceptance/studio-integrated-alpha-1a6b17b6.json)
+
+Player-granskningen visar sparad position, rotation, opacitet, lager och Score-rad även för innehåll utanför Stage eller med 0 procent opacitet. Chromium, Firefox och WebKit verifierade att samma sparade innehåll fanns i granskningen, publikförhandsvisningen och den nedladdade ZIP-filen. De verifierade också navigeringen mellan Charts, Stage och Score i bred och kompakt vy. [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts) · [Navigeringsprov](../frontend/tests/studio-e2e/chart-interactions.spec.ts)
+
+Köpaketet som granskades och exporterades från samma byggrevision passerade 24 visningsstorleksprov och fyra offlineprov i Chrome, Edge, Playwright WebKit och Firefox. Åtta Axe-skanningar vid 390 och 1280 px gav noll WCAG A/AA-träffar. Återgång till den arkiverade krypterade klienten passerade i Chromium, Firefox och WebKit. [Player-matris och filhashar](acceptance/studio-player-browser-matrix-1a6b17b6.json) · [Återgång](acceptance/studio-release-rollback.md)
+
+Den publika revisionen var `874ee6b` i staging och `b1b1c21` på produktionswebbplatsen och i produktionsappen när kandidatens lokala prov avslutades. [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) · [Produktionswebbplats](https://visualnerve.com/downloads/bridge-release.json) · [Produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
