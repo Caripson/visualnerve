@@ -21,6 +21,7 @@ import {
   whiteboard,
 } from './fixtures';
 import { button, openExport, preview, review } from './player-preview-fixtures';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(
@@ -422,13 +423,13 @@ test('keeps the Explain camera moving when an encrypted view save is acknowledge
       // Let the encrypted write commit but deliver its ordinary workspace acknowledgement mid-move.
       const committed = deferred();
       const releaseAcknowledgement = deferred();
-      const saveGraph = Repository.prototype.saveGraph;
-      Repository.prototype.saveGraph = async function (
+      const saveCanvasViewport = Repository.prototype.saveCanvasViewport;
+      Repository.prototype.saveCanvasViewport = async function (
         this: InstanceType<typeof Repository>,
         ...args
       ) {
-        Repository.prototype.saveGraph = saveGraph;
-        const saved = await saveGraph.apply(this, args);
+        Repository.prototype.saveCanvasViewport = saveCanvasViewport;
+        const saved = await saveCanvasViewport.apply(this, args);
         committed.resolve();
         await releaseAcknowledgement.promise;
         return saved;
@@ -544,6 +545,147 @@ test('discards an Explain draft and removal confirmation after restoring the sam
     expect(authored(await exportStudio(page)).explainSteps).toEqual([
       { ...authored(original).explainSteps![0], instruction: 'Edited after restore.' },
     ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('retries creating, moving and removing Explain steps after encrypted writes fail', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  await expect(page.locator('.document-title h1')).toHaveText('Studio · Normalday and Rush');
+  const panel = await openExplain(page);
+  await addStep(panel, { title: 'Opening', instruction: 'Begin.' });
+  await addStep(panel, { title: 'Detail', instruction: 'Inspect the queue.' });
+  const original = await exportStudio(page);
+  const [opening, detail] = authored(original).explainSteps!;
+  const picker = panel.getByRole('combobox', { name: 'Explain step', exact: true });
+  const instructions = panel.getByRole('textbox', { name: 'Instructions', exact: true });
+  const save = panel.getByRole('button', { name: 'Save step', exact: true });
+  const alert = panel.getByRole('alert');
+  const previewStep = panel.getByRole('button', { name: 'Preview saved step', exact: true });
+
+  await panel.getByRole('button', { name: 'Add step', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'Step title', exact: true }).fill('Wrap-up');
+  await instructions.fill('Summarize what changed.');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(alert).toBeFocused();
+  await expect(picker.locator('option:checked')).toHaveText('New step');
+  await expect(instructions).toHaveValue('Summarize what changed.');
+  expect(await exportStudio(page)).toEqual(original);
+
+  await save.press('Enter');
+  await expect(previewStep).toBeEnabled();
+  await expect(picker.locator('option:checked')).toHaveText('Wrap-up');
+  const created = await exportStudio(page);
+  expect(created.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  const wrapUp = authored(created).explainSteps![2];
+  expect(wrapUp).toMatchObject({ title: 'Wrap-up', instruction: 'Summarize what changed.' });
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await panel.getByRole('button', { name: 'Move step earlier', exact: true }).press('Enter');
+  const retry = panel.getByRole('button', { name: 'Retry step move', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(alert).toBeFocused();
+  expect(await exportStudio(page)).toEqual(created);
+  await retry.press('Enter');
+  await expect(picker.getByRole('option')).toHaveText(['Opening', 'Wrap-up', 'Detail']);
+  const reordered = await exportStudio(page);
+  expect(reordered.graph.diagram.version).toBe(created.graph.diagram.version + 1);
+  expect(authored(reordered).explainSteps).toEqual([opening, wrapUp, detail]);
+
+  await panel.getByRole('button', { name: 'Remove step', exact: true }).press('Enter');
+  const confirmation = panel.getByRole('group', { name: 'Remove Explain step', exact: true });
+  const confirm = confirmation.getByRole('button', { name: 'Confirm step removal', exact: true });
+  await expect(confirmation).toContainText('Remove “Wrap-up”?');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await confirm.press('Enter');
+  await expect(alert).toBeFocused();
+  await expect(confirmation).toBeVisible();
+  expect(await exportStudio(page)).toEqual(reordered);
+
+  await confirm.press('Enter');
+  await expect(confirmation).toBeHidden();
+  await expect(picker.getByRole('option')).toHaveText(['Opening', 'Detail']);
+  const removed = await exportStudio(page);
+  expect(removed.graph.diagram.version).toBe(reordered.graph.diagram.version + 1);
+  expect(authored(removed)).toEqual(authored(original));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(reordered));
+});
+
+test('requires a fresh Explain move and removal review after another tab changes them', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  await expect(page.locator('.document-title h1')).toHaveText('Studio · Normalday and Rush');
+  const panel = await openExplain(page);
+  for (const title of ['Opening', 'Detail', 'Review', 'Closing'])
+    await addStep(panel, { title, instruction: `Explain ${title}.` });
+  const picker = panel.getByRole('combobox', { name: 'Explain step', exact: true });
+  await picker.selectOption({ label: 'Review' });
+  const original = await exportStudio(page);
+  const review = authored(original).explainSteps![2];
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await panel.getByRole('button', { name: 'Move step earlier', exact: true }).press('Enter');
+  const retry = panel.getByRole('button', { name: 'Retry step move', exact: true });
+  await expect(retry).toBeVisible();
+  expect(await exportStudio(page)).toEqual(original);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingPanel = await openExplain(sibling);
+    const siblingPicker = siblingPanel.getByRole('combobox', { name: 'Explain step', exact: true });
+    await siblingPicker.selectOption({ label: 'Detail' });
+    await siblingPanel.getByRole('button', { name: 'Move step earlier', exact: true }).click();
+    await expect(picker.getByRole('option')).toHaveText(['Detail', 'Opening', 'Review', 'Closing']);
+    const reordered = await exportStudio(sibling);
+
+    await retry.press('Enter');
+    await expect(panel.getByRole('alert')).toContainText('The Explain step order changed.');
+    expect(await exportStudio(page)).toEqual(reordered);
+    await panel.getByRole('button', { name: 'Discard step move', exact: true }).press('Enter');
+    await expect(picker).toBeFocused();
+
+    const remove = panel.getByRole('button', { name: 'Remove step', exact: true });
+    await remove.press('Enter');
+    const confirmation = panel.getByRole('group', { name: 'Remove Explain step', exact: true });
+    const confirm = confirmation.getByRole('button', { name: 'Confirm step removal', exact: true });
+    const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(cancel).toBeFocused();
+    await siblingPicker.selectOption({ label: 'Review' });
+    await siblingPanel
+      .getByRole('textbox', { name: 'Step title', exact: true })
+      .fill('Latest review');
+    await siblingPanel.getByRole('button', { name: 'Save step', exact: true }).press('Enter');
+    await expect(picker.locator('option:checked')).toHaveText('Latest review');
+    await expect(confirmation.getByRole('alert')).toContainText('The saved Explain step changed.');
+    await expect(confirm).toBeDisabled();
+    const latest = await exportStudio(sibling);
+    expect(await exportStudio(page)).toEqual(latest);
+
+    await cancel.press('Enter');
+    await expect(remove).toBeFocused();
+    await remove.press('Enter');
+    await expect(confirmation).toContainText('Remove “Latest review”?');
+    await confirm.press('Enter');
+    await expect(confirmation).toBeHidden();
+    const removed = await exportStudio(page);
+    expect(removed.graph.diagram.version).toBe(latest.graph.diagram.version + 1);
+    expect(authored(removed).explainSteps).toEqual(
+      authored(latest).explainSteps?.filter(({ id }) => id !== review.id),
+    );
   } finally {
     await sibling.close();
   }

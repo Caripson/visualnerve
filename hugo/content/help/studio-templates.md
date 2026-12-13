@@ -213,6 +213,8 @@ Select **Light ball** on Stage. Open **Sprite Behaviors** in Inspector, select *
 
 Use the up and down arrows in Explain to reorder saved steps and the play icon (**Preview saved step**) to try the selected step. In a Player package, use the previous and next icons to move through the published steps. If another tab restores the project from a backup, Explain shows the saved steps from that backup and clears pending edits and removal confirmations.
 
+If a step fails to save, choose **Save step** again with your draft still open. After a failed move, the circular arrow (**Retry step move**) uses the original neighboring step. If another tab changed the order, discard the move and pick a new one. The removal confirmation stays open after a failed write. Review the saved step again if another tab changed it.
+
 To compare a fresh playthrough with the current one, pause it and choose **Verify replay**. Use **Reset** to return to the captured starting state. After editing a saved project, use **Stop run** and **Play** to start with the new revision. Scrubbing **Preview frame** lets you inspect the picture and animation while retaining the live run position.
 
 When Score shows **Ready**, choose a **Score marker** or **Scene start** before pressing **Play** to change where the run starts. After **Pause**, **Play** continues from the paused position.

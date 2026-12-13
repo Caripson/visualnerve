@@ -10670,6 +10670,7 @@ test('REST and MCP author ordered experiment controls and change the same paused
   const { graph, start, compare, work } = await importExplainFixture(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {

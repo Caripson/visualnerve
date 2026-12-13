@@ -67,6 +67,7 @@ import type {
   StudioBehaviorTarget,
 } from '../studio/behavior-authoring';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
+import type { StudioExplainEdit } from '../studio/explain-step-authoring';
 import type { StudioExploreControlEdit } from '../studio/explore-controls';
 import {
   emptyStudioProject,
@@ -2236,6 +2237,26 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyReviewedStudioExploreControl(graph, edit), result: undefined }),
+    );
+  }
+  async editStudioExplainStep(
+    destination: StudioEditDestination,
+    edit: StudioExplainEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioExplainEdit } = await import('../studio/explain-step-authoring');
+    const action = { save: 'Save', move: 'Move', remove: 'Remove' }[edit.kind];
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: `${action} Explain step`,
+        recovery: 'Open the saved Explain steps again.',
+        action: 'editing an Explain step',
+        conflict:
+          'The Explain step was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStudioExplainEdit(graph, edit), result: undefined }),
     );
   }
   private async commitStudioGraphEdit<Result>(

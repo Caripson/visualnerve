@@ -36,22 +36,23 @@ it('authors, previews, moves and removes ordered steps with a saved Score reset'
         steps={steps}
         markers={[marker]}
         getView={() => view}
-        onSave={(newStep) => {
-          saved(newStep);
-          setSteps((steps) => [...steps.filter(({ id }) => id !== newStep.id), newStep]);
-        }}
-        onMove={(id, index) => {
-          moved(id, index);
-          setSteps((steps) => {
-            const current = steps.find((step) => step.id === id)!;
-            const next = steps.filter((step) => step.id !== id);
-            next.splice(index, 0, current);
-            return next;
-          });
-        }}
-        onRemove={(id) => {
-          removed(id);
-          setSteps((steps) => steps.filter((step) => step.id !== id));
+        onEdit={(edit) => {
+          if (edit.kind === 'save') {
+            saved(edit.step);
+            setSteps((steps) => [...steps.filter(({ id }) => id !== edit.step.id), edit.step]);
+          } else if (edit.kind === 'move') {
+            moved(edit);
+            setSteps((steps) => {
+              const from = steps.findIndex(({ id }) => id === edit.stepId);
+              const to = steps.findIndex(({ id }) => id === edit.neighborId);
+              const next = [...steps];
+              [next[from], next[to]] = [next[to], next[from]];
+              return next;
+            });
+          } else {
+            removed(edit.step);
+            setSteps((steps) => steps.filter(({ id }) => id !== edit.step.id));
+          }
         }}
         onPreview={preview}
       />
@@ -107,7 +108,12 @@ it('authors, previews, moves and removes ordered steps with a saved Score reset'
     expect(screen.getByRole('button', { name: 'Move step earlier' })).toBeEnabled(),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Move step earlier' }));
-  expect(moved).toHaveBeenCalledExactlyOnceWith(id, 1);
+  expect(moved).toHaveBeenCalledExactlyOnceWith({
+    kind: 'move',
+    stepId: id,
+    neighborId: 'second',
+    direction: -1,
+  });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Remove step' })).toBeEnabled());
   expect(
     within(picker)
@@ -120,7 +126,7 @@ it('authors, previews, moves and removes ordered steps with a saved Score reset'
   expect(confirmation.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   fireEvent.click(confirmation.getByRole('button', { name: 'Confirm step removal' }));
   await waitFor(() => expect(picker).toHaveFocus());
-  expect(removed).toHaveBeenCalledExactlyOnceWith(id);
+  expect(removed).toHaveBeenCalledExactlyOnceWith(saved.mock.calls[0][0]);
   expect(within(picker).queryByRole('option', { name: 'Experiment' })).not.toBeInTheDocument();
 });
 
@@ -132,9 +138,7 @@ it('discards an asynchronous Chart view when its saved step has been replaced', 
   const props = {
     graph,
     getView: vi.fn(() => pending),
-    onSave: vi.fn(),
-    onMove: vi.fn(),
-    onRemove: vi.fn(),
+    onEdit: vi.fn(),
   };
   const { rerender } = render(<StudioExplainPanel {...props} steps={[step('first', 'Opening')]} />);
   fireEvent.click(screen.getByRole('button', { name: 'Capture Chart view' }));
@@ -146,11 +150,11 @@ it('discards an asynchronous Chart view when its saved step has been replaced', 
   expect(screen.getByLabelText('Step title')).toHaveValue('Replacement');
   expect(screen.queryByText('Saved 2D Chart view')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save step' })).toBeDisabled();
-  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onEdit).not.toHaveBeenCalled();
 });
 
 it('shows missing references and clears a reset scenario while preserving the original step identity', async () => {
-  const onSave = vi.fn();
+  const onEdit = vi.fn();
   const existing: StudioExplainStep = {
     ...step('saved', 'Repair'),
     nodeIds: [intake.id, 'missing-node'],
@@ -163,9 +167,7 @@ it('shows missing references and clears a reset scenario while preserving the or
       graph={graph}
       steps={[existing]}
       markers={[marker]}
-      onSave={onSave}
-      onMove={vi.fn()}
-      onRemove={vi.fn()}
+      onEdit={onEdit}
       selection={{ nodeIds: [cash.id], edgeIds: [link.id] }}
     />,
   );
@@ -186,14 +188,18 @@ it('shows missing references and clears a reset scenario while preserving the or
   expect(screen.queryByRole('combobox', { name: 'Simulation scenario' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledExactlyOnceWith({
-      id: 'saved',
-      title: 'Repair',
-      instruction: '',
-      nodeIds: [cash.id],
-      edgeIds: [link.id],
-      score: { markerId: marker.id, mode: 'continue' },
-      pauseForExperiment: false,
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({
+      kind: 'save',
+      original: existing,
+      step: {
+        id: 'saved',
+        title: 'Repair',
+        instruction: '',
+        nodeIds: [cash.id],
+        edgeIds: [link.id],
+        score: { markerId: marker.id, mode: 'continue' },
+        pauseForExperiment: false,
+      },
     }),
   );
 });
@@ -212,12 +218,11 @@ it('saves each physics reset choice independently of the simulation scenario', a
         steps={[existing]}
         markers={[marker]}
         physicsScenarios={[physics]}
-        onSave={(updated) => {
-          saved(updated.score);
-          setExisting(updated);
+        onEdit={(edit) => {
+          if (edit.kind !== 'save') return;
+          saved(edit.step.score);
+          setExisting(edit.step);
         }}
-        onMove={vi.fn()}
-        onRemove={vi.fn()}
       />
     );
   }

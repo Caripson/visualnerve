@@ -1,3 +1,4 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
@@ -7,6 +8,11 @@ import {
   validateStudioExplainStep,
   type StudioExplainStep,
 } from './document';
+
+export type StudioExplainEdit =
+  | { kind: 'save'; step: StudioExplainStep; original?: StudioExplainStep }
+  | { kind: 'move'; stepId: string; neighborId: string; direction: -1 | 1 }
+  | { kind: 'remove'; step: StudioExplainStep };
 
 function explainProject(graph: Graph) {
   const project = Object.hasOwn(graph.diagram.settings, 'studio')
@@ -57,4 +63,34 @@ export function removeStudioExplainStep(graph: Graph, stepId: string): Graph {
     ...project,
     ...(remaining.length ? { explainSteps: remaining } : {}),
   });
+}
+
+export function applyReviewedStudioExplainEdit(graph: Graph, edit: StudioExplainEdit): Graph {
+  const steps = explainProject(graph).explainSteps ?? [];
+  if (edit.kind === 'move') {
+    const from = steps.findIndex(({ id }) => id === edit.stepId);
+    if (from >= 0 && steps[from - edit.direction]?.id === edit.neighborId) return graph;
+    const to = from + edit.direction;
+    if (from < 0 || steps[to]?.id !== edit.neighborId)
+      throw new StorageError(
+        409,
+        'The Explain step order changed. Discard this move and choose it again.',
+      );
+    return moveStudioExplainStep(graph, edit.stepId, to);
+  }
+  const saved = steps.find(({ id }) => id === edit.step.id);
+  const revision = stableJson(saved);
+  if (edit.kind === 'remove') {
+    if (!saved) return graph;
+    if (revision !== stableJson(edit.step))
+      throw new StorageError(
+        409,
+        'The saved Explain step changed. Review it again before removing it.',
+      );
+    return removeStudioExplainStep(graph, saved.id);
+  }
+  if (revision === stableJson(edit.step)) return graph;
+  if (revision !== stableJson(edit.original))
+    throw new StorageError(409, 'The saved Explain step changed. Reload it before editing again.');
+  return upsertStudioExplainStep(graph, edit.step);
 }

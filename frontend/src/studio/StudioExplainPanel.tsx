@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -9,10 +9,12 @@ import {
   type StoryboardView,
 } from '../presentation/storyboard';
 import type { Scene, StudioExplainStep, StudioExploreControl, StudioMarker } from './document';
+import type { StudioExplainEdit } from './explain-step-authoring';
 import type { StudioPhysicsScenario } from './physics-definition';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './explain-panel.css';
 
-type ExplainResult = void | boolean | Promise<void | boolean>;
+type ExplainMove = Extract<StudioExplainEdit, { kind: 'move' }>;
 type ChartSelection = {
   nodeIds: readonly string[];
   edgeIds: readonly string[];
@@ -27,10 +29,8 @@ interface StudioExplainPanelProps {
   physicsScenarios?: readonly StudioPhysicsScenario[];
   selection?: ChartSelection;
   getView?: () => StoryboardView | undefined | Promise<StoryboardView | undefined>;
-  onSave: (step: StudioExplainStep) => ExplainResult;
-  onMove: (id: string, index: number) => ExplainResult;
-  onRemove: (id: string) => ExplainResult;
-  onPreview?: (id: string) => ExplainResult;
+  onEdit: (edit: StudioExplainEdit) => void | Promise<void>;
+  onPreview?: (id: string) => void | Promise<void>;
   disabled?: boolean;
 }
 
@@ -102,33 +102,40 @@ export function StudioExplainPanel({
   physicsScenarios,
   selection,
   getView,
-  onSave,
-  onMove,
-  onRemove,
+  onEdit,
   onPreview,
   disabled,
 }: StudioExplainPanelProps) {
   const titleId = useId();
   const [chosenId, setChosenId] = useState('');
   const [draft, setDraft] = useState<{ step: StudioExplainStep; base?: StudioExplainStep }>();
-  const [removeId, setRemoveId] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [removal, setRemoval] = useState<StudioExplainStep>();
+  const [moveDraft, setMoveDraft] = useState<ExplainMove>();
+  const {
+    alert,
+    clearError,
+    error,
+    save: commit,
+    saving: busy,
+  } = useStudioDraftSave('The Explain change could not be saved.');
   const instructionTitle = useRef<HTMLInputElement>(null);
   const cancelRemove = useRef<HTMLButtonElement>(null);
   const removeTrigger = useRef<HTMLButtonElement>(null);
   const stepPicker = useRef<HTMLSelectElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
+  const restoreFocus = useRef<'picker' | 'remove'>(undefined);
   const captureScope = useRef<symbol>(undefined);
   const chosen = steps.find(({ id }) => id === chosenId) ?? steps[0];
-  const step = draft?.step ?? chosen;
+  const step = draft?.step ?? removal ?? chosen;
   const saved = step && steps.find(({ id }) => id === step.id);
   const savedFingerprint = useMemo(() => (saved ? stableJson(saved) : ''), [saved]);
   const savedIndex = saved ? steps.indexOf(saved) : -1;
   const newStep = !!draft && !draft.base;
   const changedBase =
     !busy && !!draft?.base && draft.base !== saved && stableJson(draft.base) !== savedFingerprint;
+  const removalChanged = !busy && !!removal && stableJson(removal) !== savedFingerprint;
+  const message =
+    changedBase && !moveDraft ? 'The saved step changed while you were editing.' : error;
   const nodeNames = useMemo(
     () => new Map(graph.nodes.map(({ id, title }) => [id, title || 'Untitled node'])),
     [graph.nodes],
@@ -165,14 +172,15 @@ export function StudioExplainPanel({
   }, [newStep]);
 
   useLayoutEffect(() => {
-    if (removeId) cancelRemove.current?.focus();
-  }, [removeId]);
+    if (removal) cancelRemove.current?.focus();
+  }, [removal]);
 
   useLayoutEffect(() => {
     if (busy || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    (stepPicker.current ?? addButton.current)?.focus();
-  }, [busy, steps.length]);
+    const target = restoreFocus.current === 'remove' ? removeTrigger.current : stepPicker.current;
+    restoreFocus.current = undefined;
+    (target ?? stepPicker.current ?? addButton.current)?.focus();
+  }, [busy, moveDraft, removal, steps.length]);
 
   useLayoutEffect(() => {
     captureScope.current = Symbol();
@@ -181,31 +189,26 @@ export function StudioExplainPanel({
     };
   }, [disabled, draft, savedFingerprint, step?.id]);
 
-  const perform = async (action: () => ExplainResult, success?: () => void) => {
-    if (disabled || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      if ((await action()) === false) setError('The Explain change could not be saved.');
-      else success?.();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The Explain change could not be saved.');
-    } finally {
-      setBusy(false);
-    }
+  const perform = (action: () => void | Promise<void>, success?: () => void) => {
+    if (disabled) return;
+    void commit(
+      async () => action(),
+      () => success?.(),
+    );
   };
 
   const choose = (id: string) => {
     setChosenId(id);
     setDraft(undefined);
-    setRemoveId(undefined);
-    setError('');
+    setRemoval(undefined);
+    setMoveDraft(undefined);
+    clearError();
   };
 
   const update = (patch: Partial<StudioExplainStep>) => {
     if (!step) return;
     setDraft({ base: draft ? draft.base : saved, step: { ...step, ...patch } });
-    setError('');
+    clearError();
   };
 
   const toggle = (field: 'nodeIds' | 'edgeIds' | 'exploreControlIds', id: string) => {
@@ -229,8 +232,31 @@ export function StudioExplainPanel({
     }
   };
 
+  function move(change: ExplainMove) {
+    perform(
+      async () => {
+        setMoveDraft(change);
+        await onEdit(change);
+      },
+      () => {
+        restoreFocus.current = 'picker';
+        setMoveDraft(undefined);
+      },
+    );
+  }
+
+  function moveToNeighbor(direction: -1 | 1) {
+    const neighbor = steps[savedIndex + direction];
+    if (saved && neighbor)
+      move({ kind: 'move', stepId: saved.id, neighborId: neighbor.id, direction });
+  }
+
   return (
-    <section className="studio-explain-panel" aria-labelledby={titleId}>
+    <section
+      className="studio-explain-panel"
+      aria-labelledby={titleId}
+      aria-busy={busy || undefined}
+    >
       <h2 id={titleId}>Explain</h2>
       <fieldset disabled={disabled || busy} className="studio-explain-fieldset">
         <div className="studio-explain-picker">
@@ -247,7 +273,9 @@ export function StudioExplainPanel({
                   </option>
                 ))}
                 {newStep && <option value={step?.id}>New step</option>}
-                {changedBase && !saved && <option value={step?.id}>Removed step</option>}
+                {(changedBase || removalChanged) && !saved && (
+                  <option value={step?.id}>Removed step</option>
+                )}
               </select>
             </Field>
           )}
@@ -259,8 +287,9 @@ export function StudioExplainPanel({
             title="Add step"
             disabled={steps.length >= STORYBOARD_SCENE_LIMIT}
             onClick={() => {
-              setRemoveId(undefined);
-              setError('');
+              setRemoval(undefined);
+              setMoveDraft(undefined);
+              clearError();
               setDraft({
                 step: {
                   id: crypto.randomUUID(),
@@ -277,13 +306,19 @@ export function StudioExplainPanel({
             <Plus size={16} aria-hidden="true" />
           </button>
         </div>
+        {message && !removalChanged && (
+          <p ref={alert} role="alert" tabIndex={-1} className="studio-explain-error">
+            {message}
+          </p>
+        )}
         {step && (
           <form
             aria-label="Explain step settings"
             className="studio-explain-form"
+            inert={!!moveDraft || !!removal}
             onSubmit={(event) => {
               event.preventDefault();
-              if (!draft || changedBase || !step.title.trim()) return;
+              if (!draft || changedBase || moveDraft || removal || !step.title.trim()) return;
               const { view, score, ...base } = step;
               const authored = {
                 ...base,
@@ -296,10 +331,10 @@ export function StudioExplainPanel({
                 choose(saved.id);
                 return;
               }
-              void perform(
-                () => onSave(authored),
+              perform(
+                () => onEdit({ kind: 'save', step: authored, original: draft.base }),
                 () => {
-                  restoreFocus.current = true;
+                  restoreFocus.current = 'picker';
                   choose(authored.id);
                 },
               );
@@ -421,7 +456,7 @@ export function StudioExplainPanel({
               <div className="studio-explain-actions">
                 {step.view && <small>Saved {step.view.mode.toUpperCase()} Chart view</small>}
                 {getView && (
-                  <button type="button" onClick={() => void perform(captureView)}>
+                  <button type="button" onClick={() => perform(captureView)}>
                     Capture Chart view
                   </button>
                 )}
@@ -535,11 +570,6 @@ export function StudioExplainPanel({
                   )}
               </>
             )}
-            {(error || changedBase) && (
-              <p role="alert" className="studio-explain-error">
-                {changedBase ? 'The saved step changed while you were editing.' : error}
-              </p>
-            )}
             <div className="studio-explain-actions">
               <button type="submit" disabled={!draft || changedBase || !step.title.trim()}>
                 Save step
@@ -566,15 +596,8 @@ export function StudioExplainPanel({
               className="studio-action-icon"
               aria-label="Move step earlier"
               title="Move step earlier"
-              disabled={savedIndex <= 0}
-              onClick={() =>
-                void perform(
-                  () => onMove(saved.id, savedIndex - 1),
-                  () => {
-                    restoreFocus.current = true;
-                  },
-                )
-              }
+              disabled={savedIndex <= 0 || !!moveDraft || !!removal}
+              onClick={() => moveToNeighbor(-1)}
             >
               <ArrowUp size={16} aria-hidden="true" />
             </button>
@@ -583,15 +606,8 @@ export function StudioExplainPanel({
               className="studio-action-icon"
               aria-label="Move step later"
               title="Move step later"
-              disabled={savedIndex >= steps.length - 1}
-              onClick={() =>
-                void perform(
-                  () => onMove(saved.id, savedIndex + 1),
-                  () => {
-                    restoreFocus.current = true;
-                  },
-                )
-              }
+              disabled={savedIndex >= steps.length - 1 || !!moveDraft || !!removal}
+              onClick={() => moveToNeighbor(1)}
             >
               <ArrowDown size={16} aria-hidden="true" />
             </button>
@@ -601,8 +617,8 @@ export function StudioExplainPanel({
                 className="studio-action-icon"
                 aria-label="Preview saved step"
                 title="Preview saved step"
-                disabled={!!draft}
-                onClick={() => void perform(() => onPreview(saved.id))}
+                disabled={!!draft || !!moveDraft || !!removal}
+                onClick={() => perform(() => onPreview(saved.id))}
               >
                 <Play size={16} aria-hidden="true" />
               </button>
@@ -613,23 +629,60 @@ export function StudioExplainPanel({
               className="studio-action-icon"
               aria-label="Remove step"
               title="Remove step"
-              onClick={() => setRemoveId(saved.id)}
+              disabled={changedBase || !!moveDraft || !!removal}
+              onClick={() => {
+                clearError();
+                setRemoval(saved);
+              }}
             >
               <Trash2 size={16} aria-hidden="true" />
             </button>
           </div>
         )}
-        {saved && removeId === saved.id && (
+        {moveDraft && error && (
+          <div className="studio-explain-actions">
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Retry step move"
+              title="Retry step move"
+              onClick={() => move(moveDraft)}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Discard step move"
+              title="Discard step move"
+              onClick={() => {
+                restoreFocus.current = 'picker';
+                setMoveDraft(undefined);
+                clearError();
+              }}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {removal && (
           <div className="studio-explain-remove" role="group" aria-label="Remove Explain step">
-            <p>Remove “{saved.title}”?</p>
+            {removalChanged ? (
+              <p ref={alert} role="alert" tabIndex={-1} className="studio-explain-error">
+                The saved Explain step changed. Review it again before removing it.
+              </p>
+            ) : (
+              <p>Remove “{removal.title}”?</p>
+            )}
             <div className="studio-explain-actions">
               <button
                 type="button"
+                disabled={removalChanged}
                 onClick={() =>
-                  void perform(
-                    () => onRemove(saved.id),
+                  perform(
+                    () => onEdit({ kind: 'remove', step: removal }),
                     () => {
-                      restoreFocus.current = true;
+                      restoreFocus.current = 'picker';
                       choose((steps[savedIndex + 1] ?? steps[savedIndex - 1])?.id ?? '');
                     },
                   )
@@ -641,8 +694,9 @@ export function StudioExplainPanel({
                 ref={cancelRemove}
                 type="button"
                 onClick={() => {
-                  setRemoveId(undefined);
-                  removeTrigger.current?.focus();
+                  restoreFocus.current = 'remove';
+                  setRemoval(undefined);
+                  clearError();
                 }}
               >
                 Cancel

@@ -123,11 +123,6 @@ import {
 } from './StudioPreviewStartDialog';
 import { StudioScenePicker, StudioScoreCreation } from './StudioScenePicker';
 import { StudioExplainPanel } from './StudioExplainPanel';
-import {
-  moveStudioExplainStep,
-  removeStudioExplainStep,
-  upsertStudioExplainStep,
-} from './explain-step-authoring';
 import { useStudioExplainPlayback } from './useStudioExplainPlayback';
 import { StudioExploreControls } from './StudioExploreControls';
 import { StudioExploreEditor } from './StudioExploreEditor';
@@ -4610,10 +4605,6 @@ function StudioWorkspaceView({
               ? 'Paused'
               : 'Ready to explore';
   const changes = live?.explore?.changes.slice(-12).reverse();
-  const explainEdit = useRef(edit);
-  useLayoutEffect(() => {
-    explainEdit.current = edit;
-  });
   const explainInspector = useMemo(
     () => (
       <StudioExplainPanel
@@ -4627,25 +4618,24 @@ function StudioWorkspaceView({
         selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
         getView={capturePresentationView}
         disabled={!editable || explainAudience}
-        onSave={(step) =>
-          explainEdit.current('Save Explain step', (current) => ({
-            graph: upsertStudioExplainStep(current, step),
-          }))
-        }
-        onMove={(id, index) =>
-          explainEdit.current('Move Explain step', (current) => ({
-            graph: moveStudioExplainStep(current, id, index),
-          }))
-        }
-        onRemove={(id) =>
-          explainEdit.current('Remove Explain step', (current) => ({
-            graph: removeStudioExplainStep(current, id),
-          }))
+        onEdit={(change) =>
+          trackPlaybackAuthoringWrite(
+            workspace.editStudioExplainStep({ diagramId, documentSession }, change),
+          )
         }
         onPreview={(id) => void presentation.open('explain', id)}
       />
     ),
-    [documentSession, editable, explainAudience, graph, project, selectedEdges, selectedNodes],
+    [
+      diagramId,
+      documentSession,
+      editable,
+      explainAudience,
+      graph,
+      project,
+      selectedEdges,
+      selectedNodes,
+    ],
   );
   const inspector = (
     <>

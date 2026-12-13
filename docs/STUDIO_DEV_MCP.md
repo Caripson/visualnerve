@@ -287,6 +287,8 @@ Save an Explain step with `explainStep.upsert` and a `step` object containing `i
 
 Set `exploreControlIds` on the step to select its experiment controls in display order. Use up to 20,000 distinct saved Explore control UUIDs from this project. These IDs count toward the 100,000 total Explain references. An explicit `[]` shows no step controls. An omitted list gives Studio no selected controls and lets older steps in Player use the package’s reviewed audience controls. An explicit list in Player shows only entries also selected for export.
 
+Commit against the `baseVersion` for the steps you reviewed. If the revision changed, read the current sequence before calculating a destination index or confirming a removal. Inspector stores the reviewed neighbor for a move and the reviewed step for removal.
+
 Use the saved step IDs to [play and navigate Explain](#play-and-navigate-explain).
 
 Save an Explore control with `exploreControl.upsert` and a `control` object containing `id`, `label`, `help`, `unit`, `target` and `input`. Use `{"kind":"edge-enabled","edgeId":"<edge UUID>"}` with `{"kind":"boolean","initial":true}` for a simulation connection. A `source-rate` or `work-capacity` target takes a canonical simulation `nodeId`. Its input can use `{"kind":"number","initial":1,"min":0,"max":5,"step":1}` or `{"kind":"choice","initial":1,"options":[{"label":"Single","value":1},{"label":"Double","value":2}]}`. Reuse the control UUID to edit in place and use `exploreControl.remove` with `controlId` to remove it. Read saved controls under `project.exploreControls`.
