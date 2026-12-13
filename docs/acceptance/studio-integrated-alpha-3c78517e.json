@@ -1,0 +1,207 @@
+{
+  "revision": "3c78517eb0c743ba73a13f1de4ff855e7d6b4e0e",
+  "environment": "Local compiled Studio staging build",
+  "sourceDirty": false,
+  "configuration": "frontend/playwright.studio.config.ts",
+  "editorSha256": "273d056761ebab2dbcc6fbed7b38cf75f9c3e81244754cfe5f57f04fc4677e26",
+  "playerRuntimeId": "0a43a0d94011423e62a728f3877eefd1d15c45770d54b8eff549ef3163ff5007",
+  "playwrightVersion": "1.63.0",
+  "browser": "Chromium 153.0.8010.12",
+  "host": "macOS 27.2.1, Apple M5 Pro",
+  "runs": [
+    {
+      "surface": "Loopback TLS bridge",
+      "startedAt": "2026-12-13T04:22:38.564Z",
+      "durationMs": 365760,
+      "workers": 1,
+      "passed": 61
+    },
+    {
+      "surface": "Editor and offline Player",
+      "startedAt": "2026-12-13T04:22:38.563Z",
+      "durationMs": 473720,
+      "workers": 3,
+      "passed": 284
+    }
+  ],
+  "results": {
+    "passed": 345,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0
+  },
+  "testFiles": [
+    {
+      "file": "behavior-runtime.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "bridge-concurrency.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "bridge-lifecycle.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "bridge.spec.ts",
+      "passed": 54
+    },
+    {
+      "file": "cast-behavior-attachments.spec.ts",
+      "passed": 12
+    },
+    {
+      "file": "cast-behavior-library.spec.ts",
+      "passed": 7
+    },
+    {
+      "file": "cast-collections.spec.ts",
+      "passed": 4
+    },
+    {
+      "file": "cast.spec.ts",
+      "passed": 19
+    },
+    {
+      "file": "chart-connection-defaults.spec.ts",
+      "passed": 2
+    },
+    {
+      "file": "chart-interactions.spec.ts",
+      "passed": 2
+    },
+    {
+      "file": "dock-surfaces.spec.ts",
+      "passed": 3
+    },
+    {
+      "file": "dock-tabs.spec.ts",
+      "passed": 4
+    },
+    {
+      "file": "dock.spec.ts",
+      "passed": 9
+    },
+    {
+      "file": "explain.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "explore.spec.ts",
+      "passed": 7
+    },
+    {
+      "file": "keyframe-authoring.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "keyframes.spec.ts",
+      "passed": 3
+    },
+    {
+      "file": "media-restore.spec.ts",
+      "passed": 3
+    },
+    {
+      "file": "media-score.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "physics-controls.spec.ts",
+      "passed": 13
+    },
+    {
+      "file": "physics-scenarios.spec.ts",
+      "passed": 5
+    },
+    {
+      "file": "physics.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "player-explain-focus.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "player-preview.spec.ts",
+      "passed": 10
+    },
+    {
+      "file": "player-publication.spec.ts",
+      "passed": 2
+    },
+    {
+      "file": "property-sources.spec.ts",
+      "passed": 4
+    },
+    {
+      "file": "score-editor-tools.spec.ts",
+      "passed": 22
+    },
+    {
+      "file": "score-replay.spec.ts",
+      "passed": 3
+    },
+    {
+      "file": "score-runtime.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "score-scenes.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "score-start-preview.spec.ts",
+      "passed": 2
+    },
+    {
+      "file": "score-timeline.spec.ts",
+      "passed": 26
+    },
+    {
+      "file": "sprite-group-inspector.spec.ts",
+      "passed": 5
+    },
+    {
+      "file": "stage-artwork.spec.ts",
+      "passed": 1
+    },
+    {
+      "file": "stage-content.spec.ts",
+      "passed": 20
+    },
+    {
+      "file": "stage-frame.spec.ts",
+      "passed": 5
+    },
+    {
+      "file": "stage-layer-order.spec.ts",
+      "passed": 2
+    },
+    {
+      "file": "stage-motion-path.spec.ts",
+      "passed": 4
+    },
+    {
+      "file": "stage-sprite-arrangement.spec.ts",
+      "passed": 5
+    },
+    {
+      "file": "stage-sprite-sizing.spec.ts",
+      "passed": 6
+    },
+    {
+      "file": "standalone-player.spec.ts",
+      "passed": 27
+    },
+    {
+      "file": "templates.spec.ts",
+      "passed": 9
+    },
+    {
+      "file": "workspace-replacement.spec.ts",
+      "passed": 10
+    }
+  ]
+}

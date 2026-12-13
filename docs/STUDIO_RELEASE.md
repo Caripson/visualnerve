@@ -468,6 +468,14 @@ Alla 345 Chromiumprov i alpha-konfigurationen passerade på det kompilerade bygg
 
 Samtliga 5 741 frontendprov passerade med teständringen i `995a178f`. De fyra migreringsproven väntar på att den första läsningen slutförs innan de återskapar ett inaktuellt behörighetsläge. Proven kontrollerar fortfarande att gamla flikar nekas åtkomst efter migrering.
 
+### Upplåsning och tidigare laddning av Studio
+
+I det rena lokala bygget `3c78517eb0c743ba73a13f1de4ff855e7d6b4e0e` läser arbetsytan diagramdelarna parallellt och laddar Studio-koden medan projektet öppnas. I fem stora projektprov sjönk medianen från 1 017 till 989 ms, medan referensprojektet gick från 290 till 304 ms. Vanliga Charts med 500 noder och 750 kopplingar passerade utan regressionsflaggor. Stage, Score och Code provades i Chromium, Firefox och WebKit. [Mätningar och diagnosprov](STUDIO_PERFORMANCE.md#upplåsning-och-laddning-av-studio)
+
+Provet från stagingstartsidan kontrollerade att vanliga Charts och den låsta Studio-ingången inte hämtar Studio-koden. Efter upplåsning hämtade Studio-ingången koden innan första diagrammet skapades. Baslinjen `b29a5075` föll på det villkoret. Kandidaten körde bollmallen, återställde den och läste samma data via lokal REST och MCP. Båda valven kunde öppnas på nytt med sitt eget sparade diagram. [Prov för stagingingången](../frontend/tests/e2e/app-routing.spec.ts)
+
+Alla 345 Chromiumprov i alpha-konfigurationen passerade på det rena kompilerade bygget, med 61 mot TLS-bryggan och 284 i editorn eller offline-Player. De två grupperna motsvarade tillsammans hela testlistan. Tolv riktade prov passerade i Chromium, Firefox och WebKit. Samtliga 5 741 frontendprov, Go-sviten och byggkontrollerna passerade. Genererat OpenAPI matchade källan och Player-filerna var byte-identiska med `b29a5075`. Återgång till arkiverade `b1b1c21` passerade i alla tre webbläsarna. [Resultat för alpha-körningen](acceptance/studio-integrated-alpha-3c78517e.json) · [Återställningsprov](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
