@@ -11,7 +11,7 @@ const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
 const studioMediaByteLimit = 8 << 20
 const studioMediaEncodedLimit = 4 * ((studioMediaByteLimit + 2) / 3)
-const studioWorkspacePolicy = "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled."
+const studioWorkspacePolicy = "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin."
 const studioDevPolicy = studioWorkspacePolicy + " The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded."
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
@@ -913,8 +913,8 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	ordinaryStart := "A stale baseVersion returns 409 VERSION_CONFLICT. An ordinary start returns the same code before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same project, including one in another tab, returns 409 STUDIO_RUN_ACTIVE."
 	previewReplacement := "When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available."
 	readyReplacement := "When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision."
-	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
-	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
+	add("GET", studioPath, "Read the Studio project and current revision", "", "StudioDocument", "200")
+	add("POST", commands, "Commit one ordered Studio authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
 	add("POST", studioDuplicatePath, "Duplicate a saved Studio diagram", "StudioDuplicateInput", "StudioDuplicateResult", "201")
 	add("POST", studioBehaviorTrialPath, "Evaluate one isolated Studio Behavior handler", "StudioBehaviorTrialInput", "StudioBehaviorTrial", "200")
@@ -923,9 +923,9 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("POST", studioCastCollectionPreviewPath, "Preview an import from a saved Cast collection", "StudioCastCollectionSelection", "StudioCastCollectionPreview", "200")
 	add("POST", studioCastCollectionImportPath, "Import a selection from a saved Cast collection", "StudioCastCollectionImport", "StudioCastCollectionImportResult", "201")
 	add("POST", studioPlayerPreparePath, "Prepare a Player package for local Studio review", "StudioPlayerPackageInput", "StudioPreparedPlayerPackage", "200")
-	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
-	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
-	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
+	add("POST", runs, "Start a paused Studio worker at a saved revision", "StudioRunInput", "StudioRun", "201")
+	add("GET", run, "Inspect the current Studio run projection", "", "StudioRun", "200")
+	add("POST", run+"/controls", "Send a command to the existing Studio worker", "StudioRunControl", "StudioRun", "200")
 	addStudioFrameExportPaths(add, paths)
 	addStudioProjectTransferPaths(add, paths)
 	for path, policy := range map[string]string{
@@ -945,8 +945,8 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)
 			op["description"] = studioDevPolicy + " " + policy
-			op["tags"] = []string{"Studio development"}
-			op["x-visual-nerve-dev-only"] = true
+			op["tags"] = []string{"Studio"}
+			op["x-visual-nerve-studio-required"] = true
 			responses := op["responses"].(object)
 			sizeLimit := "Studio project or command limit exceeded"
 			if path == commands || path == validation {
@@ -954,7 +954,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 			}
 			for code, description := range map[string]string{
 				"403": "Local source review, workspace permission or private-project requirement not met",
-				"404": "Studio development endpoint unavailable, diagram missing or requested live run unavailable",
+				"404": "Studio endpoint unavailable, diagram missing or requested live run unavailable",
 				"405": "Method unsupported for this Studio endpoint",
 				"413": sizeLimit,
 			} {

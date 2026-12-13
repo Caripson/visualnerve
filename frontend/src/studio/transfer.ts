@@ -2,7 +2,7 @@ import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { WorkspaceBackup } from '../storage/database';
 import { studioCastCollectionsPreference } from '../storage/studio-cast-collections-preference';
-import { studioDevEnabled } from './feature';
+import { studioEnabled } from './feature';
 import {
   getStudioProject,
   validateStudioGraph,
@@ -66,10 +66,8 @@ export async function verifyStudioProjectTransferOriginals(graph: Graph, signal?
 }
 
 function requireStudioDev() {
-  if (!studioDevEnabled)
-    throw new StudioTransferError(
-      'Open this file in the Visual Nerve Studio development workspace.',
-    );
+  if (!studioEnabled)
+    throw new StudioTransferError('Open this file in the Visual Nerve Studio workspace.');
 }
 
 function nativeGraph(value: unknown): Graph {

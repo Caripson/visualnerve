@@ -1,6 +1,6 @@
 import { collaborationPermissions } from '../collaboration/access';
 import { StorageError } from '../model/errors';
-import { studioDevEnabled } from './feature';
+import { studioEnabled } from './feature';
 
 export class StudioBridgeCommandError extends StorageError {
   readonly issues: { path: string; code: string; message: string }[];
@@ -23,12 +23,12 @@ export function studioRunVersionConflict(
 }
 
 export function assertStudioBridgeAccess(diagramId: string): void {
-  if (!studioDevEnabled)
+  if (!studioEnabled)
     throw new StudioBridgeCommandError(
       404,
       'STUDIO_COMMAND_UNAVAILABLE',
       'path',
-      'Open the opted-in Studio development workspace to use Studio commands.',
+      'Open the Studio workspace to use Studio commands.',
     );
   if (collaborationPermissions.role(diagramId))
     throw new StudioBridgeCommandError(

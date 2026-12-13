@@ -22,7 +22,7 @@ vi.mock(import('../src/behaviors/feature'), async (importOriginal) => ({
 }));
 vi.mock(import('../src/studio/feature'), async (importOriginal) => ({
   ...(await importOriginal()),
-  get studioDevEnabled() {
+  get studioEnabled() {
     return settings.studio;
   },
 }));

@@ -1,6 +1,6 @@
 # Studio operation parity
 
-This matrix covers the opted-in Studio development workspace. The Studio bridge uses the existing local REST server and the MCP tools `visual_nerve_api_docs` and `visual_nerve_request`. REST paths start with `/api/v1`. MCP requests use the same path without that prefix and carry the same JSON in `data`. Generate OpenAPI from the same checkout and use the exact path template to discover each request and result schema. [Setup and examples](STUDIO_DEV_MCP.md) · [Local REST API](../API.md) · [OpenAPI](openapi.yaml)
+This matrix covers workspaces with Studio enabled. The Studio bridge uses the local REST server and the MCP tools `visual_nerve_api_docs` and `visual_nerve_request`. REST paths start with `/api/v1`. MCP requests use the same path without that prefix and carry the same JSON in `data`. Generate OpenAPI from the same checkout and use the exact path template to discover each request and result schema. [Setup and examples](STUDIO_DEV_MCP.md) · [Local REST API](../API.md) · [OpenAPI](openapi.yaml)
 
 Visual Nerve Script version 4 runs reviewed sprite and frame Behaviors against a captured run. The Script column lists effects available to those handlers. Saved edits belong to the editor or the authoring bridge. A dash marks a workflow without an operation on that surface. [Language contract](BEHAVIOR_LANGUAGE_CONTRACT.md) · [Studio data and runtime contract](STUDIO_DEV_CONTRACT.md)
 

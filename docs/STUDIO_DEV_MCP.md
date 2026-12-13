@@ -1,6 +1,6 @@
-# Studio development through MCP and REST
+# Studio through MCP and REST
 
-Studio commands work in the opted-in loopback development workspace and the [staging preview](https://visualnerve.caripson.com/app/?studio=1) after a build with `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1` is published. Both use a separate encrypted Studio vault in the browser. The production workspace keeps Studio preview commands disabled. REST and MCP connect to the bridge on your computer. [Studio development contract](STUDIO_DEV_CONTRACT.md) · [Local bridge guide](MCP.md)
+The [encrypted app](https://app.visualnerve.com/) offers Studio commands on releases built with `VITE_VISUAL_NERVE_STUDIO_RELEASE=1`. Studio uses your existing app vault. Opted-in loopback development and the [staging preview](https://visualnerve.caripson.com/app/?studio=1) use a separate encrypted preview vault. REST and MCP connect to the bridge on your computer. [Studio development contract](STUDIO_DEV_CONTRACT.md) · [Local bridge guide](MCP.md)
 
 For a local checkout, start the frontend from `frontend` and the loopback bridge from `backend`. Generate OpenAPI from the same checkout so `visual_nerve_api_docs` can resolve its command schemas.
 
@@ -14,11 +14,11 @@ go run ./cmd/visual-nerve --bridge --dev --static ../docs --addr 127.0.0.1:4317 
   --allowed-origin http://127.0.0.1:5183
 ```
 
-Open `http://127.0.0.1:5183/?studio=1` for the local frontend. To connect the [staging preview](https://visualnerve.caripson.com/app/?studio=1), allow `https://visualnerve.caripson.com` as the exact browser origin in the loopback bridge, using `--allowed-origin https://visualnerve.caripson.com` for the native binary.
+Open `http://127.0.0.1:5183/?studio=1` for the local frontend. Use `--allowed-origin https://visualnerve.caripson.com` for the staging preview or `--allowed-origin https://app.visualnerve.com` for the encrypted app.
 
 Unlock the Studio workspace, accept local storage and give an explicit MCP grant in Settings. Choose **Read + write** for authoring and run control. Point the browser at its loopback bridge and the MCP client at that service’s `/mcp` endpoint, such as `http://127.0.0.1:4317/mcp` for the HTTP example. Use the configured bridge token if required. When multiple workspaces are connected, send the connected workspace ID in `workspaceId` for MCP or `X-Visual-Nerve-Workspace` for REST.
 
-The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. Call `visual_nerve_api_docs` with `{"document":"endpoint","path":"/diagrams/{diagramId}/studio/commands","method":"POST"}` to read its exact schemas. Call `visual_nerve_request` for commands, passing the actual diagram/run IDs and omitting `/api/v1` in its `path` argument. The same paths use `/api/v1` under REST. [OpenAPI](openapi.yaml)
+The OpenAPI reference marks operations that require Studio with `x-visual-nerve-studio-required`. Call `visual_nerve_api_docs` with `{"document":"endpoint","path":"/diagrams/{diagramId}/studio/commands","method":"POST"}` to read its exact schemas. Call `visual_nerve_request` for commands, passing the actual diagram/run IDs and omitting `/api/v1` in its `path` argument. The same paths use `/api/v1` under REST. [OpenAPI](openapi.yaml)
 
 | Method and suffix under `/diagrams/{diagramId}` | Result |
 | --- | --- |
@@ -34,7 +34,7 @@ The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. C
 | `DELETE /studio/frame-exports/{jobId}` | Cancel a Stage frame export job and discard its result. Returns the cancelled status. |
 | `GET /studio/frame-exports/{jobId}/result` | Read one independently encoded base64 chunk from a successful job. |
 
-GET and the exact Stage frame and native project export routes permit Read only or Read + write. Studio authoring, native project upload, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. The Go bridge forwards commands to the opted-in Studio workspace that owns the project and run. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+GET and the exact Stage frame and native project export routes permit Read only or Read + write. Studio authoring, native project upload, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. The Go bridge forwards commands to the enabled Studio workspace that owns the project and run. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
 ## Go payload types
 
@@ -406,7 +406,7 @@ Use exact `{}` with `POST /presentation/play`, `/pause`, `/rewind`, `/forward`, 
 
 A Studio Stop cancels pending runtime work for the selected Explain experiment. While the experiment remains open, `GET /presentation` retains `explainStepId` and reports `paused`. The next Play with no active run creates a new run for that saved step. Read its new ID from `GET /studio`.
 
-An invalid or unknown step ID or an empty Explain sequence returns **422**. Named seek or restart requires an active Explain player. An inactive player, an unavailable matching Studio host or interrupted navigation returns **409**. An unavailable development surface returns **404 STUDIO_COMMAND_UNAVAILABLE**, and active collaboration returns **403 STUDIO_SHARED_UNSUPPORTED**. A revoked grant returns **403** while the connection remains open. If the browser disconnects before acknowledging the command, the bridge returns **503 OPERATION_OUTCOME_UNKNOWN**. Inspect the current state after reconnecting with a fresh grant. A locked vault returns **423**. Numbered and storyboard playback continue to offer player options, explicit preload and video export.
+An invalid or unknown step ID or an empty Explain sequence returns **422**. Named seek or restart requires an active Explain player. An inactive player, an unavailable matching Studio host or interrupted navigation returns **409**. A workspace without Studio returns **404 STUDIO_COMMAND_UNAVAILABLE**, and active collaboration returns **403 STUDIO_SHARED_UNSUPPORTED**. A revoked grant returns **403** while the connection remains open. If the browser disconnects before acknowledging the command, the bridge returns **503 OPERATION_OUTCOME_UNKNOWN**. Inspect the current state after reconnecting with a fresh grant. A locked vault returns **423**. Numbered and storyboard playback continue to offer player options, explicit preload and video export.
 
 ## Bind a sprite property to a run value
 
@@ -632,7 +632,7 @@ When `GET /studio` reports `capabilities.chartActivation: true`, use **Read + wr
 
 The worker returns `acceptedActivationTick`, the scheduled Score boundary. A paused run queues the activation until Play. When the input executes, `state.inputs[].chartActivation` records the captured `nodeId`, `bindingId` and `markerId`. The Score arrival trace carries the binding and destination marker. An identical retry with the same reserved operation ID returns the original tick for the same queued input. The saved project and Undo history remain intact.
 
-An invalid UUID, unknown node or node without a captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. The connected development browser checks the originating vault session and grant. [Run controls schema](openapi.yaml)
+An invalid UUID, unknown node or node without a captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. The connected Studio browser checks the originating vault session and grant. [Run controls schema](openapi.yaml)
 
 ## Inspect and edit a physical sprite
 

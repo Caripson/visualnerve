@@ -24,7 +24,7 @@ import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/tran
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
   ...(await load()),
-  studioDevEnabled: true,
+  studioEnabled: true,
 }));
 
 const id = () => crypto.randomUUID();

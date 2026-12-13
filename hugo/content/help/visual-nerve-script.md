@@ -6,7 +6,7 @@ weight: 28
 
 Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches an event-driven definition to an object and supplies that instance's parameters. A manual workflow takes parameters when you run it. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, object types and kinds of work a script can request.
 
-For Charts and Process Simulator, start with the [Behaviors guide](/help/behaviors/). For animation, Stage and interactive playback in the Studio development preview, try the [Studio recipes](/help/studio-recipes/).
+For Charts and Process Simulator, start with the [Behaviors guide](/help/behaviors/). For animation, Stage and interactive playback in Studio, try the [Studio recipes](/help/studio-recipes/).
 
 ## Language versions and host support
 
@@ -15,9 +15,9 @@ For Charts and Process Simulator, start with the [Behaviors guide](/help/behavio
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
-| 4 | Sprite and frame events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | The Studio development workspace and compatible Player packages. |
+| 4 | Sprite and frame events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | Studio and compatible Player packages. |
 
-The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, run the [Studio development preview](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
+The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, open [Studio](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
 
 | Version field | What it governs |
 | --- | --- |
@@ -173,7 +173,7 @@ Select a diagnostic's line and column to jump to the problem. A trace link opens
 
 ## Studio events
 
-These version 4 handlers require the Studio development preview or a compatible Player. An exact span uses the same language scope as a sprite.
+These version 4 handlers require Studio or a compatible Player. An exact span uses the same language scope as a sprite.
 
 <!-- vn-registry: studio-events -->
 | Handler | Context | Target | Readable fields |
@@ -280,7 +280,7 @@ When playback pauses on a Behavior fault, choose **Inspect fault source** in the
 
 Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span or frame when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
 
-The local API reference lists **Evaluate one isolated Studio Behavior handler** under **Studio development**. Send a saved definition or select the trace row from the published run snapshot to get the same trial result through REST or MCP.
+The local API reference lists **Evaluate one isolated Studio Behavior handler** under **Studio**. Send a saved definition or select the trace row from the published run snapshot to get the same trial result through REST or MCP.
 
 | Symptom | Recovery |
 | --- | --- |

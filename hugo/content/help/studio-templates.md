@@ -4,7 +4,7 @@ summary: "Open an editable Studio example or turn a whiteboard sketch into an in
 weight: 2
 ---
 
-In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose the **Template guide** book icon in the project toolbar to reopen its instructions.
+In Studio, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose the **Template guide** book icon in the project toolbar to reopen its instructions.
 
 Choose **Blank Studio** to start with Stage, Cast and Score in the default layout. On a narrow screen, Studio shows Stage first. Open **Score** or **Cast** from **Window** when you need either panel. Use the tools on the left edge of Stage to draw a rectangle or circle. Stage selects the sprite, Cast scrolls to its original and Score brings the selected span into view at the playhead. If a Cast filter hides the original, use the crosshair (**Show selection**) to reveal it and return focus to it.
 
@@ -13,6 +13,8 @@ To give existing untimed artwork a span, select its sprite on Stage and choose *
 If the encrypted save fails, choose **Retry Score placement** to place that sprite at the original frame. Studio checks the saved timeline for an available channel and keeps the sprite's other placements. Use the **Cancel Score placement** icon to discard the request.
 
 ## Open Studio
+
+On a release with Studio, open the [encrypted app](https://app.visualnerve.com/) and unlock your existing workspace. Open **Window** in a diagram to show Charts, Stage, Cast or Score.
 
 After a Studio-enabled staging build is published, open the [staging preview](https://visualnerve.caripson.com/app/?studio=1). It uses a separate encrypted workspace in your browser. Open the regular staging editor to return to your ordinary staging workspace.
 
@@ -253,6 +255,6 @@ Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference
 
 ## Move an editable Studio project
 
-Choose **Export → JSON** to save an editable project file with its Cast originals, sprites, Score and Behaviors. In another Studio workspace, choose **Import** and select that file. Open **Review saved source** in the imported project before you allow a Behavior to run. The local API reference describes the same project transfer under **Studio development**.
+Choose **Export → JSON** to save an editable project file with its Cast originals, sprites, Score and Behaviors. In another Studio workspace, choose **Import** and select that file. Open **Review saved source** in the imported project before you allow a Behavior to run. The local API reference describes the same project transfer under **Studio**.
 
 An imported Explain step or Explore control can still report a missing Chart node or connection. Edit the step or control to choose its new target.

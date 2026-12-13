@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) {
+func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	doc := generatedCollaborationDocument(t)
 	paths := doc["paths"].(map[string]any)
 	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
@@ -40,8 +40,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		responses := op["responses"].(map[string]any)
 		success := responses[entry.success].(map[string]any)
 		result := success["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-		if op["x-visual-nerve-dev-only"] != true || result["$ref"] != "#/components/schemas/"+entry.result {
-			t.Fatal("Studio endpoint should declare its development gate and result", entry.path, op)
+		if op["x-visual-nerve-studio-required"] != true || result["$ref"] != "#/components/schemas/"+entry.result {
+			t.Fatal("Studio endpoint should declare its workspace requirement and result", entry.path, op)
 		}
 		if (success["headers"] != nil) != entry.receipt {
 			t.Fatal("only Studio writes should advertise operation receipts", entry.path)

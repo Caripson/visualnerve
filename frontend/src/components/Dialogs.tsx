@@ -34,7 +34,7 @@ import { VaultSettings } from '../security/VaultSettings';
 import { vaultSession } from '../storage/runtime';
 import { isEncryptedWorkspaceSurface } from '../security/surface';
 import { getIbmSymbol } from '../flowchart/ibm-symbols';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import { studioTemplateInfo, studioTemplates } from '../studio/template-catalog';
 import { StudioTemplateCard } from '../studio/StudioTemplateCard';
 import { StudioTemplateInstructions } from '../studio/StudioTemplateGuide';
@@ -56,7 +56,7 @@ export function NewDiagram({ close }: { close: () => void }) {
   const [analyticsMode, setAnalyticsMode] = useState<'example' | 'import'>('example');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const showStudio = studioDevEnabled;
+  const showStudio = studioEnabled;
   const catalog = showStudio ? [...templates, ...studioTemplates] : templates;
   const visibleTemplates = catalog.filter((value) =>
     templateMatches(value, query, collection, templateLabel(translate, value.key, value.name)),

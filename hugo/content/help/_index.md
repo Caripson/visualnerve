@@ -28,7 +28,7 @@ Visual Nerve turns ideas, data and code into diagrams you can explore, annotate,
 | Work on one diagram with approved people | [Realtime collaboration](/help/collaboration/) |
 | Connect Codex or another MCP client | [API and MCP setup](/help/api-mcp/) |
 
-## Studio development preview
+## Visual Nerve Studio
 
 | I want to… | Start here |
 | --- | --- |

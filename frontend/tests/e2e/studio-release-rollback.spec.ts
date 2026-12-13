@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Graph } from '../../src/model/types';
-import { authored, exportStudio } from '../studio-e2e/fixtures';
+import { authored, exportStudio, unlockStudioWorkspace } from '../studio-e2e/fixtures';
 import { openExport, review } from '../studio-e2e/player-preview-fixtures';
 import { acknowledge } from './fixtures';
 
 const staging = 'https://visualnerve.caripson.com';
+const app = 'https://app.visualnerve.com';
 const audience = 'https://studio-rollback-audience.test';
 const oldEditorSha = '185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714';
 const studioVaultName = 'visual-nerve-studio-dev-vault';
@@ -60,6 +61,148 @@ async function exportOrdinary(page: Page): Promise<Graph> {
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   return JSON.parse(await readFile((await (await download).path())!, 'utf8')) as Graph;
 }
+
+test('opens Studio in the existing production vault and recovers it after rollback', async ({
+  playwright,
+  browserName,
+}) => {
+  const release = process.env.VN_STUDIO_APP_RELEASE_DIR;
+  const previous = process.env.VN_STUDIO_APP_PREVIOUS_DIR;
+  test.skip(!release || !previous, 'Requires both audited isolated app packages');
+  const [oldEntry, newEntry] = await Promise.all([
+    readFile(join(previous!, 'editor/app.js')),
+    readFile(join(release!, 'editor/app.js')),
+  ]);
+  expect(sha256(oldEntry)).toBe(oldEditorSha);
+  const releaseEditorSha = sha256(newEntry);
+  expect(releaseEditorSha).not.toBe(oldEditorSha);
+  const profile = await mkdtemp(join(tmpdir(), 'vn-studio-app-rollback-'));
+  const externalRequests: string[] = [];
+  let context: BrowserContext | undefined;
+  async function openBuild(root: string, editorSha: string) {
+    await context?.close();
+    const restarted = await playwright[browserName].launchPersistentContext(profile, {
+      serviceWorkers: 'block',
+      viewport: { width: 1440, height: 980 },
+    });
+    context = restarted;
+    restarted.setDefaultTimeout(12_000);
+    await restarted.route(/^https?:\/\//, async (route) => {
+      const { origin, pathname } = new URL(route.request().url());
+      if (origin !== app || route.request().method() !== 'GET') {
+        externalRequests.push(origin);
+        return route.abort();
+      }
+      const file = pathname.slice(1) + (pathname.endsWith('/') ? 'index.html' : '');
+      try {
+        await route.fulfill({
+          path: join(root, file),
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
+        await route.fulfill({ status: 404 });
+      }
+    });
+    const page = restarted.pages()[0];
+    const served = page.waitForResponse(`${app}/editor/app.js`);
+    await page.goto(app);
+    expect(sha256(await (await served).body())).toBe(editorSha);
+    return page;
+  }
+
+  try {
+    let page = await openBuild(previous!, oldEditorSha);
+    const ordinary = blankGraph('Saved before Studio was available', 'process');
+    ordinary.nodes.push(newNode(ordinary.diagram.id, { title: 'Existing Chart node' }));
+    const password = randomBytes(24).toString('base64url');
+    await page.getByLabel('New workspace password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Create encrypted workspace', exact: true }).click();
+    await page.getByLabel('I have saved my recovery key in a protected location.').check();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await acknowledge(page);
+    await picker(page).setInputFiles({
+      name: 'original-graph.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(ordinary)),
+    });
+    await expect(heading(page, ordinary.diagram.name)).toBeVisible();
+    await expect(saved(page)).toBeVisible();
+    const original = await exportOrdinary(page);
+
+    page = await openBuild(release!, releaseEditorSha);
+    await unlockStudioWorkspace(page, password);
+    await expect(heading(page, ordinary.diagram.name)).toBeVisible();
+    const reopened = await exportOrdinary(page);
+    expect(reopened.diagram.id).toBe(original.diagram.id);
+    expect(reopened.nodes).toEqual(original.nodes);
+
+    await page
+      .getByRole('button', { name: /^New diagram\b/ })
+      .first()
+      .click();
+    const create = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await create.getByLabel('Template collection', { exact: true }).selectOption('studio');
+    await create.getByRole('button', { name: /^Bouncing ball\b/ }).click();
+    const studioName = 'Production Studio physics';
+    await create.getByLabel('New diagram name', { exact: true }).fill(studioName);
+    await create.getByRole('button', { name: 'Create diagram', exact: true }).click();
+    await expect(heading(page, studioName)).toBeVisible();
+    const project = await exportStudio(page);
+    expect(authored(project).bodies).toHaveLength(2);
+
+    await page.getByRole('combobox', { name: 'Stage sprite', exact: true }).selectOption({
+      label: 'Ball',
+    });
+    const behavior = page.getByRole('region', { name: 'Sprite Behaviors for Ball', exact: true });
+    await behavior
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption({ label: 'Floor contact' });
+    await behavior.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await behavior.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByRole('button', { name: 'Play', exact: true }).click();
+    const physics = page.getByRole('region', { name: 'Physics values', exact: true });
+    await expect(physics.getByText(/^Hits [1-9]\d*$/)).toBeVisible();
+    await controls.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(physics.getByText('Hits 0', { exact: true })).toBeVisible();
+
+    page = await openBuild(previous!, oldEditorSha);
+    await unlockStudioWorkspace(page, password);
+    await page.getByRole('button', { name: ordinary.diagram.name, exact: true }).click();
+    await expect(heading(page, ordinary.diagram.name)).toBeVisible();
+    await page.getByRole('button', { name: 'Add node', exact: true }).click();
+    await expect(saved(page)).toBeVisible();
+    const edited = await exportOrdinary(page);
+    expect(edited.nodes).toHaveLength(original.nodes.length + 1);
+
+    page = await openBuild(release!, releaseEditorSha);
+    await unlockStudioWorkspace(page, password);
+    await expect(heading(page, ordinary.diagram.name)).toBeVisible();
+    expect((await exportOrdinary(page)).nodes).toEqual(edited.nodes);
+    await page.getByRole('button', { name: studioName, exact: true }).click();
+    await expect(heading(page, studioName)).toBeVisible();
+    const recovered = await exportStudio(page);
+    expect(recovered.graph.diagram.id).toBe(project.graph.diagram.id);
+    expect(authored(recovered)).toEqual(authored(project));
+    expect(recovered.graph.nodes).toEqual(project.graph.nodes);
+    expect(recovered.graph.edges).toEqual(project.graph.edges);
+    expect(recovered.graph.diagram.settings.behaviors).toEqual(
+      project.graph.diagram.settings.behaviors,
+    );
+    expect((await page.evaluate(() => indexedDB.databases())).map(({ name }) => name)).toEqual([
+      'visual-nerve-vault',
+    ]);
+    expect(externalRequests).toEqual([]);
+  } finally {
+    try {
+      await context?.close();
+    } finally {
+      await rm(profile, { recursive: true, force: true });
+    }
+  }
+});
 
 test('rolls back the staging editor to the archived b1b1c21 client and recovers Studio data', async ({
   browserName,

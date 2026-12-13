@@ -16,7 +16,7 @@ import { logicalJsonChunks, logicalJsonLimits } from '../security/vault-logical-
 import { encodeWorkspaceIndexKey, projectWorkspaceIndexes } from '../security/vault-indexes';
 import type { MigrationRecords } from './migration-digest';
 import { isMigrationTechnicalSetting } from './migration-settings';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import { BEHAVIOR_TEMPLATE_SETTING, readUserBehaviorTemplates } from '../behaviors/templates';
 import {
@@ -281,11 +281,8 @@ export async function prepareWorkspaceMigration(
     ({ key }) => key === studioCastCollectionsPreference,
   );
   if (castCollections) {
-    if (!import.meta.env.DEV && !studioDevEnabled)
-      throw new StorageError(
-        422,
-        'Open the Studio development workspace to restore Cast collections.',
-      );
+    if (!import.meta.env.DEV && !studioEnabled)
+      throw new StorageError(422, 'Open the Studio workspace to restore Cast collections.');
     const { readStudioCastCollectionsBackup } = await import('./studio-cast-collections-backup');
     const collections = await readStudioCastCollectionsBackup(records.settings, signal);
     castCollections.value = { formatVersion: 1, collections };
@@ -334,7 +331,7 @@ export async function prepareWorkspaceMigration(
     records.historyRows = [...history.rawRows.values()];
   }
   simulationReferences(backup, graphs);
-  if ((import.meta.env.DEV || studioDevEnabled) && workspaceBackupHasStudioOriginals(backup))
+  if ((import.meta.env.DEV || studioEnabled) && workspaceBackupHasStudioOriginals(backup))
     await verifyStudioWorkspaceTransferOriginals(backup, signal);
   assertMigrationRecordKeys(records);
   await check();

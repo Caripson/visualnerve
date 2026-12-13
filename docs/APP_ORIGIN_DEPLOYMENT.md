@@ -78,6 +78,12 @@ authentication or a security boundary on their own. App-origin publication must
 use a revision whose vault gate and migration/recovery behavior have passed tests.
 Do not mistake a prepared shell containing the marker for an implemented vault.
 
+The Studio release flag `VITE_VISUAL_NERVE_STUDIO_RELEASE=1` enables Stage, Cast,
+Score and Studio commands at `https://app.visualnerve.com/`. That app opens the
+existing `visual-nerve-vault` and uses its existing password. The staging preview
+still has its own encrypted vault. Verify the app build with a disposable copy
+of a workspace opened by the previous app release before approving the SHA.
+
 For a reviewed preview/custom bridge configuration:
 
 ```sh

@@ -22,7 +22,7 @@ import {
 
 const feature = vi.hoisted(() => ({ enabled: true }));
 vi.mock(import('../src/studio/feature'), () => ({
-  get studioDevEnabled() {
+  get studioEnabled() {
     return feature.enabled;
   },
 }));

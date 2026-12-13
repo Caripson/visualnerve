@@ -23,7 +23,7 @@ import type { Graph } from '../model/types';
 import { simulationService } from '../simulation/service';
 import { getStudioProject, type StudioExplainStep } from '../studio/document';
 import { selectStudioExploreControls } from '../studio/explore-controls';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import { StudioExploreControls } from '../studio/StudioExploreControls';
 import { studioExploreReadout } from '../studio/StudioExploreReadout';
 import {
@@ -367,7 +367,7 @@ export function PresentationPlayerView() {
           >
             {t('presentation.storyboardSource')}
           </button>
-          {(explain || (studioDevEnabled && explainSteps(graph).length > 0)) && (
+          {(explain || (studioEnabled && explainSteps(graph).length > 0)) && (
             <button
               disabled={exporting}
               aria-pressed={explain}

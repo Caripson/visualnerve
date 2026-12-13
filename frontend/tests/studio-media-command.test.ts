@@ -8,7 +8,7 @@ import { studioAssetLimits } from '../src/studio/document';
 
 vi.mock(import('../src/studio/feature'), async (original) => ({
   ...(await original()),
-  studioDevEnabled: true,
+  studioEnabled: true,
 }));
 
 const png =

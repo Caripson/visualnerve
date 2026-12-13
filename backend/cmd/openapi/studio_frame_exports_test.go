@@ -55,7 +55,7 @@ func TestStageFrameExportContractPinsSourceAndChunks(t *testing.T) {
 		{job + "/result", "get", "200", 2},
 	} {
 		op := paths[entry.path].(object)[entry.method].(object)
-		if op["x-visual-nerve-dev-only"] != true || op["responses"].(object)[entry.success] == nil {
+		if op["x-visual-nerve-studio-required"] != true || op["responses"].(object)[entry.success] == nil {
 			t.Fatalf("Unexpected Stage frame export endpoint: %s %s", entry.method, entry.path)
 		}
 		queries := map[string]object{}

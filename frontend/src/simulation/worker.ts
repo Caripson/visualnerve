@@ -558,6 +558,7 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
   } else if (
     (import.meta.env.DEV ||
       import.meta.env.VITE_VISUAL_NERVE_STUDIO_PREVIEW === '1' ||
+      import.meta.env.VITE_VISUAL_NERVE_STUDIO_RELEASE === '1' ||
       __VISUAL_NERVE_PLAYER_RUNTIME__) &&
     command.kind === 'studio-start' &&
     command.capture.project.physics &&

@@ -14,6 +14,13 @@ const stagingPreview =
   browserLocation?.origin === 'https://visualnerve.caripson.com' &&
   browserLocation.pathname === '/app/';
 
-export const studioDevEnabled =
+export const studioPreviewEnabled =
   (loopbackDevelopment || stagingPreview) &&
   new URLSearchParams(browserLocation?.search).get('studio') === '1';
+
+const releasedApp =
+  import.meta.env.VITE_VISUAL_NERVE_STUDIO_RELEASE === '1' &&
+  browserLocation?.origin === 'https://app.visualnerve.com' &&
+  browserLocation.pathname === '/';
+
+export const studioEnabled = studioPreviewEnabled || releasedApp;

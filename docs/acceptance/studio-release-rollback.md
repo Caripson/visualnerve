@@ -1,5 +1,20 @@
 # Studio release rollback exercise
 
+## Isolated app with Studio
+
+The production-build exercise serves two audited `public-app/` packages at the canonical app origin in one disposable profile. It starts with the archived `b1b1c21` editor, creates and exports an ordinary diagram, then restarts the browser with the Studio-enabled build. The same password opens the existing vault. The exercise creates a Bouncing ball project, reviews its contact script, runs the physics and resets the hit count. It switches back to the archived app, edits the ordinary diagram and verifies that the Studio project and its saved Behavior source remain available after reopening the newer app. The test fetches both editor bundles from local files and checks their digests after each restart.
+
+Build the candidate with the isolated app workflow settings and use the audited `public-app/` outputs from the two builds.
+
+```bash
+cd frontend
+export VN_STUDIO_APP_RELEASE_DIR=/absolute/path/to/candidate/public-app
+export VN_STUDIO_APP_PREVIOUS_DIR=/absolute/path/to/archived/public-app
+npx playwright test -c playwright.studio-rollback.config.ts --grep 'existing production vault' --browser all
+```
+
+## Staging preview
+
 The browser exercise for [CAR-363](https://linear.app/caripson/issue/CAR-363) and [CAR-355](https://linear.app/caripson/issue/CAR-355) switches the files served to one disposable staging browser profile. It uses the two compiled editors at the same HTTPS origin and loads the exported package on a second origin from the ZIP's own files.
 
 | Artifact | Verified identity |

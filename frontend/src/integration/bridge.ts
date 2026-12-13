@@ -9,7 +9,7 @@ import { VaultStorageError } from '../security/vault-storage';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { SvgExportError } from '../export/svg-job-types';
 import { revokeStudioBridgeGrant } from '../studio/bridge-authority';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import {
   isWorkspaceLockCommand,
   isWorkspaceSecurityDiscovery,
@@ -371,7 +371,7 @@ export class Bridge {
   private revokeOperations() {
     this.accessGrantId = crypto.randomUUID();
     this.operations.clear();
-    if (import.meta.env.DEV || studioDevEnabled) revokeStudioBridgeGrant();
+    if (import.meta.env.DEV || studioEnabled) revokeStudioBridgeGrant();
   }
   private scheduleRetry(generation: number) {
     clearTimeout(this.retry);

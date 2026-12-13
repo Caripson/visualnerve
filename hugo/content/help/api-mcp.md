@@ -848,7 +848,7 @@ Replay and reset require **Read + write** and approval for the exact captured so
 
 ## Inspect a Studio project through API or MCP
 
-Open the [local Studio development preview](/help/studio-templates/#open-studio) and connect a development bridge from the same checkout. In the unlocked Studio workspace, grant **Read only** for inspection. Replace `DIAGRAM_ID` with the ID from `GET /diagrams`. With REST, send `GET /api/v1/diagrams/DIAGRAM_ID/studio`. With MCP, pass the equivalent request to `visual_nerve_request`.
+Open a [workspace with Studio](/help/studio-templates/#open-studio) and connect its local bridge. In the unlocked Studio workspace, grant **Read only** for inspection. Replace `DIAGRAM_ID` with the ID from `GET /diagrams`. With REST, send `GET /api/v1/diagrams/DIAGRAM_ID/studio`. With MCP, pass the equivalent request to `visual_nerve_request`.
 
 ```json
 { "method": "GET", "path": "/diagrams/DIAGRAM_ID/studio" }

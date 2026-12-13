@@ -7,7 +7,7 @@ import { asWorkspaceStorage } from '../storage/adapter';
 import { type WorkspaceStorage } from '../storage/contracts';
 import { readWorkspaceIdentity } from '../storage/migration-settings';
 import { graphStoreNames, readWorkspaceGraph } from '../storage/operations';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import {
   historyDigest,
   historyGraph,
@@ -393,7 +393,7 @@ export class HistoryStore {
         db,
         diagramId,
         options.baseVersion,
-        import.meta.env.DEV || studioDevEnabled ? id : undefined,
+        import.meta.env.DEV || studioEnabled ? id : undefined,
       );
       // Archived images from earlier releases still need the same ingress checks
       // as files. Browser decode must finish before the native write transaction.

@@ -43,7 +43,7 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 		{run, "GET", `null`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"running","state":{"tick":1000,"score":{"position":{"sceneId":"00000000-0000-4000-8000-000000000033","frame":10}},"inputs":[{"tick":450,"sequence":1,"intent":{"kind":"hold"}}]}}`, 200},
 		{run + "/controls", "POST", `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},
 		{run + "/controls", "POST", studioFixtureGuardedSignal, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},
-		{studioFixturePath, "GET", `null`, `{"error":"Open the opted-in Studio development workspace to use Studio commands.","code":"STUDIO_COMMAND_UNAVAILABLE"}`, 404},
+		{studioFixturePath, "GET", `null`, `{"error":"Open the Studio workspace to use Studio commands.","code":"STUDIO_COMMAND_UNAVAILABLE"}`, 404},
 		{studioFixturePath, "GET", `null`, `{"error":"Studio commands are available only in local diagrams outside an active collaboration room.","code":"STUDIO_SHARED_UNSUPPORTED"}`, 403},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
@@ -267,8 +267,8 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 					t.Fatal("endpoint slice exposed a second method", other)
 				}
 			}
-			devOnly := strings.HasPrefix(endpoint.path, studio) || strings.HasPrefix(endpoint.path, "/studio/project-") || endpoint.path == "/presentation/restart"
-			if (operation["x-visual-nerve-dev-only"] == true) != devOnly {
+			studioRequired := strings.HasPrefix(endpoint.path, studio) || strings.HasPrefix(endpoint.path, "/studio/project-") || endpoint.path == "/presentation/restart"
+			if (operation["x-visual-nerve-studio-required"] == true) != studioRequired {
 				t.Fatal("MCP endpoint discovery changed the development gate")
 			}
 			request := asAnyObject(operation["requestBody"])

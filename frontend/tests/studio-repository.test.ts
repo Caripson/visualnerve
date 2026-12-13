@@ -39,7 +39,7 @@ import queueFixture from './fixtures/studio/queue-score.json?raw';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
   ...(await load()),
-  studioDevEnabled: true,
+  studioEnabled: true,
 }));
 
 let db: WorkspaceDatabase;

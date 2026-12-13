@@ -81,7 +81,7 @@ import {
   type StudioProjectExtension,
   type StudioStageFrame,
 } from '../studio/document';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
@@ -1434,8 +1434,8 @@ export class Workspace {
     );
   }
   async readStudioCastCollections(): Promise<StudioCastCollectionCatalog> {
-    if (!import.meta.env.DEV && !studioDevEnabled)
-      throw new StorageError(404, 'Open the Studio development workspace.');
+    if (!import.meta.env.DEV && !studioEnabled)
+      throw new StorageError(404, 'Open the Studio workspace.');
     return this.withOperation(async (job) => {
       const { readStudioCastCatalog } = await import('./studio-cast-catalog');
       await job.check();
@@ -2370,8 +2370,8 @@ export class Workspace {
     workflow: StudioGraphEditWorkflow,
     prepare: PrepareStudioGraphEdit<Result> | Promise<PrepareStudioGraphEdit<Result>>,
   ): Promise<Result> {
-    if (!import.meta.env.DEV && !studioDevEnabled && !workflow.availableOutsidePreview)
-      throw new StorageError(404, 'Open the Studio development workspace.');
+    if (!import.meta.env.DEV && !studioEnabled && !workflow.availableOutsidePreview)
+      throw new StorageError(404, 'Open the Studio workspace.');
     const isCurrentSession = () => {
       const { graph, documentSession: currentSession } = useEditor.getState();
       return currentSession === documentSession && graph?.diagram.id === diagramId;
@@ -2483,8 +2483,8 @@ export class Workspace {
     workspaceIdentity: string,
     change: (stored: StudioCastCollection[]) => StudioCastCollection[],
   ): Promise<StudioCastCollection[]> {
-    if (!import.meta.env.DEV && !studioDevEnabled)
-      throw new StorageError(404, 'Open the Studio development workspace.');
+    if (!import.meta.env.DEV && !studioEnabled)
+      throw new StorageError(404, 'Open the Studio workspace.');
     return this.withOperation(async (job) => {
       const { updateStudioCastCatalog } = await import('./studio-cast-catalog');
       await job.check();
@@ -2673,7 +2673,7 @@ export class Workspace {
   async authorizeExternal(path: string, method: string, operation: WorkspaceOperation) {
     const access = { choice: this.accessChoice, incarnation: this.incarnation };
     await this.authorizeExternalContent(path, method, operation, access);
-    if (import.meta.env.DEV || studioDevEnabled) {
+    if (import.meta.env.DEV || studioEnabled) {
       const trail = path.replace(/^\/api\/v1/, '').split(/[?#]/, 1)[0];
       const studio = /^\/diagrams\/([^/]+)\/studio(?:\/|$)/.exec(trail);
       if (studio) assertStudioBridgeAccess(studio[1]);
@@ -2977,7 +2977,7 @@ export class Workspace {
         {
           signal:
             controller?.signal ??
-            ((import.meta.env.DEV || studioDevEnabled) &&
+            ((import.meta.env.DEV || studioEnabled) &&
             method === 'POST' &&
             /^\/diagrams\/[^/]+\/history\/[^/]+\/restore$/.test(endpoint)
               ? studioBridgeGrant()

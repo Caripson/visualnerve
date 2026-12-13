@@ -772,7 +772,8 @@ export class StudioWorkerRun {
     const { initialBodyIds } = this.capture;
     const { physics, bodies } = this.capture.project;
     if (!physics || (!bodies?.length && initialBodyIds === undefined)) return;
-    if (!this.physicsRuntime) throw new Error('Physics playback requires Studio development mode.');
+    if (!this.physicsRuntime)
+      throw new Error('Physics playback requires a Studio physics runtime.');
     return new this.physicsRuntime(physics, bodies ?? [], initialBodyIds);
   }
 

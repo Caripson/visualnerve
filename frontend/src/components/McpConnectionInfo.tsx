@@ -3,7 +3,7 @@ import { useI18n } from '../i18n';
 import { useRef, useState } from 'react';
 import { mcpServerUrl, mcpSetupNote } from '../integration/setup';
 import { usesEncryptedWorkspace } from '../security/surface';
-import { studioDevEnabled } from '../studio/feature';
+import { studioPreviewEnabled } from '../studio/feature';
 
 export function McpConnectionInfo({ endpoint }: { endpoint: string }) {
   const { t } = useI18n();
@@ -16,10 +16,10 @@ export function McpConnectionInfo({ endpoint }: { endpoint: string }) {
   try {
     server = mcpServerUrl(endpoint);
     instructions = mcpSetupNote(
-      studioDevEnabled ? new URL(location.pathname, website).href : website,
+      studioPreviewEnabled ? new URL(location.pathname, website).href : website,
       endpoint,
       usesEncryptedWorkspace(),
-      studioDevEnabled ? '?studio=1' : undefined,
+      studioPreviewEnabled ? '?studio=1' : undefined,
     );
   } catch {
     // A malformed saved connection must never become a copyable remote MCP destination.

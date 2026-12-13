@@ -32,7 +32,7 @@ import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
   ...(await load()),
-  studioDevEnabled: true,
+  studioEnabled: true,
 }));
 
 const password = 'Cast collection storage test password';

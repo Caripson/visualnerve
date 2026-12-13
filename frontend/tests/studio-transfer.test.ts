@@ -18,7 +18,7 @@ import {
 
 const feature = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../src/studio/feature', () => ({
-  get studioDevEnabled() {
+  get studioEnabled() {
     return feature.enabled;
   },
 }));
@@ -153,8 +153,8 @@ it('wraps a complete Studio project and rejects native-v1 lookalikes and disable
   expect(imported.diagram.settings.studio?.sprites).toEqual(studio.sprites);
   expect(() => decodeProjectTransfer(graph)).toThrow('Visual Nerve Studio project file');
   feature.enabled = false;
-  expect(() => parseImport('json', text)).toThrow('Visual Nerve Studio development workspace');
-  expect(() => encodeProjectTransfer(graph)).toThrow('Visual Nerve Studio development workspace');
+  expect(() => parseImport('json', text)).toThrow('Visual Nerve Studio workspace');
+  expect(() => encodeProjectTransfer(graph)).toThrow('Visual Nerve Studio workspace');
 });
 
 it('validates wrapper and supported references and preserves opaque future Studio payloads', () => {
@@ -220,9 +220,7 @@ it('protects Studio data in workspace graphs, templates and history, including a
   const future = encodeWorkspaceTransfer(archive);
   expect(decodeWorkspaceTransfer(JSON.parse(JSON.stringify(future)))).toEqual(archive);
   feature.enabled = false;
-  expect(() => decodeWorkspaceTransfer(future)).toThrow(
-    'Visual Nerve Studio development workspace',
-  );
+  expect(() => decodeWorkspaceTransfer(future)).toThrow('Visual Nerve Studio workspace');
 });
 
 it('retains the existing encrypted container and authenticates a Studio-aware inner backup', async () => {
@@ -242,9 +240,7 @@ it('retains the existing encrypted container and authenticates a Studio-aware in
       expect(inner.format).toBe('visual-nerve-studio-workspace');
       expect(decodeWorkspaceTransfer(inner)).toEqual(backup);
       feature.enabled = false;
-      expect(() => decodeWorkspaceTransfer(inner)).toThrow(
-        'Visual Nerve Studio development workspace',
-      );
+      expect(() => decodeWorkspaceTransfer(inner)).toThrow('Visual Nerve Studio workspace');
     } finally {
       output.fill(0);
     }

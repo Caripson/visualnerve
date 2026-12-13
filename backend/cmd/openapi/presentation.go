@@ -17,7 +17,7 @@ func addPresentationSchemas(schemas object) {
 	diagramID := object{"type": "string", "format": "uuid", "description": "Defaults to the currently open diagram."}
 	stepID := object{"type": "string", "format": "uuid", "description": "Saved Explain step UUID."}
 	schemas["PresentationOpenInput"] = object{
-		"description": "Open a numbered or storyboard sequence, or use Explain playback when the private Studio development workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
+		"description": "Open a numbered or storyboard sequence, or use Explain playback when the private Studio workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
 		"oneOf": []any{
 			strictObject(nil, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"nodes", "storyboard"}, "default": "nodes"}}),
 			strictObject([]string{"source"}, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"explain"}}, "stepId": stepID}),
@@ -79,12 +79,12 @@ func addPresentationSchemas(schemas object) {
 }
 
 func addExplainPlaybackDescriptions(paths object) {
-	const access = studioWorkspacePolicy + " Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message."
+	const access = studioWorkspacePolicy + " Explain requires a private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message."
 	paths["/presentation/open"].(object)["post"].(object)["description"] = "For source explain, omit stepId to start at the first saved step or pass its UUID. An empty Explain sequence or unknown step ID returns 422. " + access
 	paths["/presentation/seek"].(object)["post"].(object)["description"] = "The stepId selector requires an active Explain player (409 otherwise) and a known saved step (422 otherwise). Seeking an Explain step applies its own camera, Continue or Reset Score mode, and experiment pause. " + access
 	paths["/presentation/play"].(object)["post"].(object)["description"] = "With Explain open, Play resumes the selected step. If its Score run completed, Play resets that same run to its captured opening and plays it again with the same scenario and selected Explain step. Read the Studio run for completion and resetRevision. If Studio Stop left the selected Explain experiment open with no active run, Play starts a new run for that step. " + access
 	restart := paths["/presentation/restart"].(object)["post"].(object)
-	restart["x-visual-nerve-dev-only"] = true
+	restart["x-visual-nerve-studio-required"] = true
 	restart["description"] = "An inactive Explain player returns 409. Restart enters the first step and starts its Score action fresh when present. Its Reset action uses the saved scenario if specified, and its Continue action starts from the default model. " + access
 }
 

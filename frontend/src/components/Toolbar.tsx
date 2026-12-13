@@ -51,10 +51,10 @@ import { LazyNotationPalette } from '../notation/LazyControls';
 import { canUseFlowchartSymbols } from '../flowchart/availability';
 import { behaviorsEnabled } from '../behaviors/feature';
 import type { BehaviorLibraryRequest } from '../behaviors/BehaviorLibrary';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 
 const LazyBehaviorLibrary =
-  behaviorsEnabled || studioDevEnabled
+  behaviorsEnabled || studioEnabled
     ? lazy(() =>
         import('../behaviors/BehaviorLibrary').then((module) => ({
           default: module.BehaviorLibrary,
@@ -99,7 +99,7 @@ export function Toolbar({
   const mindmap = graph.diagram.type === 'mindmap';
   const spatial = getSpatialView(graph).mode === '3d';
   const studioLibraryRequest =
-    studioDevEnabled && behaviorLibraryRequest?.diagramId === graph.diagram.id
+    studioEnabled && behaviorLibraryRequest?.diagramId === graph.diagram.id
       ? behaviorLibraryRequest
       : undefined;
   const switchView = (mode: '2d' | '3d') => {

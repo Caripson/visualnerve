@@ -44,7 +44,7 @@ import { MobileWorkspacePanel } from './components/mobile/MobileWorkspacePanel';
 import { applyAppearance } from './ui/appearance';
 import { useStarterDemo } from './templates/useStarterDemo';
 import { getStudioProject } from './studio/document';
-import { studioDevEnabled } from './studio/feature';
+import { studioEnabled } from './studio/feature';
 import './components/mobile/mobile-workspace.css';
 const canvasToolShortcuts: Partial<Record<string, CanvasTool>> = {
   b: 'pen',
@@ -112,7 +112,7 @@ const CollaborationFeature = lazy(() =>
   })),
 );
 const loadStudioWorkspace = () => import('./studio/StudioWorkspace');
-const StudioWorkspace = studioDevEnabled ? lazy(loadStudioWorkspace) : undefined;
+const StudioWorkspace = studioEnabled ? lazy(loadStudioWorkspace) : undefined;
 export type DialogName =
   | 'collaboration'
   | 'new'
@@ -631,7 +631,7 @@ export function App() {
         backup ||
         csvDraft ||
         importing ||
-        (studioDevEnabled && document.querySelector('[data-studio-fullscreen="stage"]')) ||
+        (studioEnabled && document.querySelector('[data-studio-fullscreen="stage"]')) ||
         document.querySelector('[role="dialog"][aria-modal="true"]') ||
         !useEditor.getState().privacyAcknowledged
       )

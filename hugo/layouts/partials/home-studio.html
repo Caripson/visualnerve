@@ -1,10 +1,11 @@
+{{ $released := and (eq (os.Getenv "HUGO_STUDIO_RELEASE") "1") (eq site.Params.environment "production") (eq site.BaseURL "https://www.visualnerve.com/") }}
 <section id="studio" class="home-section section-width" aria-labelledby="studio-heading">
   <div class="section-heading">
-    <div><p class="eyebrow">Studio development preview</p><h2 id="studio-heading">Give your chart an interactive stage.</h2></div>
-    <p>Add a timed explanation to the same chart you use to understand the model in the Studio development preview.</p>
+    <div><p class="eyebrow">{{ if $released }}Visual Nerve Studio{{ else }}Studio development preview{{ end }}</p><h2 id="studio-heading">Give your chart an interactive stage.</h2></div>
+    <p>Add a timed explanation to the same chart you use to understand the model.</p>
   </div>
   <div class="demo-layout home-studio-layout">
-    {{ partial "screen-capture.html" (dict "src" "/site/images/studio-workspace.webp" "alt" "The Studio checkout project with 23 waiting in Charts, reusable captions in Cast, Rush hour on Stage and a paused playhead in Score" "caption" "The Checkout queue template in the local Studio preview." "width" 1440 "height" 900 "device" "detail" "class" "product-screenshot") }}
+    {{ partial "screen-capture.html" (dict "src" "/site/images/studio-workspace.webp" "alt" "The Studio checkout project with 23 waiting in Charts, reusable captions in Cast, Rush hour on Stage and a paused playhead in Score" "caption" "The Checkout queue template in Studio." "width" 1440 "height" 900 "device" "detail" "class" "product-screenshot") }}
     <div class="demo-copy">
       <dl class="home-studio-tools">
         <dt>Stage and Cast</dt>
@@ -14,7 +15,10 @@
         <dt>Window</dt>
         <dd>Open the panels you need and drag their title bars to arrange the workspace.</dd>
       </dl>
-      {{ if and (eq (os.Getenv "HUGO_STUDIO_PREVIEW") "1") (eq site.Params.environment "staging") (eq site.BaseURL "https://visualnerve.caripson.com/") }}
+      {{ if $released }}
+        <a class="site-button" href="{{ partial "workspace-url.html" . }}">Open Studio <span aria-hidden="true">→</span></a>
+        <a class="site-text-link" href="/help/studio-templates/">Studio templates and help <span aria-hidden="true">→</span></a>
+      {{ else if and (eq (os.Getenv "HUGO_STUDIO_PREVIEW") "1") (eq site.Params.environment "staging") (eq site.BaseURL "https://visualnerve.caripson.com/") }}
         <a class="site-button" href="/app/?studio=1">Open the Studio preview <span aria-hidden="true">→</span></a>
         <a class="site-text-link" href="/help/studio-templates/">Studio templates and help <span aria-hidden="true">→</span></a>
       {{ else }}
@@ -27,13 +31,13 @@
 <section id="studio-uses" class="home-section section-width" aria-labelledby="studio-uses-heading">
   <div class="section-heading">
     <h2 id="studio-uses-heading">Start with a question you can test.</h2>
-    <p>Open a working model or follow a Studio preview template to see what the project does before building your own.</p>
+    <p>Open a working model or follow a Studio template to see what the project does before building your own.</p>
   </div>
   <div class="feature-grid">
     <a class="feature-card" href="{{ partial "workspace-url.html" . }}?demo=kiosk"><h3>Where is the bottleneck?</h3><p>Trace arrivals through a staffed checkout and compare the queues when demand changes.</p><span>Open the kiosk model →</span></a>
-    <a class="feature-card" href="/help/studio-templates/#network-redundancy"><h3>What if a network route closes?</h3><p>Close the primary route and watch deliveries switch to the reserve in the Studio preview.</p><span>Network redundancy guide →</span></a>
+    <a class="feature-card" href="/help/studio-templates/#network-redundancy"><h3>What if a network route closes?</h3><p>Close the primary route and watch deliveries switch to the reserve.</p><span>Network redundancy guide →</span></a>
     <a class="feature-card" href="/help/presentations/"><h3>How do I teach a process?</h3><p>Lead a reader through the decisions in a workflow one step at a time.</p><span>Walkthrough guide →</span></a>
-    <a class="feature-card" href="/help/studio-templates/#countdown"><h3>What happens next?</h3><p>Animate a countdown using keyframes and see each frame on Stage in the Studio preview.</p><span>Countdown guide →</span></a>
+    <a class="feature-card" href="/help/studio-templates/#countdown"><h3>What happens next?</h3><p>Animate a countdown using keyframes and see each frame on Stage.</p><span>Countdown guide →</span></a>
   </div>
   <div class="demo-layout home-physics-layout">
     {{ partial "screen-capture.html" (dict "src" "/site/images/studio-physics.webp" "alt" "Studio shows an orange ball above its floor after one contact, with mass 1 kg and restitution 0.75 visible in Inspector" "caption" "The Bouncing ball template after its first floor contact in the Studio preview." "width" 1440 "height" 900 "device" "detail" "class" "product-screenshot") }}

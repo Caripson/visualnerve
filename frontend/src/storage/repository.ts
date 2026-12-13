@@ -94,7 +94,7 @@ import {
   reconcileDeletedStudioChartNodes,
 } from '../studio/document';
 import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import {
   decodeWorkspaceTransfer,
   projectTransferHasStudioOriginals,
@@ -649,7 +649,7 @@ export class Repository {
     signal?: AbortSignal,
   ): Promise<Graph> {
     if (
-      (import.meta.env.DEV || studioDevEnabled) &&
+      (import.meta.env.DEV || studioEnabled) &&
       projectTransferHasStudioOriginals(source?.diagram)
     ) {
       const operation = await this.db.captureOperation();
@@ -834,7 +834,7 @@ export class Repository {
       (entry) => entry?.key === studioCastCollectionsPreference,
     );
     if (
-      (import.meta.env.DEV || studioDevEnabled) &&
+      (import.meta.env.DEV || studioEnabled) &&
       (castCollections || workspaceBackupHasStudioOriginals(backup))
     ) {
       const operation = await this.db.captureOperation();
@@ -858,10 +858,7 @@ export class Repository {
       }
     }
     if (castCollections)
-      throw new StorageError(
-        422,
-        'Open the Studio development workspace to restore Cast collections.',
-      );
+      throw new StorageError(422, 'Open the Studio workspace to restore Cast collections.');
     return this.restorePrepared(backup, mode, beforeWrite);
   }
 
@@ -1296,8 +1293,7 @@ export class Repository {
       await this.commandReady(options);
     }
     if (collection === 'studio') {
-      if (!studioDevEnabled)
-        throw new StorageError(404, 'Unknown Studio project transfer endpoint.');
+      if (!studioEnabled) throw new StorageError(404, 'Unknown Studio project transfer endpoint.');
       const { studioProjectTransfer } = await import('./studio-project-transfers');
       await this.commandReady(options);
       return (await studioProjectTransfer(this, url, method, payload, options)) as T;
@@ -1492,7 +1488,7 @@ export class Repository {
       });
     }
     if (collection === 'templates' && read) {
-      if (studioDevEnabled && !action) {
+      if (studioEnabled && !action) {
         const { studioTemplateRecords } = await import('./studio-templates');
         await this.commandReady(options);
         const studio = studioTemplateRecords(id);
@@ -1681,7 +1677,7 @@ export class Repository {
         )) as T;
       }
       if (id && action === 'studio') {
-        if (!import.meta.env.DEV && !studioDevEnabled)
+        if (!import.meta.env.DEV && !studioEnabled)
           throw new StorageError(404, 'Unknown diagram endpoint.');
         const { studioCommand } = await import('./studio-commands');
         await this.commandReady(options);
@@ -1781,7 +1777,7 @@ export class Repository {
         if (settings && typeof settings === 'object' && Object.hasOwn(settings, 'studio'))
           throw new StorageError(422, 'Use Studio commands to change the Studio project.');
         if (
-          studioDevEnabled &&
+          studioEnabled &&
           method === 'POST' &&
           typeof data.template === 'string' &&
           data.template.startsWith('studio-')

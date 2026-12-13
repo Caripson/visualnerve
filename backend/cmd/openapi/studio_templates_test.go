@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-func TestStudioTemplateContractUsesExistingRoutesAndExactDevelopmentCreationInputs(t *testing.T) {
+func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testing.T) {
 	doc := generatedCollaborationDocument(t)
 	paths := doc["paths"].(object)
 	for _, path := range []string{"/templates", "/templates/{templateId}"} {
 		op := paths[path].(object)["get"].(object)
-		if !strings.Contains(op["description"].(string), "Studio development workspace") || op["x-visual-nerve-dev-only"] != nil {
+		if !strings.Contains(op["description"].(string), "Studio workspace") || op["x-visual-nerve-studio-required"] != nil {
 			t.Fatal("ordinary template reads remain available, with studio-only template records", path)
 		}
 	}
@@ -44,7 +44,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactDevelopmentCreationInpu
 	for _, raw := range constraints {
 		for _, choice := range raw.(object)["anyOf"].([]any) {
 			candidate := choice.(object)
-			if candidate["x-visual-nerve-dev-only"] != true {
+			if candidate["x-visual-nerve-studio-required"] != true {
 				continue
 			}
 			fields := candidate["properties"].(object)

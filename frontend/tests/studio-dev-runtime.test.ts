@@ -10,17 +10,20 @@ import type { StudioSimulationStart } from '../src/simulation/service';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
 const stagingStudioUrl = 'https://visualnerve.caripson.com/app/?studio=1';
+const releaseUrl = 'https://app.visualnerve.com/';
 
 function configure(
   dev: boolean,
   flag: string | undefined,
   url: string | undefined,
   stagingPreview?: string,
+  release?: string,
 ) {
   vi.resetModules();
   vi.stubEnv('DEV', dev);
   vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_DEV', flag);
   vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_PREVIEW', stagingPreview);
+  vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_RELEASE', release);
   vi.stubGlobal('location', url === undefined ? undefined : new URL(url));
 }
 
@@ -36,7 +39,7 @@ it.each([
   'https://[::1]:5183/?studio=1',
 ])('allows explicitly opted-in dev at %s', async (url) => {
   configure(true, '1', url);
-  expect((await import('../src/studio/feature')).studioDevEnabled).toBe(true);
+  expect((await import('../src/studio/feature')).studioEnabled).toBe(true);
 });
 
 it.each([
@@ -53,7 +56,7 @@ it.each([
   [true, '1', undefined],
 ] as const)('leaves Studio off with dev=%s, flag=%s and URL %s', async (dev, flag, url) => {
   configure(dev, flag, url);
-  expect((await import('../src/studio/feature')).studioDevEnabled).toBe(false);
+  expect((await import('../src/studio/feature')).studioEnabled).toBe(false);
 });
 
 it.each([
@@ -68,7 +71,61 @@ it.each([
   [studioUrl, false],
 ] as const)('scopes the compiled staging preview at %s', async (url, enabled) => {
   configure(false, undefined, url, '1');
-  expect((await import('../src/studio/feature')).studioDevEnabled).toBe(enabled);
+  expect((await import('../src/studio/feature')).studioEnabled).toBe(enabled);
+});
+
+it.each([
+  [releaseUrl, true],
+  [`${releaseUrl}?studio=1`, true],
+  [`${releaseUrl}app/`, false],
+  ['https://www.visualnerve.com/', false],
+  ['https://app.visualnerve.com.example/', false],
+  ['http://app.visualnerve.com/', false],
+  ['https://app.visualnerve.com:4340/', false],
+  [stagingStudioUrl, false],
+  [studioUrl, false],
+] as const)('scopes the compiled Studio release at %s', async (url, enabled) => {
+  configure(false, undefined, url, undefined, '1');
+  const { studioEnabled, studioPreviewEnabled } = await import('../src/studio/feature');
+  expect(studioEnabled).toBe(enabled);
+  expect(studioPreviewEnabled).toBe(false);
+});
+
+it('opens the existing production vault after Studio becomes available', async () => {
+  configure(false, undefined, releaseUrl);
+  vi.stubGlobal('crypto', webcrypto);
+  const ordinary = await import('../src/storage/runtime');
+  const password = 'Disposable release workspace password';
+  const saved = { key: 'studio-release-probe', value: 'Saved before Studio' };
+  const vault = ordinary.vaultSession!;
+  try {
+    expect((await import('../src/studio/feature')).studioEnabled).toBe(false);
+    await vault.initialize();
+    await vault.setup(password);
+    await ordinary.workspaceStorage.settings.put(saved);
+  } finally {
+    await vault.dispose();
+    ordinary.workspaceStorage.close();
+  }
+
+  configure(false, undefined, releaseUrl, undefined, '1');
+  const released = await import('../src/storage/runtime');
+  const studioVault = released.vaultSession!;
+  try {
+    expect(released.workspaceStorage.name).toBe('visual-nerve-vault');
+    await studioVault.initialize();
+    await studioVault.unlock(password);
+    expect(await released.workspaceStorage.settings.get(saved.key)).toEqual(saved);
+  } finally {
+    await studioVault.dispose();
+    released.workspaceStorage.close();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('visual-nerve-vault');
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('Production vault fixture was left open.'));
+    });
+  }
 });
 
 it('gives staging Studio the exact opt-in browser URL in MCP setup', () => {

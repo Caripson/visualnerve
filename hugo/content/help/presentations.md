@@ -134,7 +134,7 @@ The file downloads in the connected browser. API/MCP can start, inspect and canc
 
 After **Rename** or **Delete** in Cast, the member list updates when the encrypted save completes. If saving fails, the member stays available and any entered name remains in the form. Reopen **Rename** if another edit saved a newer name while the form was open.
 
-In the local Studio preview, choose **Collections → Save selection** in Cast. Name the collection, select the Cast members and Behavior definitions you want, then choose **Save collection**. The encrypted workspace stores the selection for reuse in its Studio projects.
+In Studio, choose **Collections → Save selection** in Cast. Name the collection, select the Cast members and Behavior definitions you want, then choose **Save collection**. The encrypted workspace stores the selection for reuse in its Studio projects.
 
 Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. If a selected button has a Score target, pick its destination marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
 
@@ -148,7 +148,7 @@ If another tab replaces the workspace from a backup while **Collections** is ope
 
 ## Animate a sprite in Studio
 
-In the local Studio development preview, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.
+In Studio, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.
 
 Drag a keyframe or focus it and press Left or Right Arrow to move it by one frame. Hold Shift with an arrow key to move it by ten frames. To add a key, move the playhead within the span and choose **Score keyframe property**. Select the diamond with a plus for **Add keyframe at frame**, choose the value and save the key. If the property already has a key at that frame, the plain diamond opens it for editing.
 
@@ -206,7 +206,7 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 
 ## Share a Studio presentation with Player
 
-1. In the local Studio preview, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.
+1. In Studio, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.
 2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Open **Included Chart content**, **Included model descriptions** and **Included image originals** when present to inspect what the ZIP carries. Open **Included Stage artwork** and **Included Stage text** to inspect saved positions, opacity and layer order, including transparent placements and artwork outside the Stage frame or on later Score frames. **Model assumptions** shows the published model description. Use **Included physics bodies → Body settings** to inspect the saved colliders and their physics values, including bodies without a published sprite. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
 3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
 

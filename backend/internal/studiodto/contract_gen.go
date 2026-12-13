@@ -34,7 +34,7 @@ type OperationError struct {
 type PresentationEmptyInput struct {
 }
 
-// PresentationOpenInput. Open a numbered or storyboard sequence, or use Explain playback when the private Studio development workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.
+// PresentationOpenInput. Open a numbered or storyboard sequence, or use Explain playback when the private Studio workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.
 type PresentationOpenInput struct{ Value PresentationOpenInputVariant }
 
 type PresentationOpenInputVariant interface{ isPresentationOpenInputVariant() }

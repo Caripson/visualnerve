@@ -1,7 +1,7 @@
 import { workspaceStorage } from '../storage/runtime';
 import { workspace } from '../storage/workspace';
 import { prepareTemplateFactory } from './factory';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 
 /** Template creation is shared by the normal dialog and public example links. */
 export async function createTemplateDiagram(
@@ -11,7 +11,7 @@ export async function createTemplateDiagram(
 ) {
   const operation = await workspaceStorage.captureOperation();
   try {
-    if (studioDevEnabled && template.startsWith('studio-')) {
+    if (studioEnabled && template.startsWith('studio-')) {
       const { studioTemplateInfo } = await import('../studio/template-catalog');
       const info = studioTemplateInfo(template);
       if (info) {

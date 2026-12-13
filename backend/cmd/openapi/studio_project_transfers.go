@@ -59,8 +59,8 @@ func addStudioProjectTransferPaths(add func(string, string, string, string, stri
 	} {
 		op := paths[entry.path].(object)[entry.method].(object)
 		op["description"] = studioDevPolicy + " Discover support through capabilities.projectTransfers. " + entry.policy
-		op["tags"] = []string{"Studio development"}
-		op["x-visual-nerve-dev-only"] = true
+		op["tags"] = []string{"Studio"}
+		op["x-visual-nerve-studio-required"] = true
 		op["responses"].(object)["413"] = object{"description": "Studio file or chunk exceeds the transfer limit", "content": object{"application/json": object{"schema": ref("Error")}}}
 	}
 

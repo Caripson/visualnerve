@@ -1,4 +1,4 @@
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 
 /** The isolated origin always requires a vault, even if its HTML marker is missing. */
 export function isEncryptedWorkspaceSurface(): boolean {
@@ -11,5 +11,5 @@ export function isEncryptedWorkspaceSurface(): boolean {
 }
 
 export function usesEncryptedWorkspace(): boolean {
-  return studioDevEnabled || isEncryptedWorkspaceSurface();
+  return studioEnabled || isEncryptedWorkspaceSurface();
 }

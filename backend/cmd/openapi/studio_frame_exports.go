@@ -60,8 +60,8 @@ func addStudioFrameExportPaths(add func(string, string, string, string, string, 
 	cancel := paths[job].(object)["delete"].(object)
 	read := paths[result].(object)["get"].(object)
 	for _, operation := range []object{start, status, cancel, read} {
-		operation["tags"] = []string{"Studio development"}
-		operation["x-visual-nerve-dev-only"] = true
+		operation["tags"] = []string{"Studio"}
+		operation["x-visual-nerve-studio-required"] = true
 	}
 	describe := func(operation object, policy string, errors map[string]string) {
 		operation["description"] = studioDevPolicy + " " + studioFrameExportPolicy + " " + policy

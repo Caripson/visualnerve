@@ -11761,7 +11761,7 @@
                   "template"
                 ],
                 "type": "object",
-                "x-visual-nerve-dev-only": true
+                "x-visual-nerve-studio-required": true
               },
               {
                 "additionalProperties": false,
@@ -11791,7 +11791,7 @@
                   "template"
                 ],
                 "type": "object",
-                "x-visual-nerve-dev-only": true
+                "x-visual-nerve-studio-required": true
               },
               {
                 "additionalProperties": false,
@@ -11820,7 +11820,7 @@
                   "template"
                 ],
                 "type": "object",
-                "x-visual-nerve-dev-only": true
+                "x-visual-nerve-studio-required": true
               },
               {
                 "additionalProperties": false,
@@ -11851,7 +11851,7 @@
                   "template"
                 ],
                 "type": "object",
-                "x-visual-nerve-dev-only": true
+                "x-visual-nerve-studio-required": true
               }
             ]
           }
@@ -11953,7 +11953,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -27790,7 +27790,7 @@
         "type": "object"
       },
       "PresentationOpenInput": {
-        "description": "Open a numbered or storyboard sequence, or use Explain playback when the private Studio development workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
+        "description": "Open a numbered or storyboard sequence, or use Explain playback when the private Studio workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
         "oneOf": [
           {
             "additionalProperties": false,
@@ -50647,7 +50647,7 @@
         "summary": "List diagrams"
       },
       "post": {
-        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
+        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
         "operationId": "post_diagrams",
         "parameters": [
           {
@@ -76175,7 +76175,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -76237,7 +76237,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -76336,16 +76336,16 @@
           },
           {}
         ],
-        "summary": "Read the Studio development project and current revision",
+        "summary": "Read the Studio project and current revision",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/behavior-trials": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Discover with capabilities.behaviorTrials. Choose a saved definition and baseVersion or the zero-based traceIndex from an exact published run snapshot. The evaluator starts with fresh properties and returns the selected source, handler location and proposed effects or a language diagnostic. The trial uses the same isolated evaluator as Studio Behavior diagnostics. Omit the operation ID. A stale saved revision returns 409 VERSION_CONFLICT. A stale run snapshot returns 409 STUDIO_TRIAL_SNAPSHOT_CONFLICT. A missing saved revision returns 428 VERSION_REQUIRED. Execution in a live run requires separate explicit approval.",
         "operationId": "post_diagrams_diagramId_studio_behavior-trials",
         "parameters": [
           {
@@ -76417,7 +76417,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -76518,14 +76518,14 @@
         ],
         "summary": "Evaluate one isolated Studio Behavior handler",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/cast-collections": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",
         "operationId": "get_diagrams_diagramId_studio_cast-collections",
         "parameters": [
           {
@@ -76587,7 +76587,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -76688,12 +76688,12 @@
         ],
         "summary": "List the local Cast collection catalog",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       },
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",
         "operationId": "post_diagrams_diagramId_studio_cast-collections",
         "parameters": [
           {
@@ -76786,7 +76786,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -76871,14 +76871,14 @@
         ],
         "summary": "Save a Cast selection to the local collection catalog",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/cast-collections/{collectionId}/import": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Copy a selection at the destination baseVersion with fresh Cast and Behavior IDs, shared original reuse and a destination marker for each linked button. Choose at least one entry. The result identifies the new IDs and saved destination revision. The editor records one Undo entry on the open destination. Copied Behaviors require local source review. Reuse an identical request with the same retained operation ID to recover the result. A missing revision returns 428 VERSION_REQUIRED, a stale revision returns 409 VERSION_CONFLICT, and invalid mappings return 422.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Copy a selection at the destination baseVersion with fresh Cast and Behavior IDs, shared original reuse and a destination marker for each linked button. Choose at least one entry. The result identifies the new IDs and saved destination revision. The editor records one Undo entry on the open destination. Copied Behaviors require local source review. Reuse an identical request with the same retained operation ID to recover the result. A missing revision returns 428 VERSION_REQUIRED, a stale revision returns 409 VERSION_CONFLICT, and invalid mappings return 422.",
         "operationId": "post_diagrams_diagramId_studio_cast-collections_collectionId_import",
         "parameters": [
           {
@@ -76980,7 +76980,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -77065,14 +77065,14 @@
         ],
         "summary": "Import a selection from a saved Cast collection",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/cast-collections/{collectionId}/preview": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. At the destination baseVersion, report the proposed import names, source markers for linked buttons, available destination markers and known or dynamic Behavior references. Choose at least one entry. Omit the operation ID. The import operation checks the destination revision and validates the selected entries and mappings before saving.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. At the destination baseVersion, report the proposed import names, source markers for linked buttons, available destination markers and known or dynamic Behavior references. Choose at least one entry. Omit the operation ID. The import operation checks the destination revision and validates the selected entries and mappings before saving.",
         "operationId": "post_diagrams_diagramId_studio_cast-collections_collectionId_preview",
         "parameters": [
           {
@@ -77153,7 +77153,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -77254,14 +77254,14 @@
         ],
         "summary": "Preview an import from a saved Cast collection",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/commands": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
         "operationId": "post_diagrams_diagramId_studio_commands",
         "parameters": [
           {
@@ -77354,7 +77354,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -77437,16 +77437,16 @@
           },
           {}
         ],
-        "summary": "Commit one ordered Studio development authoring batch",
+        "summary": "Commit one ordered Studio authoring batch",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/commands/validate": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
         "operationId": "post_diagrams_diagramId_studio_commands_validate",
         "parameters": [
           {
@@ -77518,7 +77518,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -77619,14 +77619,14 @@
         ],
         "summary": "Validate an ordered Studio authoring batch without saving",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/duplicate": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. When capabilities.duplicateProject is true, create a private diagram copy from a saved baseVersion and the supplied name. The browser verifies original media and remaps internal references with the same import transaction as Studio's Duplicate diagram action. The response identifies the newly saved diagram and version. A missing baseVersion returns 428 VERSION_REQUIRED. A stale baseVersion, including during original verification, returns 409 VERSION_CONFLICT. An identical retry with the same retained operation ID returns the same copy.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. When capabilities.duplicateProject is true, create a private diagram copy from a saved baseVersion and the supplied name. The browser verifies original media and remaps internal references with the same import transaction as Studio's Duplicate diagram action. The response identifies the newly saved diagram and version. A missing baseVersion returns 428 VERSION_REQUIRED. A stale baseVersion, including during original verification, returns 409 VERSION_CONFLICT. An identical retry with the same retained operation ID returns the same copy.",
         "operationId": "post_diagrams_diagramId_studio_duplicate",
         "parameters": [
           {
@@ -77719,7 +77719,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -77804,14 +77804,14 @@
         ],
         "summary": "Duplicate a saved Studio diagram",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/frame-exports": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. With capabilities.stageFrameExportAnimationToggle, set animationsEnabled to false for authored sprite values within the chosen frame. Keyframe sampling defaults to true. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. Invalid options, an invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. With capabilities.stageFrameExportAnimationToggle, set animationsEnabled to false for authored sprite values within the chosen frame. Keyframe sampling defaults to true. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. Invalid options, an invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.",
         "operationId": "post_diagrams_diagramId_studio_frame-exports",
         "parameters": [
           {
@@ -77979,14 +77979,14 @@
         ],
         "summary": "Start a Studio Stage PNG or SVG export",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/frame-exports/{jobId}": {
       "delete": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Returns the cancelled job status and discards any result. The ordinary operation receipt applies. Omit the request body and query parameters.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Returns the cancelled job status and discards any result. The ordinary operation receipt applies. Omit the request body and query parameters.",
         "operationId": "delete_diagrams_diagramId_studio_frame-exports_jobId",
         "parameters": [
           {
@@ -78153,12 +78153,12 @@
         ],
         "summary": "Cancel and discard a Studio Stage frame export",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       },
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Poll until state=succeeded or failed. A retained failed job returns 200 with error.code and error.message. Cancellation removes the job. Omit the operation ID and query parameters.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Poll until state=succeeded or failed. A retained failed job returns 200 with error.code and error.message. Cancellation removes the job. Omit the operation ID and query parameters.",
         "operationId": "get_diagrams_diagramId_studio_frame-exports_jobId",
         "parameters": [
           {
@@ -78320,14 +78320,14 @@
         ],
         "summary": "Inspect a retained Studio Stage frame export job",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/frame-exports/{jobId}/result": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Retrieve only after success. Follow nextOffset and concatenate the separately decoded bytes until complete=true. Use the returned MIME type for the assembled file. Only offset and limit query parameters are supported. Omit the operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Retrieve only after success. Follow nextOffset and concatenate the separately decoded bytes until complete=true. Use the returned MIME type for the assembled file. Only offset and limit query parameters are supported. Omit the operation ID.",
         "operationId": "get_diagrams_diagramId_studio_frame-exports_jobId_result",
         "parameters": [
           {
@@ -78513,14 +78513,14 @@
         ],
         "summary": "Retrieve a binary chunk from a successful Stage frame export",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/player-packages/prepare": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
         "operationId": "post_diagrams_diagramId_studio_player-packages_prepare",
         "parameters": [
           {
@@ -78613,7 +78613,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -78698,14 +78698,14 @@
         ],
         "summary": "Prepare a Player package for local Studio review",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/runs": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. A stale baseVersion returns 409 VERSION_CONFLICT. An ordinary start returns the same code before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same project, including one in another tab, returns 409 STUDIO_RUN_ACTIVE. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. A stale baseVersion returns 409 VERSION_CONFLICT. An ordinary start returns the same code before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same project, including one in another tab, returns 409 STUDIO_RUN_ACTIVE. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
         "operationId": "post_diagrams_diagramId_studio_runs",
         "parameters": [
           {
@@ -78798,7 +78798,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -78881,16 +78881,16 @@
           },
           {}
         ],
-        "summary": "Start a paused Studio development worker at a saved revision",
+        "summary": "Start a paused Studio worker at a saved revision",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/runs/{runId}": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
         "operationId": "get_diagrams_diagramId_studio_runs_runId",
         "parameters": [
           {
@@ -78961,7 +78961,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -79060,16 +79060,16 @@
           },
           {}
         ],
-        "summary": "Inspect the current Studio development run projection",
+        "summary": "Inspect the current Studio run projection",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {
@@ -79171,7 +79171,7 @@
                 }
               }
             },
-            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+            "description": "Studio endpoint unavailable, diagram missing or requested live run unavailable"
           },
           "405": {
             "content": {
@@ -79254,11 +79254,11 @@
           },
           {}
         ],
-        "summary": "Send a command to the existing Studio development worker",
+        "summary": "Send a command to the existing Studio worker",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/edges/{edgeId}": {
@@ -84315,7 +84315,7 @@
     },
     "/presentation/open": {
       "post": {
-        "description": "For source explain, omit stepId to start at the first saved step or pass its UUID. An empty Explain sequence or unknown step ID returns 422. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
+        "description": "For source explain, omit stepId to start at the first saved step or pass its UUID. An empty Explain sequence or unknown step ID returns 422. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. Explain requires a private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
         "operationId": "post_presentation_open",
         "parameters": [
           {
@@ -84618,7 +84618,7 @@
     },
     "/presentation/play": {
       "post": {
-        "description": "With Explain open, Play resumes the selected step. If its Score run completed, Play resets that same run to its captured opening and plays it again with the same scenario and selected Explain step. Read the Studio run for completion and resetRevision. If Studio Stop left the selected Explain experiment open with no active run, Play starts a new run for that step. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
+        "description": "With Explain open, Play resumes the selected step. If its Score run completed, Play resets that same run to its captured opening and plays it again with the same scenario and selected Explain step. Read the Studio run for completion and resetRevision. If Studio Stop left the selected Explain experiment open with no active run, Play starts a new run for that step. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. Explain requires a private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
         "operationId": "post_presentation_play",
         "parameters": [
           {
@@ -84921,7 +84921,7 @@
     },
     "/presentation/restart": {
       "post": {
-        "description": "An inactive Explain player returns 409. Restart enters the first step and starts its Score action fresh when present. Its Reset action uses the saved scenario if specified, and its Continue action starts from the default model. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
+        "description": "An inactive Explain player returns 409. Restart enters the first step and starts its Score action fresh when present. Its Reset action uses the saved scenario if specified, and its Continue action starts from the default model. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. Explain requires a private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
         "operationId": "post_presentation_restart",
         "parameters": [
           {
@@ -85069,7 +85069,7 @@
           {}
         ],
         "summary": "Return the active Explain presentation to its first step and restart its Score playback. Exact empty object body and write access required.",
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/presentation/rewind": {
@@ -85225,7 +85225,7 @@
     },
     "/presentation/seek": {
       "post": {
-        "description": "The stepId selector requires an active Explain player (409 otherwise) and a known saved step (422 otherwise). Seeking an Explain step applies its own camera, Continue or Reset Score mode, and experiment pause. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
+        "description": "The stepId selector requires an active Explain player (409 otherwise) and a known saved step (422 otherwise). Seeking an Explain step applies its own camera, Continue or Reset Score mode, and experiment pause. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. Explain requires a private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409. A Continue jump requested while Score Reset awaits publication reports status error with a message.",
         "operationId": "post_presentation_seek",
         "parameters": [
           {
@@ -87435,7 +87435,7 @@
     },
     "/studio/project-exports": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read only or Read + write. Send {diagramId,baseVersion} for one saved Studio project. A stale revision returns 409 and a missing revision returns 428. The browser retains the exact prepared native UTF-8 file and returns its size. Use an operation receipt to recover the same download.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read only or Read + write. Send {diagramId,baseVersion} for one saved Studio project. A stale revision returns 409 and a missing revision returns 428. The browser retains the exact prepared native UTF-8 file and returns its size. Use an operation receipt to recover the same download.",
         "operationId": "post_studio_project-exports",
         "parameters": [
           {
@@ -87594,14 +87594,14 @@
         ],
         "summary": "Prepare a native Studio project download from a saved revision",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/studio/project-exports/{transferId}": {
       "delete": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read only or Read + write. Release the temporary download and its bytes.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read only or Read + write. Release the temporary download and its bytes.",
         "operationId": "delete_studio_project-exports_transferId",
         "parameters": [
           {
@@ -87752,12 +87752,12 @@
         ],
         "summary": "Release a temporary Studio project download",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       },
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Use the originating Read only or Read + write grant. Advance by nextOffset and independently decode each base64 chunk. Concatenate bytes to produce the editor-compatible JSON file.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Use the originating Read only or Read + write grant. Advance by nextOffset and independently decode each base64 chunk. Concatenate bytes to produce the editor-compatible JSON file.",
         "operationId": "get_studio_project-exports_transferId",
         "parameters": [
           {
@@ -87931,14 +87931,14 @@
         ],
         "summary": "Read a native Studio project file chunk",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/studio/project-imports": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Declare the native file's UTF-8 byte length. The browser checks the saved workspace import limit and allows one transient upload for ten minutes under this grant.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Declare the native file's UTF-8 byte length. The browser checks the saved workspace import limit and allows one transient upload for ten minutes under this grant.",
         "operationId": "post_studio_project-imports",
         "parameters": [
           {
@@ -88097,14 +88097,14 @@
         ],
         "summary": "Open a temporary Studio project upload",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/studio/project-imports/{transferId}": {
       "delete": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Release the temporary upload and its bytes. Wait for an active commit to finish before discarding that upload.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Release the temporary upload and its bytes. Wait for an active commit to finish before discarding that upload.",
         "operationId": "delete_studio_project-imports_transferId",
         "parameters": [
           {
@@ -88255,12 +88255,12 @@
         ],
         "summary": "Discard a temporary Studio project upload",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       },
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Use the originating Read + write grant. Read nextOffset to resume an interrupted upload.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Use the originating Read + write grant. Read nextOffset to resume an interrupted upload.",
         "operationId": "get_studio_project-imports_transferId",
         "parameters": [
           {
@@ -88413,12 +88413,12 @@
         ],
         "summary": "Read the accepted offset of a Studio project upload",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       },
       "put": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Send {offset,data} with the returned nextOffset and up to 4 MiB of independently padded standard base64. A noncurrent offset returns 409. Each response reports the next accepted byte offset. Retry an identical append with the original operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. Send {offset,data} with the returned nextOffset and up to 4 MiB of independently padded standard base64. A noncurrent offset returns 409. Each response reports the next accepted byte offset. Retry an identical append with the original operation ID.",
         "operationId": "put_studio_project-imports_transferId",
         "parameters": [
           {
@@ -88586,14 +88586,14 @@
         ],
         "summary": "Append a Studio project upload chunk",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/studio/project-imports/{transferId}/commit": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. With exact {}, verify the complete native Studio JSON envelope and all media originals, then save an independent diagram through the same import transaction as the editor. Saved references to missing Chart nodes and connections receive fresh target IDs. Imported scripts need explicit local execution approval. Incomplete uploads return 409. Invalid files return 422 and over-limit files return 413. Retry an identical completed import with the original operation ID.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Discover support through capabilities.projectTransfers. Read + write. With exact {}, verify the complete native Studio JSON envelope and all media originals, then save an independent diagram through the same import transaction as the editor. Saved references to missing Chart nodes and connections receive fresh target IDs. Imported scripts need explicit local execution approval. Incomplete uploads return 409. Invalid files return 422 and over-limit files return 413. Retry an identical completed import with the original operation ID.",
         "operationId": "post_studio_project-imports_transferId_commit",
         "parameters": [
           {
@@ -88761,14 +88761,14 @@
         ],
         "summary": "Verify and import the uploaded Studio project file",
         "tags": [
-          "Studio development"
+          "Studio"
         ],
-        "x-visual-nerve-dev-only": true
+        "x-visual-nerve-studio-required": true
       }
     },
     "/templates": {
       "get": {
-        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
+        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {
@@ -88906,7 +88906,7 @@
     },
     "/templates/{templateId}": {
       "get": {
-        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
+        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
         "operationId": "get_templates_templateId",
         "parameters": [
           {

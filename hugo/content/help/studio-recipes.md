@@ -4,7 +4,7 @@ summary: "Run a countdown, handle clicks, hold and loop Score, bind a queue read
 weight: 3
 ---
 
-These recipes use the local Studio development preview and Studio project format 1. Start with a separate copy of the named example under **New diagram → Template collection → Studio examples**. Find the preview setup in the [Studio template guide](/help/studio-templates/). The Score and Inspector recipes use saved project settings. The code blocks require a Studio host that supports Visual Nerve Script version 4. A compatible [standalone Player](/help/presentations/) can play a reviewed package containing the relevant scene and attachments. Use Studio for the authoring steps. [Language versions and host support](/help/visual-nerve-script/#language-versions-and-host-support)
+These recipes use Studio project format 1. Start with a separate copy of the named example under **New diagram → Template collection → Studio examples**. Find workspace setup in the [Studio template guide](/help/studio-templates/). The Score and Inspector recipes use saved project settings. The code blocks require a Studio host that supports Visual Nerve Script version 4. A compatible [standalone Player](/help/presentations/) can play a reviewed package containing the relevant scene and attachments. Use Studio for the authoring steps. [Language versions and host support](/help/visual-nerve-script/#language-versions-and-host-support)
 
 Play, Pause and Reset use the triangle, pause bars and circular arrow in Stage, Score and Explore. Hover over an icon for its label. Use Tab to move to a control and Enter to activate it.
 

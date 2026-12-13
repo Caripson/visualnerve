@@ -66,7 +66,7 @@ import {
   indexStudioSpriteActivations,
   type StudioSpriteActivationIndex,
 } from '../studio/behavior-references';
-import { studioDevEnabled } from '../studio/feature';
+import { studioEnabled } from '../studio/feature';
 import {
   StudioBridgeCommandError,
   studioBridgeGrant,
@@ -567,11 +567,8 @@ export class SimulationService {
     const preview = request?.kind === 'preview' ? request : undefined;
     const ready = request?.kind === 'ready' ? request : undefined;
     const { id: diagramId, version: diagramVersion } = graph.diagram;
-    if (!studioDevEnabled || collaborationPermissions.role(diagramId))
-      throw new StorageError(
-        403,
-        'Studio playback requires the local Studio development workspace.',
-      );
+    if (!studioEnabled || collaborationPermissions.role(diagramId))
+      throw new StorageError(403, 'Studio playback requires a private Studio workspace.');
     if (this.studioStarts.has(diagramId) || (!request && this.studioRuns.has(diagramId)))
       throw studioRunActive();
     if (input.baseVersion !== undefined && diagramVersion !== input.baseVersion)

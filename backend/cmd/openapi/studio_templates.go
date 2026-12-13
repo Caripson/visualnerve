@@ -1,6 +1,6 @@
 package main
 
-const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
+const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
 
 var studioTemplateKeys = []string{"studio-blank", "studio-whiteboard", "studio-queue", "studio-countdown", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
 
@@ -23,7 +23,7 @@ func studioTemplateConstraint() object {
 			"template": object{"type": "string", "enum": category.keys},
 			"type":     simEnum(category.diagramType),
 		})
-		branch["x-visual-nerve-dev-only"] = true
+		branch["x-visual-nerve-studio-required"] = true
 		alternatives = append(alternatives, branch)
 	}
 	return object{"anyOf": alternatives}
