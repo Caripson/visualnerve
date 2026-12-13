@@ -185,13 +185,7 @@ import {
   type StudioShape,
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
-import {
-  removeStudioBehaviorBinding,
-  saveStudioBehaviorDefinition,
-  setStudioBehaviorBinding,
-  type StudioBehaviorAttachment,
-  type StudioBehaviorTarget,
-} from './behavior-authoring';
+import type { StudioBehaviorAttachment, StudioBehaviorTarget } from './behavior-authoring';
 import { claimStudioBehaviorDrag } from './behavior-drag';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import {
@@ -4526,17 +4520,7 @@ function StudioWorkspaceView({
                       !legacyBehaviorIds.has(definitionId),
                   ) ?? []
                 }
-                activationPreset={{
-                  markers: project.markers ?? [],
-                  onCreate: (definition, binding) =>
-                    edit('Add marker activation Behavior', (current) => ({
-                      graph: setStudioBehaviorBinding(
-                        saveStudioBehaviorDefinition(current, 'sprite', definition),
-                        spriteBehaviorTarget,
-                        binding,
-                      ),
-                    })),
-                }}
+                activationPreset={{ markers: project.markers ?? [] }}
                 disabled={!editable}
                 onSaveDefinition={(definition, scope, original) =>
                   workspace.saveStudioBehaviorSource(
@@ -4554,17 +4538,11 @@ function StudioWorkspaceView({
                     { definition, scope: 'sprite', target: spriteBehaviorTarget },
                   )
                 }
-                onSetBinding={(binding) =>
-                  edit(behaviorSpan ? 'Set span Behavior' : 'Set sprite Behavior', (current) => ({
-                    graph: setStudioBehaviorBinding(current, spriteBehaviorTarget, binding),
-                  }))
-                }
-                onRemoveBinding={(id) =>
-                  edit(
-                    behaviorSpan ? 'Remove span Behavior' : 'Remove sprite Behavior',
-                    (current) => ({
-                      graph: removeStudioBehaviorBinding(current, spriteBehaviorTarget, id),
-                    }),
+                onEditBinding={(change) =>
+                  workspace.editStudioBehaviorBinding(
+                    { diagramId, documentSession },
+                    spriteBehaviorTarget,
+                    change,
                   )
                 }
               />
@@ -5419,15 +5397,12 @@ function StudioWorkspaceView({
                 { definition, scope: 'frame', target: frameTarget },
               )
             }
-            onSetBinding={(binding) =>
-              edit('Set frame Behavior', (current) => ({
-                graph: setStudioBehaviorBinding(current, frameTarget, binding),
-              }))
-            }
-            onRemoveBinding={(id) =>
-              edit('Remove frame Behavior', (current) => ({
-                graph: removeStudioBehaviorBinding(current, frameTarget, id),
-              }))
+            onEditBinding={(change) =>
+              workspace.editStudioBehaviorBinding(
+                { diagramId, documentSession },
+                frameTarget,
+                change,
+              )
             }
           />
         )}

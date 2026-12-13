@@ -127,6 +127,7 @@ async function changeParameter(input: Locator, value: string) {
   await input.fill(value);
   await input.press('Enter');
   await expect(input).toHaveValue(value);
+  await expect(input).toBeEnabled();
 }
 
 async function openBehaviorRecoveryProject(page: Page) {
@@ -421,7 +422,8 @@ test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', as
   });
   expect(await review.locator('code').textContent()).toBe(spriteBehavior.source);
   await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
-  await spriteEnabled.check();
+  await spriteEnabled.click();
+  await expect(spriteEnabled).toBeChecked();
   await changeParameter(spriteBinding.getByRole('spinbutton', { name: 'amount' }), '41');
 
   await dragStudioItem(page, spriteAttach, spanButton(page, late));
@@ -704,6 +706,148 @@ test('requires a new Cast attachment choice after another tab changes that sourc
     expect(authored(committed).behaviorInstances).toMatchObject([
       { definitionId: spriteBehavior.id, spanId: spans[0].id, enabled: false },
     ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('keeps a Code parameter edit available after an encrypted save fails', async ({ page }) => {
+  const { envelope, sceneId, frameBehavior } = fixture();
+  const id = randomUUID();
+  authored(envelope).frameBehaviors = [
+    {
+      id,
+      definitionId: frameBehavior.id,
+      sceneId,
+      frame: targetFrame,
+      enabled: false,
+      parameters: { cue: 'ready' },
+    },
+  ];
+  await importProject(page, envelope);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  await cast.getByRole('button', { name: `Open in Code · ${frameBehavior.name}` }).click();
+  const editor = page.getByRole('region', {
+    name: `Frame Behaviors for ${sceneName} · Frame ${targetFrame}`,
+    exact: true,
+  });
+  const instance = binding(editor, frameBehavior);
+  const cue = instance.getByRole('textbox', { name: 'cue', exact: true });
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await cue.fill('continue');
+  await cue.press('Enter');
+  await expect(editor.getByRole('alert')).toBeFocused();
+  await expect(cue).toHaveValue('continue');
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+
+  await editor.getByRole('button', { name: 'Retry Behavior edit', exact: true }).press('Enter');
+  await expect(cue).toBeEnabled();
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(saved).frameBehaviors).toMatchObject([{ id, parameters: { cue: 'continue' } }]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+});
+
+test('keeps a span Behavior disabled or attached until its change is saved', async ({ page }) => {
+  const { envelope, spriteId, spriteBehavior, spans } = fixture();
+  const span = spans[1];
+  const id = randomUUID();
+  const originalBinding = {
+    id,
+    definitionId: spriteBehavior.id,
+    spriteId,
+    spanId: span.id,
+    enabled: false,
+    parameters: { amount: 25 },
+  };
+  authored(envelope).behaviorInstances = [originalBinding];
+  await importProject(page, envelope);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  await cast
+    .getByRole('button', { name: `Open in Span Behaviors · ${spriteBehavior.name}` })
+    .click();
+  const editor = spanEditor(page, span);
+  const instance = await expectOpenedBinding(editor, spriteBehavior);
+  await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  const enabled = instance.getByRole('checkbox', { name: 'Enabled', exact: true });
+  const retry = editor.getByRole('button', { name: 'Retry Behavior edit', exact: true });
+  const original = await exportStudio(page);
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await enabled.click();
+  await expect(retry).toBeVisible();
+  await expect(enabled).not.toBeChecked();
+  expect(await exportStudio(page)).toEqual(original);
+  await retry.press('Enter');
+  await expect(enabled).toBeChecked();
+  const active = await exportStudio(page);
+  expect(authored(active).behaviorInstances).toEqual([{ ...originalBinding, enabled: true }]);
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await instance.getByRole('button', { name: 'Remove Behavior', exact: true }).click();
+  await expect(retry).toBeVisible();
+  await expect(enabled).toBeChecked();
+  expect(await exportStudio(page)).toEqual(active);
+  await retry.press('Enter');
+  await expect(instance).toBeHidden();
+  expect(authored(await exportStudio(page)).behaviorInstances).toEqual([]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(active));
+});
+
+test('preserves a newer parameter when another tab retries an older Behavior edit', async ({
+  context,
+  page,
+}) => {
+  const { envelope, spriteId, spriteBehavior, spans } = fixture();
+  const span = spans[0];
+  authored(envelope).behaviorInstances = [
+    {
+      id: randomUUID(),
+      definitionId: spriteBehavior.id,
+      spriteId,
+      spanId: span.id,
+      enabled: false,
+      parameters: { amount: 41 },
+    },
+  ];
+  const password = await importProject(page, envelope);
+  async function openSpan(tab: Page) {
+    const cast = tab.getByRole('region', { name: 'Cast panel', exact: true });
+    await cast.getByText('Behaviors (2)', { exact: true }).click();
+    await cast
+      .getByRole('button', { name: `Open in Span Behaviors · ${spriteBehavior.name}` })
+      .click();
+    return binding(spanEditor(tab, span), spriteBehavior).getByRole('spinbutton', {
+      name: 'amount',
+    });
+  }
+  const local = await openSpan(page);
+  const editor = spanEditor(page, span);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await local.fill('75');
+  await local.press('Enter');
+  const retry = editor.getByRole('button', { name: 'Retry Behavior edit', exact: true });
+  await expect(retry).toBeVisible();
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await changeParameter(await openSpan(sibling), '62');
+    const saved = await exportStudio(sibling);
+    await expect(local).toHaveValue('62');
+    await retry.press('Enter');
+    await expect(editor.getByRole('alert')).toContainText('The saved attachment changed.');
+    expect(await exportStudio(sibling)).toEqual(saved);
+    await editor.getByRole('button', { name: 'Discard Behavior edit', exact: true }).press('Enter');
+    await expect(local).toHaveValue('62');
+    await expect(local).toBeEnabled();
   } finally {
     await sibling.close();
   }

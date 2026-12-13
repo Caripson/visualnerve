@@ -7,6 +7,7 @@ import {
   withStudioProject,
 } from '../src/studio/authoring';
 import {
+  applyReviewedStudioBehaviorBinding,
   attachStudioBehavior,
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -208,6 +209,46 @@ it('uses the same removal commands in an ordered batch and can repeat absence wi
   expect(
     applyStudioBridgeCommands(ordinary, { baseVersion: ordinary.diagram.version, actions }).graph,
   ).toBe(ordinary);
+});
+
+it('preserves independent edits to the same Behavior attachment during a retry', () => {
+  const { graph, project } = stagedProject();
+  const definition = {
+    id: crypto.randomUUID(),
+    version: 4,
+    name: 'Apply opacity',
+    source:
+      'parameter amount as number\nparameter caption as text\non spriteEntered\n  set opacity of sprite to amount\nend',
+  };
+  const target = { spanId: project.spans[0].id };
+  const original = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    enabled: false,
+    parameters: { amount: 40, caption: 'Original' },
+  };
+  const initial = setStudioBehaviorBinding(
+    saveStudioBehaviorDefinition(graph, 'sprite', definition),
+    target,
+    original,
+  );
+  const newer = setStudioBehaviorBinding(initial, target, {
+    ...original,
+    parameters: { amount: 40, caption: 'Updated elsewhere' },
+  });
+  const edit = { kind: 'parameter', original, definition, name: 'amount', value: 65 } as const;
+  const result = applyReviewedStudioBehaviorBinding(newer, target, edit);
+  expect(getStudioProject(result)?.behaviorInstances?.at(-1)?.parameters).toEqual({
+    amount: 65,
+    caption: 'Updated elsewhere',
+  });
+  expect(applyReviewedStudioBehaviorBinding(result, target, edit)).toBe(result);
+  expect(() => applyReviewedStudioBehaviorBinding(result, target, { ...edit, value: 80 })).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  expect(() =>
+    applyReviewedStudioBehaviorBinding(result, target, { kind: 'remove', original, definition }),
+  ).toThrow(expect.objectContaining({ status: 409 }));
 });
 
 it('derives span ownership, remaps it on copy, and removes only span-scoped Behaviors on cascade', () => {

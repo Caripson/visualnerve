@@ -1,3 +1,4 @@
+import { RotateCcw, X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
@@ -26,23 +27,18 @@ import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
+import type { StudioBehaviorBinding, StudioBehaviorBindingEdit } from './behavior-authoring';
 import { studioExploreParameters, studioMessageTargetParameters } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './behavior-editor.css';
-
-export interface StudioBehaviorBindingInput {
-  id: string;
-  definitionId: string;
-  enabled: boolean;
-  parameters: BehaviorParameters;
-}
 
 export interface StudioBehaviorEditorProps {
   graph: Graph;
   scope: BehaviorStudioScope;
   spanScope?: boolean;
   targetLabel: string;
-  bindings: readonly StudioBehaviorBindingInput[];
+  bindings: readonly StudioBehaviorBinding[];
   disabled?: boolean;
   selectionRequest?: { definitionId?: string; bindingId?: string; editSource?: boolean };
   focusRequest?: object;
@@ -54,16 +50,13 @@ export interface StudioBehaviorEditorProps {
     original?: BehaviorDefinition,
   ) => void | Promise<void>;
   onSaveAndAttach?: (definition: BehaviorDefinition) => void | Promise<void>;
-  onSetBinding?: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
-  onRemoveBinding?: (id: string) => void | Promise<void>;
+  onEditBinding?: (edit: StudioBehaviorBindingEdit) => void | Promise<void>;
   activationPreset?: {
     markers: readonly Pick<StudioMarker, 'id' | 'name'>[];
-    onCreate: (
-      definition: BehaviorDefinition,
-      binding: StudioBehaviorBindingInput,
-    ) => void | Promise<void>;
   };
 }
+
+type BindingDraft = { edit: StudioBehaviorBindingEdit; onCommit?: () => void };
 
 const markerActivation = {
   name: 'Go to marker on activation',
@@ -277,8 +270,7 @@ export function StudioBehaviorEditor({
   retainedDraft,
   onSaveDefinition,
   onSaveAndAttach,
-  onSetBinding,
-  onRemoveBinding,
+  onEditBinding,
   activationPreset,
 }: StudioBehaviorEditorProps) {
   const [sourceScope, setSourceScope] = useState(initialScope);
@@ -339,6 +331,9 @@ export function StudioBehaviorEditor({
   const [review, setReview] = useState<BehaviorDefinition>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [bindingDraft, setBindingDraft] = useState<BindingDraft>();
+  const [discardedBinding, setDiscardedBinding] = useState<{ id: string; key: number }>();
+  const bindingSave = useStudioDraftSave('The Behavior edit could not be saved.');
   const [activationMarkerId, setActivationMarkerId] = useState('');
   const savedBehavior = useRef<HTMLSelectElement>(null);
   const requestedBindingField = useRef<HTMLFieldSetElement>(null);
@@ -358,7 +353,7 @@ export function StudioBehaviorEditor({
     () => draft && compileStudioBehavior(draft.source, BEHAVIOR_STUDIO_VERSION, scope),
     [draft?.source, scope],
   );
-  const busy = disabled || pending;
+  const busy = disabled || pending || bindingSave.saving || !!bindingSave.error;
   const presets = scope === 'sprite' ? activationPreset : undefined;
   const savedPreset = (source: string) =>
     presets &&
@@ -409,7 +404,13 @@ export function StudioBehaviorEditor({
   }
 
   useLayoutEffect(() => {
-    if (!selectionRequest || pending || selectionRequest === handledSelection.current) return;
+    if (
+      !selectionRequest ||
+      pending ||
+      bindingSave.saving ||
+      selectionRequest === handledSelection.current
+    )
+      return;
     if (selectionRequest.definitionId !== undefined && !requestedDefinition) return;
     handledSelection.current = selectionRequest;
     const editSource =
@@ -448,6 +449,7 @@ export function StudioBehaviorEditor({
     if (target && !target.disabled && !target.closest('[hidden], [inert]')) target.focus();
   }, [
     atDefinitionLimit,
+    bindingSave.saving,
     disabled,
     openDraft,
     pending,
@@ -510,14 +512,16 @@ export function StudioBehaviorEditor({
     if (!selectedDefinition || !selected?.compiled.ok) return;
     const parameters = {};
     const configured = validateBehaviorBindings(selected.compiled.program, parameters).ok;
-    perform(() =>
-      onSetBinding?.({
+    saveBindingEdit({
+      kind: 'attach',
+      definition: selectedDefinition,
+      binding: {
         id: crypto.randomUUID(),
         definitionId: selectedDefinition.id,
         enabled: approved && configured,
         parameters,
-      }),
-    );
+      },
+    });
   }
 
   function addActivation(
@@ -526,24 +530,54 @@ export function StudioBehaviorEditor({
     parameters: BehaviorParameters,
   ) {
     if (!presets || presetAttached(saved) || (!saved && atDefinitionLimit)) return;
-    perform(async () => {
-      const definition = saved ?? {
-        ...preset,
-        id: crypto.randomUUID(),
-        version: BEHAVIOR_STUDIO_VERSION,
-      };
-      const binding: StudioBehaviorBindingInput = {
-        id: crypto.randomUUID(),
-        definitionId: definition.id,
-        enabled: false,
-        parameters,
-      };
-      if (saved) await onSetBinding?.(binding);
-      else await presets.onCreate(definition, binding);
-      setSelectedId(definition.id);
-      setDraft(undefined);
-      setReview(undefined);
-    });
+    const definition = saved ?? {
+      ...preset,
+      id: crypto.randomUUID(),
+      version: BEHAVIOR_STUDIO_VERSION,
+    };
+    saveBindingEdit(
+      {
+        kind: 'attach',
+        definition,
+        createDefinition: !saved,
+        binding: {
+          id: crypto.randomUUID(),
+          definitionId: definition.id,
+          enabled: false,
+          parameters,
+        },
+      },
+      () => {
+        setSelectedId(definition.id);
+        setDraft(undefined);
+        setReview(undefined);
+      },
+    );
+  }
+
+  function saveBindingEdit(edit: StudioBehaviorBindingEdit, onCommit?: () => void) {
+    if (disabled || pending || !onEditBinding) return;
+    setError('');
+    void bindingSave.save(
+      async () => {
+        setBindingDraft({ edit, onCommit });
+        await onEditBinding(edit);
+      },
+      () => {
+        setBindingDraft(undefined);
+        onCommit?.();
+      },
+    );
+  }
+
+  function discardBindingEdit() {
+    if (bindingDraft?.edit.kind === 'parameter') {
+      const { id } = bindingDraft.edit.original;
+      setDiscardedBinding((current) => ({ id, key: (current?.key ?? 0) + 1 }));
+    }
+    setBindingDraft(undefined);
+    bindingSave.clearError();
+    requestAnimationFrame(() => savedBehavior.current?.focus());
   }
 
   const draftForm = draft && (
@@ -702,6 +736,7 @@ export function StudioBehaviorEditor({
           type="button"
           disabled={
             busy ||
+            !onEditBinding ||
             !selected?.compiled.ok ||
             bindings.some(({ definitionId }) => definitionId === selectedId)
           }
@@ -774,6 +809,33 @@ export function StudioBehaviorEditor({
           {error}
         </p>
       )}
+      {bindingDraft && bindingSave.error && (
+        <div className="studio-behavior-actions">
+          <p ref={bindingSave.alert} className="behavior-diagnostic" role="alert" tabIndex={-1}>
+            {bindingDraft.edit.kind === 'parameter' && `Save ${bindingDraft.edit.name}. `}
+            {bindingSave.error}
+          </p>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Retry Behavior edit"
+            title="Retry Behavior edit"
+            disabled={disabled}
+            onClick={() => saveBindingEdit(bindingDraft.edit, bindingDraft.onCommit)}
+          >
+            <RotateCcw size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Discard Behavior edit"
+            title="Discard Behavior edit"
+            onClick={discardBindingEdit}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {bindings.map((binding) => {
         const definition = versions.find(
           (candidate) => candidate.definition.id === binding.definitionId,
@@ -785,11 +847,19 @@ export function StudioBehaviorEditor({
           ? studioMessageTargetParameters(definition.compiled.program)
           : undefined;
         const reviewed = !!definition && canRunBehavior(diagramId, definition.definition);
+        const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
+          saveBindingEdit({
+            kind: 'parameter',
+            original: binding,
+            definition: definition?.definition,
+            name,
+            value,
+          });
         return (
           <fieldset
             ref={binding.id === requestedBindingId ? requestedBindingField : undefined}
             className="studio-behavior-instance"
-            key={binding.id}
+            key={`${binding.id}:${discardedBinding?.id === binding.id ? discardedBinding.key : 0}`}
             disabled={busy}
             tabIndex={binding.id === requestedBindingId ? -1 : undefined}
             data-behavior-binding-id={binding.id}
@@ -801,10 +871,14 @@ export function StudioBehaviorEditor({
                 type="checkbox"
                 checked={binding.enabled}
                 disabled={!binding.enabled && (!configured || !configured.ok || !reviewed)}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  perform(() => onSetBinding?.({ ...binding, enabled }));
-                }}
+                onChange={(event) =>
+                  saveBindingEdit({
+                    kind: 'enabled',
+                    original: binding,
+                    definition: definition?.definition,
+                    enabled: event.currentTarget.checked,
+                  })
+                }
               />
               Enabled
             </label>
@@ -821,15 +895,9 @@ export function StudioBehaviorEditor({
                       <select
                         value={typeof target === 'string' ? target : ''}
                         disabled={!sprites.length}
-                        onChange={(event) => {
-                          const recipient = event.currentTarget.value;
-                          perform(() =>
-                            onSetBinding?.({
-                              ...binding,
-                              parameters: { ...binding.parameters, [parameter.name]: recipient },
-                            }),
-                          );
-                        }}
+                        onChange={(event) =>
+                          changeParameter(parameter.name, event.currentTarget.value)
+                        }
                       >
                         <option value="" disabled>
                           Choose a sprite
@@ -856,14 +924,7 @@ export function StudioBehaviorEditor({
                       options={exploreOptions}
                       value={value}
                       usesDefault={!hasValue}
-                      onChange={(id) =>
-                        perform(() =>
-                          onSetBinding?.({
-                            ...binding,
-                            parameters: { ...binding.parameters, [parameter.name]: id },
-                          }),
-                        )
-                      }
+                      onChange={(id) => changeParameter(parameter.name, id)}
                     />
                   );
                 if (
@@ -878,14 +939,7 @@ export function StudioBehaviorEditor({
                       value={
                         presets.markers.find(({ id }) => id === binding.parameters.target)?.id ?? ''
                       }
-                      onChange={(target) =>
-                        perform(() =>
-                          onSetBinding?.({
-                            ...binding,
-                            parameters: { ...binding.parameters, target },
-                          }),
-                        )
-                      }
+                      onChange={(target) => changeParameter(parameter.name, target)}
                     />
                   );
                 if (
@@ -900,13 +954,7 @@ export function StudioBehaviorEditor({
                       value={typeof amount === 'number' ? amount : undefined}
                       disabled={busy}
                       onApply={(next) => {
-                        if (next !== amount)
-                          perform(() =>
-                            onSetBinding?.({
-                              ...binding,
-                              parameters: { ...binding.parameters, amount: next },
-                            }),
-                          );
+                        if (next !== amount) changeParameter(parameter.name, next);
                       }}
                     />
                   );
@@ -918,18 +966,7 @@ export function StudioBehaviorEditor({
                     simulation={false}
                     parameter={parameter}
                     value={value}
-                    onChange={(value) => {
-                      const parameters = { ...binding.parameters };
-                      if (value === undefined) delete parameters[parameter.name];
-                      else
-                        Object.defineProperty(parameters, parameter.name, {
-                          value,
-                          enumerable: true,
-                          writable: true,
-                          configurable: true,
-                        });
-                      perform(() => onSetBinding?.({ ...binding, parameters }));
-                    }}
+                    onChange={(value) => changeParameter(parameter.name, value)}
                   />
                 );
               })}
@@ -939,7 +976,16 @@ export function StudioBehaviorEditor({
             {definition && !definition.compiled.ok && (
               <BehaviorDiagnosticMessage diagnostic={definition.compiled.error} studio />
             )}
-            <button type="button" onClick={() => perform(() => onRemoveBinding?.(binding.id))}>
+            <button
+              type="button"
+              onClick={() =>
+                saveBindingEdit({
+                  kind: 'remove',
+                  original: binding,
+                  definition: definition?.definition,
+                })
+              }
+            >
               Remove Behavior
             </button>
           </fieldset>

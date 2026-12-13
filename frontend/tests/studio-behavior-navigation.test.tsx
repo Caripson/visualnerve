@@ -107,8 +107,7 @@ it('selects and focuses the requested saved Behavior and allows later manual sel
     targetLabel: 'Checkout staff',
     bindings: [],
     onSaveDefinition: vi.fn(),
-    onSetBinding: vi.fn(),
-    onRemoveBinding: vi.fn(),
+    onEditBinding: vi.fn(),
   };
   const { rerender } = render(<StudioBehaviorEditor {...props} />);
   const savedBehavior = screen.getByRole('combobox', { name: 'Saved Behavior' });
@@ -127,7 +126,7 @@ it('selects and focuses the requested saved Behavior and allows later manual sel
   rerender(<StudioBehaviorEditor {...props} selectionRequest={{ definitionId: 'missing' }} />);
   expect(savedBehavior).toHaveValue(second.id);
   expect(props.onSaveDefinition).not.toHaveBeenCalled();
-  expect(props.onSetBinding).not.toHaveBeenCalled();
+  expect(props.onEditBinding).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -164,7 +163,7 @@ it.each([
       enabled: false,
       parameters: {},
     };
-    const onSetBinding = vi.fn();
+    const onEditBinding = vi.fn();
     render(
       <StudioBehaviorEditor
         graph={graph}
@@ -172,8 +171,7 @@ it.each([
         targetLabel="Lamp"
         bindings={[binding]}
         onSaveDefinition={vi.fn()}
-        onSetBinding={onSetBinding}
-        onRemoveBinding={vi.fn()}
+        onEditBinding={onEditBinding}
       />,
     );
     const recipient = screen.getByRole('combobox', { name: 'Message recipient · recipient' });
@@ -183,9 +181,12 @@ it.each([
         .map((option) => option.textContent),
     ).toEqual(['Choose a sprite', ...sprites.map(({ id }) => `Lamp · ${id}`)]);
     fireEvent.change(recipient, { target: { value: sprites[1].id } });
-    expect(onSetBinding).toHaveBeenCalledWith({
-      ...binding,
-      parameters: { recipient: sprites[1].id },
+    expect(onEditBinding).toHaveBeenCalledWith({
+      kind: 'parameter',
+      original: binding,
+      definition,
+      name: 'recipient',
+      value: sprites[1].id,
     });
   },
 );
@@ -233,7 +234,7 @@ end`,
     scope,
     targetLabel: 'Checkout route',
     onSaveDefinition: vi.fn(),
-    onSetBinding: vi.fn(),
+    onEditBinding: vi.fn(),
   };
   const { rerender } = render(<StudioBehaviorEditor {...props} bindings={[binding]} />);
   const target = screen.getByRole('combobox', { name: 'Explore control · route' });
@@ -250,15 +251,18 @@ end`,
   expect(
     within(target).getByRole('option', { name: 'Unavailable Explore control' }),
   ).toBeDisabled();
-  expect(props.onSetBinding).not.toHaveBeenCalled();
+  expect(props.onEditBinding).not.toHaveBeenCalled();
 
   fireEvent.change(target, { target: { value: legacyBinding.parameters.route } });
-  expect(props.onSetBinding).not.toHaveBeenCalled();
+  expect(props.onEditBinding).not.toHaveBeenCalled();
   fireEvent.change(target, { target: { value: reserve.id } });
   await waitFor(() => expect(target).toBeEnabled());
-  expect(props.onSetBinding).toHaveBeenCalledExactlyOnceWith({
-    ...binding,
-    parameters: { ...binding.parameters, route: reserve.id },
+  expect(props.onEditBinding).toHaveBeenCalledExactlyOnceWith({
+    kind: 'parameter',
+    original: legacyBinding,
+    definition,
+    name: 'route',
+    value: reserve.id,
   });
   expect(props.onSaveDefinition).not.toHaveBeenCalled();
   expect(canRunBehavior(graph.diagram.id, definition)).toBe(false);

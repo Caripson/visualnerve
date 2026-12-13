@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { injectStudioWriteFault } from './studio-write-fault-fixtures';
 
 type Template =
   | 'Blank Studio'
@@ -441,9 +442,27 @@ test('makes a shareable explanation from the Whiteboard template and leaves a ne
   await editor
     .getByRole('combobox', { name: 'Activation marker', exact: true })
     .selectOption({ label: markerName });
+  const beforePreset = await exportStudio(page);
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
   await editor.getByRole('button', { name: 'Add marker activation Behavior', exact: true }).click();
+  const retryPreset = editor.getByRole('button', { name: 'Retry Behavior edit', exact: true });
+  await expect(retryPreset).toBeVisible();
+  expect(await exportStudio(page)).toEqual(beforePreset);
+  await retryPreset.press('Enter');
+  await expect(editor.getByRole('group', { name: 'Go to marker on activation' })).toBeVisible();
+  const savedPreset = await exportStudio(page);
+  expect(savedPreset.graph.diagram.version).toBe(beforePreset.graph.diagram.version + 1);
+  const preset = savedPreset.graph.diagram.settings.behaviors?.definitions.filter(
+    ({ name }) => name === 'Go to marker on activation',
+  );
+  expect(preset).toHaveLength(1);
+  expect(authored(savedPreset).behaviorInstances).toMatchObject([
+    { definitionId: preset![0].id, enabled: false },
+  ]);
   await approveBehavior(editor);
-  await editor.getByRole('checkbox', { name: 'Enabled', exact: true }).check();
+  const enabled = editor.getByRole('checkbox', { name: 'Enabled', exact: true });
+  await enabled.click();
+  await expect(enabled).toBeChecked();
   await page.getByRole('button', { name: 'Preview Stage', exact: true }).click();
   const activationName = `Activate ${sketchName}`;
   await stage.getByRole('button', { name: activationName, exact: true }).press('Enter');

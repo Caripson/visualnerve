@@ -4,6 +4,7 @@ import {
   setBehaviorLibrary,
   validateBehaviorLibrary,
   type BehaviorDefinition,
+  type BehaviorParameters,
 } from '../behaviors/document';
 import {
   compileStudioBehavior,
@@ -11,6 +12,7 @@ import {
   type BehaviorStudioScope,
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
@@ -19,11 +21,12 @@ import {
   getStudioProject,
   StudioDocumentError,
   type StudioBehaviorInstance,
+  type StudioFrameBehaviorInstance,
   type StudioProjectV1,
 } from './document';
 import type { StudioScorePosition } from './score-runtime';
 
-type BindingInput = Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>;
+export type StudioBehaviorBinding = Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>;
 type SpriteTarget = { spriteId: string } | { spanId: string };
 export type StudioBehaviorTarget = SpriteTarget | StudioScorePosition;
 export interface StudioBehaviorAttachment {
@@ -31,11 +34,44 @@ export interface StudioBehaviorAttachment {
   target: StudioBehaviorTarget;
   bindingId: string;
 }
+export type StudioBehaviorBindingEdit =
+  | {
+      kind: 'attach';
+      definition: BehaviorDefinition;
+      binding: StudioBehaviorBinding;
+      createDefinition?: boolean;
+    }
+  | ({
+      original: StudioBehaviorBinding;
+      definition?: BehaviorDefinition;
+    } & (
+      | { kind: 'enabled'; enabled: boolean }
+      | { kind: 'parameter'; name: string; value: BehaviorParameters[string] | undefined }
+      | { kind: 'remove' }
+    ));
 
 function boundToSpriteTarget(instance: StudioBehaviorInstance, target: SpriteTarget): boolean {
   return 'spanId' in target
     ? instance.spanId === target.spanId
     : instance.spriteId === target.spriteId && instance.spanId === undefined;
+}
+
+function boundToTarget(
+  instance: StudioBehaviorInstance | StudioFrameBehaviorInstance,
+  target: StudioBehaviorTarget,
+): boolean {
+  return 'sceneId' in target
+    ? 'sceneId' in instance &&
+        instance.sceneId === target.sceneId &&
+        instance.frame === target.frame
+    : 'spriteId' in instance && boundToSpriteTarget(instance, target);
+}
+
+function bindingById(project: StudioProjectV1, bindingId: string) {
+  return (
+    project.behaviorInstances?.find(({ id }) => id === bindingId) ??
+    project.frameBehaviors?.find(({ id }) => id === bindingId)
+  );
 }
 
 function projectForBehaviors(graph: Graph) {
@@ -47,7 +83,7 @@ function projectForBehaviors(graph: Graph) {
 function checkProgram(
   definition: BehaviorDefinition,
   scope: BehaviorStudioScope,
-  binding?: BindingInput,
+  binding?: StudioBehaviorBinding,
 ) {
   const compiled = compileStudioBehavior(definition.source, definition.version, scope);
   const result =
@@ -163,7 +199,7 @@ export function removeStudioBehaviorDefinition(graph: Graph, definitionId: strin
   return withStudioProject(removeBehaviorDefinition(graph, definitionId), next);
 }
 
-function upsert<T extends BindingInput>(items: readonly T[], item: T): T[] {
+function upsert<T extends StudioBehaviorBinding>(items: readonly T[], item: T): T[] {
   return items.some(({ id }) => id === item.id)
     ? items.map((current) => (current.id === item.id ? item : current))
     : [...items, item];
@@ -172,7 +208,7 @@ function upsert<T extends BindingInput>(items: readonly T[], item: T): T[] {
 export function setStudioBehaviorBinding(
   graph: Graph,
   target: StudioBehaviorTarget,
-  binding: BindingInput,
+  binding: StudioBehaviorBinding,
 ) {
   const project = projectForBehaviors(graph);
   const definition = getBehaviorLibrary(graph).definitions.find(
@@ -222,6 +258,91 @@ export function setStudioBehaviorBinding(
   });
 }
 
+export function applyReviewedStudioBehaviorBinding(
+  graph: Graph,
+  target: StudioBehaviorTarget,
+  edit: StudioBehaviorBindingEdit,
+): Graph {
+  const project = projectForBehaviors(graph);
+  const original = edit.kind === 'attach' ? edit.binding : edit.original;
+  const existing = bindingById(project, original.id);
+  if (!existing && edit.kind === 'remove') return graph;
+  const changedBinding = () =>
+    new StorageError(409, 'The saved attachment changed. Discard this edit and review it again.');
+  if (
+    existing &&
+    (!boundToTarget(existing, target) || existing.definitionId !== original.definitionId)
+  )
+    throw changedBinding();
+  const { definitions } = getBehaviorLibrary(graph);
+  const definition = definitions.find(({ id }) => id === original.definitionId);
+  const create = edit.kind === 'attach' && edit.createDefinition && !definition;
+  if (!create && stableJson(definition) !== stableJson(edit.definition))
+    throw new StorageError(409, 'The saved source changed. Discard this edit and review it again.');
+  const sameConfiguration = (current: StudioBehaviorBinding) =>
+    current.enabled === original.enabled &&
+    stableJson(current.parameters) === stableJson(original.parameters);
+  if (edit.kind === 'attach') {
+    if (existing) {
+      if (sameConfiguration(existing)) return graph;
+      throw changedBinding();
+    }
+    const scoped = 'sceneId' in target ? project.frameBehaviors : project.behaviorInstances;
+    if (
+      scoped?.some(
+        (item) => item.definitionId === original.definitionId && boundToTarget(item, target),
+      )
+    )
+      throw changedBinding();
+    if (
+      create &&
+      definitions.some(
+        ({ source, version }) =>
+          source === edit.definition.source && version === edit.definition.version,
+      )
+    )
+      throw new StorageError(
+        409,
+        'This preset source was saved elsewhere. Discard this edit and choose it again.',
+      );
+    const base = create
+      ? saveStudioBehaviorDefinition(
+          graph,
+          'sceneId' in target ? 'frame' : 'sprite',
+          edit.definition,
+        )
+      : graph;
+    return setStudioBehaviorBinding(base, target, edit.binding);
+  }
+  if (!existing) throw changedBinding();
+  if (edit.kind === 'remove') {
+    if (!sameConfiguration(existing)) throw changedBinding();
+    return removeStudioBehaviorBinding(graph, target, original.id);
+  }
+  if (edit.kind === 'enabled') {
+    if (existing.enabled === edit.enabled) return graph;
+    if (existing.enabled !== original.enabled) throw changedBinding();
+    return setStudioBehaviorBinding(graph, target, { ...existing, enabled: edit.enabled });
+  }
+  const current = Object.hasOwn(existing.parameters, edit.name)
+    ? existing.parameters[edit.name]
+    : undefined;
+  const previous = Object.hasOwn(original.parameters, edit.name)
+    ? original.parameters[edit.name]
+    : undefined;
+  if (current === edit.value) return graph;
+  if (current !== previous) throw changedBinding();
+  const parameters =
+    edit.value === undefined
+      ? { ...existing.parameters }
+      : { ...existing.parameters, [edit.name]: edit.value };
+  if (edit.value === undefined) delete parameters[edit.name];
+  return setStudioBehaviorBinding(graph, target, {
+    ...existing,
+    parameters,
+  });
+}
+
 export function attachStudioBehavior(
   graph: Graph,
   target: StudioBehaviorTarget,
@@ -229,18 +350,10 @@ export function attachStudioBehavior(
   bindingId: string = crypto.randomUUID(),
 ) {
   const project = projectForBehaviors(graph);
-  const existing =
-    project.behaviorInstances?.find(({ id }) => id === bindingId) ??
-    project.frameBehaviors?.find(({ id }) => id === bindingId);
+  const existing = bindingById(project, bindingId);
   if (existing) {
-    const sameTarget =
-      'sceneId' in target
-        ? 'sceneId' in existing &&
-          existing.sceneId === target.sceneId &&
-          existing.frame === target.frame
-        : 'spriteId' in existing && boundToSpriteTarget(existing, target);
     if (
-      sameTarget &&
+      boundToTarget(existing, target) &&
       existing.definitionId === definitionId &&
       !existing.enabled &&
       !Object.keys(existing.parameters).length
@@ -268,13 +381,7 @@ export function removeStudioBehaviorBinding(
   const isSprite = 'spriteId' in target || 'spanId' in target;
   const collection = isSprite ? 'behaviorInstances' : 'frameBehaviors';
   const current = project[collection] ?? [];
-  const index = current.findIndex(
-    (item) =>
-      item.id === id &&
-      (isSprite
-        ? 'spriteId' in item && boundToSpriteTarget(item, target)
-        : 'sceneId' in item && item.sceneId === target.sceneId && item.frame === target.frame),
-  );
+  const index = current.findIndex((item) => item.id === id && boundToTarget(item, target));
   if (index < 0) return graph;
   const next = { ...project, [collection]: current.filter((_, position) => position !== index) };
   const blocker = studioEventComparisonRemovalMessage(graph, project, next);

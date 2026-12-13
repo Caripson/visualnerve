@@ -267,6 +267,8 @@ Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing 
 
 To match a new attachment from Cast, submit a fresh binding ID with `enabled: false` and `parameters: {}` against the saved `baseVersion` you used to choose the source and target.
 
+For a parameter change, fetch the current binding, preserve its remaining parameters and enabled state, and commit the full binding against that revision. To replace a stale request, fetch the project again and check the intended parameter and source before resubmitting. To match a new activation preset from Inspector, batch the new definition and its disabled binding together.
+
 Use `behavior.definition.remove {definitionId}` to delete a Studio v4 definition with every saved sprite, span, frame and native binding that refers to it. Find the action in `capabilities.authoringActions`. The response identifies the requested definition. An absent definition keeps the revision, and a native definition returns 422. The edit follows ordinary Studio batch Undo. Restoring the source requires review again. Use the ordinary `definition.remove` route for native definitions.
 
 With `capabilities.decimalExploreValues`, use a Studio v4 `decimal` parameter for a fractional Explore value, for example `parameter rate as decimal = 1800.5`. Send an override under `binding.parameters` as a JSON number such as `{"rate":1800.25}`. The attachment uses the declared type, and playback checks the saved control's allowed range, increments or choices. A parameter declared as `number` requires a safe integer. [Explore script reference](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-explore-input)

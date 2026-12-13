@@ -40,6 +40,7 @@ import { collaborationPermissions, type SharedProjectionAuthority } from '../col
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
 import type { BehaviorStudioScope } from '../behaviors/language';
 import {
+  canRunBehavior,
   clearChangedBehaviorTrust,
   resetBehaviorTrust,
   retainBehaviorTrust,
@@ -61,6 +62,7 @@ import type {
 } from '../studio/authoring';
 import type {
   StudioBehaviorAttachment,
+  StudioBehaviorBindingEdit,
   StudioBehaviorRemovalReview,
   StudioBehaviorTarget,
 } from '../studio/behavior-authoring';
@@ -2148,6 +2150,42 @@ export class Workspace {
           graph: attachStudioBehavior(graph, target, definition.id, bindingId).graph,
           result: undefined,
         };
+      },
+    );
+  }
+  async editStudioBehaviorBinding(
+    destination: StudioEditDestination,
+    target: StudioBehaviorTarget,
+    edit: StudioBehaviorBindingEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioBehaviorBinding } = await import('../studio/behavior-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label:
+          edit.kind === 'remove' ? 'Remove Studio Behavior' : 'Edit Studio Behavior attachment',
+        recovery: 'Open the saved attachment again.',
+        action: 'editing a Studio Behavior attachment',
+        conflict:
+          'The Behavior attachment was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const next = applyReviewedStudioBehaviorBinding(graph, target, edit);
+        const enabling =
+          (edit.kind === 'enabled' && edit.enabled) ||
+          (edit.kind === 'attach' && edit.binding.enabled);
+        if (
+          next !== graph &&
+          enabling &&
+          (!edit.definition || !canRunBehavior(graph.diagram.id, edit.definition))
+        )
+          throw new StorageError(
+            409,
+            'Review and allow the saved source before enabling this Behavior.',
+          );
+        return { graph: next, result: undefined };
       },
     );
   }
