@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
+import { blankGraph, newEdge, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { PresentationRuntimeState } from '../../src/presentation/types';
 import { remapSimulationModel } from '../../src/simulation/copy';
 import type {
@@ -16,8 +16,13 @@ import type {
 } from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
-import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
+import type {
+  StudioEnvelope,
+  StudioExplainStep,
+  StudioExploreControl,
+} from '../../src/studio/document';
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
+import { getStudioExplainStepMissingReferences } from '../../src/studio/explain-step-authoring';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
@@ -152,7 +157,8 @@ async function bridgeAccess(
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   if (bridge) {
     const secure = bridge.protocol === 'https:';
-    if (secure && page.context().browser()?.browserType().name() === 'chromium')
+    const engine = page.context().browser()?.browserType().name();
+    if (secure && (engine === 'chromium' || engine === 'firefox'))
       await page.context().grantPermissions(['local-network-access'], {
         origin: new URL(page.url()).origin,
       });
@@ -989,6 +995,117 @@ test('transfers native Studio project files in chunks through REST and MCP', asy
     ).toBe(true);
     expect(await rest<Graph>(diagramPath)).toEqual(before);
     await expect(heading).toBeVisible();
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('keeps missing Chart targets detached across standalone Studio import routes', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    for (const route of ['editor', 'rest', 'mcp'] as const) {
+      await test.step(`Import through ${route}`, async () => {
+        const graph = blankGraph(`Standalone Studio import · ${route}`);
+        const missing = newNode(graph.diagram.id, { title: 'Removed node' });
+        const retained = newNode(graph.diagram.id, { title: 'Retained node' });
+        const removedConnection = newEdge(graph.diagram.id, missing.id, retained.id);
+        graph.nodes.push(retained);
+
+        const control: StudioExploreControl = {
+          id: randomUUID(),
+          label: 'Use the removed connection',
+          help: '',
+          unit: '',
+          target: { kind: 'edge-enabled', edgeId: removedConnection.id },
+          input: { kind: 'boolean', initial: true },
+        };
+        const step: StudioExplainStep = {
+          id: randomUUID(),
+          title: 'Original Chart route',
+          instruction: '',
+          nodeIds: [missing.id, retained.id],
+          edgeIds: [removedConnection.id],
+          exploreControlIds: [control.id],
+          pauseForExperiment: false,
+        };
+        const envelope: StudioEnvelope = {
+          format: 'visual-nerve-studio',
+          formatVersion: 1,
+          graph: withStudioProject(graph, {
+            ...emptyStudioProject(),
+            explainSteps: [step],
+            exploreControls: [control],
+          }),
+        };
+        const file = Buffer.from(JSON.stringify(envelope));
+        if (route === 'editor') {
+          await page.getByLabel('Import file', { exact: true }).setInputFiles({
+            name: 'missing-chart-targets.json',
+            mimeType: 'application/json',
+            buffer: file,
+          });
+          await expect(
+            page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+          ).toBeVisible();
+        } else {
+          const send = route === 'rest' ? rest : mcp;
+          const { id } = await send<{ id: string }>(
+            '/studio/project-imports',
+            'POST',
+            { bytes: file.length },
+            201,
+          );
+          const upload = `/studio/project-imports/${id}`;
+          await send(upload, 'PUT', { offset: 0, data: file.toString('base64') });
+          expect(await send(`${upload}/commit`, 'POST', {}, 201)).toMatchObject({
+            diagramId: graph.diagram.id,
+          });
+        }
+
+        const diagram = `/diagrams/${graph.diagram.id}`;
+        const saved = await mcp<StudioDocument>(`${diagram}/studio`);
+        const [savedStep] = saved.project!.explainSteps!;
+        const [savedControl] = saved.project!.exploreControls!;
+        expect(savedStep.nodeIds[1]).toBe(retained.id);
+        expect(savedControl.target).toEqual({ kind: 'edge-enabled', edgeId: savedStep.edgeIds[0] });
+
+        await rest(`${diagram}/bulk`, 'POST', {
+          baseVersion: saved.baseVersion,
+          nodes: [{ id: missing.id, title: 'Unrelated node' }],
+          edges: [
+            { id: removedConnection.id, sourceNodeId: missing.id, targetNodeId: retained.id },
+          ],
+        });
+        const updated = await mcp<Graph>(diagram);
+        expect(updated.nodes.map(({ id }) => id)).toContain(missing.id);
+        expect(updated.edges.map(({ id }) => id)).toContain(removedConnection.id);
+        expect(getStudioExplainStepMissingReferences(updated, savedStep)).toEqual({
+          nodeIds: [savedStep.nodeIds[0]],
+          edgeIds: savedStep.edgeIds,
+        });
+        if (route === 'editor') {
+          await page
+            .getByRole('group', { name: 'Studio mode', exact: true })
+            .getByRole('button', { name: 'Explain', exact: true })
+            .click();
+          const diagnostics = page.getByRole('group', { name: 'Missing Chart references' });
+          await expect(diagnostics.getByText(`Missing node ${savedStep.nodeIds[0]}`)).toBeVisible();
+          await expect(diagnostics.getByText(`Missing link ${savedStep.edgeIds[0]}`)).toBeVisible();
+        }
+      });
+    }
   } finally {
     await request.dispose();
   }

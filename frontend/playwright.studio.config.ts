@@ -51,6 +51,7 @@ const compiledAlphaCases = new RegExp(
     'shares encrypted Cast collections across Studio, REST and MCP',
     'requires a new Cast import review when destination names change during submission',
     'transfers native Studio project files in chunks through REST and MCP',
+    'keeps missing Chart targets detached across standalone Studio import routes',
     'opens live targets, inspects exact captured source and trials a handler without mutating Studio',
     'rejects a stale duplicate while another tab saves the original',
     'starts on Stage and keeps the compact Charts and Score switches',
