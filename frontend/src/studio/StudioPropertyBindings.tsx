@@ -1,5 +1,13 @@
-import { Pencil, Trash2 } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
 import {
@@ -7,10 +15,12 @@ import {
   type StudioKeyframeValue,
   type StudioTrackProperty,
 } from './document';
+import type { StudioPropertyBindingEdit } from './property-binding-authoring';
 import type {
   StudioPropertyBinding,
   StudioPropertyBindingSource,
 } from './property-binding-definition';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './property-bindings.css';
 
 type SourceOption = { source: StudioPropertyBindingSource; label: string };
@@ -24,8 +34,7 @@ export interface StudioPropertyBindingsProps {
   snapshotAvailable?: boolean;
   allowedTargets?: readonly StudioTrackProperty[];
   disabled?: boolean;
-  onSave: (binding: StudioPropertyBinding) => boolean | void;
-  onRemove: (id: string) => boolean | void;
+  onEdit: (edit: StudioPropertyBindingEdit) => void | Promise<void>;
 }
 
 const properties = {
@@ -157,7 +166,11 @@ function BindingEditor({
   sources,
   targets,
   disabled,
+  busy,
   outdated,
+  saveError,
+  alert,
+  onClearError,
   onSave,
   onCancel,
 }: {
@@ -165,8 +178,12 @@ function BindingEditor({
   sources: readonly SourceOption[];
   targets: readonly StudioTrackProperty[];
   disabled?: boolean;
+  busy: boolean;
   outdated: boolean;
-  onSave: (binding: Omit<StudioPropertyBinding, 'spriteId'>) => boolean | void;
+  saveError: string;
+  alert?: RefObject<HTMLParagraphElement | null>;
+  onClearError: () => void;
+  onSave: (binding: Omit<StudioPropertyBinding, 'spriteId'>) => void;
   onCancel: () => void;
 }) {
   const { id, base } = editing;
@@ -177,6 +194,9 @@ function BindingEditor({
   );
   const [error, setError] = useState('');
   const selectedSource = sources.find(({ source }) => sourceKey(source) === pickedSource);
+  const message = outdated
+    ? 'This binding changed. Cancel and reopen it to edit the saved values.'
+    : error || saveError;
 
   useLayoutEffect(() => {
     picker.current?.focus();
@@ -184,8 +204,9 @@ function BindingEditor({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || outdated) return;
+    if (disabled || busy || outdated) return;
     setError('');
+    onClearError();
     if (!selectedSource || !targets.includes(targetKind)) {
       setError('Choose an available source and target property.');
       return;
@@ -199,8 +220,7 @@ function BindingEditor({
     }
     try {
       const target = readTarget(targetKind, fields);
-      if (onSave({ id, source: selectedSource.source, min, max, target }) === false)
-        setError('Could not save this binding.');
+      onSave({ id, source: selectedSource.source, min, max, target });
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Could not save this binding.');
     }
@@ -212,9 +232,12 @@ function BindingEditor({
       className="studio-property-binding-editor"
       noValidate
       onSubmit={save}
-      onChange={() => setError('')}
+      onChange={() => {
+        setError('');
+        onClearError();
+      }}
     >
-      <fieldset disabled={disabled || outdated}>
+      <fieldset disabled={disabled || busy || outdated}>
         <Field title="Source value">
           <select
             ref={picker}
@@ -264,18 +287,16 @@ function BindingEditor({
           target={base?.target.kind === targetKind ? base.target : defaults[targetKind]}
         />
       </fieldset>
-      {(outdated || error) && (
-        <p role="alert" className="studio-property-binding-error">
-          {outdated
-            ? 'This binding changed. Cancel and reopen it to edit the saved values.'
-            : error}
+      {message && (
+        <p ref={alert} role="alert" tabIndex={-1} className="studio-property-binding-error">
+          {message}
         </p>
       )}
       <div className="studio-property-binding-actions">
-        <button type="submit" disabled={disabled || outdated}>
+        <button type="submit" disabled={disabled || busy || outdated}>
           Save binding
         </button>
-        <button type="button" onClick={onCancel}>
+        <button type="button" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -291,19 +312,23 @@ export function StudioPropertyBindings({
   snapshotAvailable,
   allowedTargets = studioTrackProperties,
   disabled,
-  onSave,
-  onRemove,
+  onEdit,
 }: StudioPropertyBindingsProps) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
+  const removeTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<'edit' | 'remove' | 'heading'>(undefined);
   const [editing, setEditing] = useState<{
     id: string;
     spriteId: string;
     base?: StudioPropertyBinding;
   }>();
-  const [error, setError] = useState('');
+  const [removal, setRemoval] = useState<StudioPropertyBinding>();
+  const { alert, clearError, error, save, saving } = useStudioDraftSave(
+    'The property binding could not be saved.',
+  );
+  const busy = saving || !!removal;
   const active = editing?.spriteId === spriteId ? editing : undefined;
   const openTargets = allowedTargets.filter(
     (kind) =>
@@ -313,50 +338,63 @@ export function StudioPropertyBindings({
     (kind) => !bindings.some((item) => item.target.kind === kind),
   );
   const outdated =
+    !saving &&
     !!active?.base &&
     stableJson(active.base) !== stableJson(bindings.find(({ id }) => id === active.id) ?? null);
+  const savedRemoval = removal && bindings.find(({ id }) => id === removal.id);
+  const removalChanged = !!savedRemoval && stableJson(savedRemoval) !== stableJson(removal);
 
   useLayoutEffect(() => {
-    if (active || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    const button = trigger.current;
+    if (busy || !restoreFocus.current) return;
+    const button =
+      restoreFocus.current === 'edit'
+        ? trigger.current
+        : restoreFocus.current === 'remove'
+          ? removeTrigger.current
+          : undefined;
+    restoreFocus.current = undefined;
     (button?.isConnected && !button.disabled ? button : heading.current)?.focus();
-  }, [active]);
+  }, [active, busy]);
 
   function begin(event: MouseEvent<HTMLButtonElement>, base?: StudioPropertyBinding) {
     trigger.current = event.currentTarget;
-    setError('');
+    clearError();
     setEditing({ id: base?.id ?? crypto.randomUUID(), spriteId, base });
   }
 
   function close() {
-    restoreFocus.current = true;
+    restoreFocus.current = 'edit';
     setEditing(undefined);
+    clearError();
   }
 
   function remove(binding: StudioPropertyBinding) {
-    setError('');
-    try {
-      if (onRemove(binding.id) === false) {
-        setError('Could not remove this binding.');
-        return;
-      }
-      if (active?.id === binding.id) setEditing(undefined);
-      heading.current?.focus();
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'Could not remove this binding.');
-    }
+    void save(
+      async () => {
+        setRemoval(binding);
+        await onEdit({ kind: 'remove', binding });
+      },
+      () => {
+        restoreFocus.current = 'heading';
+        setRemoval(undefined);
+        setEditing((current) => (current?.id === binding.id ? undefined : current));
+      },
+    );
   }
 
   return (
-    <section className="studio-property-bindings" aria-labelledby={title}>
+    <section
+      className="studio-property-bindings"
+      aria-labelledby={title}
+      aria-busy={saving || undefined}
+    >
       <header className="studio-property-binding-header">
         <h3 ref={heading} id={title} tabIndex={-1}>
           Property bindings
         </h3>
         <button
           type="button"
-          disabled={disabled || !freeTarget || !sources.length}
+          disabled={disabled || busy || !freeTarget || !sources.length}
           onClick={(event) => begin(event)}
         >
           Add binding
@@ -391,7 +429,7 @@ export function StudioPropertyBindings({
                       className="studio-action-icon"
                       aria-label={`Edit ${name} binding`}
                       title={`Edit ${name} binding`}
-                      disabled={disabled || active?.id === id}
+                      disabled={disabled || busy || active?.id === id}
                       onClick={(event) => begin(event, binding)}
                     >
                       <Pencil size={16} aria-hidden="true" />
@@ -401,8 +439,11 @@ export function StudioPropertyBindings({
                       className="studio-action-icon danger"
                       aria-label={`Remove ${name} binding`}
                       title={`Remove ${name} binding`}
-                      disabled={disabled}
-                      onClick={() => remove(binding)}
+                      disabled={disabled || busy}
+                      onClick={(event) => {
+                        removeTrigger.current = event.currentTarget;
+                        remove(binding);
+                      }}
                     >
                       <Trash2 size={16} aria-hidden="true" />
                     </button>
@@ -435,10 +476,38 @@ export function StudioPropertyBindings({
           })}
         </ul>
       )}
-      {error && (
-        <p role="alert" className="studio-property-binding-error">
-          {error}
-        </p>
+      {removal && error && (
+        <div className="studio-property-binding-actions">
+          <p ref={alert} role="alert" tabIndex={-1} className="studio-property-binding-error">
+            {removalChanged
+              ? 'This binding changed. Discard the removal and review it again.'
+              : error}
+          </p>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Retry binding removal"
+            title="Retry binding removal"
+            disabled={disabled || saving || removalChanged}
+            onClick={() => remove(removal)}
+          >
+            <RotateCcw size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Discard binding removal"
+            title="Discard binding removal"
+            disabled={saving}
+            onClick={() => {
+              restoreFocus.current = 'remove';
+              setRemoval(undefined);
+              clearError();
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
       )}
       {active && (
         <BindingEditor
@@ -447,11 +516,18 @@ export function StudioPropertyBindings({
           sources={sources}
           targets={openTargets}
           disabled={disabled}
+          busy={busy}
           outdated={outdated}
-          onSave={(binding) => {
-            if (onSave({ ...binding, spriteId }) === false) return false;
-            close();
-          }}
+          alert={removal ? undefined : alert}
+          saveError={removal ? '' : error}
+          onClearError={clearError}
+          onSave={(binding) =>
+            void save(
+              async () =>
+                onEdit({ kind: 'save', binding: { ...binding, spriteId }, original: active.base }),
+              close,
+            )
+          }
           onCancel={close}
         />
       )}

@@ -384,6 +384,8 @@ This batch maps a Work queue of 0–24 items to opacity 0.25–1. Use the curren
 
 Validate through `/studio/commands/validate` and commit through `/studio/commands` with **Read + write** at the same revision. The commit result `id` is the binding UUID. Send `propertyBinding.remove` with `bindingId` to remove it. Removing an absent binding is a no-op. A missing source returns `422 STUDIO_INVALID` at `actions.N.binding.source`. A second binding for the same sprite property or a conflict with physics-owned geometry or a Score animation track returns `422 STUDIO_PROPERTY_BINDING_CONFLICT` with an issue under `diagram.settings.studio.propertyBindings`. Reusing a binding UUID on a different sprite returns `409 STUDIO_ID_CONFLICT`.
 
+In Inspector, the editor applies the same binding validation and updates the list after the local save succeeds. If the reviewed binding changes while an edit or removal is pending, reopen it to review the saved values. For REST and MCP revision conflicts, read the current projection and review it before resubmitting.
+
 Saved changes apply to the next run. While a run exists, Stage, Stage frame export and Inspector use the captured binding and published source value. Score preview uses the same paused source snapshot. Missing source values fall back to the authored sprite value. The run projection continues to report its original source data under `state.model` and `state.physics`. A binding projects presentation artwork through those snapshots without creating a runtime input. [Property ownership](STUDIO_DEV_CONTRACT.md#presentation-property-bindings) · [Player dependencies](STUDIO_PLAYER_PACKAGE.md#review-and-download)
 
 ## Import and replace Cast images

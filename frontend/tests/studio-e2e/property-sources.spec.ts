@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
-import { authored, exportStudio } from './fixtures';
+import { expect, test, type Page } from '@playwright/test';
+import { authored, exportStudio, unlockStudioWorkspace } from './fixtures';
+import {
+  openPresentationBindingFixture,
+  presentationBindingFixture,
+} from './presentation-binding-fixture';
 import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 import {
   approveScriptedStageSource,
@@ -9,6 +13,160 @@ import {
   openScriptedStage,
   scriptedStageFixture,
 } from './scripted-stage';
+
+async function selectPropertyBindings(page: Page, spriteId: string) {
+  await page.getByRole('combobox', { name: 'Stage sprite', exact: true }).selectOption(spriteId);
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  return inspector.getByRole('region', { name: 'Property bindings', exact: true });
+}
+
+test('retries property binding writes and uses a committed binding when Play follows Save', async ({
+  page,
+}) => {
+  const fixture = await presentationBindingFixture();
+  await openPresentationBindingFixture(page, fixture);
+  const bindings = await selectPropertyBindings(page, fixture.queueSprite);
+  const original = await exportStudio(page);
+  await bindings.getByRole('button', { name: 'Add binding', exact: true }).click();
+  const form = bindings.getByRole('form', { name: 'New property binding', exact: true });
+  const source = form.getByRole('combobox', { name: 'Source value', exact: true });
+  const sourceValue = `work:${fixture.workId}:queueLength`;
+  await source.selectOption(sourceValue);
+  await form.getByLabel('Source maximum', { exact: true }).fill('24');
+  await form.getByLabel('Output from', { exact: true }).fill('0.25');
+  const save = form.getByRole('button', { name: 'Save binding', exact: true });
+  const edit = bindings.getByRole('button', { name: 'Edit Opacity binding', exact: true });
+  const remove = bindings.getByRole('button', { name: 'Remove Opacity binding', exact: true });
+  const alert = bindings.getByRole('alert');
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(alert).toBeFocused();
+  await expect(source).toHaveValue(sourceValue);
+  await expect(form.getByLabel('Source maximum', { exact: true })).toHaveValue('24');
+  await expect(form.getByLabel('Output from', { exact: true })).toHaveValue('0.25');
+  await expect(edit).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const play = score.getByRole('button', { name: 'Play', exact: true });
+  const playButton = await play.elementHandle();
+  await save.evaluate((saveButton, playback) => {
+    (saveButton as HTMLButtonElement).click();
+    (playback as HTMLButtonElement).click();
+  }, playButton!);
+  await expect(form).toBeHidden();
+  const opacity = page
+    .getByRole('table', { name: 'Rendered properties', exact: true })
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: 'Opacity', exact: true }) });
+  await expect(opacity.getByRole('cell').last()).toHaveText('Binding');
+  const created = await exportStudio(page);
+  const [binding] = authored(created).propertyBindings!;
+  expect(created.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(binding).toEqual({
+    ...fixture.queueBinding,
+    id: binding.id,
+    target: { kind: 'opacity', from: 0.25, to: 1 },
+  });
+
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await remove.press('Enter');
+  const retry = bindings.getByRole('button', { name: 'Retry binding removal', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(alert).toBeFocused();
+  await expect(edit).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(authored(created));
+
+  await retry.press('Enter');
+  await expect(edit).toHaveCount(0);
+  await expect(opacity.getByRole('cell').last()).toHaveText('Binding');
+  const removed = await exportStudio(page);
+  expect(removed.graph.diagram.version).toBe(created.graph.diagram.version + 1);
+  expect(authored(removed)).toEqual(authored(original));
+  await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+  await expect(opacity.getByRole('cell').last()).toHaveText('Static');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(created));
+});
+
+test('keeps a newer property binding when an older edit or removal is pending in another tab', async ({
+  page,
+  context,
+}) => {
+  const fixture = await presentationBindingFixture();
+  authored(fixture.envelope).propertyBindings = [fixture.queueBinding];
+  const password = await openPresentationBindingFixture(page, fixture);
+  const bindings = await selectPropertyBindings(page, fixture.queueSprite);
+  const original = await exportStudio(page);
+  const edit = bindings.getByRole('button', { name: 'Edit Opacity binding', exact: true });
+  const remove = bindings.getByRole('button', { name: 'Remove Opacity binding', exact: true });
+  const form = bindings.getByRole('form', { name: 'Edit property binding', exact: true });
+  const maximum = form.getByLabel('Source maximum', { exact: true });
+  const save = form.getByRole('button', { name: 'Save binding', exact: true });
+  await edit.click();
+  await maximum.fill('30');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect(form.getByRole('alert')).toBeFocused();
+  await expect(maximum).toHaveValue('30');
+  expect(await exportStudio(page)).toEqual(original);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    const siblingBindings = await selectPropertyBindings(sibling, fixture.queueSprite);
+    const change = async (value: string) => {
+      await siblingBindings
+        .getByRole('button', { name: 'Edit Opacity binding', exact: true })
+        .click();
+      const editor = siblingBindings.getByRole('form', {
+        name: 'Edit property binding',
+        exact: true,
+      });
+      await editor.getByLabel('Source maximum', { exact: true }).fill(value);
+      await editor.getByRole('button', { name: 'Save binding', exact: true }).press('Enter');
+      await expect(editor).toBeHidden();
+    };
+
+    await change('40');
+    await expect(form.getByRole('alert')).toContainText('This binding changed.');
+    await expect(maximum).toHaveValue('30');
+    await expect(save).toBeDisabled();
+    await form.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(edit).toBeFocused();
+    const updated = await exportStudio(sibling);
+
+    await injectStudioWriteFault(page, 'abort', 'diagrams');
+    await remove.press('Enter');
+    const retry = bindings.getByRole('button', { name: 'Retry binding removal', exact: true });
+    await expect(retry).toBeVisible();
+    expect(await exportStudio(page)).toEqual(updated);
+    await change('52');
+    await expect(bindings.getByRole('alert')).toContainText('This binding changed.');
+    await expect(retry).toBeDisabled();
+    const newer = await exportStudio(sibling);
+    expect(await exportStudio(page)).toEqual(newer);
+
+    await bindings
+      .getByRole('button', { name: 'Discard binding removal', exact: true })
+      .press('Enter');
+    await expect(remove).toBeFocused();
+    await remove.press('Enter');
+    await expect(edit).toHaveCount(0);
+    const removed = await exportStudio(page);
+    expect(removed.graph.diagram.version).toBe(newer.graph.diagram.version + 1);
+    expect(authored(removed).propertyBindings ?? []).toEqual([]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(authored(newer));
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('lists saved presentation dependencies before removing their sprite or source body', async ({
   page,

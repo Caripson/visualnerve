@@ -214,10 +214,6 @@ import {
 } from './stage-projection';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { studioPropertyBindingSourceOptions } from './property-bindings';
-import {
-  removeStudioPropertyBinding,
-  upsertStudioPropertyBinding,
-} from './property-binding-authoring';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
@@ -4437,15 +4433,10 @@ function StudioWorkspaceView({
                   snapshotAvailable={!!live}
                   allowedTargets={allowedBindingTargets}
                   disabled={!editable}
-                  onSave={(binding) =>
-                    edit('Save property binding', (current) => ({
-                      graph: upsertStudioPropertyBinding(current, binding),
-                    }))
-                  }
-                  onRemove={(id) =>
-                    edit('Remove property binding', (current) => ({
-                      graph: removeStudioPropertyBinding(current, id),
-                    }))
+                  onEdit={(change) =>
+                    trackPlaybackAuthoringWrite(
+                      workspace.editStudioPropertyBinding({ diagramId, documentSession }, change),
+                    )
                   }
                 />
                 {pendingBindingEdits && (

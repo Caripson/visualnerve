@@ -1,10 +1,18 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
 import { getStudioProject, StudioDocumentError, validateStudioPropertyBinding } from './document';
-import { hasStudioPropertyBindingSource } from './property-binding-definition';
+import {
+  hasStudioPropertyBindingSource,
+  type StudioPropertyBinding,
+} from './property-binding-definition';
 
 const bindingPath = 'diagram.settings.studio.propertyBindings';
+
+export type StudioPropertyBindingEdit =
+  | { kind: 'save'; binding: StudioPropertyBinding; original?: StudioPropertyBinding }
+  | { kind: 'remove'; binding: StudioPropertyBinding };
 
 export function upsertStudioPropertyBinding(
   graph: Graph,
@@ -50,4 +58,25 @@ export function removeStudioPropertyBinding(graph: Graph, bindingId: string): Gr
     ...rest,
     ...(remaining.length ? { propertyBindings: remaining } : {}),
   });
+}
+
+export function applyReviewedStudioPropertyBinding(
+  graph: Graph,
+  edit: StudioPropertyBindingEdit,
+): Graph {
+  const saved = getStudioProject(graph)?.propertyBindings?.find(({ id }) => id === edit.binding.id);
+  const revision = stableJson(saved);
+  if (edit.kind === 'remove') {
+    if (!saved) return graph;
+    if (revision !== stableJson(edit.binding))
+      throw new StorageError(409, 'This binding changed. Discard the removal and review it again.');
+    return removeStudioPropertyBinding(graph, saved.id);
+  }
+  if (revision === stableJson(edit.binding)) return graph;
+  if (revision !== stableJson(edit.original))
+    throw new StorageError(
+      409,
+      'This binding changed. Cancel and reopen it to edit the saved values.',
+    );
+  return upsertStudioPropertyBinding(graph, edit.binding);
 }

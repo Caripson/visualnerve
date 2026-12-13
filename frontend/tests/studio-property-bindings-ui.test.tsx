@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import {
   StudioPropertyBindings,
@@ -25,12 +25,11 @@ function fixture() {
       { source: queue, label: 'Service desk · Queue length' },
       { source: body, label: 'Ball · Position X (m)' },
     ],
-    onSave: vi.fn(),
-    onRemove: vi.fn(),
+    onEdit: vi.fn(),
   } satisfies StudioPropertyBindingsProps;
 }
 
-it('authors a typed numeric mapping after validating its source range', () => {
+it('authors a typed numeric mapping after validating its source range', async () => {
   const props = fixture();
   render(<StudioPropertyBindings {...props} />);
   const add = screen.getByRole('button', { name: 'Add binding' });
@@ -47,19 +46,19 @@ it('authors a typed numeric mapping after validating its source range', () => {
   expect(form.getByRole('alert')).toHaveTextContent(
     'Enter a source minimum smaller than the source maximum.',
   );
-  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onEdit).not.toHaveBeenCalled();
 
   fireEvent.change(maximum, { target: { value: '24' } });
   fireEvent.click(save);
-  expect(props.onSave).toHaveBeenCalledExactlyOnceWith({
-    ...opacity,
-    id: expect.any(String),
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith({
+    kind: 'save',
+    binding: { ...opacity, id: expect.any(String) },
   });
-  expect(screen.queryByRole('form')).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
   expect(add).toHaveFocus();
 });
 
-it('sends both coordinates for each position endpoint and preserves the stable ID on edit', () => {
+it('sends both coordinates for each position endpoint and preserves the stable ID on edit', async () => {
   const props = fixture();
   render(
     <StudioPropertyBindings
@@ -80,18 +79,23 @@ it('sends both coordinates for each position endpoint and preserves the stable I
     target: { value: '-3.5' },
   });
   fireEvent.click(form.getByRole('button', { name: 'Save binding' }));
-  expect(props.onSave).toHaveBeenCalledExactlyOnceWith({
-    ...opacity,
-    source: body,
-    target: {
-      kind: 'position',
-      from: { xPx: -3.5, yPx: 0 },
-      to: { xPx: 100, yPx: 100 },
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith({
+    kind: 'save',
+    original: opacity,
+    binding: {
+      ...opacity,
+      source: body,
+      target: {
+        kind: 'position',
+        from: { xPx: -3.5, yPx: 0 },
+        to: { xPx: 100, yPx: 100 },
+      },
     },
   });
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
 });
 
-it('shows live output separately from saved bounds and removes the selected ID', () => {
+it('shows live output separately from saved bounds and removes the selected ID', async () => {
   const props = fixture();
   const { rerender } = render(<StudioPropertyBindings {...props} bindings={[opacity]} />);
   const pane = within(screen.getByRole('region', { name: 'Property bindings' }));
@@ -111,10 +115,13 @@ it('shows live output separately from saved bounds and removes the selected ID',
   expect(pane.getByText('Current source value').nextElementSibling).toHaveTextContent('18');
   expect(pane.getByText('Current output').nextElementSibling).toHaveTextContent('75%');
   fireEvent.click(pane.getByRole('button', { name: 'Remove Opacity binding' }));
-  expect(props.onRemove).toHaveBeenCalledExactlyOnceWith(opacity.id);
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'remove', binding: opacity });
+  await waitFor(() =>
+    expect(pane.getByRole('heading', { name: 'Property bindings' })).toHaveFocus(),
+  );
 });
 
-it('repairs a missing source and prevents saving stale edits over a newer revision', () => {
+it('repairs a missing source and prevents saving stale edits over a newer revision', async () => {
   const props = fixture();
   const available = props.sources.filter(({ source }) => source.kind === 'body');
   const { rerender } = render(
@@ -135,5 +142,10 @@ it('repairs a missing source and prevents saving stale edits over a newer revisi
     target: { value: 'body:ball:xM' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save binding' }));
-  expect(props.onSave).toHaveBeenCalledExactlyOnceWith({ ...newer, source: body });
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith({
+    kind: 'save',
+    original: newer,
+    binding: { ...newer, source: body },
+  });
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
 });

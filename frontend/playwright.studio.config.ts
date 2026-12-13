@@ -339,6 +339,8 @@ const compiledAlphaCases = new RegExp(
     'connects vertically arranged chart nodes with keyboard defaults',
     'requires an explicit target for a lone chart node and allows a self-loop',
     'discloses published property bindings and their static fallback before sharing',
+    'retries property binding writes and uses a committed binding when Play follows Save',
+    'keeps a newer property binding when an older edit or removal is pending in another tab',
     'discloses packaged particle attributes that drive audience routing',
     'reviews the exact routing of published scenarios and follows it in the audience Player',
     'reviews published arrivals and capacity and plays the matching model scenario',

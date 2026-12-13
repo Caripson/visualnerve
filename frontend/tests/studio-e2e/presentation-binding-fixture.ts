@@ -80,11 +80,12 @@ export async function openPresentationBindingFixture(
   page: Page,
   { envelope, title }: Awaited<ReturnType<typeof presentationBindingFixture>>,
 ) {
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'checkout-presentation-bindings.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  return password;
 }

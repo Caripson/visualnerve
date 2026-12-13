@@ -111,6 +111,8 @@ Removing the last saved scene leaves the current run's Score controls available.
 
 Pause and preview a different Score frame. The binding still reads the paused model's published value. Choose **Return to live Score** to resume inspection. Choose **Stop run** before using the pencil icon to change the range for the next run. To restore the ordinary property sources, use the trash icon on the saved opacity binding in **Property bindings**. Use a sprite with no opacity track for this recipe. [Studio properties and sources](/help/visual-nerve-script/#studio-property-ownership)
 
+If a write fails, the editor keeps the form or saved binding available. Use **Save binding** again for an edit, or the retry icon for a removal. If another tab changes that binding in the meantime, dismiss the pending change and review the current values.
+
 ## Physics for drawn objects
 
 1. Start with a blank diagram. Open **Stage** and **Inspector** from **Window**. Use **Draw circle** to draw a ball. Choose **Enable physics** in Inspector. Use **Dynamic** under **Body type** and **Circle** under **Collider shape**. Set **Mass (kg)** to `2.5` and **Restitution (bounce)** to `0.8`.

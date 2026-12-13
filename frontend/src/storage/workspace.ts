@@ -69,6 +69,7 @@ import type {
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
 import type { StudioExplainEdit } from '../studio/explain-step-authoring';
 import type { StudioExploreControlEdit } from '../studio/explore-controls';
+import type { StudioPropertyBindingEdit } from '../studio/property-binding-authoring';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -2257,6 +2258,26 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyReviewedStudioExplainEdit(graph, edit), result: undefined }),
+    );
+  }
+  async editStudioPropertyBinding(
+    destination: StudioEditDestination,
+    edit: StudioPropertyBindingEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioPropertyBinding } =
+      await import('../studio/property-binding-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: edit.kind === 'save' ? 'Save property binding' : 'Remove property binding',
+        recovery: 'Open the saved property bindings again.',
+        action: 'editing property bindings',
+        conflict:
+          'The property binding was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStudioPropertyBinding(graph, edit), result: undefined }),
     );
   }
   private async commitStudioGraphEdit<Result>(
