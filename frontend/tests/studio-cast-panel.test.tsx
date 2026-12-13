@@ -410,7 +410,11 @@ it('filters and sorts members while preserving the original selection, actions a
   fireEvent.click(screen.getByRole('button', { name: 'Place untimed on Stage' }));
   expect(props.onPlace).toHaveBeenCalledExactlyOnceWith(imageId);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Show selection' }));
+  const reveal = screen.getByRole('button', { name: 'Show selection' });
+  expect(reveal).toHaveAttribute('title', 'Show selection');
+  expect(reveal).toHaveTextContent(/^$/);
+  expect(reveal.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(reveal);
   const selected = members.getByRole('button', { name: 'Whiteboard' });
   expect(selected).toHaveFocus();
   expect(selected).toHaveAttribute('aria-pressed', 'true');

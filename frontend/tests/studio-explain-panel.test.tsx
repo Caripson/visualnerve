@@ -181,8 +181,13 @@ it('shows missing references and clears a reset scenario while preserving the or
   expect(
     screen.getByRole('option', { name: 'Missing scenario · missing-scenario' }),
   ).toBeDisabled();
-  fireEvent.click(missing.getByRole('button', { name: 'Remove missing node missing-node' }));
-  fireEvent.click(missing.getByRole('button', { name: 'Remove missing link missing-link' }));
+  for (const kind of ['node', 'link']) {
+    const remove = missing.getByRole('button', { name: `Remove missing ${kind} missing-${kind}` });
+    expect(remove).toHaveAttribute('title', `Remove missing ${kind}`);
+    expect(remove).toHaveTextContent(/^$/);
+    expect(remove.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    fireEvent.click(remove);
+  }
   fireEvent.click(screen.getByText(/^Chart objects/));
   fireEvent.click(screen.getByRole('button', { name: 'Use Chart selection' }));
   const clearView = screen.getByRole('button', { name: 'Clear Chart view' });

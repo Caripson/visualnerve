@@ -333,10 +333,12 @@ export function StudioExplainPanel({
                     <span>Missing node {id}</span>
                     <button
                       type="button"
+                      className="studio-action-icon"
                       aria-label={`Remove missing node ${id}`}
+                      title="Remove missing node"
                       onClick={() => toggle('nodeIds', id)}
                     >
-                      Remove
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -345,10 +347,12 @@ export function StudioExplainPanel({
                     <span>Missing link {id}</span>
                     <button
                       type="button"
+                      className="studio-action-icon"
                       aria-label={`Remove missing link ${id}`}
+                      title="Remove missing link"
                       onClick={() => toggle('edgeIds', id)}
                     >
-                      Remove
+                      <Trash2 size={16} aria-hidden="true" />
                     </button>
                   </div>
                 ))}

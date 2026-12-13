@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
@@ -201,7 +202,9 @@ function ExploreChoices({
             </Field>
             <button
               type="button"
+              className="studio-action-icon"
               aria-label={`Remove choice ${suffix}`}
+              title={`Remove choice ${suffix}`}
               onClick={() => {
                 const options = input.options.filter(({ id }) => id !== option.id);
                 onChange({
@@ -213,7 +216,7 @@ function ExploreChoices({
               }}
               disabled={input.options.length === 1}
             >
-              Remove
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           </div>
         );

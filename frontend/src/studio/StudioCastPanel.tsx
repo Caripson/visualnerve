@@ -5,6 +5,7 @@ import {
   Image,
   ImagePlus,
   List,
+  LocateFixed,
   MousePointerClick,
   Music2,
   Pencil,
@@ -744,13 +745,16 @@ export function StudioCastPanel({
           </span>
           <button
             type="button"
+            className="studio-action-icon"
+            aria-label="Show selection"
+            title="Show selection"
             onClick={() => {
               revealSelection.current = selected.id;
               setQuery('');
               setCastType('all');
             }}
           >
-            Show selection
+            <LocateFixed size={16} aria-hidden="true" />
           </button>
         </div>
       )}

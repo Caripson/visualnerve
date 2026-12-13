@@ -131,6 +131,12 @@ it('authors a validated range and labelled capacity choices with a selected base
   change('Choice 2 value', '4');
   const extra = screen.getByRole<HTMLOptionElement>('option', { name: 'Extra' });
   change('Initial value', extra.value);
+  fireEvent.click(screen.getByRole('button', { name: 'Add choice' }));
+  const remove = screen.getByRole('button', { name: 'Remove choice 3' });
+  expect(remove).toHaveAttribute('title', 'Remove choice 3');
+  expect(remove).toHaveTextContent(/^$/);
+  expect(remove.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(remove);
   fireEvent.click(save);
   await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(2));
   expect(onEdit).toHaveBeenLastCalledWith({

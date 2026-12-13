@@ -6,6 +6,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  Send,
   SkipForward,
   Square,
   Trash2,
@@ -635,8 +636,10 @@ export function StudioScoreControls({
               <span>Waiting for {wait.signal}</span>
               <button
                 type="button"
+                className="studio-action-icon"
                 disabled={!canControl}
                 aria-label={`Send ${wait.signal} signal`}
+                title={`Send ${wait.signal} signal`}
                 onClick={() =>
                   onIntent({
                     kind: 'signal',
@@ -645,7 +648,7 @@ export function StudioScoreControls({
                   })
                 }
               >
-                Send signal
+                <Send size={16} aria-hidden="true" />
               </button>
             </li>
           ))}

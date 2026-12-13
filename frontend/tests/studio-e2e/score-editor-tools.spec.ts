@@ -513,6 +513,23 @@ test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   await clear.tap();
   await expect(clear).toBeHidden();
   await expect(second).toHaveAttribute('aria-pressed', 'true');
+
+  const controls = score.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByRole('button', { name: 'Return to live Score', exact: true }).press('Enter');
+  const play = controls.getByRole('button', { name: 'Play', exact: true });
+  await play.tap();
+  const send = controls.getByRole('button', { name: 'Send stay signal', exact: true });
+  await expect(send).toHaveAttribute('title', 'Send stay signal');
+  await expect(send).toHaveText('');
+  await expect(send.locator('svg[aria-hidden="true"]')).toBeVisible();
+  const size = await send.boundingBox();
+  const minimum = (await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches))
+    ? 44
+    : 32;
+  expect(size?.width).toBeGreaterThanOrEqual(minimum);
+  expect(size?.height).toBeGreaterThanOrEqual(minimum);
+  await send.press('Space');
+  await expect(send).toBeHidden();
 });
 
 test('places an existing untimed Stage sprite at the playhead with Score closed', async ({

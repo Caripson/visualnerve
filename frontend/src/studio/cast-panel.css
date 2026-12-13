@@ -230,12 +230,6 @@
   overflow-wrap: anywhere;
 }
 
-.studio-cast-hidden-selection button {
-  min-height: 1.65rem;
-  padding: 0.125rem 0.375rem;
-  font-size: inherit;
-}
-
 .studio-cast-error,
 .studio-cast-status {
   margin: 0 0.75rem 0.625rem;
