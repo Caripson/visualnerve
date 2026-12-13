@@ -518,6 +518,14 @@ I `8060fc36dc16a47e3fecffe707db94b6ccc6a0fc` skapar **Window → Duplicate diagr
 
 Fyra riktade prov vardera passerade mot det rena kompilerade bygget i Chromium, Firefox och WebKit. Ett simulerat kvotfel avbröt skrivningen. Dialogen behöll namnet och nästa försök sparade en kopia som kunde öppnas efter ny upplåsning. Testet jämförde delad Cast och separata spriteegenskaper, Score-spann, Explain, storyboard och Studio-innehållet i originalet. TypeScript, 29 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade `2874becd` byte för byte. Alpha-konfigurationen innehåller totalt 356 prov. [Webbläsarprov](../frontend/tests/studio-e2e/templates.spec.ts) · [Återgång](acceptance/studio-release-rollback.md)
 
+### Samlad alpha på revision 8060fc3
+
+Det rena kompilerade bygget `8060fc36dc16a47e3fecffe707db94b6ccc6a0fc` passerade hela den revisionens alpha-svit i Chromium. 293 prov körde editorn och offline-Player. 63 prov körde den lokala Go-bryggan via TLS med REST och MCP. Båda körningarnas testlistor matchade tillsammans samtliga 356 planerade prov, utan misslyckade, överhoppade eller omkörda prov. [Integrerad alpha](acceptance/studio-integrated-alpha-8060fc3.json)
+
+Det efterföljande testprovet i `ac1e0270` kördes separat på samma byggda app i Chromium, Firefox och WebKit. En Cast-medlem fick ett nytt sparat namn i en annan flik medan en kopia verifierade bildoriginalet. Studio avvisade kopian och behöll namnförslaget. Nästa försök tog med det nya Cast-namnet och samma bildbytes. [Kopieringsprov](../frontend/tests/studio-e2e/templates.spec.ts)
+
+Publika manifest rapporterade fortfarande `874ee6b` för staging och `b1b1c21` för webbplatsen och den krypterade produktionsappen. Senaste lyckade CI och Deploy S3 för staging rapporterade `874ee6b`. [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) · [Krypterad produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json) · [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
