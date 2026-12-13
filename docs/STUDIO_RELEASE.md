@@ -616,6 +616,12 @@ På det kompilerade bygget `1f10a6e8` drog den första fliken en sprite från de
 
 Sju riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även ett misslyckat skrivförsök med nytt sparförsök, Stage-rörelsebanan, samma sparade bildruta genom REST och MCP samt ett granskat Player-paket som spelades offline. Typkontroll, 45 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Bygget hade Player-runtime `654cb600e46c3581a57f19899777b25c8cabd479125dd07765775d137afc544f` i paketformat 1. [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
 
+### Behåll tangentbordsfokus när Charts beskärs i Player
+
+På det kompilerade bygget `1a83ec6d` försvann tangentbordsfokus när en fokuserad Chart-knapp lämnade den synliga vyn vid 390 × 844. I `f8a20111267d383c39d414da9f103be0b5b0da97` tar **Chart as text** emot fokus. En öppen textvy ger fokus direkt till motsvarande åtgärd. Provet öppnade en lokal ZIP offline, ändrade vyn från 1280 × 900 till 390 × 844 och aktiverade sedan rätt Score-markör med tangentbordet. Fokus som användaren redan hade flyttat utanför Charts låg kvar. [Player-tillgänglighet i Linear](https://linear.app/caripson/issue/CAR-356) · [Player-prov](../frontend/tests/studio-e2e/standalone-player.spec.ts)
+
+Sju riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edge, Playwright WebKit och Firefox. De täckte synligt fokus, textalternativet för överlappande noder, Score-väntan, återställning, Explore-reglage och publicering på en separat lokal HTTPS-värd. Typkontroll, 34 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Bygget hade Player-runtime `1772bca02dee8fa352ca68d7e18b6d2d21f1459c7a3e752c1459c1f7e4c31e66` i paketformat 1. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
