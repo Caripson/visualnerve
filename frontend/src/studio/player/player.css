@@ -305,6 +305,28 @@
   outline-offset: -2px;
 }
 
+.studio-stage-action-outline,
+.studio-stage-action-name {
+  display: none;
+}
+
+.studio-stage-artwork:has([data-stage-activation]:focus-visible) ~ .studio-stage-action-outline {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  outline: var(--studio-stage-focus-stroke) solid #172432;
+  outline-offset: calc(-2 * var(--studio-stage-focus-stroke));
+  box-shadow: inset 0 0 0 var(--studio-stage-focus-stroke) white;
+  pointer-events: none;
+}
+
+[data-studio-stage-focus-boundary]:has([data-stage-activation]:focus-visible)
+  > .studio-stage-action-name {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .standalone-player .studio-stage-layer {
   position: absolute;
   inset: 0;

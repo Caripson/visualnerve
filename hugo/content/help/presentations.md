@@ -224,6 +224,8 @@ Expand **Chart actions** to review the marker, scene and zero-based frame reache
 
 If a focused Chart action leaves the diagram when the view changes, an open **Chart as text** moves to the page with that action and focuses it. Player clears a node search that would hide the action. When the text view is closed or the action is unavailable, its summary takes focus and you can open it with Enter.
 
+When you use Tab to reach a Stage action, Player shows its outline and displays the action name below Stage, even when another sprite covers it. Press Enter to activate the focused action.
+
 Open **Animation tracks** under an included Stage placement to review its published keyframes, values and easing at their Score frames.
 
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.

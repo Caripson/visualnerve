@@ -2540,6 +2540,129 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
   }
 });
 
+test('shows visible keyboard focus for an overlapped Stage action in an offline Player', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const graph = blankGraph('Overlapping Stage controls');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 60 });
+  project.markers = [{ id: markerId, sceneId, frame: 15, name: 'Detail' }];
+  project.cues = [
+    { id: crypto.randomUUID(), sceneId, frame: 15, action: { kind: 'wait', signal: 'stay' } },
+  ];
+  project.stageFrame = { widthPx: 240, heightPx: 120, background: '#ffffff' };
+  const button = (text: string): CastContent => ({
+    kind: 'button',
+    text,
+    action: { kind: 'goto', markerId },
+  });
+  const place = (
+    name: string,
+    content: CastContent,
+    [xPx, yPx, widthPx, heightPx]: [number, number, number, number],
+  ) => {
+    const castId = crypto.randomUUID();
+    project.cast.push({ id: castId, name, content });
+    project.sprites.push({
+      id: crypto.randomUUID(),
+      castId,
+      name,
+      opacity: 1,
+      transform: { xPx, yPx, widthPx, heightPx, rotationRad: 0 },
+    });
+  };
+  place('Read details', button('Read details'), [20, 10, 90, 44]);
+  place('Go to detail', button('Go to detail'), [20, 67, 90, 32]);
+  place(
+    'Foreground',
+    { kind: 'shape', shape: 'rectangle', style: { fill: '#b82861' } },
+    [12, 59, 106, 48],
+  );
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'overlapping-stage-controls.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const { files, bytes } = await downloadPackage(page);
+  const hosting = await servePackage(files, false);
+  const viewer = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'stage-focus.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const viewport = stage.locator('.studio-stage-viewport');
+    const first = playerButton(stage, 'Read details');
+    const covered = playerButton(stage, 'Go to detail');
+    const samplePaint = async () => {
+      const [surface, action] = await Promise.all([viewport.boundingBox(), covered.boundingBox()]);
+      const y = Math.floor(action!.y - surface!.y + action!.height / 2);
+      const points = [action!.width / 2, 1, 2, 3, 4].map((offset) => ({
+        x: Math.ceil(action!.x - surface!.x + offset),
+        y,
+      }));
+      const screenshot = await viewport.screenshot({ scale: 'css' });
+      return standalone.evaluate(
+        async ({ base64, points }) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${base64}`;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          return points.map(({ x, y }) => [...context.getImageData(x, y, 1, 1).data]);
+        },
+        { base64: screenshot.toString('base64'), points },
+      );
+    };
+    const foreground = [184, 40, 97, 255];
+    expect(await samplePaint()).toEqual(Array(5).fill(foreground));
+    await first.focus();
+    await standalone.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
+    await expect(covered).toBeFocused();
+    const focusName = stage.getByText('Focused action: Go to detail', { exact: true });
+    const [center, ...rim] = await samplePaint();
+    expect(rim).not.toEqual(Array(4).fill(foreground));
+    expect(center).toEqual(foreground);
+    await expect(focusName).toBeVisible();
+    await standalone.setViewportSize({ width: 844, height: 390 });
+    await expect(covered).toBeFocused();
+    await expect(focusName).toBeVisible();
+    await standalone.keyboard.press('Enter');
+    await expect(player.getByText('Live frame 15', { exact: true })).toBeVisible();
+    await standalone.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
+    await expect(focusName).toBeHidden();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('recovers keyboard focus when a Stage button hides during an offline Player activation', async ({
   browser,
   browserName,

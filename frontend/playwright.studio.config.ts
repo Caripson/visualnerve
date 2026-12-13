@@ -408,6 +408,8 @@ const compiledAlphaCases = new RegExp(
     'reads published Chart connections and live Work values as text on a narrow offline Player',
     'finds and activates a paged Chart action in a large offline Player',
     'recovers Chart action focus when a narrow offline Player crops the diagram',
+    'shows visible keyboard focus for an overlapped Stage action in an offline Player',
+    'recovers keyboard focus when a Stage button hides during an offline Player activation',
     'keeps keyboard focus after enabling audio in a reviewed offline Player',
     'pauses and resets offline Player without waiting for an old Stage acknowledgement',
     'rejects audience actions until an offline Player Reset is published',

@@ -1,4 +1,4 @@
-import { ViewportPortal, useReactFlow } from '@xyflow/react';
+import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react';
 import {
   memo,
   useCallback,
@@ -169,7 +169,7 @@ function StageActivationButton({
           if (!target?.isConnected || target.closest('[hidden], [inert]')) return;
           const actions = [
             ...target.querySelectorAll<HTMLButtonElement>(
-              'button:is(.studio-stage-actor-action, .studio-stage-button):not(:disabled)',
+              'button[data-stage-activation]:not(:disabled)',
             ),
           ].filter((candidate) => !candidate.closest('[hidden], [inert]'));
           if (actions.includes(button)) {
@@ -192,6 +192,7 @@ function StageActivationButton({
     <button
       ref={control}
       type="button"
+      data-stage-activation=""
       className={
         castButton
           ? 'studio-stage-shape studio-stage-button nodrag nopan'
@@ -225,6 +226,18 @@ function StageActivationButton({
     >
       {children}
     </button>
+  );
+}
+
+function StageActionOutline({ geometry, scale }: { geometry: CSSProperties; scale: number }) {
+  const zoom = useStore((state) => state.transform[2]);
+  const stroke = 2 / (zoom * scale);
+  return (
+    <span
+      className="studio-stage-action-outline"
+      style={{ ...geometry, '--studio-stage-focus-stroke': `${stroke}px` } as CSSProperties}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -352,6 +365,7 @@ export function StudioStageSprites({
   buttonAvailable,
   audienceFrame,
   showHighlightStatus = false,
+  showActionFocus = false,
 }: {
   graph: Graph;
   chartTitles?: ReadonlyMap<string, string>;
@@ -390,6 +404,7 @@ export function StudioStageSprites({
   buttonAvailable?: (spriteId: string) => boolean;
   audienceFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
   showHighlightStatus?: boolean;
+  showActionFocus?: boolean;
 }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
@@ -401,6 +416,7 @@ export function StudioStageSprites({
   }>();
   const [behaviorDrop, setBehaviorDrop] = useState<string>();
   const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
+  const [focusedActionId, setFocusedActionId] = useState<string>();
   const closeScriptMenu = useCallback(() => setScriptAnchor(undefined), []);
   const hasVisibleArtwork = transitionOpacity > 0;
   const audienceArtwork = onActivateSprite !== undefined || audienceFrame !== undefined;
@@ -779,6 +795,7 @@ export function StudioStageSprites({
 
   const highlights: ReactNode[] = [];
   const highlightedNames: string[] = [];
+  const actionFocus: { label?: string; outline?: ReactNode } = {};
   const artwork = (
     <ViewportPortal>
       <div
@@ -788,6 +805,17 @@ export function StudioStageSprites({
         tabIndex={onActivateSprite ? -1 : undefined}
         style={transitionOpacity === 1 ? undefined : { opacity: transitionOpacity }}
         inert={!hasVisibleArtwork || undefined}
+        onFocus={
+          showActionFocus
+            ? ({ target }) => {
+                if (target.matches('[data-stage-activation]'))
+                  setFocusedActionId(
+                    target.closest<HTMLElement>('[data-sprite-id]')?.dataset.spriteId,
+                  );
+              }
+            : undefined
+        }
+        onBlur={showActionFocus ? () => setFocusedActionId(undefined) : undefined}
       >
         {project.sprites.map((sprite) => {
           const member = cast.get(sprite.castId);
@@ -851,6 +879,17 @@ export function StudioStageSprites({
             height: heightPx,
             transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
           };
+          if (
+            showActionFocus &&
+            focusedActionId === sprite.id &&
+            activate &&
+            available &&
+            !invisible &&
+            scale > 0
+          ) {
+            actionFocus.label = button ? content.text : sprite.name;
+            actionFocus.outline = <StageActionOutline geometry={geometry} scale={scale} />;
+          }
           const highlight = behaviorHighlights.get(sprite.id);
           if (!invisible && highlight?.spanId === (pose?.spanId ?? '')) {
             if (showHighlightStatus) highlightedNames.push(sprite.name);
@@ -1042,6 +1081,7 @@ export function StudioStageSprites({
         })}
         {highlights}
       </div>
+      {actionFocus.outline}
       {openScript && activeScriptAnchor && (
         <StudioScriptMenu
           anchor={activeScriptAnchor}
@@ -1057,13 +1097,19 @@ export function StudioStageSprites({
       )}
     </ViewportPortal>
   );
-  if (!showHighlightStatus) return artwork;
   return (
     <>
       {artwork}
-      <p className="studio-stage-highlight-status" role="status" aria-label="Stage highlights">
-        {highlightedNames.length > 0 ? `Highlighted: ${highlightedNames.join(', ')}` : null}
-      </p>
+      {actionFocus.label !== undefined && (
+        <p className="studio-stage-action-name" aria-hidden="true">
+          Focused action: {actionFocus.label}
+        </p>
+      )}
+      {showHighlightStatus && (
+        <p className="studio-stage-highlight-status" role="status" aria-label="Stage highlights">
+          {highlightedNames.length > 0 ? `Highlighted: ${highlightedNames.join(', ')}` : null}
+        </p>
+      )}
     </>
   );
 }

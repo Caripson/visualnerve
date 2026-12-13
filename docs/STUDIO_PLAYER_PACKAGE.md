@@ -164,7 +164,7 @@ When a Chart action starts the first run, keyboard focus stays on the action whi
 
 If the Chart view changes and a focused action leaves the diagram, Player moves focus to the same action in an open **Chart as text**. Player opens the page containing the node and clears a node search that would hide the action. When the text view is closed or the action is unavailable, the **Chart as text** summary takes focus.
 
-When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
+When you reach a Stage action with Tab, Player draws its focus outline in front of the artwork and shows its name below Stage. This also identifies an action covered by another sprite. Press Enter to activate it. When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 
 When the system requests reduced motion, whole-Stage fades switch between visible and hidden at their usual endpoints. Score and simulation keep their authored timing, and sprite keyframes and video play normally.
 

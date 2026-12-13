@@ -105,6 +105,7 @@ export function PlayerStage({
           buttonAvailable={() => enabled}
           audienceFrame={project.stageFrame}
           showHighlightStatus
+          showActionFocus
         />
       </ReactFlowProvider>
       {project.bodies?.length ? (
