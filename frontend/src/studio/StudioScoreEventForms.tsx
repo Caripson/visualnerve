@@ -1,11 +1,12 @@
 import { Trash2 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
 import type { Scene, StudioAudioClip } from './document';
 import type { ScoreEntryEdit } from './score-authoring';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { useStudioDraftSave } from './useStudioDraftSave';
 
 export function parseScoreFrame(value: FormDataEntryValue | null, frameCount: number) {
   if (typeof value !== 'string' || value.trim() === '') return undefined;
@@ -326,39 +327,7 @@ export function ScoreCueForm({
 }
 
 export function useScoreDraftSave() {
-  const pending = useRef(false);
-  const mounted = useRef(false);
-  const alert = useRef<HTMLParagraphElement>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    if (error) alert.current?.focus({ preventScroll: true });
-  }, [error]);
-
-  async function save(change: () => Promise<void>, onCommit: () => void) {
-    if (pending.current) return;
-    pending.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      await change();
-      if (mounted.current) onCommit();
-    } catch (issue) {
-      if (mounted.current)
-        setError(issue instanceof Error ? issue.message : 'The Score edit could not be saved.');
-    } finally {
-      pending.current = false;
-      if (mounted.current) setSaving(false);
-    }
-  }
-
-  return { alert, error, clearError: () => setError(''), save, saving };
+  return useStudioDraftSave('The Score edit could not be saved.');
 }
 
 export function ScoreAudioClipEditor({

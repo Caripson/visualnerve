@@ -1,23 +1,57 @@
-import { useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { studioStageFrameMaxPixels, type StudioStageFrame } from './document';
 import { defaultStudioStageFrame } from './stage-frame-authoring';
+import { useStudioDraftSave } from './useStudioDraftSave';
+
+function frameValues(frame: StudioStageFrame) {
+  return {
+    width: String(frame.widthPx),
+    height: String(frame.heightPx),
+    color: frame.background === 'transparent' ? '#ffffff' : frame.background,
+    background: frame.background === 'transparent' ? 'transparent' : 'solid',
+  };
+}
+
+type FrameValues = ReturnType<typeof frameValues>;
 
 export function StudioStageFramePanel({
   frame,
   disabled,
-  error,
-  onChange,
+  onSave,
 }: {
   frame?: StudioStageFrame;
   disabled: boolean;
-  error: string;
-  onChange: (frame: StudioStageFrame | undefined) => void;
+  onSave: (
+    expected: StudioStageFrame | undefined,
+    next: StudioStageFrame | undefined,
+  ) => Promise<void>;
 }) {
-  const initial = frame ?? defaultStudioStageFrame;
-  const [background, setBackground] = useState(
-    initial.background === 'transparent' ? 'transparent' : 'solid',
+  const [draft, setDraft] = useState<{
+    expected: StudioStageFrame | undefined;
+    values: FrameValues;
+  }>();
+  const widthInput = useRef<HTMLInputElement>(null);
+  const { alert, clearError, error, save, saving } = useStudioDraftSave(
+    'The Stage frame could not be saved.',
   );
+  const expected = draft ? draft.expected : frame;
+  const values = draft?.values ?? frameValues(frame ?? defaultStudioStageFrame);
+  const unavailable = disabled || saving;
+
+  function update(changes: Partial<FrameValues>) {
+    setDraft({ expected, values: { ...values, ...changes } });
+  }
+
+  function submit(next: StudioStageFrame | undefined) {
+    if (unavailable) return;
+    setDraft({ expected, values });
+    void save(
+      () => onSave(expected, next),
+      () => setDraft(undefined),
+    );
+  }
 
   return (
     <form
@@ -25,12 +59,10 @@ export function StudioStageFramePanel({
       aria-label="Stage frame"
       onSubmit={(event) => {
         event.preventDefault();
-        if (disabled) return;
-        const fields = new FormData(event.currentTarget);
-        onChange({
-          widthPx: Number(fields.get('width')),
-          heightPx: Number(fields.get('height')),
-          background: background === 'solid' ? String(fields.get('color')) : 'transparent',
+        submit({
+          widthPx: Number(values.width),
+          heightPx: Number(values.height),
+          background: values.background === 'solid' ? values.color : 'transparent',
         });
       }}
     >
@@ -38,63 +70,80 @@ export function StudioStageFramePanel({
       <div className="field-row">
         <Field title="Frame width (px)">
           <input
+            ref={widthInput}
             type="number"
-            name="width"
-            defaultValue={initial.widthPx}
+            value={values.width}
+            onChange={(event) => update({ width: event.currentTarget.value })}
             min={1}
             max={studioStageFrameMaxPixels}
             step={1}
             required
-            disabled={disabled}
+            disabled={unavailable}
           />
         </Field>
         <Field title="Frame height (px)">
           <input
             type="number"
-            name="height"
-            defaultValue={initial.heightPx}
+            value={values.height}
+            onChange={(event) => update({ height: event.currentTarget.value })}
             min={1}
             max={studioStageFrameMaxPixels}
             step={1}
             required
-            disabled={disabled}
+            disabled={unavailable}
           />
         </Field>
       </div>
       <Field title="Background">
         <select
-          value={background}
-          disabled={disabled}
-          onChange={(event) => setBackground(event.currentTarget.value)}
+          value={values.background}
+          disabled={unavailable}
+          onChange={(event) => update({ background: event.currentTarget.value })}
         >
           <option value="transparent">Transparent</option>
           <option value="solid">Solid color</option>
         </select>
       </Field>
-      <div hidden={background !== 'solid'}>
+      <div hidden={values.background !== 'solid'}>
         <Field title="Background color">
           <input
             type="color"
-            name="color"
-            defaultValue={initial.background === 'transparent' ? '#ffffff' : initial.background}
-            disabled={disabled}
+            value={values.color}
+            onChange={(event) => update({ color: event.currentTarget.value })}
+            disabled={unavailable}
           />
         </Field>
       </div>
       {error && (
-        <p className="notice" role="alert">
+        <p ref={alert} className="notice" role="alert" tabIndex={-1}>
           {error}
         </p>
       )}
       <div className="studio-stage-frame-actions">
-        <button type="submit" disabled={disabled}>
-          {frame ? 'Save frame' : 'Create frame'}
+        <button type="submit" disabled={unavailable}>
+          {expected ? 'Save frame' : 'Create frame'}
         </button>
-        {frame && (
-          <button type="button" disabled={disabled} onClick={() => onChange(undefined)}>
+        {expected && (
+          <button type="button" disabled={unavailable} onClick={() => submit(undefined)}>
             Remove frame
           </button>
         )}
+        {draft && (
+          <button
+            type="button"
+            aria-label="Discard Stage frame draft"
+            title="Discard Stage frame draft"
+            disabled={unavailable}
+            onClick={() => {
+              setDraft(undefined);
+              clearError();
+              widthInput.current?.focus();
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+          </button>
+        )}
+        {saving && <span role="status">Saving Stage frame…</span>}
       </div>
     </form>
   );

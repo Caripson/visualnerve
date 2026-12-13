@@ -73,6 +73,7 @@ import {
   type CastMember,
   type SpriteInstance,
   type StudioProjectExtension,
+  type StudioStageFrame,
 } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
@@ -1954,6 +1955,34 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => ({ graph: applyReviewedStageLayerChange(graph, change), result: undefined }),
+    );
+  }
+  async saveStudioStageFrame(
+    destination: StudioEditDestination,
+    expected: StudioStageFrame | undefined,
+    next: StudioStageFrame | undefined,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { setStudioStageFrame } = await import('../studio/stage-frame-authoring');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: next ? 'Set Stage frame' : 'Remove Stage frame',
+        recovery: 'Review the Stage frame before editing it.',
+        action: 'editing the Stage frame',
+        conflict:
+          'The Stage frame was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        const saved = stableJson(getStudioProject(graph)?.stageFrame);
+        if (saved !== stableJson(expected) && saved !== stableJson(next))
+          throw new StorageError(
+            409,
+            'The saved Stage frame changed. Discard this draft to review the saved values.',
+          );
+        return { graph: setStudioStageFrame(graph, next), result: undefined };
+      },
     );
   }
   async saveStudioCastContent(

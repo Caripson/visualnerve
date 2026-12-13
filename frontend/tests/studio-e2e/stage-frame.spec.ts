@@ -10,6 +10,7 @@ import {
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+import { injectStudioWriteFault } from './studio-write-fault-fixtures';
 
 const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -91,6 +92,127 @@ test('discards unsaved Stage frame settings after restoring the same project', a
       widthPx: 360,
       background: 'transparent',
     });
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('keeps the Stage frame and its draft intact when encrypted saves fail', async ({ page }) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const frame = await setStageFrame(page);
+  const original = await exportStudio(page);
+  const form = page.getByRole('form', { name: 'Stage frame', exact: true });
+  const width = form.getByLabel('Frame width (px)');
+  const background = form.getByRole('combobox', { name: 'Background', exact: true });
+  const alert = form.getByRole('alert');
+  const save = form.getByRole('button', { name: 'Save frame', exact: true });
+  const remove = form.getByRole('button', { name: 'Remove frame', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await width.fill('360');
+  await background.selectOption('transparent');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.click();
+  await expect(alert).toContainText('Encrypted workspace transaction aborted.');
+  await expect(frame).toHaveCSS('width', '300px');
+  await expect(frame).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await expect(width).toHaveValue('360');
+  await expect(background).toHaveValue('transparent');
+  expect((await exportStudio(page)).graph).toEqual(original.graph);
+  const svg = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(svg).toContain('viewBox="0 0 300 240"');
+  expect(svg).toContain(expectedFrame.background);
+
+  await save.click();
+  await expect(alert).toHaveCount(0);
+  await expect(frame).toHaveCSS('width', '360px');
+  const committed = await exportStudio(page);
+  expect(committed.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(committed).stageFrame).toEqual({
+    ...expectedFrame,
+    widthPx: 360,
+    background: 'transparent',
+  });
+  await undo.click();
+  await expect(frame).toHaveCSS('width', '300px');
+  await redo.click();
+  await expect(frame).toHaveCSS('width', '360px');
+  const beforeRemoval = await exportStudio(page);
+
+  const preview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await remove.click();
+  await expect(alert).toContainText('Injected Studio write quota failure.');
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(frame).toHaveCSS('width', '360px');
+  expect((await exportStudio(page)).graph).toEqual(beforeRemoval.graph);
+  await remove.click();
+  await expect(frame).toHaveCount(0);
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  const removed = await exportStudio(page);
+  expect(removed.graph.diagram.version).toBe(beforeRemoval.graph.diagram.version + 1);
+  expect(authored(removed).stageFrame).toBeUndefined();
+  await undo.click();
+  await expect(frame).toHaveCSS('width', '360px');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(frame).toHaveCSS('width', '360px');
+});
+
+test('preserves a newer Stage frame when another tab saves or removes an old draft', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const frame = await setStageFrame(page);
+  const form = page.getByRole('form', { name: 'Stage frame', exact: true });
+  const width = form.getByLabel('Frame width (px)');
+  await width.fill('360');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await sibling.getByRole('button', { name: 'Stage settings', exact: true }).click();
+    const siblingForm = sibling.getByRole('form', { name: 'Stage frame', exact: true });
+    await siblingForm.getByLabel('Frame width (px)').fill('420');
+    await siblingForm.getByRole('button', { name: 'Save frame', exact: true }).click();
+    await expect(frame).toHaveCSS('width', '420px');
+    const newer = await exportStudio(sibling);
+
+    await expect(width).toHaveValue('360');
+    const alert = form.getByRole('alert');
+    await form.getByRole('button', { name: 'Save frame', exact: true }).click();
+    await expect(alert).toContainText('The saved Stage frame changed.');
+    await form.getByRole('button', { name: 'Remove frame', exact: true }).click();
+    await expect(alert).toContainText('The saved Stage frame changed.');
+    await expect(width).toHaveValue('360');
+    expect((await exportStudio(page)).graph).toEqual(newer.graph);
+
+    await form
+      .getByRole('button', { name: 'Discard Stage frame draft', exact: true })
+      .press('Enter');
+    await expect(alert).toHaveCount(0);
+    await expect(width).toHaveValue('420');
+    await expect(width).toBeFocused();
+    await width.fill('450');
+    await siblingForm.getByLabel('Frame width (px)').fill('450');
+    await siblingForm.getByRole('button', { name: 'Save frame', exact: true }).click();
+    await expect(frame).toHaveCSS('width', '450px');
+    const sameFrame = await exportStudio(sibling);
+
+    await form.getByRole('button', { name: 'Save frame', exact: true }).click();
+    await expect(form.getByRole('button', { name: 'Discard Stage frame draft' })).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
+    expect(sameFrame.graph.diagram.version).toBe(newer.graph.diagram.version + 1);
+    expect((await exportStudio(page)).graph).toEqual(sameFrame.graph);
   } finally {
     await sibling.close();
   }

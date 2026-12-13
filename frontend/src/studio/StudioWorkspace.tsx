@@ -149,7 +149,7 @@ import {
   type StudioStageBounds,
   type StudioStageCoordinates,
 } from './StudioStageViewport';
-import { setStudioStageFrame, type StudioStageLayerChange } from './stage-frame-authoring';
+import type { StudioStageLayerChange } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
   stageSpriteArrangementTarget,
@@ -736,7 +736,6 @@ function StudioWorkspaceView({
   const [playerExport, setPlayerExport] = useState<
     { kind: 'manual' } | { kind: 'prepared'; id: string }
   >();
-  const [frameError, setFrameError] = useState('');
   const [physicsError, setPhysicsError] = useState('');
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
@@ -880,7 +879,6 @@ function StudioWorkspaceView({
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
-    setFrameError('');
   }, [documentSession]);
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
@@ -4838,17 +4836,18 @@ function StudioWorkspaceView({
           )}
         </section>
         <StudioStageFramePanel
-          key={`${documentSession}:${project?.stageFrame ? JSON.stringify(project.stageFrame) : 'unframed'}`}
+          key={documentSession}
           frame={project?.stageFrame}
           disabled={!editable || !!run}
-          error={frameError}
-          onChange={(next) => {
-            const changed = editAndReport(
-              next ? 'Set Stage frame' : 'Remove Stage frame',
-              (current) => ({ graph: setStudioStageFrame(current, next) }),
-              setFrameError,
-            );
-            if (changed && !next) chooseStagePreview(false);
+          onSave={async (expected, next) => {
+            const preview = previewRevision.current;
+            await workspace.saveStudioStageFrame({ diagramId, documentSession }, expected, next);
+            if (
+              !next &&
+              preview === previewRevision.current &&
+              useEditor.getState().documentSession === documentSession
+            )
+              chooseStagePreview(false);
           }}
         />
       </div>
