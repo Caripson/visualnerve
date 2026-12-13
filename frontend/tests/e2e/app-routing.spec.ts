@@ -55,12 +55,14 @@ test('opens the compiled Studio staging preview in an independent encrypted work
     await expect(page).toHaveURL(`${staging}/app/?studio=1`);
     const password = randomBytes(24).toString('base64url');
     await page.getByLabel('New workspace password', { exact: true }).fill(password);
+    expect(studioModules).toEqual([]);
     await page.getByLabel('Confirm new password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Create encrypted workspace', exact: true }).click();
     await page.getByLabel('I have saved my recovery key in a protected location.').check();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await acknowledge(page);
     await expect(page.getByText('Ordinary staging diagram', { exact: true })).toHaveCount(0);
+    await expect.poll(() => studioModules.length).toBe(1);
 
     await page
       .getByRole('button', { name: /^New diagram\b/ })

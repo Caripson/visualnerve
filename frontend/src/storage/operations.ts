@@ -69,8 +69,17 @@ export async function readWorkspaceGraph(
 ): Promise<Graph | undefined> {
   const diagram = await scope.diagrams.get(id);
   if (!diagram) return;
-  const nodes = await scope.nodes.where('diagramId').equals(id).toArray();
-  const edges = await scope.edges.where('diagramId').equals(id).toArray();
+  const cached = cache(diagram);
+  const readingNodes = scope.nodes.where('diagramId').equals(id).toArray();
+  const [nodes, edges, matchingOwners, datasets, modelRecord] = await Promise.all([
+    readingNodes,
+    scope.edges.where('diagramId').equals(id).toArray(),
+    readingNodes.then((nodes) =>
+      scope.owners.bulkGet([...new Set(nodes.flatMap((node) => node.ownerIds))]),
+    ),
+    cached ? [...cached] : scope.datasets.where('diagramId').equals(id).toArray(),
+    scope.simulationModels.get(id),
+  ]);
   const order = (diagram.settings.entityOrder ?? {}) as { nodes?: string[]; edges?: string[] };
   const sort = <T extends { id: string }>(items: T[], ids?: string[]) => {
     const positions = new Map(ids?.map((id, i) => [id, i]) ?? []);
@@ -80,16 +89,10 @@ export async function readWorkspaceGraph(
         (positions.get(b.id) ?? Number.MAX_SAFE_INTEGER),
     );
   };
-  const owners = (
-    await scope.owners.bulkGet([...new Set(nodes.flatMap((node) => node.ownerIds))])
-  ).filter((owner): owner is Owner => !!owner);
-  const cached = cache(diagram);
-  const datasets = cached
-    ? [...cached]
-    : await scope.datasets.where('diagramId').equals(id).toArray();
+  const owners = matchingOwners.filter((owner): owner is Owner => !!owner);
   sort(datasets, diagram.settings.csvDatasetOrder);
   const [dataset, ...additional] = datasets;
-  const simulation = (await scope.simulationModels.get(id))?.model;
+  const simulation = modelRecord?.model;
   return {
     format: 'visual-nerve',
     formatVersion: 1,

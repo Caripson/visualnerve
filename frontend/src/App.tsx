@@ -111,9 +111,8 @@ const CollaborationFeature = lazy(() =>
     default: module.CollaborationFeature,
   })),
 );
-const StudioWorkspace = studioDevEnabled
-  ? lazy(() => import('./studio/StudioWorkspace'))
-  : undefined;
+const loadStudioWorkspace = () => import('./studio/StudioWorkspace');
+const StudioWorkspace = studioDevEnabled ? lazy(loadStudioWorkspace) : undefined;
 export type DialogName =
   | 'collaboration'
   | 'new'
@@ -576,6 +575,10 @@ export function App() {
   }, []);
   useEffect(() => {
     let active = true;
+    if (StudioWorkspace) {
+      // Start loading the Studio UI while the encrypted project opens.
+      void loadStudioWorkspace().catch(() => undefined);
+    }
     workspace
       .start()
       .then(() => {
