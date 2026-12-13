@@ -187,6 +187,8 @@ Select **Pause**, then **Verify replay** to reproduce the current point using th
 
 If another tab restores the project from a backup, Explore shows the saved controls and their initial values. Studio clears unapplied values, control edits and removal confirmations. Choose **Play** again to start the restored project.
 
+Open **Edit Explore controls** in Inspector to change what an audience can adjust. If a save fails, leave the form open and choose **Save control** again. The removal confirmation stays open after a failed write. If another tab changed the saved control, cancel your older edit or close the removal confirmation and review the current control.
+
 If you share a route control, the readout can also show traffic using another connection from the same source. A connection without its own control is shown by the names of its endpoints.
 
 ### Bouncing ball

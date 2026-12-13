@@ -1,4 +1,5 @@
 import { getBehaviorLibrary } from '../behaviors/document';
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
@@ -12,6 +13,10 @@ import {
 } from './document';
 
 export { validateStudioExploreValue } from './document';
+
+export type StudioExploreControlEdit =
+  | { kind: 'save'; control: StudioExploreControl; original?: StudioExploreControl }
+  | { kind: 'remove'; control: StudioExploreControl };
 
 export function selectStudioExploreControls(
   controls: ReadonlyMap<string, StudioExploreControl>,
@@ -127,4 +132,28 @@ export function removeStudioExploreControl(graph: Graph, controlId: string): Gra
     ...otherContent,
     ...(remaining.length ? { exploreControls: remaining } : {}),
   });
+}
+
+export function applyReviewedStudioExploreControl(
+  graph: Graph,
+  edit: StudioExploreControlEdit,
+): Graph {
+  const saved = exploreProject(graph).exploreControls?.find(({ id }) => id === edit.control.id);
+  const revision = stableJson(saved);
+  if (edit.kind === 'remove') {
+    if (!saved) return graph;
+    if (revision !== stableJson(edit.control))
+      throw new StorageError(
+        409,
+        'The saved Explore control changed. Review it again before removing it.',
+      );
+    return removeStudioExploreControl(graph, saved.id);
+  }
+  if (revision === stableJson(edit.control)) return graph;
+  if (revision !== stableJson(edit.original))
+    throw new StorageError(
+      409,
+      'The saved Explore control changed. Cancel these edits to load it.',
+    );
+  return upsertStudioExploreControl(graph, edit.control);
 }

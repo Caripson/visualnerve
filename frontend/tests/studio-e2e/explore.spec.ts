@@ -23,6 +23,7 @@ import {
   scriptedStageFixture,
   title as scriptedStageTitle,
 } from './scripted-stage';
+import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
 
 const sourceProject = fileURLToPath(
   new URL('../fixtures/studio/queue-score.json', import.meta.url),
@@ -78,6 +79,7 @@ async function openExploreRecovery(page: Page) {
   return {
     title,
     original,
+    password,
     async restore() {
       const sibling = await page.context().newPage();
       try {
@@ -90,6 +92,14 @@ async function openExploreRecovery(page: Page) {
       }
     },
   };
+}
+
+async function openExploreAuthoring(page: Page) {
+  const authoring = inspector(page).getByRole('region', { name: 'Explore authoring', exact: true });
+  if (!(await authoring.isVisible()))
+    await inspector(page).getByText('Edit Explore controls', { exact: true }).click();
+  await expect(authoring).toBeVisible();
+  return authoring;
 }
 
 async function renameExploreRecovery(page: Page, title: Locator) {
@@ -542,6 +552,181 @@ test('clears Explore proposals and control edits when restoring the same project
   await controls.getByRole('button', { name: 'Apply Arrival rate', exact: true }).click();
   await expect(controls.getByText('Live value 5400 items/hour')).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(authored(edited));
+});
+
+test('retries creation and removal of an Explore control after encrypted writes fail', async ({
+  page,
+}) => {
+  const { original } = await openExploreRecovery(page);
+  const authoring = await openExploreAuthoring(page);
+  await authoring.getByRole('button', { name: 'Add control', exact: true }).click();
+  const label = authoring.getByRole('textbox', { name: 'Control label', exact: true });
+  const name = 'Allow checkout';
+  await label.fill(name);
+  const modelTarget = authoring.getByRole('combobox', { name: 'Model target', exact: true });
+  const connection = await modelTarget
+    .locator('optgroup[label="Connections"] option')
+    .first()
+    .getAttribute('value');
+  await modelTarget.selectOption(connection!);
+  await authoring.getByRole('combobox', { name: 'Initial value', exact: true }).selectOption('off');
+  const save = authoring.getByRole('button', { name: 'Save control', exact: true });
+
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe))
+    .toMatchObject({ aborted: true, committed: false });
+  await expect(authoring.getByRole('alert')).toBeFocused();
+  await expect(label).toHaveValue(name);
+  await expect(modelTarget).toHaveValue(connection!);
+  await expect(exploreControls(page).getByRole('article', { name, exact: true })).toHaveCount(0);
+  expect(await exportStudio(page)).toEqual(original);
+
+  await save.press('Enter');
+  await expect(exploreControls(page).getByRole('article', { name, exact: true })).toBeVisible();
+  const created = await exportStudio(page);
+  expect(created.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  const newControl = authored(created).exploreControls?.find((control) => control.label === name);
+  expect(newControl).toMatchObject({
+    target: { kind: 'edge-enabled', edgeId: connection!.slice('edge-enabled:'.length) },
+    input: { kind: 'boolean', initial: false },
+  });
+
+  const remove = authoring.getByRole('button', { name: 'Remove control', exact: true });
+  const confirmation = authoring.getByRole('group', {
+    name: 'Confirm control removal',
+    exact: true,
+  });
+  const confirm = confirmation.getByRole('button', {
+    name: 'Confirm control removal',
+    exact: true,
+  });
+  await remove.click();
+  await expect(confirmation).toContainText(`Remove ${name} from Explore?`);
+  await injectStudioWriteFault(page, 'quota', 'diagrams');
+  await confirm.press('Enter');
+  await expect(authoring.getByRole('alert')).toBeFocused();
+  await expect(confirmation).toBeVisible();
+  expect(await exportStudio(page)).toEqual(created);
+
+  await confirm.press('Enter');
+  await expect(confirmation).toBeHidden();
+  await expect(exploreControls(page).getByRole('article', { name, exact: true })).toHaveCount(0);
+  const removed = await exportStudio(page);
+  expect(removed.graph.diagram.version).toBe(created.graph.diagram.version + 1);
+  expect(authored(removed)).toEqual(authored(original));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(authored(created));
+});
+
+test('preserves a failed Explore draft and requires a fresh removal review after a newer edit', async ({
+  page,
+  context,
+}) => {
+  const { original, password } = await openExploreRecovery(page);
+  const authoring = await openExploreAuthoring(page);
+  const label = authoring.getByRole('textbox', { name: 'Control label', exact: true });
+  const save = authoring.getByRole('button', { name: 'Save control', exact: true });
+  const picker = authoring.getByRole('combobox', { name: 'Explore control', exact: true });
+  const control = authored(original).exploreControls![0];
+
+  await label.fill('Local demand');
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await save.press('Enter');
+  await expect(authoring.getByRole('alert')).toBeFocused();
+  await expect(label).toHaveValue('Local demand');
+  expect(await exportStudio(page)).toEqual(original);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await studioMode(sibling).getByRole('button', { name: 'Explore', exact: true }).click();
+    const siblingEditor = await openExploreAuthoring(sibling);
+    const siblingLabel = siblingEditor.getByRole('textbox', { name: 'Control label', exact: true });
+    const siblingSave = siblingEditor.getByRole('button', { name: 'Save control', exact: true });
+    const rename = async (name: string) => {
+      await siblingLabel.fill(name);
+      await siblingSave.press('Enter');
+      await expect(
+        exploreControls(sibling).getByRole('article', { name, exact: true }),
+      ).toBeVisible();
+    };
+
+    await rename('Saved demand');
+    await expect(picker.locator('option:checked')).toHaveText('Saved demand');
+    await expect(save).toBeDisabled();
+    await expect(label).toHaveValue('Local demand');
+    await authoring.getByRole('button', { name: 'Cancel edits', exact: true }).click();
+    await expect(label).toHaveValue('Saved demand');
+
+    const remove = authoring.getByRole('button', { name: 'Remove control', exact: true });
+    const confirmation = authoring.getByRole('group', {
+      name: 'Confirm control removal',
+      exact: true,
+    });
+    const confirm = confirmation.getByRole('button', {
+      name: 'Confirm control removal',
+      exact: true,
+    });
+    const keep = confirmation.getByRole('button', { name: 'Keep control', exact: true });
+    await remove.click();
+    await expect(keep).toBeFocused();
+    await rename('Latest demand');
+    await expect(picker.locator('option:checked')).toHaveText('Latest demand');
+    await expect(confirmation.getByRole('alert')).toContainText(
+      'The saved Explore control changed',
+    );
+    await expect(confirm).toBeDisabled();
+    const newer = await exportStudio(sibling);
+    expect(await exportStudio(page)).toEqual(newer);
+
+    await keep.press('Enter');
+    await expect(remove).toBeFocused();
+    await remove.press('Enter');
+    await expect(confirmation).toContainText('Remove Latest demand from Explore?');
+    await confirm.press('Enter');
+    await expect(confirmation).toBeHidden();
+    const removed = await exportStudio(page);
+    expect(removed.graph.diagram.version).toBe(newer.graph.diagram.version + 1);
+    expect(authored(removed).exploreControls).toEqual(
+      authored(newer).exploreControls?.filter(({ id }) => id !== control.id),
+    );
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('captures an Explore control saved immediately before Play', async ({ page }) => {
+  const { original } = await openExploreRecovery(page);
+  const authoring = await openExploreAuthoring(page);
+  const label = authoring.getByRole('textbox', { name: 'Control label', exact: true });
+  const initial = authoring.getByRole('spinbutton', { name: 'Initial value', exact: true });
+  const save = authoring.getByRole('button', { name: 'Save control', exact: true });
+  const play = runAction(page, 'Play');
+  await label.fill('New opening rate');
+  await initial.fill('5400');
+  await expect(play).toBeEnabled();
+  const playButton = await play.elementHandle();
+  await save.evaluate((saveButton, playback) => {
+    (saveButton as HTMLButtonElement).click();
+    (playback as HTMLButtonElement).click();
+  }, playButton!);
+  const card = exploreControls(page).getByRole('article', {
+    name: 'New opening rate',
+    exact: true,
+  });
+  await expect(card.getByText('Live value 5400 items/hour')).toBeVisible();
+  await expect(runAction(page, 'Pause')).toBeEnabled();
+  await runAction(page, 'Stop').click();
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.version).toBe(original.graph.diagram.version + 1);
+  expect(authored(saved).exploreControls?.[0]).toMatchObject({
+    id: authored(original).exploreControls?.[0].id,
+    label: 'New opening rate',
+    input: { initial: 5400 },
+  });
 });
 
 test('discards queued Explore Play when another tab restores the same project', async ({

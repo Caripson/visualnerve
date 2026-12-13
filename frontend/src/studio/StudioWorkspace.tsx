@@ -132,11 +132,7 @@ import { useStudioExplainPlayback } from './useStudioExplainPlayback';
 import { StudioExploreControls } from './StudioExploreControls';
 import { StudioExploreEditor } from './StudioExploreEditor';
 import { StudioExploreReadout, studioExploreReadout } from './StudioExploreReadout';
-import {
-  formatStudioExploreValue,
-  removeStudioExploreControl,
-  upsertStudioExploreControl,
-} from './explore-controls';
+import { formatStudioExploreValue } from './explore-controls';
 import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
@@ -735,7 +731,7 @@ function StudioWorkspaceView({
     { kind: 'manual' } | { kind: 'prepared'; id: string }
   >();
   const [physicsError, setPhysicsError] = useState('');
-  const physicsWrites = useRef(new Set<Promise<void>>());
+  const playbackAuthoringWrites = useRef(new Set<Promise<void>>());
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
@@ -885,7 +881,7 @@ function StudioWorkspaceView({
     setScoreActionStatus(undefined);
     setScoreEditError('');
     setBehaviorDrop(undefined);
-    physicsWrites.current.clear();
+    playbackAuthoringWrites.current.clear();
   }, [documentSession]);
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
@@ -3503,13 +3499,18 @@ function StudioWorkspaceView({
     }
   }
 
-  function savePhysics(edit: StudioPhysicsEdit) {
-    const write = workspace.saveStudioPhysicsEdit({ diagramId, documentSession }, edit);
-    const writes = physicsWrites.current;
+  function trackPlaybackAuthoringWrite(write: Promise<void>) {
+    const writes = playbackAuthoringWrites.current;
     writes.add(write);
     const release = () => writes.delete(write);
     void write.then(release, release);
     return write;
+  }
+
+  function savePhysics(edit: StudioPhysicsEdit) {
+    return trackPlaybackAuthoringWrite(
+      workspace.saveStudioPhysicsEdit({ diagramId, documentSession }, edit),
+    );
   }
 
   function renderPhysicsInspector({
@@ -3762,7 +3763,7 @@ function StudioWorkspaceView({
       let active = simulationService.studioView(diagramId);
       if (active?.state?.behaviorFault && blockedByStudioBehaviorFault(action.kind)) return false;
       if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
-        await Promise.all(physicsWrites.current);
+        await Promise.all(playbackAuthoringWrites.current);
         await workspace.settled();
         const saved = useEditor.getState().graph;
         if (!current()) return interrupted();
@@ -3869,7 +3870,7 @@ function StudioWorkspaceView({
         const replace = active && markerId !== undefined ? active : undefined;
         if (!active || replace) {
           if (existing && !replace) simulationService.stopStudio(diagramId, existing.id);
-          await Promise.all(physicsWrites.current);
+          await Promise.all(playbackAuthoringWrites.current);
           await workspace.settled();
           const saved = useEditor.getState().graph;
           if (!saved || !current()) return;
@@ -4890,16 +4891,11 @@ function StudioWorkspaceView({
               key={documentSession}
               graph={graph}
               controls={project?.exploreControls ?? []}
-              disabled={!!run || creatingExploreExample}
-              onSave={(control) =>
-                edit('Save Explore control', (current) => ({
-                  graph: upsertStudioExploreControl(current, control),
-                }))
-              }
-              onRemove={(id) =>
-                edit('Remove Explore control', (current) => ({
-                  graph: removeStudioExploreControl(current, id),
-                }))
+              disabled={!editable || !!run || creatingExploreExample}
+              onEdit={(change) =>
+                trackPlaybackAuthoringWrite(
+                  workspace.editStudioExploreControl({ diagramId, documentSession }, change),
+                )
               }
             />
           </details>

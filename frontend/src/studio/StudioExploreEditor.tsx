@@ -6,10 +6,11 @@ import { validateStudioExploreControl, type StudioExploreControl } from './docum
 import {
   getStudioExploreControlRemovalIssue,
   getStudioExploreTargetIssue,
+  type StudioExploreControlEdit,
 } from './explore-controls';
+import { useStudioDraftSave } from './useStudioDraftSave';
 import './explore.css';
 
-type ChangeResult = void | boolean | Promise<void | boolean>;
 type Target = StudioExploreControl['target'];
 type Input = StudioExploreControl['input'];
 type NumberDraft = {
@@ -34,8 +35,7 @@ type TargetOption = { target: Target; key: string; label: string; baseline: bool
 interface StudioExploreEditorProps {
   graph: Graph;
   controls: readonly StudioExploreControl[];
-  onSave: (control: StudioExploreControl) => ChangeResult;
-  onRemove: (id: string) => ChangeResult;
+  onEdit: (change: StudioExploreControlEdit) => void | Promise<void>;
   disabled?: boolean;
 }
 
@@ -255,16 +255,20 @@ const numberFields = [
 export function StudioExploreEditor({
   graph,
   controls,
-  onSave,
-  onRemove,
+  onEdit,
   disabled,
 }: StudioExploreEditorProps) {
   const titleId = useId();
   const [selectedId, setSelectedId] = useState('');
   const [editing, setEditing] = useState<{ draft: ControlDraft; base?: StudioExploreControl }>();
-  const [confirmRemoval, setConfirmRemoval] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [confirmRemoval, setConfirmRemoval] = useState<StudioExploreControl>();
+  const {
+    alert,
+    clearError,
+    error,
+    save: commit,
+    saving: busy,
+  } = useStudioDraftSave('The Explore control could not be saved.');
   const addButton = useRef<HTMLButtonElement>(null);
   const labelField = useRef<HTMLInputElement>(null);
   const controlPicker = useRef<HTMLSelectElement>(null);
@@ -273,7 +277,8 @@ export function StudioExploreEditor({
   const restoreFocus = useRef<'picker' | 'remove'>(undefined);
   const options = useMemo(() => targetOptions(graph), [graph.edges, graph.simulation]);
   const selected = controls.find(({ id }) => id === selectedId) ?? controls[0];
-  const draft = editing?.draft ?? (selected && controlDraft(selected));
+  const reviewedControl = confirmRemoval ?? selected;
+  const draft = editing?.draft ?? (reviewedControl && controlDraft(reviewedControl));
   const saved = draft && controls.find(({ id }) => id === draft.id);
   const savedId = saved?.id;
   const removalIssue = useMemo(
@@ -281,6 +286,8 @@ export function StudioExploreEditor({
       confirmRemoval && savedId ? getStudioExploreControlRemovalIssue(graph, savedId) : undefined,
     [confirmRemoval, graph, savedId],
   );
+  const removalChanged =
+    !!confirmRemoval && !busy && stableJson(confirmRemoval) !== stableJson(saved);
   const baseChanged =
     !!editing?.base &&
     !busy &&
@@ -297,6 +304,9 @@ export function StudioExploreEditor({
 
   useLayoutEffect(() => {
     if (confirmRemoval) dismissRemove.current?.focus();
+  }, [confirmRemoval]);
+
+  useLayoutEffect(() => {
     if (busy || !restoreFocus.current) return;
     const target =
       restoreFocus.current === 'remove' ? removeTrigger.current : controlPicker.current;
@@ -305,8 +315,8 @@ export function StudioExploreEditor({
   }, [confirmRemoval, busy, editing]);
 
   const begin = () => {
-    setError('');
-    setConfirmRemoval(false);
+    clearError();
+    setConfirmRemoval(undefined);
     setEditing({
       draft: {
         id: crypto.randomUUID(),
@@ -321,65 +331,49 @@ export function StudioExploreEditor({
 
   function update(patch: Partial<ControlDraft>) {
     if (!draft) return;
-    setError('');
+    clearError();
     setEditing({ draft: { ...draft, ...patch }, base: editing ? editing.base : selected });
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !editing || disabled || busy || baseChanged || confirmRemoval) return;
-    if (!option || unavailable(option.key)) {
-      setError('Choose an available model target.');
-      return;
-    }
-    const control: StudioExploreControl = {
-      id: draft.id,
-      label: draft.label.trim(),
-      help: draft.help.trim(),
-      unit: draft.unit.trim(),
-      target: option.target,
-      input: toInput(draft.input),
-    };
-    setBusy(true);
-    setError('');
-    try {
-      validateStudioExploreControl(control, 'exploreControl');
-      const targetIssue = getStudioExploreTargetIssue(graph, control);
-      if (targetIssue) throw new Error(targetIssue);
-      if ((await onSave(control)) === false) {
-        setError('The Explore control could not be saved.');
-        return;
-      }
-      restoreFocus.current = 'picker';
-      setSelectedId(control.id);
-      setEditing(undefined);
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'The Explore control could not be saved.');
-    } finally {
-      setBusy(false);
-    }
+    void commit(
+      async () => {
+        if (!option || unavailable(option.key))
+          throw new Error('Choose an available model target.');
+        const control: StudioExploreControl = {
+          id: draft.id,
+          label: draft.label.trim(),
+          help: draft.help.trim(),
+          unit: draft.unit.trim(),
+          target: option.target,
+          input: toInput(draft.input),
+        };
+        validateStudioExploreControl(control, 'exploreControl');
+        const targetIssue = getStudioExploreTargetIssue(graph, control);
+        if (targetIssue) throw new Error(targetIssue);
+        await onEdit({ kind: 'save', control, original: editing.base });
+      },
+      () => {
+        restoreFocus.current = 'picker';
+        setSelectedId(draft.id);
+        setEditing(undefined);
+      },
+    );
   }
 
-  async function remove() {
-    if (!saved || disabled || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      if ((await onRemove(saved.id)) === false) {
-        setError('The Explore control could not be removed.');
-        return;
-      }
-      restoreFocus.current = 'picker';
-      setSelectedId('');
-      setEditing(undefined);
-      setConfirmRemoval(false);
-    } catch (issue) {
-      setError(
-        issue instanceof Error ? issue.message : 'The Explore control could not be removed.',
-      );
-    } finally {
-      setBusy(false);
-    }
+  function remove() {
+    if (!confirmRemoval || disabled || busy || removalChanged || removalIssue) return;
+    void commit(
+      async () => onEdit({ kind: 'remove', control: confirmRemoval }),
+      () => {
+        restoreFocus.current = 'picker';
+        setSelectedId('');
+        setEditing(undefined);
+        setConfirmRemoval(undefined);
+      },
+    );
   }
 
   const availableTarget = options.some(({ key }) => !taken.has(key));
@@ -387,15 +381,13 @@ export function StudioExploreEditor({
     saved && draft?.targetKey === targetKey(saved.target)
       ? getStudioExploreTargetIssue(graph, saved)
       : undefined;
-  const message =
-    error ||
-    (baseChanged
-      ? 'This control changed. Cancel these edits to load the saved control.'
-      : targetIssue);
+  const message = baseChanged
+    ? 'This control changed. Cancel these edits to load the saved control.'
+    : error || targetIssue;
   const input = draft?.input;
 
   return (
-    <section className="studio-explore" aria-labelledby={titleId}>
+    <section className="studio-explore" aria-labelledby={titleId} aria-busy={busy || undefined}>
       <h2 id={titleId}>Explore authoring</h2>
       <div className="studio-explore-actions">
         {controls.length > 0 && (
@@ -407,8 +399,8 @@ export function StudioExploreEditor({
               onChange={(event) => {
                 setSelectedId(event.currentTarget.value);
                 setEditing(undefined);
-                setConfirmRemoval(false);
-                setError('');
+                setConfirmRemoval(undefined);
+                clearError();
               }}
             >
               {draft && !saved && (
@@ -436,8 +428,8 @@ export function StudioExploreEditor({
       {!options.length && !draft && (
         <p>Add a simulation connection, Source, or Work card to author an Explore control.</p>
       )}
-      {message && (
-        <p role="alert" className="studio-explore-error">
+      {message && !removalChanged && !removalIssue && (
+        <p ref={alert} role="alert" tabIndex={-1} className="studio-explore-error">
           {message}
         </p>
       )}
@@ -448,7 +440,7 @@ export function StudioExploreEditor({
           onSubmit={save}
           noValidate
         >
-          <fieldset className="studio-explore-form" disabled={disabled || busy || confirmRemoval}>
+          <fieldset className="studio-explore-form" disabled={disabled || busy || !!confirmRemoval}>
             <Field title="Control label">
               <input
                 ref={labelField}
@@ -582,7 +574,7 @@ export function StudioExploreEditor({
                   onClick={() => {
                     restoreFocus.current = 'picker';
                     setEditing(undefined);
-                    setError('');
+                    clearError();
                   }}
                 >
                   Cancel edits
@@ -592,9 +584,10 @@ export function StudioExploreEditor({
                 <button
                   ref={removeTrigger}
                   type="button"
+                  disabled={baseChanged}
                   onClick={() => {
-                    setConfirmRemoval(true);
-                    setError('');
+                    setConfirmRemoval(saved);
+                    clearError();
                   }}
                 >
                   Remove control
@@ -602,22 +595,28 @@ export function StudioExploreEditor({
               )}
             </div>
           </fieldset>
-          {saved && confirmRemoval && (
+          {confirmRemoval && (
             <div
               className="studio-explore-confirm"
               role="group"
               aria-label="Confirm control removal"
             >
-              {removalIssue ? (
-                <p role="alert">{removalIssue.message}</p>
+              {removalChanged ? (
+                <p ref={alert} role="alert" tabIndex={-1}>
+                  The saved Explore control changed. Review it again before removing it.
+                </p>
+              ) : removalIssue ? (
+                <p ref={alert} role="alert" tabIndex={-1}>
+                  {removalIssue.message}
+                </p>
               ) : (
-                <p>Remove {saved.label} from Explore?</p>
+                <p>Remove {confirmRemoval.label} from Explore?</p>
               )}
               <div className="studio-explore-actions">
                 <button
                   type="button"
-                  disabled={busy || disabled || !!removalIssue}
-                  onClick={() => void remove()}
+                  disabled={busy || disabled || removalChanged || !!removalIssue}
+                  onClick={remove}
                 >
                   Confirm control removal
                 </button>
@@ -627,7 +626,8 @@ export function StudioExploreEditor({
                   disabled={busy}
                   onClick={() => {
                     restoreFocus.current = 'remove';
-                    setConfirmRemoval(false);
+                    setConfirmRemoval(undefined);
+                    clearError();
                   }}
                 >
                   Keep control

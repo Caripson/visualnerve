@@ -7,6 +7,7 @@ import { createBasicModel } from '../src/simulation/examples';
 import type { StudioExploreControl } from '../src/studio/document';
 import { StudioExploreControls } from '../src/studio/StudioExploreControls';
 import { StudioExploreEditor } from '../src/studio/StudioExploreEditor';
+import type { StudioExploreControlEdit } from '../src/studio/explore-controls';
 
 const graph = createSimulationGraph('Explore checkout', createBasicModel({ capacity: 2 }));
 const route = { kind: 'edge-enabled', edgeId: graph.simulation!.edges[0].id } as const;
@@ -48,8 +49,7 @@ function change(label: string, value: string) {
 }
 
 it('authors one route from the executable model, updates its identity and confirms removal', async () => {
-  const onSave = vi.fn<(control: StudioExploreControl) => void>();
-  const onRemove = vi.fn<(id: string) => void>();
+  const onEdit = vi.fn<(change: StudioExploreControlEdit) => void>();
   const pictureOnly = newEdge(graph.diagram.id, graph.nodes[0].id, graph.nodes[1].id, {
     label: 'Picture-only connection',
   });
@@ -59,13 +59,9 @@ it('authors one route from the executable model, updates its identity and confir
       <StudioExploreEditor
         graph={{ ...graph, edges: [...graph.edges, pictureOnly] }}
         controls={controls}
-        onSave={(control) => {
-          onSave(control);
-          setControls([control]);
-        }}
-        onRemove={(id) => {
-          onRemove(id);
-          setControls([]);
+        onEdit={(change) => {
+          onEdit(change);
+          setControls(change.kind === 'save' ? [change.control] : []);
         }}
       />
     );
@@ -82,48 +78,44 @@ it('authors one route from the executable model, updates its identity and confir
   fireEvent.click(screen.getByRole('button', { name: 'Save control' }));
   const picker = await screen.findByRole('combobox', { name: 'Explore control' });
   await waitFor(() => expect(picker).toHaveFocus());
-  const id = onSave.mock.calls[0][0].id;
-  expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...routeControl, id });
+  const id = onEdit.mock.calls[0][0].control.id;
+  const original = { ...routeControl, id };
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith({
+    kind: 'save',
+    control: original,
+    original: undefined,
+  });
 
   change('Help', 'Use for queue experiments.');
   fireEvent.click(screen.getByRole('button', { name: 'Save control' }));
   await waitFor(() => expect(picker).toHaveFocus());
-  expect(onSave).toHaveBeenLastCalledWith({
-    ...routeControl,
-    id,
-    help: 'Use for queue experiments.',
-  });
+  const updated = { ...original, help: 'Use for queue experiments.' };
+  expect(onEdit).toHaveBeenLastCalledWith({ kind: 'save', control: updated, original });
 
   fireEvent.click(screen.getByRole('button', { name: 'Remove control' }));
-  expect(onRemove).not.toHaveBeenCalled();
+  expect(onEdit).toHaveBeenCalledTimes(2);
   const confirm = screen.getByRole('group', { name: 'Confirm control removal' });
   expect(within(confirm).getByRole('button', { name: 'Keep control' })).toHaveFocus();
   fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm control removal' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Add control' })).toHaveFocus());
-  expect(onRemove).toHaveBeenCalledExactlyOnceWith(id);
+  expect(onEdit).toHaveBeenLastCalledWith({ kind: 'remove', control: updated });
 });
 
 it('authors a validated range and labelled capacity choices with a selected baseline', async () => {
-  const onSave = vi.fn<(control: StudioExploreControl) => void>();
-  render(
-    <StudioExploreEditor
-      graph={graph}
-      controls={[capacityControl]}
-      onSave={onSave}
-      onRemove={vi.fn()}
-    />,
-  );
+  const onEdit = vi.fn<(change: StudioExploreControlEdit) => void>();
+  render(<StudioExploreEditor graph={graph} controls={[capacityControl]} onEdit={onEdit} />);
   const save = screen.getByRole('button', { name: 'Save control' });
   change('Initial value', '3');
   fireEvent.click(save);
   expect(await screen.findByRole('alert')).toHaveTextContent('increments of 2');
-  expect(onSave).not.toHaveBeenCalled();
+  expect(onEdit).not.toHaveBeenCalled();
   change('Step', '1');
   fireEvent.click(save);
-  await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
-  expect(onSave).toHaveBeenLastCalledWith({
-    ...capacityControl,
-    input: { kind: 'number', initial: 3, min: 0, max: 6, step: 1 },
+  await waitFor(() => expect(onEdit).toHaveBeenCalledOnce());
+  expect(onEdit).toHaveBeenLastCalledWith({
+    kind: 'save',
+    control: { ...capacityControl, input: { kind: 'number', initial: 3, min: 0, max: 6, step: 1 } },
+    original: capacityControl,
   });
   await waitFor(() => expect(save).toBeDisabled());
 
@@ -135,20 +127,21 @@ it('authors a validated range and labelled capacity choices with a selected base
   change('Choice 2 value', '2');
   fireEvent.click(save);
   expect(await screen.findByRole('alert')).toHaveTextContent('distinct value');
-  expect(onSave).toHaveBeenCalledOnce();
+  expect(onEdit).toHaveBeenCalledOnce();
   change('Choice 2 value', '4');
   const extra = screen.getByRole<HTMLOptionElement>('option', { name: 'Extra' });
   change('Initial value', extra.value);
   fireEvent.click(save);
-  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
-  expect(onSave).toHaveBeenLastCalledWith({
-    ...choiceControl,
-    input: { ...choiceControl.input, initial: 4 },
+  await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(2));
+  expect(onEdit).toHaveBeenLastCalledWith({
+    kind: 'save',
+    control: { ...choiceControl, input: { ...choiceControl.input, initial: 4 } },
+    original: capacityControl,
   });
 });
 
 it('preserves a missing canonical reference until the author explicitly retargets it', async () => {
-  const onSave = vi.fn<(control: StudioExploreControl) => void>();
+  const onEdit = vi.fn<(change: StudioExploreControlEdit) => void>();
   const editedGraph = {
     ...graph,
     simulation: {
@@ -156,26 +149,23 @@ it('preserves a missing canonical reference until the author explicitly retarget
       edges: graph.simulation!.edges.filter(({ id }) => id !== route.edgeId),
     },
   };
-  render(
-    <StudioExploreEditor
-      graph={editedGraph}
-      controls={[routeControl]}
-      onSave={onSave}
-      onRemove={vi.fn()}
-    />,
-  );
+  render(<StudioExploreEditor graph={editedGraph} controls={[routeControl]} onEdit={onEdit} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Retarget or remove the control');
   expect(screen.getByRole('option', { name: 'Unavailable model target' })).toBeDisabled();
   expect(screen.getByLabelText('Model target')).toHaveValue(`edge-enabled:${route.edgeId}`);
-  expect(onSave).not.toHaveBeenCalled();
+  expect(onEdit).not.toHaveBeenCalled();
   const edgeId = editedGraph.simulation.edges[0].id;
   change('Model target', `edge-enabled:${edgeId}`);
   fireEvent.click(screen.getByRole('button', { name: 'Save control' }));
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledExactlyOnceWith({
-      ...routeControl,
-      target: { kind: 'edge-enabled', edgeId },
-      input: { kind: 'boolean', initial: true },
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({
+      kind: 'save',
+      control: {
+        ...routeControl,
+        target: { kind: 'edge-enabled', edgeId },
+        input: { kind: 'boolean', initial: true },
+      },
+      original: routeControl,
     }),
   );
 });

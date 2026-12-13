@@ -67,6 +67,7 @@ import type {
   StudioBehaviorTarget,
 } from '../studio/behavior-authoring';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
+import type { StudioExploreControlEdit } from '../studio/explore-controls';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -2216,6 +2217,25 @@ export class Workspace {
           );
         return { graph: removeStudioBehaviorDefinition(graph, id), result: undefined };
       },
+    );
+  }
+  async editStudioExploreControl(
+    destination: StudioEditDestination,
+    edit: StudioExploreControlEdit,
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { applyReviewedStudioExploreControl } = await import('../studio/explore-controls');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: edit.kind === 'save' ? 'Save Explore control' : 'Remove Explore control',
+        recovery: 'Open the saved Explore controls again.',
+        action: 'editing Explore controls',
+        conflict:
+          'The Explore control was saved while this project was being edited. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => ({ graph: applyReviewedStudioExploreControl(graph, edit), result: undefined }),
     );
   }
   private async commitStudioGraphEdit<Result>(
