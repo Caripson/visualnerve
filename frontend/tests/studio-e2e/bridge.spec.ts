@@ -497,6 +497,7 @@ test('duplicates a saved Studio diagram through REST and MCP without changing th
   await expect(heading).toBeVisible();
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
