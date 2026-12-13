@@ -82,7 +82,11 @@ it.each([
     const startupRefresh = vi.spyOn(previous, 'refresh');
     await previous.start();
     await previous.open(old.diagram.id);
+    const refreshesBeforeGrant = startupRefresh.mock.calls.length;
     await previous.setPreference('mcp-access', 'write');
+    await vi.waitFor(() =>
+      expect(startupRefresh.mock.calls.length).toBeGreaterThan(refreshesBeforeGrant),
+    );
     await Promise.all(startupRefresh.mock.results.map(({ value }) => value));
     startupRefresh.mockRestore();
     bridgeSessionToken().save(address, 'fixture-tab-token');
