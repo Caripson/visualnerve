@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -37,6 +35,7 @@ import {
   preview,
   review,
   reviewedDigest,
+  servePackage,
 } from './player-preview-fixtures';
 import {
   openPresentationBindingFixture,
@@ -62,12 +61,6 @@ const countdown = fileURLToPath(
 );
 const framedStage = new URL('../fixtures/studio/project.json', import.meta.url);
 const reviewedMatrixArchive = process.env.VN_PLAYER_MATRIX_ARCHIVE;
-const types = {
-  html: 'text/html',
-  js: 'text/javascript',
-  css: 'text/css',
-  json: 'application/json',
-};
 
 async function openStudio(page: Page, fixture = queue, title = 'Studio · Normalday and Rush') {
   await openWorkspace(page);
@@ -129,37 +122,6 @@ async function downloadPackage(
   await expect(dialog).toBeHidden();
   const bytes = await readFile((await zip.path())!);
   return { bytes, name: zip.suggestedFilename(), files: unzipSync(bytes) };
-}
-
-async function servePackage(files: Record<string, Uint8Array>, includeContent: boolean) {
-  const server = createServer((request, response) => {
-    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-    const path = pathname === '/' ? 'index.html' : pathname.slice(1);
-    if (
-      !Object.hasOwn(files, path) ||
-      (!includeContent && ['manifest.json', 'content.json'].includes(path))
-    ) {
-      response.writeHead(404).end();
-      return;
-    }
-    const bytes = files[path];
-    const extension = path.split('.').at(-1) as keyof typeof types;
-    response.writeHead(200, { 'Content-Type': types[extension] ?? 'application/octet-stream' });
-    response.end(bytes);
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}/`,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-        server.closeAllConnections();
-      }),
-  };
 }
 
 async function buildFixturePackage(content: StudioPlayerContent, baseURL?: string) {

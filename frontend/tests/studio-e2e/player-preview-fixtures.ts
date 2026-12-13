@@ -1,8 +1,49 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { openWorkspace } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+const packageMimeTypes = {
+  html: 'text/html',
+  js: 'text/javascript',
+  css: 'text/css',
+  json: 'application/json',
+};
+
+export async function servePackage(files: Record<string, Uint8Array>, includeContent: boolean) {
+  const server = createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    const path = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if (
+      !Object.hasOwn(files, path) ||
+      (!includeContent && ['manifest.json', 'content.json'].includes(path))
+    ) {
+      response.writeHead(404).end();
+      return;
+    }
+    const extension = path.split('.').at(-1) as keyof typeof packageMimeTypes;
+    response.writeHead(200, {
+      'Content-Type': packageMimeTypes[extension] ?? 'application/octet-stream',
+    });
+    response.end(files[path]);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      }),
+  };
+}
+
 export type AuditedWindow = Window & { previewArchives: Blob[]; previewDatabaseOpens: number };
 
 export async function auditAudienceTraffic(context: BrowserContext, creator: Page) {

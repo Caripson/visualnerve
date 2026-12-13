@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
+import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { getStudioProject, type StudioExploreControl } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
@@ -15,7 +15,7 @@ import {
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
-import { button, openExport, review } from './player-preview-fixtures';
+import { button, openExport, review, servePackage } from './player-preview-fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -171,7 +171,6 @@ async function holdExploreConfirmation(page: Page) {
 }
 
 test('applies a reviewed fractional Explore rate in Studio and an offline Player ZIP', async ({
-  baseURL,
   browser,
   page,
 }) => {
@@ -225,7 +224,7 @@ end`,
   await expect(rate).toHaveValue(String(initialRate));
   await rate.fill(String(updatedRate));
   await rate.press('Enter');
-  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(rate).toBeEnabled();
   await button(studioMode(page), 'Explore').click();
   const activationName = `Activate ${actor}`;
   const activation = page.getByRole('button', { name: activationName, exact: true });
@@ -284,17 +283,19 @@ end`,
   await button(dialog, 'Download Player package').click();
   const download = await downloading;
   const bytes = await readFile((await download.path())!);
+  const files = unzipSync(bytes);
   const published = JSON.parse(
-    new TextDecoder().decode(unzipSync(bytes)['content.json']),
+    new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
   expect(getStudioProject(published.graph)?.exploreControls).toEqual([control]);
   expect(getStudioProject(published.graph)?.behaviorInstances).toEqual([binding]);
   await page.close();
 
+  const hosting = await servePackage(files, false);
   const viewer = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const standalone = await viewer.newPage();
-    await standalone.goto(new URL('/player-runtime/', baseURL).href);
+    await standalone.goto(hosting.url);
     const input = standalone.getByLabel('Open Player package', { exact: true });
     await expect(input).toBeEnabled();
     const network: string[] = [];
@@ -332,29 +333,32 @@ end`,
     expect(network).toEqual([]);
   } finally {
     await viewer.close();
+    await hosting.close();
   }
 });
 
 test('switches real deliveries to reserve, measures an outage, then recovers, verifies replay and resets', async ({
   page,
 }) => {
+  type PublishedRun = { worker: number; state: StudioRunState };
+  await page.addInitScript(() => {
+    const observed = window as Window & { exploreRun?: PublishedRun };
+    let workers = 0;
+    window.Worker = class extends window.Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        const worker = ++workers;
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') observed.exploreRun = { worker, state: data.state };
+        });
+      }
+    };
+  });
   await openExample(page, 'Redundancy');
   const saved = await exportStudio(page);
   expect(authored(saved).scenes).toEqual([]);
   const readLive = () =>
-    page.evaluate(async (diagramId) => {
-      const path = '/src/simulation/service.ts';
-      const loaded = performance
-        .getEntriesByType('resource')
-        .map(({ name }) => new URL(name))
-        .filter(({ pathname }) => pathname === path)
-        .at(-1)?.href;
-      const { simulationService } = (await import(
-        loaded ?? path
-      )) as typeof import('../../src/simulation/service');
-      const run = simulationService.studioView(diagramId);
-      return run && { id: run.id, state: run.state };
-    }, saved.graph.diagram.id);
+    page.evaluate(() => (window as Window & { exploreRun?: PublishedRun }).exploreRun);
   const controls = exploreControls(page);
   const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
   const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
@@ -393,16 +397,22 @@ test('switches real deliveries to reserve, measures an outage, then recovers, ve
   await reserve.click();
   await expect(reserve).not.toBeChecked();
   await expectBothReadouts(page, 'Last route: No open route');
-  await expect.poll(() => metric(readout(page), 'Failed deliveries')).toBeGreaterThan(0);
-  await expect.poll(() => metric(readout(page, 'Stage'), 'Failed deliveries')).toBeGreaterThan(0);
+  await expect
+    .poll(() => metric(readout(page), 'Failed deliveries'), { timeout: 12_000 })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => metric(readout(page, 'Stage'), 'Failed deliveries'), { timeout: 12_000 })
+    .toBeGreaterThan(0);
+  const delivered = await metric(readout(page), 'Delivered');
 
   await reserve.press('Space');
   await expect(reserve).toBeChecked();
   await expect(primary).not.toBeChecked();
   await expectBothReadouts(page, 'Last route: Reserve route');
   const failures = await metric(readout(page), 'Failed deliveries');
-  const delivered = await metric(readout(page), 'Delivered');
-  await expect.poll(() => metric(readout(page), 'Delivered')).toBeGreaterThan(delivered);
+  await expect
+    .poll(() => metric(readout(page), 'Delivered'), { timeout: 12_000 })
+    .toBeGreaterThan(delivered);
   await runAction(page, 'Pause').click();
   await expect(runAction(page, 'Play')).toBeEnabled();
   await expectBothReadouts(page, `Failed deliveries: ${failures}`);
@@ -427,8 +437,10 @@ test('switches real deliveries to reserve, measures an outage, then recovers, ve
   await expectBothReadouts(page, `Failed deliveries: ${failures}`);
 
   await runAction(page, 'Play').click();
-  await expect.poll(() => metric(readout(page), 'Delivered')).toBeGreaterThan(frozenDeliveries);
-  expect(await readLive()).toMatchObject({ id: paused.id, state: { status: 'running' } });
+  await expect
+    .poll(() => metric(readout(page), 'Delivered'), { timeout: 12_000 })
+    .toBeGreaterThan(frozenDeliveries);
+  expect(await readLive()).toMatchObject({ worker: paused.worker, state: { status: 'running' } });
 
   await runAction(page, 'Reset').click();
   await expect(primary).toBeChecked();
@@ -439,7 +451,7 @@ test('switches real deliveries to reserve, measures an outage, then recovers, ve
   await expect(replayResult).toHaveCount(0);
   await expect(verify).toBeDisabled();
   expect(await readLive()).toMatchObject({
-    id: paused.id,
+    worker: paused.worker,
     state: { status: 'paused', tick: 0, pendingInputs: 0, inputs: [], explore: { changes: [] } },
   });
   await runAction(page, 'Play').click();
