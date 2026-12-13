@@ -507,6 +507,78 @@ test('adds a Stage key and records a position without moving the authored sprite
   expect(authored(await exportStudio(page))).toEqual(beforeRecord);
 });
 
+test('preserves a position key added in another tab during Stage recording', async ({
+  page,
+  context,
+}) => {
+  const { spriteId, spanId, password } = await openKeyframeProject(page);
+  const frame = 15;
+  const position = { xPx: 120, yPx: 80 };
+  const stage = page.locator('.studio-dock-stage');
+  const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+  const control = sprite.getByRole('button', { name: `Record position for ${name}`, exact: true });
+  const keyframeAtPlayhead = (project: ReturnType<typeof authored>) =>
+    project.tracks
+      ?.find(({ property }) => property === 'position')
+      ?.keyframes.find(({ frame: offset }) => offset === frame - firstFrame);
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await selectSpan(sibling, spanId);
+    await seek(sibling, frame);
+    await scorePanel(sibling)
+      .getByRole('button', { name: 'Add keyframe at frame 15', exact: true })
+      .press('Enter');
+    const newKey = sibling.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+    await expect(newKey.getByLabel('X position (px)', { exact: true })).toHaveValue(
+      String(position.xPx),
+    );
+    await expect(newKey.getByLabel('Y position (px)', { exact: true })).toHaveValue(
+      String(position.yPx),
+    );
+    await newKey.getByRole('combobox', { name: 'Easing to next key' }).selectOption('ease-out');
+
+    await page.bringToFront();
+    await selectSpan(page, spanId);
+    await seek(page, frame);
+    await stage.getByRole('button', { name: 'Edit Stage keyframes', exact: true }).click();
+    await page.getByRole('button', { name: 'Record position on Stage', exact: true }).click();
+    await expect(control).toBeVisible();
+    await expect(sprite).toHaveCSS('left', `${position.xPx}px`);
+    await drag(page, control, { x: 24, y: 12 }, async () => {
+      await newKey.getByRole('button', { name: 'Add keyframe', exact: true }).evaluate((button) => {
+        (button as HTMLButtonElement).click();
+      });
+      await expect(newKey).toBeHidden();
+      await expect(positionKey(page, frame)).toBeVisible();
+      await expect(sprite).not.toHaveCSS('left', `${position.xPx}px`);
+    });
+
+    const afterSiblingSave = authored(await exportStudio(page));
+    const savedKey = keyframeAtPlayhead(afterSiblingSave);
+    expect(savedKey).toMatchObject({ value: position, easing: 'ease-out' });
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'This track already has a keyframe at frame 15.' }),
+    ).toBeVisible();
+    await expect(sprite).toHaveCSS('left', `${position.xPx}px`);
+
+    await drag(page, control, { x: 24, y: 12 });
+    await expect(sprite).not.toHaveCSS('left', `${position.xPx}px`);
+    const afterNewDrag = authored(await exportStudio(page));
+    const recorded = keyframeAtPlayhead(afterNewDrag);
+    expect(recorded).toMatchObject({ id: savedKey!.id, easing: 'ease-out' });
+    expect(recorded!.value).not.toEqual(position);
+    expect(afterNewDrag.sprites).toEqual(afterSiblingSave.sprites);
+    await stage.getByRole('button', { name: 'Finish recording position', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(afterSiblingSave);
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('starts Stage recording on the selected span’s first frame from a ready Score', async ({
   page,
 }) => {

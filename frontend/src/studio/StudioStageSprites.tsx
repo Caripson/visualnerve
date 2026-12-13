@@ -29,7 +29,8 @@ import type {
   StudioProjectV1,
   StudioStageFrame,
 } from './document';
-import type { StudioSpriteKeyframeProjection } from './keyframes';
+import type { StudioKeyframeTarget } from './keyframe-authoring';
+import type { StudioKeyframeInput, StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioMediaPlayback } from './media-projection';
 import { studioPhysicsLimits, type StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
@@ -84,6 +85,12 @@ function StageVideoArtwork({ clip, color }: { clip: StudioMediaPlayback; color?:
   );
 }
 
+export interface StudioStagePositionRecording {
+  key: string;
+  target: StudioKeyframeTarget;
+  frame: number;
+}
+
 interface Drag {
   diagramId: string;
   spriteId: string;
@@ -97,6 +104,7 @@ interface Drag {
   bodyId?: string;
   positionKey?: string;
   spanId?: string;
+  recording?: StudioStagePositionRecording;
   sizing?: ResizeHandle & { project: StudioProjectV1; transform: Transform };
 }
 
@@ -320,13 +328,13 @@ export function StudioStageSprites({
   toggleSelection,
   multipleSelection = false,
   interactive,
-  move,
   editGeometry,
   geometrySaving = false,
   allowResize = false,
   resizeKeepsSquare = false,
   editorPosition,
   positionRecording,
+  recordPosition,
   animation,
   boundProperties,
   media,
@@ -354,7 +362,6 @@ export function StudioStageSprites({
   toggleSelection?: (id: string) => void;
   multipleSelection?: boolean;
   interactive: boolean;
-  move: (id: string, position: StagePosition) => void;
   editGeometry?: (
     sprite: SpriteInstance,
     change: StageSpriteGeometryChange,
@@ -364,7 +371,8 @@ export function StudioStageSprites({
   allowResize?: boolean;
   resizeKeepsSquare?: boolean;
   editorPosition?: StudioScorePosition;
-  positionRecording?: { spriteId: string; key: string };
+  positionRecording?: StudioStagePositionRecording;
+  recordPosition?: (target: StudioKeyframeTarget, input: StudioKeyframeInput) => void;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
@@ -429,7 +437,7 @@ export function StudioStageSprites({
     () => new Map(physics?.bodies.map((body) => [body.id, body])),
     [physics],
   );
-  const recordingSprite = positionRecording?.spriteId;
+  const recordingSprite = positionRecording?.target.span.spriteId;
   const recordingKey = positionRecording?.key;
   const selectionShortcuts = [
     toggleSelection && 'Shift+Enter Shift+Space',
@@ -585,6 +593,7 @@ export function StudioStageSprites({
       bodyId,
       positionKey: bodyId ? physicsScope : movementKey,
       spanId: animation?.get(sprite.id)?.spanId,
+      recording: sprite.id === recordingSprite ? positionRecording : undefined,
       ...(sizing && { sizing: { ...sizing, project, transform: sprite.transform } }),
     };
   }
@@ -670,9 +679,13 @@ export function StudioStageSprites({
     stop();
     if (!position || samePosition(position, active.origin)) return;
     if (!active.bodyId) {
-      if (recordingKey || !editGeometry) move(active.spriteId, position);
+      if (active.recording)
+        recordPosition?.(active.recording.target, {
+          frame: active.recording.frame,
+          value: position,
+        });
       else
-        editGeometry(
+        editGeometry?.(
           active.source,
           {
             kind: 'move',
@@ -744,9 +757,12 @@ export function StudioStageSprites({
     event.stopPropagation();
     if (!recordingKey) choose(sprite.id);
     const origin = movementOrigin(sprite);
-    if (recordingKey || !editGeometry)
-      move(sprite.id, { xPx: origin.xPx + amount * xPx, yPx: origin.yPx + amount * yPx });
-    else editGeometry(sprite, { kind: 'move', xPx: amount * xPx, yPx: amount * yPx }, true);
+    if (positionRecording && sprite.id === recordingSprite)
+      recordPosition?.(positionRecording.target, {
+        frame: positionRecording.frame,
+        value: { xPx: origin.xPx + amount * xPx, yPx: origin.yPx + amount * yPx },
+      });
+    else editGeometry?.(sprite, { kind: 'move', xPx: amount * xPx, yPx: amount * yPx }, true);
   }
 
   function showScriptMenu(

@@ -125,6 +125,7 @@ const compiledAlphaCases = new RegExp(
     'adds, edits, removes, undoes and reopens keyframes with stable IDs',
     'authors and retimes Score diamonds while the captured run stays paused',
     'adds a Stage key and records a position without moving the authored sprite',
+    'preserves a position key added in another tab during Stage recording',
     'schedules existing sprites with the same Score and Stage placement through UI, REST and MCP',
     'copies animated Score sprites as one undoable paste while retaining shared Cast',
     'reverses a pasted Score sequence and preserves the source and copied identities',

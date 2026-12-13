@@ -134,7 +134,11 @@ import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
 import type { StudioKeyframeTarget } from './keyframe-authoring';
 import type { StudioStageMotionWaypoint } from './StudioStageMotionPath';
-import { StudioStageSprites, type StageActivationInput } from './StudioStageSprites';
+import {
+  StudioStageSprites,
+  type StageActivationInput,
+  type StudioStagePositionRecording,
+} from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
@@ -1398,6 +1402,25 @@ function StudioWorkspaceView({
   }, [recordingPosition, recording]);
   const recordingFrame = recording?.sceneFrame;
   const recordingScene = recording?.sceneId;
+  let positionRecording: StudioStagePositionRecording | undefined;
+  if (recording && selectedSpan) {
+    const frame = recording.sceneFrame - selectedSpan.firstFrame;
+    const track = project?.tracks?.find(
+      ({ spanId, property }) => spanId === selectedSpan.id && property === 'position',
+    );
+    positionRecording = {
+      key: `${recording.spanId}/${recording.sceneFrame}/${selectedSpan.firstFrame}/${selectedSpan.endFrame}`,
+      frame,
+      target: {
+        span: selectedSpan,
+        sceneId: recording.sceneId,
+        property: 'position',
+        trackId: track?.id,
+        original: track?.keyframes.find((key) => key.frame === frame),
+        stagePosition: true,
+      },
+    };
+  }
   const recordingPose = useMemo(
     () =>
       project && recordingScene !== undefined && recordingFrame !== undefined
@@ -2704,48 +2727,11 @@ function StudioWorkspaceView({
     );
   }
 
-  function recordSpritePosition(id: string, position: StagePosition) {
-    if (recording && selectedSpan) {
-      const current = useEditor.getState().graph;
-      const saved = current?.diagram.id === diagramId ? getStudioProject(current) : undefined;
-      const span = saved?.spans.find(({ id: spanId }) => spanId === recording.spanId);
-      const sprite = saved?.sprites.find(({ id: spriteId }) => spriteId === id);
-      const channel = saved?.channels.find(({ id }) => id === span?.channelId);
-      const status = simulationService.studioView(diagramId)?.state?.status;
-      if (
-        !saved ||
-        !sprite ||
-        sprite.locked ||
-        span?.spriteId !== id ||
-        span.firstFrame !== selectedSpan.firstFrame ||
-        span.endFrame !== selectedSpan.endFrame ||
-        channel?.sceneId !== recording.sceneId ||
-        status === 'running' ||
-        !canAnimateStudioProperty(saved, sprite, 'position')
-      ) {
-        setError('Choose an editable position at the Score playhead.');
-        return;
-      }
-      const frame = recording.sceneFrame - span.firstFrame;
-      const track = saved.tracks?.find(
-        ({ spanId, property }) => spanId === span.id && property === 'position',
-      );
-      const original = track?.keyframes.find((key) => key.frame === frame);
-      setError('');
-      requestKeyframeMovement(
-        'Record Stage position keyframe',
-        {
-          span,
-          sceneId: recording.sceneId,
-          property: 'position',
-          trackId: track?.id,
-          original,
-          stagePosition: true,
-        },
-        { frame, value: position },
-        'recording',
-      );
-    }
+  function recordSpritePosition(target: StudioKeyframeTarget, input: StudioKeyframeInput) {
+    if (!recording) return;
+    setError('');
+    setStageArrangementError('');
+    requestKeyframeMovement('Record Stage position keyframe', target, input, 'recording');
   }
 
   function finishPositionRecording() {
@@ -4185,7 +4171,6 @@ function StudioWorkspaceView({
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
                     : undefined
                 }
-                move={recordSpritePosition}
                 editGeometry={editStageSpriteGeometry}
                 geometrySaving={stageGeometrySaving}
                 allowResize={canArrangeStage && selectedStageTargets.size < 2}
@@ -4193,14 +4178,8 @@ function StudioWorkspaceView({
                   !!(project && selected && studioSpriteResizeKeepsSquare(project, selected))
                 }
                 editorPosition={stageEditPosition}
-                positionRecording={
-                  recording && selectedSpan
-                    ? {
-                        spriteId: selectedSpan.spriteId,
-                        key: `${recording.spanId}/${recording.sceneFrame}/${selectedSpan.firstFrame}/${selectedSpan.endFrame}`,
-                      }
-                    : undefined
-                }
+                positionRecording={positionRecording}
+                recordPosition={recordSpritePosition}
                 animation={stagePose}
                 boundProperties={displayedBindings}
                 media={displayedVideos}

@@ -86,7 +86,6 @@ export function PlayerStage({
           project={visible}
           selection=""
           choose={noEdit}
-          move={noEdit}
           interactive={false}
           animation={pose}
           boundProperties={boundProperties}
