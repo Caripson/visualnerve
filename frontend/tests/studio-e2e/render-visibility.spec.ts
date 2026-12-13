@@ -21,6 +21,7 @@ type StudioRun = {
   baseVersion: number;
   seed: number;
   snapshotId: number;
+  resetRevision: number;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -217,7 +218,11 @@ test('whiteboard rendering choices and a walkthrough movie preserve the exact St
     await test.step('same capture gives the same final model, Score trace and inputs with slower rendering', async () => {
       await play.click();
       await expect(score.getByText('Completed', { exact: true })).toBeVisible({ timeout: 15_000 });
-      const { snapshotId: animatedSnapshotId, ...animated } = await readRun();
+      const {
+        snapshotId: animatedSnapshotId,
+        resetRevision: firstRevision,
+        ...animated
+      } = await readRun();
       expect(animated.state?.model.metrics.completed).toBe(24);
       expect(animated.state?.model.events.length).toBeGreaterThan(24);
       expect(animated.state?.trace.map(({ kind }) => kind)).toContain('arrival');
@@ -227,8 +232,13 @@ test('whiteboard rendering choices and a walkthrough movie preserve the exact St
       expect(await slowRenderCallbacks(page)).toBeGreaterThanOrEqual(110);
       await play.click();
       await expect(score.getByText('Completed', { exact: true })).toBeVisible({ timeout: 15_000 });
-      const { snapshotId: slowedSnapshotId, ...slowed } = await readRun();
+      const {
+        snapshotId: slowedSnapshotId,
+        resetRevision: nextRevision,
+        ...slowed
+      } = await readRun();
       expect(slowedSnapshotId).toBeGreaterThan(animatedSnapshotId);
+      expect(nextRevision).toBe(firstRevision + 1);
       expect(slowed).toEqual(animated);
       expect(await readGraph()).toEqual(original);
     });

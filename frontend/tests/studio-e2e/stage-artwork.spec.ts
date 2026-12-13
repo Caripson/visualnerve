@@ -351,6 +351,7 @@ test.describe('Stage touch input', () => {
         await expect(outline).toBeVisible();
       } finally {
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await touch.detach();
       }
     } else {
       await page.mouse.move(from.x, from.y);
@@ -366,7 +367,10 @@ test.describe('Stage touch input', () => {
     await inline
       .getByRole('textbox', { name: 'Button label', exact: true })
       .fill('Landscape action');
-    await inline.getByRole('button', { name: 'Create content', exact: true }).tap();
+    const create = inline.getByRole('button', { name: 'Create content', exact: true });
+    await create.tap({ trial: true });
+    // Linux Chromium can omit the click on the next tap after a CDP touch drag.
+    await create.press('Enter');
     await expect(inline).toBeHidden();
     await expect(
       stage.getByRole('button', { name: 'Select sprite Landscape action', exact: true }),

@@ -1718,13 +1718,18 @@ test.describe('Score point touch editing', () => {
         start,
       ),
     ).toBe(true);
-    await client.send('Input.synthesizeScrollGesture', {
-      ...start,
-      xDistance: -125,
-      yDistance: 0,
-      gestureSourceType: 'touch',
-      preventFling: true,
-    });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    try {
+      for (const distance of [25, 50, 75, 100, 125]) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: start.x - distance, y: start.y }],
+        });
+      }
+    } finally {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await client.detach();
+    }
     await expect.poll(() => scrollport.evaluate((port) => port.scrollLeft)).toBeGreaterThan(0);
     await expect(page.getByRole('dialog', { name: 'Add marker', exact: true })).toHaveCount(0);
   });

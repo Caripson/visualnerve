@@ -1221,18 +1221,26 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
       });
       expect(changed).not.toHaveProperty('acceptedExploreTick');
       for (const send of [rest, mcp]) {
-        const replay = await send<Run>(controls, 'POST', { kind: 'replay' });
-        expect(replay.status).toBe(200);
-        expect(replay.body.lastReplay).toMatchObject({ tick: 0, inputCount: 1 });
-        expect(replay.body.state).toEqual(changed.state);
+        expect(await send(controls, 'POST', { kind: 'replay' })).toMatchObject({
+          status: 409,
+          body: { error: 'Verify replay after the Studio run has started successfully.' },
+        });
       }
 
-      await test.step('MCP Reset interrupts a reserved REST replay before its late result', async () => {
+      await test.step('replays the initial Explore edit after Play and interrupts an outstanding replay on Reset', async () => {
         expect((await mcp(controls, 'POST', { kind: 'play' })).status).toBe(200);
         await expect.poll(async () => (await read()).body.state.tick).toBeGreaterThan(0);
         expect((await rest(controls, 'POST', { kind: 'pause' })).status).toBe(200);
         await expect.poll(async () => (await read()).body.status).toBe('paused');
-        const pausedTick = (await read()).body.state.tick;
+        const paused = (await read()).body.state;
+        const pausedTick = paused.tick;
+        expect(paused.inputs).toEqual(changed.state.inputs);
+        for (const send of [rest, mcp]) {
+          const replay = await send<Run>(controls, 'POST', { kind: 'replay' });
+          expect(replay.status).toBe(200);
+          expect(replay.body.lastReplay).toMatchObject({ tick: pausedTick, inputCount: 1 });
+          expect(replay.body.state).toEqual(paused);
+        }
         const operationId = await reserve(rest);
 
         await gate.evaluate((control) => control.delayReplay());
@@ -1266,7 +1274,7 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
         expect(reset.body).not.toHaveProperty('lastReplay');
         expect(await mcp(run)).toEqual(reset);
       });
-      await test.step('a paused Explore edit leaves Stage and Chart activations queued through replay', async () => {
+      await test.step('an Explore edit leaves Stage and Chart activations queued until Play and replay preserves their order', async () => {
         const stage = { kind: 'sprite-activate', spriteId };
         const chart = { kind: 'chart-activate', nodeId: chartNodeId };
         expect(await mcp<Run>(controls, 'POST', stage)).toMatchObject({
@@ -1290,11 +1298,6 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
           inputs: [{ tick: 0, sequence: 1, intent: close }],
         });
         expect(await rest<Run>(run)).toEqual(edited);
-        const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
-        expect(replay.status).toBe(200);
-        expect(replay.body.lastReplay).toMatchObject({ tick: 0, inputCount: 1 });
-        expect(replay.body.state).toEqual(edited.body.state);
-
         expect((await rest(controls, 'POST', { kind: 'play' })).status).toBe(200);
         await expect
           .poll(async () => (await mcp<Run>(run)).body.state.inputs)
@@ -1312,12 +1315,18 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
               },
             },
           ]);
+        expect((await mcp(controls, 'POST', { kind: 'pause' })).status).toBe(200);
         const resumed = (await read()).body.state;
         expect(resumed.trace.filter(({ tick }) => tick === 1)).toMatchObject([
+          { kind: 'arrival', via: 'start', position: { sceneId: scene.id, frame: 0 } },
           { kind: 'spriteActivation', outcome: 'handled', spriteId },
           { kind: 'arrival', markerId: stageMarker.id },
           { kind: 'arrival', markerId: chartMarker.id },
         ]);
+        const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+        expect(replay.status).toBe(200);
+        expect(replay.body.lastReplay).toMatchObject({ tick: resumed.tick, inputCount: 3 });
+        expect(replay.body.state).toEqual(resumed);
         expect((await mcp(controls, 'POST', { kind: 'reset' })).status).toBe(200);
         await expect.poll(async () => (await read()).body.state).toEqual(original);
       });

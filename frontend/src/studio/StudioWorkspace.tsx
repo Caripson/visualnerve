@@ -719,7 +719,11 @@ function StudioWorkspaceView({
     currentChannelViews.current = channelViews;
   }, [channelViews]);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
-  const [stillDurationFrames, setStillDurationFrames] = useState<number>();
+  const [stillDurationPreference, setStillDurationPreference] = useState<
+    number | null | 'unavailable'
+  >();
+  const stillDurationFrames =
+    typeof stillDurationPreference === 'number' ? stillDurationPreference : undefined;
   const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
   const [keyframeEditorRequest, setKeyframeEditor] = useState<StudioKeyframeSessionRequest>();
   const [keyframeMovement, setKeyframeMovement] = useState<StudioKeyframeMovement>();
@@ -1053,9 +1057,11 @@ function StudioWorkspaceView({
         .get(studioStillSpanDurationPreference)
         .then((entry) => {
           if (current === revision)
-            setStillDurationFrames(readStudioStillSpanDuration(entry?.value));
+            setStillDurationPreference(readStudioStillSpanDuration(entry?.value) ?? null);
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (current === revision) setStillDurationPreference('unavailable');
+        });
       void db.settings
         .get(scoreEffectsLanesPreference)
         .then((entry) => {
@@ -5225,12 +5231,14 @@ function StudioWorkspaceView({
             editable
               ? {
                   stillDurationFrames,
+                  loading: stillDurationPreference === undefined,
+                  unavailable: stillDurationPreference === 'unavailable',
                   async save(frames) {
                     await workspace.setPreference(
                       studioStillSpanDurationPreference,
                       frames ?? null,
                     );
-                    setStillDurationFrames(frames);
+                    setStillDurationPreference(frames ?? null);
                   },
                 }
               : undefined

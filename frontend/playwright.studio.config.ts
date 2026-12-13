@@ -60,6 +60,7 @@ const compiledAlphaCases = new RegExp(
     'applies a retried encrypted layout to the active diagram',
     'uses compact Score icons with touch and keyboard',
     'creates the first Score channel with the same icon as later channels',
+    'saves a workspace default for new still sprite spans and restores automatic lengths',
     'rejects a project import when a sibling restores the workspace',
     'keeps the Score channel name and rename draft after an encrypted save fails',
     'retries Score channel creation, ordering and removal without losing its spans',

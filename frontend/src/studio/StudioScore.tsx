@@ -130,6 +130,8 @@ interface StudioScoreProps {
   onSetEffectsLanesHidden?: (hidden: boolean) => void;
   placementPreferences?: {
     stillDurationFrames?: number;
+    loading: boolean;
+    unavailable: boolean;
     save: (frames?: number) => Promise<void>;
   };
   onToggleChannelHidden?: (channelId: string) => void;
@@ -631,15 +633,19 @@ function ScoreChannelRenameDialog({
 
 function ScorePlacementPreferences({
   stillDurationFrames,
+  loading,
+  unavailable,
   save,
   close,
 }: NonNullable<StudioScoreProps['placementPreferences']> & { close: () => void }) {
-  const [draft, setDraft] = useState(stillDurationFrames?.toString() ?? '');
+  const [edited, setEdited] = useState<string>();
+  const draft = edited ?? stillDurationFrames?.toString() ?? '';
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const description = useId();
   const errorId = `${description}-error`;
+  const blocked = loading || unavailable || saving;
 
   async function submit() {
     const frames = readStudioStillSpanDuration(Number(draft));
@@ -666,7 +672,7 @@ function ScorePlacementPreferences({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) void submit();
+          if (!blocked) void submit();
         }}
       >
         <label className="field">
@@ -678,9 +684,9 @@ function ScorePlacementPreferences({
             min={1}
             step={1}
             value={draft}
-            readOnly={saving}
+            readOnly={blocked}
             onChange={(event) => {
-              setDraft(event.currentTarget.value);
+              setEdited(event.currentTarget.value);
               setError('');
             }}
             aria-invalid={!!error || undefined}
@@ -691,6 +697,8 @@ function ScorePlacementPreferences({
           Applies to new still artwork in this workspace. Leave blank for the usual placement
           lengths.
         </p>
+        {loading && <p role="status">Loading placement preferences…</p>}
+        {unavailable && <p role="alert">The saved placement preferences could not be loaded.</p>}
         {error && (
           <p id={errorId} className="form-error" role="alert">
             {error}
@@ -700,7 +708,7 @@ function ScorePlacementPreferences({
           <button type="button" disabled={saving} onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={saving}>
+          <button type="submit" className="primary" disabled={blocked}>
             Save preferences
           </button>
         </div>

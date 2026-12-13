@@ -770,7 +770,7 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
       try {
         await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
         await expect(draft).toHaveValue('7200');
-        await expect(apply).toBeEnabled();
+        await expect(apply).toBeDisabled();
         expect((await read()).body.state.tick).toBeGreaterThan(0);
         expect((await rest({ path: `/operations/${operationId}` })).body).toMatchObject({
           state: 'running',

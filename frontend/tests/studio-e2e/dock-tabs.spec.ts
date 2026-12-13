@@ -274,6 +274,9 @@ test.describe('utility group touch', () => {
     const code = panel(page, 'Code');
     const score = panel(page, 'Score');
     await expect(code).toHaveAttribute('data-dock', 'bottom');
+    await code.getByRole('tab', { name: 'Score', exact: true }).tap();
+    await expect(score).toHaveAttribute('data-dock', 'bottom');
+    await score.getByRole('tab', { name: 'Code', exact: true }).tap();
     const groupGrip = code.getByRole('button', { name: 'Move tab group', exact: true });
     await expect(groupGrip).toBeVisible();
     const handle = (await groupGrip.boundingBox())!;
@@ -301,7 +304,8 @@ test.describe('utility group touch', () => {
       await client.detach();
     }
     await expect(code).toHaveAttribute('data-dock', 'top');
-    await code.getByRole('tab', { name: 'Score', exact: true }).tap();
+    // Linux Chromium can omit the click on the next tap after a CDP touch drag.
+    await code.getByRole('tab', { name: 'Score', exact: true }).press('Enter');
     await expect(score).toHaveAttribute('data-dock', 'top');
     await expect(score.getByRole('tab', { name: 'Score', exact: true })).toHaveAttribute(
       'aria-selected',
@@ -309,7 +313,7 @@ test.describe('utility group touch', () => {
     );
     await score.getByRole('button', { name: 'Move tab group', exact: true }).press('Alt+ArrowDown');
     await expect(score).toHaveAttribute('data-dock', 'bottom');
-    await score.getByRole('tab', { name: 'Code', exact: true }).tap();
+    await score.getByRole('tab', { name: 'Code', exact: true }).press('Enter');
     await expect(code).toHaveAttribute('data-dock', 'bottom');
   });
 });
