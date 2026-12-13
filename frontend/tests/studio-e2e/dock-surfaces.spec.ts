@@ -856,7 +856,11 @@ test('restores explicit floating foreground without saving a temporary pointer r
     );
     await expect.poll(overlapInspector).toBe('Charts');
     await arrange();
-    await page.getByRole('button', { name: 'Bring panel to front', exact: true }).click();
+    const front = page.getByRole('button', { name: 'Bring panel to front', exact: true });
+    await expect(front).toHaveAttribute('title', 'Bring panel to front');
+    await expect(front).toHaveText('');
+    await expect(front.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await front.click();
     await expect.poll(overlapInspector).toBe('Inspector');
   });
 });

@@ -407,6 +407,29 @@ test('requires a new Score channel draft or removal review after another tab edi
   }
 });
 
+test('creates the first Score channel with the same icon as later channels', async ({ page }) => {
+  const { envelope } = scoreFixture();
+  const project = authored(envelope);
+  project.channels = [];
+  project.spans = [];
+  await page.setViewportSize({ width: 430, height: 850 });
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  if (!(await score.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+  }
+  const add = score.getByRole('button', { name: 'Add channel', exact: true });
+  await expect(add).toHaveText('');
+  await expect(add).toHaveAttribute('title', 'Add channel');
+  await expect(add.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await add.press('Enter');
+  await expect(
+    score.getByRole('button', { name: 'Select channel Channel 1', exact: true }),
+  ).toBeVisible();
+  await expect(add).toHaveText('');
+});
+
 test('uses compact Score icons with touch and keyboard', async ({ page }) => {
   const { envelope } = scoreFixture();
   const project = authored(envelope);

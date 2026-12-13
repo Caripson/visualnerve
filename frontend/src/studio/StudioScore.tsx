@@ -3197,7 +3197,7 @@ export function StudioScore({
         {onEditChannel && (
           <button
             type="button"
-            className={channels.length ? 'studio-action-icon' : undefined}
+            className="studio-action-icon"
             aria-label="Add channel"
             title="Add channel"
             disabled={channelSave.saving}
@@ -3210,7 +3210,6 @@ export function StudioScore({
             }
           >
             <ListPlus size={16} aria-hidden="true" />
-            {channels.length === 0 && 'Add channel'}
           </button>
         )}
       </header>

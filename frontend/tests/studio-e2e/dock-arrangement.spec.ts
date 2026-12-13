@@ -178,6 +178,14 @@ test('reorders side dock panels and tab groups by their visible left-to-right or
   await expect(movePanelRight).toHaveCount(0);
   await menu.getByRole('combobox', { name: 'Panel placement' }).selectOption({ label: 'Right' });
   await expectLeftOf(inspector, score);
+  for (const [button, label] of [
+    [movePanelLeft, 'Move panel left'],
+    [movePanelRight, 'Move panel right'],
+  ] as const) {
+    await expect(button).toHaveAttribute('title', label);
+    await expect(button).toHaveText('');
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
   await expect(movePanelRight).toBeDisabled();
   await movePanelLeft.press('Enter');
   await expectLeftOf(score, inspector);

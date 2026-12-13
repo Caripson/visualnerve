@@ -59,6 +59,7 @@ const compiledAlphaCases = new RegExp(
     'keeps the latest queued layout when switching diagrams',
     'applies a retried encrypted layout to the active diagram',
     'uses compact Score icons with touch and keyboard',
+    'creates the first Score channel with the same icon as later channels',
     'keeps the Score channel name and rename draft after an encrypted save fails',
     'retries Score channel creation, ordering and removal without losing its spans',
     'requires a new Score channel draft or removal review after another tab edits it',

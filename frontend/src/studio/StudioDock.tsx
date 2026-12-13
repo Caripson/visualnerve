@@ -1,4 +1,10 @@
 import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpToLine,
   ChevronDown,
   Clapperboard,
   GripHorizontal,
@@ -1280,6 +1286,10 @@ export function StudioDock({
   const arrangeAcross = sideDock(arrangedPanel.placement);
   const arrangeAlongDock = arrangeAcross || stackDock(arrangedPanel.placement);
   const arrangedName = arrangeAcross && arrangedGroup ? 'group' : 'panel';
+  const moveEarlierLabel = `Move ${arrangedName} ${arrangeAcross ? 'left' : 'up'}`;
+  const moveLaterLabel = `Move ${arrangedName} ${arrangeAcross ? 'right' : 'down'}`;
+  const MoveEarlierIcon = arrangeAcross ? ArrowLeft : ArrowUp;
+  const MoveLaterIcon = arrangeAcross ? ArrowRight : ArrowDown;
   const positionSlot = (
     slot: StudioPanelId,
     target: StudioPanelId,
@@ -2420,29 +2430,38 @@ export function StudioDock({
                     </select>
                   </label>
                   {arrangeAlongDock && arrangedIndex >= 0 && arrangedSiblings.length > 1 && (
-                    <div className="studio-dock-order-actions">
+                    <div className="studio-dock-order-icons">
                       <button
                         type="button"
+                        className="studio-action-icon"
+                        aria-label={moveEarlierLabel}
+                        title={moveEarlierLabel}
                         aria-disabled={arrangedIndex === 0 || undefined}
                         onClick={() => moveSlot(arrangedSlot, arrangedSiblings, -1)}
                       >
-                        Move {arrangedName} {arrangeAcross ? 'left' : 'up'}
+                        <MoveEarlierIcon size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        className="studio-action-icon"
+                        aria-label={moveLaterLabel}
+                        title={moveLaterLabel}
                         aria-disabled={arrangedIndex === arrangedSiblings.length - 1 || undefined}
                         onClick={() => moveSlot(arrangedSlot, arrangedSiblings, 1)}
                       >
-                        Move {arrangedName} {arrangeAcross ? 'right' : 'down'}
+                        <MoveLaterIcon size={16} aria-hidden="true" />
                       </button>
                     </div>
                   )}
                   {arrangedPanel.placement === 'floating' &&
                     arrangedIndex >= 0 &&
                     (arrangedSiblings.length > 1 || savedFrontIsVisible) && (
-                      <div className="studio-dock-order-actions">
+                      <div className="studio-dock-order-icons">
                         <button
                           type="button"
+                          className="studio-action-icon"
+                          aria-label="Bring panel to front"
+                          title="Bring panel to front"
                           aria-disabled={
                             (!savedFrontIsVisible &&
                               arrangedIndex === arrangedSiblings.length - 1) ||
@@ -2454,14 +2473,17 @@ export function StudioDock({
                             else bringToFront();
                           }}
                         >
-                          Bring panel to front
+                          <ArrowUpToLine size={16} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
+                          className="studio-action-icon"
+                          aria-label="Send panel to back"
+                          title="Send panel to back"
                           aria-disabled={arrangedIndex === 0 || undefined}
                           onClick={() => layerArranged(arrangedSiblings[0], false)}
                         >
-                          Send panel to back
+                          <ArrowDownToLine size={16} aria-hidden="true" />
                         </button>
                       </div>
                     )}

@@ -107,7 +107,17 @@
   padding: 0 0.5rem 0.5rem;
 }
 
-.studio-dock-order-actions button[aria-disabled='true'] {
+.studio-dock-order-icons {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.studio-dock-order-icons button.studio-action-icon {
+  justify-content: center;
+  border-color: var(--border);
+}
+
+:is(.studio-dock-order-actions, .studio-dock-order-icons) button[aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
 }
