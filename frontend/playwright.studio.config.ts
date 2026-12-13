@@ -319,6 +319,7 @@ const compiledAlphaCases = new RegExp(
     'keeps paused Score and keyboard focus through chart views and compact surface switches',
     'opens Window from the workspace with Alt\\+W and returns keyboard focus',
     'keeps Window keyboard focus between compact and desktop Studio layouts',
+    'keeps a focused (Inspector|Cast) draft visible when the Studio workspace gets shorter',
     'docks Stage and Charts by their titles and resizes and restores the split',
     'cancels a panel resize when the workspace changes bounds and keeps the saved layout',
     'cancels the Stage and Charts split resize when the workspace changes bounds',

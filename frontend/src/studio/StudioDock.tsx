@@ -327,6 +327,11 @@ type DockFocus = {
   id: StudioPanelId | SurfaceId | 'window';
   castParent?: HTMLElement | null;
 };
+
+function isUtilityPanel(id: DockFocus['id']): id is StudioPanelId {
+  return id !== 'charts' && id !== 'stage' && id !== 'window';
+}
+
 type GestureKind = 'dock-size' | 'float-size' | 'panel-move';
 interface Gesture {
   id: StudioPanelId;
@@ -667,30 +672,33 @@ export function StudioDock({
       const narrow = width < narrowDockWidth;
       const changedCompact = compact !== isCompactDock(previous);
       const changedNarrow = narrow !== previous.width < narrowDockWidth;
+      const active = doc.activeElement;
       // Cast can move out of the removed sidebar before the dock observes the new size.
       const movedCast =
-        doc.activeElement === doc.body &&
+        active === doc.body &&
         lastFocus?.castParent &&
         lastFocus.castParent !== castMount?.parentElement;
-      if (changedCompact || changedNarrow || movedCast) {
-        // A focused control can lose focus before ResizeObserver runs.
-        const focused =
-          doc.activeElement === doc.body &&
-          lastFocus &&
-          (movedCast || !lastFocus.element.getClientRects().length)
-            ? lastFocus
-            : dockFocus(doc.activeElement);
-        if ((compact && changedCompact) || (narrow && changedNarrow)) {
-          const focusedId = focused?.id;
-          if (focusedId === 'stage' || focusedId === 'charts') {
-            setCompactPanel(undefined);
-            setCompactSurface(focusedId);
-          } else if (focusedId && focusedId !== 'window') {
-            setCompactPanel(focusedId);
-          } else if (compact && changedCompact && maximizedPanel.current) {
-            setCompactPanel(maximizedPanel.current);
-          }
+      const changedLayout = changedCompact || changedNarrow || movedCast;
+      // A focused control can lose focus before ResizeObserver runs.
+      const focused =
+        changedLayout &&
+        active === doc.body &&
+        lastFocus &&
+        (movedCast || !lastFocus.element.getClientRects().length)
+          ? lastFocus
+          : dockFocus(active);
+      if ((compact && changedCompact) || (narrow && changedNarrow)) {
+        const focusedId = focused?.id;
+        if (focusedId === 'stage' || focusedId === 'charts') {
+          setCompactPanel(undefined);
+          setCompactSurface(focusedId);
+        } else if (focusedId && isUtilityPanel(focusedId)) {
+          setCompactPanel(focusedId);
+        } else if (compact && changedCompact && maximizedPanel.current) {
+          setCompactPanel(maximizedPanel.current);
         }
+      }
+      if (changedLayout || (focused && isUtilityPanel(focused.id))) {
         resizeFocus.current = focused;
       }
       // The gesture captured positions and resize limits from the previous workspace bounds.
@@ -846,8 +854,12 @@ export function StudioDock({
     if (focus.element.getClientRects().length && !focus.element.closest('[inert]')) {
       if (active !== focus.element) focus.element.focus({ preventScroll: true });
       if (document.activeElement === focus.element) {
-        if (focus.id === 'score') {
-          focus.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (isUtilityPanel(focus.id)) {
+          focus.element.scrollIntoView({
+            block: 'nearest',
+            inline: 'nearest',
+            behavior: 'instant',
+          });
         }
         return;
       }

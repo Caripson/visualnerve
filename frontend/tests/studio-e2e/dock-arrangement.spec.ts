@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -91,6 +91,89 @@ async function dragPanel(page: Page, grip: Locator, placement: 'top' | 'floating
     await page.mouse.up();
   }
   await expect(dock(page).locator('.studio-dock-drop-zones')).toBeHidden();
+}
+
+async function expectFieldInView(field: Locator) {
+  await expect(field).toBeFocused();
+  await expect
+    .poll(() =>
+      field.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element === document.elementFromPoint(x + width / 2, y + height / 2);
+      }),
+    )
+    .toBe(true);
+}
+
+for (const area of ['Inspector', 'Cast'] as const) {
+  test(`keeps a focused ${area} draft visible when the Studio workspace gets shorter`, async ({
+    page,
+  }) => {
+    const desktop = { width: 1440, height: 1000 };
+    await page.setViewportSize(desktop);
+    await openStudio(page);
+    const before = authored(await exportStudio(page));
+    const sprite = before.sprites.find(({ name }) => name === 'Intake front')!;
+    const member = before.cast[0];
+    let field: Locator;
+    const draft = area === 'Inspector' ? '0.62' : 'Renamed shared original';
+    if (area === 'Inspector') {
+      await dock(page)
+        .locator('.studio-dock-stage')
+        .getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true })
+        .click();
+      field = panel(page, area).getByRole('spinbutton', { name: 'Opacity', exact: true });
+    } else {
+      const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+      await cast.getByRole('button', { name: member.name, exact: true }).click();
+      await cast.getByRole('button', { name: 'Rename', exact: true }).click();
+      field = cast.getByRole('textbox', { name: 'Cast member name', exact: true });
+    }
+
+    await field.scrollIntoViewIfNeeded();
+    await field.fill(draft);
+    if (area === 'Cast')
+      await field.evaluate((input) => (input as HTMLInputElement).setSelectionRange(8, 14));
+    await expectFieldInView(field);
+    const layout = page.locator('.studio-dock');
+    if (area === 'Inspector') {
+      await page.setViewportSize({ width: desktop.width, height: 660 });
+      await expect(layout).toHaveAttribute('data-studio-compact', 'false');
+      await expectFieldInView(field);
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(layout).toHaveAttribute('data-studio-compact', 'true');
+    await expectFieldInView(field);
+    await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeInViewport();
+    await expect(field).toHaveValue(draft);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectFieldInView(field);
+    await expect(field).toHaveValue(draft);
+
+    const savedName = 'Renamed Cast original';
+    if (area === 'Cast') {
+      await page.keyboard.insertText('Cast');
+      await expect(field).toHaveValue(savedName);
+    }
+    await page.keyboard.press('Enter');
+    await page.setViewportSize(desktop);
+    const after = authored(await exportStudio(page));
+    expect(after).toEqual(
+      area === 'Inspector'
+        ? {
+            ...before,
+            sprites: before.sprites.map((item) =>
+              item.id === sprite.id ? { ...item, opacity: Number(draft) } : item,
+            ),
+          }
+        : {
+            ...before,
+            cast: before.cast.map((item) =>
+              item.id === member.id ? { ...item, name: savedName } : item,
+            ),
+          },
+    );
+  });
 }
 
 test('places Score above Charts from Window and reclaims the bottom area when Score closes', async ({

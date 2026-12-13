@@ -118,7 +118,7 @@ To change an existing sprite, select it on Stage or in Score and choose **Sprite
 
 Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
 
-When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use the connected nodes icon (**Charts**) or the clapperboard icon (**Stage**) to switch canvases. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
+When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. When a panel shrinks, Studio scrolls the focused field into view with its draft intact. Use the connected nodes icon (**Charts**) or the clapperboard icon (**Stage**) to switch canvases. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
 In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target.
 
