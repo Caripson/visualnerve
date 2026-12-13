@@ -11,6 +11,9 @@ export interface StudioLayoutSet {
   builtIn?: boolean;
 }
 
+export const studioLayoutSetConflictMessage =
+  'This saved layout changed. Cancel and reopen the edit to review it again.';
+
 const diagram = defaultStudioPanelLayout();
 diagram.stageOpen = false;
 diagram.panels.cast.open = false;

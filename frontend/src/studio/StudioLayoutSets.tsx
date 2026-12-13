@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { studioLayoutSetConflictMessage } from './layout-sets';
 import './layout-sets.css';
 
 export interface StudioLayoutSetSummary {
@@ -14,15 +15,15 @@ interface StudioLayoutSetsProps {
   sets: readonly StudioLayoutSetSummary[];
   onSave: (name: string) => LayoutSetResult;
   onApply: (id: string) => LayoutSetResult;
-  onRename: (id: string, name: string) => LayoutSetResult;
-  onRemove: (id: string) => LayoutSetResult;
+  onRename: (id: string, expectedName: string, name: string) => LayoutSetResult;
+  onRemove: (id: string, expectedName: string) => LayoutSetResult;
   error?: string;
 }
 
 type Edit =
   | { kind: 'save'; name: string }
-  | { kind: 'rename'; id: string; name: string }
-  | { kind: 'remove'; id: string };
+  | { kind: 'rename'; target: StudioLayoutSetSummary; name: string }
+  | { kind: 'remove'; target: StudioLayoutSetSummary };
 
 const nameLimit = 80;
 
@@ -45,8 +46,10 @@ export function StudioLayoutSets({
   const cancel = useRef<HTMLButtonElement>(null);
   const focusPicker = useRef(false);
   const picked = sets.find(({ id }) => id === pickedId) ?? sets[0];
-  const target =
-    edit && 'id' in edit ? sets.find(({ id, builtIn }) => id === edit.id && !builtIn) : undefined;
+  const target = edit && 'target' in edit ? edit.target : undefined;
+  const changed =
+    !!target && !sets.some(({ id, name }) => id === target.id && name === target.name);
+  const message = error || (changed ? studioLayoutSetConflictMessage : problem);
   const presets = sets.filter(({ builtIn }) => builtIn);
   const saved = sets.filter(({ builtIn }) => !builtIn);
   const editKind = edit?.kind;
@@ -162,7 +165,7 @@ export function StudioLayoutSets({
                 title="Rename layout"
                 aria-disabled={busy || !!edit}
                 onClick={(event) =>
-                  start({ kind: 'rename', id: picked.id, name: picked.name }, event.currentTarget)
+                  start({ kind: 'rename', target: picked, name: picked.name }, event.currentTarget)
                 }
               >
                 <Pencil size={16} aria-hidden="true" />
@@ -173,7 +176,7 @@ export function StudioLayoutSets({
                 aria-label="Remove layout"
                 title="Remove layout"
                 aria-disabled={busy || !!edit}
-                onClick={(event) => start({ kind: 'remove', id: picked.id }, event.currentTarget)}
+                onClick={(event) => start({ kind: 'remove', target: picked }, event.currentTarget)}
               >
                 <Trash2 size={16} aria-hidden="true" />
               </button>
@@ -186,9 +189,12 @@ export function StudioLayoutSets({
             onSubmit={(event) => {
               event.preventDefault();
               const name = edit.name.trim();
-              if (!name || name.length > nameLimit || (edit.kind === 'rename' && !target)) return;
+              if (!name || name.length > nameLimit || changed) return;
               void perform(
-                () => (edit.kind === 'save' ? onSave(name) : onRename(edit.id, name)),
+                () =>
+                  edit.kind === 'save'
+                    ? onSave(name)
+                    : onRename(edit.target.id, edit.target.name, name),
                 () => close(),
               );
             }}
@@ -208,10 +214,7 @@ export function StudioLayoutSets({
               />
             </label>
             <div className="studio-layout-sets-actions">
-              <button
-                type="submit"
-                aria-disabled={busy || !edit.name.trim() || (edit.kind === 'rename' && !target)}
-              >
+              <button type="submit" aria-disabled={busy || !edit.name.trim() || changed}>
                 {edit.kind === 'save' ? 'Save layout' : 'Save name'}
               </button>
               <button
@@ -228,15 +231,15 @@ export function StudioLayoutSets({
         )}
         {edit?.kind === 'remove' && (
           <div className="studio-layout-sets-remove" role="group" aria-label="Remove saved layout">
-            {target && <p>Remove “{target.name}”?</p>}
+            <p>Remove “{edit.target.name}”?</p>
             <div className="studio-layout-sets-actions">
               <button
                 type="button"
-                aria-disabled={busy || !target}
+                aria-disabled={busy || changed}
                 onClick={() => {
-                  if (target)
+                  if (!changed)
                     void perform(
-                      () => onRemove(edit.id),
+                      () => onRemove(edit.target.id, edit.target.name),
                       () => close(true),
                     );
                 }}
@@ -256,9 +259,9 @@ export function StudioLayoutSets({
             </div>
           </div>
         )}
-        {(error || problem) && (
+        {message && (
           <p className="studio-layout-sets-error" role="alert">
-            {error || problem}
+            {message}
           </p>
         )}
       </div>

@@ -1,7 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
-import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
+import {
+  holdStudioVaultLeaseCheck,
+  injectStudioWriteFault,
+  type StudioWriteTestWindow,
+} from './studio-write-fault-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -232,6 +236,94 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
       updatedAt: restored.graph.diagram.updatedAt,
     },
   });
+});
+
+test('requires a fresh layout rename and removal review after another tab changes its name', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const original = await exportStudio(page);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score.getByRole('combobox', { name: 'Dock Score panel' }).selectOption('top');
+  const picker = await openLayoutSets(page);
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).press('Enter');
+  await page.getByRole('textbox', { name: 'Layout name' }).fill('Score above');
+  await page.getByRole('button', { name: 'Save layout', exact: true }).press('Enter');
+  await expect(picker).toContainText('Score above');
+  await picker.selectOption({ label: 'Score above' });
+  const rename = page.getByRole('button', { name: 'Rename layout', exact: true });
+  await rename.press('Enter');
+  const draft = page.getByRole('textbox', { name: 'Layout name' });
+  await draft.fill('Older draft');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await expect(sibling.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    let siblingPicker = await openLayoutSets(sibling);
+    async function renameInSibling(from: string, to: string) {
+      await siblingPicker.selectOption({ label: from });
+      await sibling.getByRole('button', { name: 'Rename layout', exact: true }).press('Enter');
+      await sibling.getByRole('textbox', { name: 'Layout name' }).fill(to);
+      await sibling.getByRole('button', { name: 'Save name', exact: true }).press('Enter');
+      await expect(siblingPicker).toContainText(to);
+    }
+
+    const submit = page.getByRole('button', { name: 'Save name', exact: true });
+    const gate = await holdStudioVaultLeaseCheck(page);
+    try {
+      await submit.evaluate((button, probe) => {
+        probe.arm();
+        (button as HTMLButtonElement).click();
+      }, gate);
+      await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
+      await renameInSibling('Score above', 'Animation desk');
+      await expect(picker).toContainText('Animation desk');
+    } finally {
+      await gate.evaluate((probe) => probe.release());
+      await gate.dispose();
+    }
+    await expect(page.locator('.studio-layout-sets-content')).toHaveAttribute('aria-busy', 'false');
+    await sibling.reload();
+    await unlockStudioWorkspace(sibling, password);
+    siblingPicker = await openLayoutSets(sibling);
+    const persisted = siblingPicker
+      .locator('option')
+      .filter({ hasText: /Older draft|Animation desk/ });
+    await expect(persisted).toHaveText('Animation desk');
+
+    const conflict = page.getByRole('alert').filter({ hasText: 'This saved layout changed.' });
+    await expect(conflict).toBeVisible();
+    await expect(draft).toHaveValue('Older draft');
+    await draft.press('Escape');
+    await expect(rename).toBeFocused();
+    await picker.selectOption({ label: 'Animation desk' });
+    const remove = page.getByRole('button', { name: 'Remove layout', exact: true });
+    await remove.press('Enter');
+    const removal = page.getByRole('group', { name: 'Remove saved layout' });
+    await expect(removal).toContainText('Remove “Animation desk”?');
+    await renameInSibling('Animation desk', 'Shared layout');
+    await expect(picker).toContainText('Shared layout');
+    await expect(removal).toContainText('Remove “Animation desk”?');
+    const confirm = removal.getByRole('button', { name: 'Confirm removal' });
+    await expect(confirm).toBeDisabled();
+    await expect(conflict).toBeVisible();
+    await removal.getByRole('button', { name: 'Cancel' }).press('Enter');
+    await remove.press('Enter');
+    await expect(removal).toContainText('Remove “Shared layout”?');
+    await confirm.press('Enter');
+    await expect(siblingPicker).not.toContainText('Shared layout');
+    await page.getByRole('button', { name: 'Window', exact: true }).press('Escape');
+    await expect(score).toHaveAttribute('data-dock', 'top');
+    expect((await exportStudio(page)).graph).toEqual(original.graph);
+  } finally {
+    await sibling.close();
+  }
 });
 
 test('restores a named side-dock order from a compact workspace', async ({ page }) => {

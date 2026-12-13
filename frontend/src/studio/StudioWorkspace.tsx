@@ -197,6 +197,7 @@ import { StudioLayoutSets } from './StudioLayoutSets';
 import {
   builtInStudioLayoutSets,
   readStudioLayoutSets,
+  studioLayoutSetConflictMessage,
   studioLayoutSetName,
   type StudioLayoutSet,
 } from './layout-sets';
@@ -2921,6 +2922,18 @@ function StudioWorkspaceView({
   async function updateLayoutSets(change: (sets: StudioLayoutSet[]) => StudioLayoutSet[]) {
     setLayoutSetError('');
     await workspace.updateStudioLayoutSets((stored) => change(readStudioLayoutSets(stored)));
+  }
+
+  function editLayoutSet(
+    id: string,
+    expectedName: string,
+    change: (sets: StudioLayoutSet[]) => StudioLayoutSet[],
+  ) {
+    return updateLayoutSets((sets) => {
+      if (sets.find((entry) => entry.id === id)?.name !== expectedName)
+        throw new StorageError(409, studioLayoutSetConflictMessage);
+      return change(sets);
+    });
   }
 
   function revealChartNode(id: string) {
@@ -6247,17 +6260,17 @@ function StudioWorkspaceView({
                   },
                 ]);
               }}
-              onRename={(id, name) =>
-                updateLayoutSets((sets) => {
-                  if (!sets.some((entry) => entry.id === id))
-                    throw new Error('That saved layout is no longer available.');
+              onRename={(id, expectedName, name) =>
+                editLayoutSet(id, expectedName, (sets) => {
                   const nextName = studioLayoutSetName(name, sets, id);
                   return sets.map((entry) =>
                     entry.id === id ? { ...entry, name: nextName } : entry,
                   );
                 })
               }
-              onRemove={(id) => updateLayoutSets((sets) => sets.filter((entry) => entry.id !== id))}
+              onRemove={(id, expectedName) =>
+                editLayoutSet(id, expectedName, (sets) => sets.filter((entry) => entry.id !== id))
+              }
             />
           </>
         )}

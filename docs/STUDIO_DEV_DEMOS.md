@@ -45,6 +45,8 @@ Släpp en panel på en annan panelrubrik för att gruppera dem som flikar. Du ka
 
 Öppna **Window → Layout sets** och välj **Diagram**, **Interactive explanation** eller **Animation**. **Save current layout** sparar den aktuella placeringen, storlekarna, flikgrupperna och synligheten under ett eget namn i arbetsytan. Välj en sparad layout och klicka på pennan för att döpa om den eller papperskorgen för att ta bort den. **Window → Stage tools** visar eller döljer ritpaletten utan att stänga Stage.
 
+Om en annan flik döper om eller tar bort layouten medan du redigerar den visas en konflikt. Avbryt och öppna redigeringen på nytt för att granska den sparade layouten. Ett påbörjat namnutkast finns kvar i fältet tills du stänger det.
+
 Öppna **Stage settings** i Stage-rubriken för att ange presentationsramens bredd, höjd och bakgrund. I Build går det att markera och flytta sprites även utanför ramen. **Fit Stage** visar både ramen och objekten. **Preview Stage**, Score-förhandsvisning och Stage-helskärm visar ramen beskuren till projektets mått. I helskärm kan du spela, pausa och återställa Score när projektet har en scen. **Export Stage** sparar bildrutan som SVG eller PNG med ramens exakta mått. En enfärgad rambakgrund kan väljas bort i exportdialogen.
 
 Välj **Add text** i Stage-verktygen eller tryck **T** när Stage har fokus. Klicka för att placera texten, eller dra ut en ruta. Använd **Edit content** i Cast för att redigera delad text och typografi eller en forms fyllning och kontur. **Place on Stage** placerar ytterligare en instans av samma medlem.

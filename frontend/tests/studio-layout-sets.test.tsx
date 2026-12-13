@@ -73,7 +73,11 @@ it('retains the original layout identity and working name when an async rename i
   fireEvent.change(name, { target: { value: 'Draft name' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The saved layout changed.');
-  expect(callbacks.onRename).toHaveBeenCalledExactlyOnceWith('my-layout', 'Draft name');
+  expect(callbacks.onRename).toHaveBeenCalledExactlyOnceWith(
+    'my-layout',
+    'My layout',
+    'Draft name',
+  );
   expect(name).toHaveValue('Draft name');
   rerender(<StudioLayoutSets sets={sets} {...callbacks} error="Layout storage is unavailable." />);
   expect(screen.getByRole('alert')).toHaveTextContent('Layout storage is unavailable.');

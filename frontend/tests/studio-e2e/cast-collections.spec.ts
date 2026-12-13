@@ -20,7 +20,11 @@ import {
   unlockStudioWorkspace,
   whiteboard,
 } from './fixtures';
-import { injectStudioWriteFault, type StudioWriteTestWindow } from './studio-write-fault-fixtures';
+import {
+  holdStudioVaultLeaseCheck,
+  injectStudioWriteFault,
+  type StudioWriteTestWindow,
+} from './studio-write-fault-fixtures';
 
 const sourceTitle = 'Cast collection source';
 const destinationTitle = 'Cast collection destination';
@@ -447,34 +451,7 @@ test('requires a new Cast import review when destination names change during sub
     const proposedName = picker.getByText(`Imports as ${shapeName} (2)`, { exact: true });
     await expect(proposedName).toBeVisible();
     const importSelected = picker.getByRole('button', { name: 'Import selected', exact: true });
-    const commit = await page.evaluateHandle(() => {
-      const prototype = IDBObjectStore.prototype;
-      const get = prototype.get;
-      let held: (() => void) | undefined;
-      return {
-        arm() {
-          prototype.get = function (key) {
-            const request = get.call(this, key);
-            const transaction = this.transaction;
-            if (this.name !== 'metadata' || key !== 'control' || transaction.mode !== 'readonly')
-              return request;
-            prototype.get = get;
-            // Let the lease check finish in IndexedDB and hold its result before the import reads the graph.
-            const complete = transaction.oncomplete;
-            transaction.oncomplete = (event) => {
-              held = () => complete?.call(transaction, event);
-            };
-            return request;
-          };
-        },
-        held: () => !!held,
-        release() {
-          prototype.get = get;
-          held?.();
-          held = undefined;
-        },
-      };
-    });
+    const commit = await holdStudioVaultLeaseCheck(page);
     try {
       await importSelected.evaluate((button, gate) => {
         gate.arm();

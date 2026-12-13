@@ -10,6 +10,37 @@ type StudioWriteProbe = {
 };
 export type StudioWriteTestWindow = Window & { studioWriteProbe?: StudioWriteProbe };
 
+export function holdStudioVaultLeaseCheck(page: Page) {
+  return page.evaluateHandle(() => {
+    const prototype = IDBObjectStore.prototype;
+    const get = prototype.get;
+    let held: (() => void) | undefined;
+    return {
+      arm() {
+        prototype.get = function (key) {
+          const request = get.call(this, key);
+          const transaction = this.transaction;
+          if (this.name !== 'metadata' || key !== 'control' || transaction.mode !== 'readonly')
+            return request;
+          prototype.get = get;
+          // Finish the lease read in IndexedDB and hold its result before the application starts the edit.
+          const complete = transaction.oncomplete;
+          transaction.oncomplete = (event) => {
+            held = () => complete?.call(transaction, event);
+          };
+          return request;
+        };
+      },
+      held: () => !!held,
+      release() {
+        prototype.get = get;
+        held?.();
+        held = undefined;
+      },
+    };
+  });
+}
+
 export async function injectStudioWriteFault(
   page: Page,
   fault: StudioWriteFault,
