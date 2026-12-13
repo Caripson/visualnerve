@@ -404,6 +404,7 @@ const compiledAlphaCases = new RegExp(
     'keeps transport focus through playback, reset and completion in a reviewed offline Player',
     'announces Score waits and continuation without moving focus in an offline Player ZIP',
     'reads published Chart connections and live Work values as text on a narrow offline Player',
+    'finds and activates a paged Chart action in a large offline Player',
     'recovers Chart action focus when a narrow offline Player crops the diagram',
     'keeps keyboard focus after enabling audio in a reviewed offline Player',
     'pauses and resets offline Player without waiting for an old Stage acknowledgement',

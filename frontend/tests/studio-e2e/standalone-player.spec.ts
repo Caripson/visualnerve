@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
-import { blankGraph, newNode } from '../../src/model/types';
+import { blankGraph, newEdge, newNode } from '../../src/model/types';
 import type { StudioReplayVerification, StudioWorkerCommand } from '../../src/simulation/protocol';
 import {
   emptyStudioProject,
@@ -657,6 +657,171 @@ test('keeps keyboard focus through source approval and Player mode changes', asy
     await expect(free).toHaveAttribute('aria-pressed', 'true');
     await expect(free).toBeFocused();
     await expect(status).toHaveText('Ready');
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('finds and activates a paged Chart action in a large offline Player', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const graph = blankGraph('Large published Chart');
+  const diagramId = graph.diagram.id;
+  graph.nodes = Array.from({ length: 500 }, (_, index) =>
+    newNode(diagramId, {
+      title: `Station ${index + 1}`,
+      x: (index % 25) * 240,
+      y: Math.floor(index / 25) * 120,
+    }),
+  );
+  const actionNode = graph.nodes[420];
+  const overview = graph.nodes[499];
+  Object.assign(actionNode, {
+    title: 'Inspect checkpoint',
+    description: 'Read the recovery instructions.',
+    x: 40,
+    y: 80,
+  });
+  Object.assign(overview, { title: 'Remote overview', x: 20_000, y: 8_000 });
+  graph.nodes[45].description = 'Ordinary service inventory.';
+  graph.edges = Array.from({ length: 749 }, (_, index) =>
+    newEdge(diagramId, graph.nodes[index % 500].id, graph.nodes[(index + 1) % 500].id, {
+      label: `Route ${index + 1}`,
+    }),
+  );
+  graph.edges.push(
+    newEdge(diagramId, overview.id, actionNode.id, {
+      direction: 'backward',
+      label: 'Recovery handoff',
+      description: 'Connects the two published areas.',
+    }),
+  );
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const scene = { id: crypto.randomUUID(), name: 'Walkthrough', frameCount: 60 };
+  const marker = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Checkpoint', frame: 15 };
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Inspect the remote area',
+    instruction: '',
+    nodeIds: [overview.id],
+    edgeIds: [],
+    view: { mode: '2d', viewport: { x: 0, y: 0, zoom: 1 } },
+    pauseForExperiment: true,
+  } satisfies StudioExplainStep;
+  project.scenes = [scene];
+  project.markers = [marker];
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: scene.id,
+      frame: marker.frame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  project.chartBindings = [
+    {
+      id: crypto.randomUUID(),
+      nodeId: actionNode.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: marker.id },
+    },
+  ];
+  project.explainSteps = [step];
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: [scene.id],
+      explainStepIds: [step.id],
+      edgeIds: graph.edges.map(({ id }) => id),
+      controlIds: [],
+    },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const wide = { width: 1280, height: 900 };
+  const narrow = { width: 390, height: 844 };
+  const viewer = await browser.newContext({
+    viewport: wide,
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'large-chart.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    await playerButton(player, 'Explain').press('Enter');
+    await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const summary = charts.getByText('Chart as text', { exact: true });
+    await summary.press('Enter');
+    const nodes = charts.getByRole('list', { name: 'Chart nodes', exact: true });
+    const edges = charts.getByRole('list', { name: 'Chart connections', exact: true });
+    await expect(nodes.getByRole('listitem')).toHaveCount(100);
+    await expect(edges.getByRole('listitem')).toHaveCount(100);
+
+    const edgePage = charts.getByRole('combobox', { name: 'Chart connection page', exact: true });
+    await edgePage.selectOption({ label: '701–750 of 750' });
+    await expect(edges.getByRole('listitem')).toHaveCount(50);
+    const nodePage = charts.getByRole('combobox', { name: 'Chart node page', exact: true });
+    const nodeSearch = charts.getByRole('searchbox', { name: 'Search Chart nodes', exact: true });
+    const edgeSearch = charts.getByRole('searchbox', {
+      name: 'Search Chart connections',
+      exact: true,
+    });
+    const actionName = `Activate Chart node ${actionNode.title}`;
+    const diagramAction = playerButton(charts.locator('.standalone-chart-frame'), actionName);
+    const textAction = playerButton(nodes, actionName);
+    await expect(textAction).toHaveCount(0);
+    await diagramAction.focus();
+    await page.setViewportSize(narrow);
+    await expect(diagramAction).toHaveCount(0);
+    await expect(nodePage).toHaveValue('4');
+    await expect(edgePage).toHaveValue('7');
+    await expect(textAction).toBeFocused();
+    await expect(textAction).toBeInViewport();
+
+    await page.setViewportSize(wide);
+    await expect(diagramAction).toBeVisible();
+    await nodeSearch.fill('ordinary service inventory');
+    await expect(nodes.getByRole('listitem')).toHaveCount(1);
+    await expect(nodes).toContainText('Station 46');
+    await diagramAction.focus();
+    await page.setViewportSize(narrow);
+    await expect(nodeSearch).toHaveValue('');
+    await expect(nodePage).toHaveValue('4');
+    await expect(textAction).toBeFocused();
+    await expect(textAction).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Enter');
+    await expect(player.getByText('Live frame 15', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(textAction).toBeFocused();
+
+    await nodeSearch.fill('RECOVERY INSTRUCTIONS');
+    await expect(nodes.getByRole('listitem')).toHaveCount(1);
+    await expect(textAction).toBeVisible();
+    await expect(nodeSearch).toBeFocused();
+    await edgeSearch.fill('the two published areas');
+    await expect(edges.getByRole('listitem')).toHaveCount(1);
+    await expect(edges).toContainText(
+      'From Inspect checkpoint to Remote overview · Recovery handoff',
+    );
+    await expect(edgeSearch).toBeFocused();
+    await expectNoAccessibilityViolations(page);
     await expectOfflineAudience(page, requests);
   } finally {
     await viewer.close();

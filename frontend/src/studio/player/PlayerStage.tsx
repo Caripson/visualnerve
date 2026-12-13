@@ -20,6 +20,11 @@ import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
 import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
 import { studioPlayerChartHighlights } from './chart-focus';
+import {
+  findAvailableChartAction,
+  PlayerChartText,
+  type ChartTextNavigation,
+} from './PlayerChartText';
 import '@xyflow/react/dist/style.css';
 import './player.css';
 
@@ -217,9 +222,8 @@ export function PlayerCharts({
   const chartText = useId();
   const chart = useRef<SVGSVGElement>(null);
   const chartActions = useRef<HTMLDivElement>(null);
-  const chartTextDetails = useRef<HTMLDetailsElement>(null);
+  const chartTextNavigation = useRef<ChartTextNavigation>(null);
   const [size, setSize] = useState({ width: 640, height: 380 });
-  const [chartTextOpen, setChartTextOpen] = useState(false);
   const keepChartActionFocus = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
@@ -229,13 +233,9 @@ export function PlayerCharts({
       // Wait until the updated diagram and the text alternative have committed.
       requestAnimationFrame(() => {
         if (button.isConnected || ownerDocument.activeElement !== ownerDocument.body) return;
-        const selector = `button[data-chart-activation-id="${CSS.escape(id)}"]:not([aria-disabled="true"])`;
-        const visible = chartActions.current?.querySelector<HTMLButtonElement>(selector);
-        const details = chartTextDetails.current;
-        const textAction = details?.open
-          ? details.querySelector<HTMLButtonElement>(selector)
-          : undefined;
-        (visible ?? textAction ?? details?.querySelector('summary'))?.focus();
+        const visible = findAvailableChartAction(chartActions.current, id);
+        if (visible) visible.focus();
+        else chartTextNavigation.current?.focusAction(id);
       });
     };
   }, []);
@@ -445,90 +445,19 @@ export function PlayerCharts({
           </div>
         </dl>
       )}
-      <details
+      <PlayerChartText
         id={chartText}
-        className="standalone-chart-text"
-        ref={chartTextDetails}
-        onToggle={({ currentTarget }) => setChartTextOpen(currentTarget.open)}
-      >
-        <summary>Chart as text</summary>
-        {chartTextOpen && (
-          <div className="standalone-chart-text-content">
-            {graph.diagram.description?.trim() && <p>{graph.diagram.description}</p>}
-            <section>
-              <h3 id={`${chartText}-nodes`}>Chart nodes</h3>
-              <ul aria-labelledby={`${chartText}-nodes`}>
-                {graph.nodes.map((node) => {
-                  const values = workNodes.has(node.id)
-                    ? chartWorkValues(state, node.id)
-                    : undefined;
-                  return (
-                    <li key={node.id}>
-                      <strong>{node.title}</strong>
-                      {focusNodes.has(node.id) && ' · Highlighted'}
-                      {node.description?.trim() && <p>{node.description}</p>}
-                      {values && <p>{values}</p>}
-                      {onActivate && chartActivationIds?.has(node.id) && (
-                        <button
-                          type="button"
-                          className="standalone-chart-text-action"
-                          data-chart-activation-id={node.id}
-                          aria-label={`Activate Chart node ${node.title}`}
-                          aria-disabled={!enabled}
-                          tabIndex={enabled ? undefined : -1}
-                          onPointerDown={(event) => {
-                            if (!enabled) event.preventDefault();
-                          }}
-                          onClick={() => {
-                            if (enabled) onActivate(node.id);
-                          }}
-                        >
-                          Activate
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-            {graph.edges.length > 0 && (
-              <section>
-                <h3 id={`${chartText}-connections`}>Chart connections</h3>
-                <ul aria-labelledby={`${chartText}-connections`}>
-                  {graph.edges.map((edge) => {
-                    const source = nodes.get(edge.sourceNodeId);
-                    const target = nodes.get(edge.targetNodeId);
-                    if (!source || !target) return null;
-                    const [from, to] =
-                      edge.direction === 'backward' ? [target, source] : [source, target];
-                    const directed = edge.direction === 'forward' || edge.direction === 'backward';
-                    const connection = directed
-                      ? `From ${from.title} to ${to.title}`
-                      : `Between ${from.title} and ${to.title}`;
-                    const open = edgeEnabled?.[edge.id];
-                    return (
-                      <li key={edge.id}>
-                        <p>
-                          {[
-                            connection,
-                            edge.direction === 'both' && 'Both directions',
-                            edge.label,
-                            open !== undefined && (open ? 'Open' : 'Closed'),
-                            focusEdges.has(edge.id) && 'Highlighted',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
-                        {edge.description?.trim() && <p>{edge.description}</p>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
-          </div>
-        )}
-      </details>
+        graph={graph}
+        nodes={nodes}
+        focusedNodes={focusNodes}
+        focusedEdges={focusEdges}
+        edgeEnabled={edgeEnabled}
+        workValues={(id) => (workNodes.has(id) ? chartWorkValues(state, id) : undefined)}
+        actionIds={chartActivationIds}
+        enabled={enabled}
+        onActivate={onActivate}
+        ref={chartTextNavigation}
+      />
     </>
   );
 }

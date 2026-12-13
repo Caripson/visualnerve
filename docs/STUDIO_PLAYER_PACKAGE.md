@@ -142,6 +142,8 @@ When you change an Explore control or apply a numeric proposal with the keyboard
 
 Open **Chart as text** in **Charts** to read the published descriptions, nodes, connections and their direction. The text identifies objects highlighted by the current Explain step, shows whether an Explore-controlled route is open or closed, and includes the live queue and in-service count for each published Work node.
 
+Lists with more than 100 entries have their own search and page selector. Search by published title, description or ID. For connections, you can also search by the names of their endpoints.
+
 Use **Activate** next to a node in **Chart as text** to run its published action with touch or keyboard. The button remains available when the drawn node is small, obscured, or outside the current Chart view. It follows the same playback and source approval requirements as activation directly on the Chart.
 
 If the worker does not respond when opening a run, Player releases that worker. Choose **Play** again to start a fresh run.
@@ -160,7 +162,7 @@ A published Chart node with a saved **Go to marker** action is a playback contro
 
 When a Chart action starts the first run, keyboard focus stays on the action while Player opens the run.
 
-If the Chart view changes and a focused action leaves the diagram, Player moves focus to the same action under **Chart as text** when it is visible and available. Otherwise focus moves to the **Chart as text** summary.
+If the Chart view changes and a focused action leaves the diagram, Player moves focus to the same action in an open **Chart as text**. Player opens the page containing the node and clears a node search that would hide the action. When the text view is closed or the action is unavailable, the **Chart as text** summary takes focus.
 
 When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 

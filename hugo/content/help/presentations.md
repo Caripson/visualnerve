@@ -220,9 +220,9 @@ Use **Additional Chart content** to choose nodes and connections for a saved Exp
 
 Search the included nodes or connections by label, description or ID. Use the page selectors to browse long lists. If a Stage placement links to a Chart node, its review shows the node's title and ID. Search for that ID when several nodes share a title.
 
-Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
+Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, search large node and connection lists under **Chart as text** by name, description or ID. Use **Activate** in the text view when a node is covered or too small to tap on the diagram.
 
-If a focused Chart action leaves the diagram when the view changes, focus moves to its action under **Chart as text** when it is visible and available. When the text view is closed, its summary takes focus and you can open it with Enter.
+If a focused Chart action leaves the diagram when the view changes, an open **Chart as text** moves to the page with that action and focuses it. Player clears a node search that would hide the action. When the text view is closed or the action is unavailable, its summary takes focus and you can open it with Enter.
 
 Open **Animation tracks** under an included Stage placement to review its published keyframes, values and easing at their Score frames.
 
