@@ -604,6 +604,12 @@ På det kompilerade bygget `414a276b` visade **Included Stage artwork** två pla
 
 Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte också publicering, ersättning, borttagning och redan laddad offlineuppspelning på en separat lokal HTTPS-värd. Paketet förberett via REST och MCP behöll nodens namn och ID från den granskade revisionen efter ett namnbyte i arbetsprojektet. Typkontroll, 26 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI och Player-runtimen matchade föregående bygge. [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
 
+### Granska sparade layoutändringar mellan flikar
+
+På det kompilerade bygget `81f31479` slog ett äldre namnutkast igenom efter att den andra fliken hade sparat ett nyare namn. Den krypterade återöppningen visade det äldre namnet. I `1f10a6e87f18271ec09417ce2894789f1ec29791` kontrollerar layoutens sparning namnet som användaren öppnade för redigering. Det nyare namnet ligger kvar i valvet och namnutkastet ligger kvar i fältet. Borttagningsfrågan visar fortfarande det granskade namnet och behöver öppnas på nytt. Efter ny bekräftelse togs den sparade layouten bort. Den öppna Score-panelen låg kvar på samma plats och diagrammets exporter före och efter matchade. [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346) · [Layoutprov](../frontend/tests/studio-e2e/layout-sets.spec.ts)
+
+Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De täckte även layout vid diagrambyte, återförsök efter skrivfel, tangentbordsfokus mellan bred och kompakt vy samt samtidiga ändringar vid Cast-import. Typkontroll, 29 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Fokusprov](../frontend/tests/studio-e2e/dock-surfaces.spec.ts) · [Cast-prov](../frontend/tests/studio-e2e/cast-collections.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
