@@ -1,0 +1,4086 @@
+{
+  "formatVersion": 1,
+  "comparisons": [
+    {
+      "environment": {
+        "os": "darwin 27.2.0",
+        "arch": "arm64",
+        "cpu": "Apple M5 Pro",
+        "logicalCpus": 15,
+        "memoryBytes": 25769803776,
+        "browser": "158.0.8127.109",
+        "browserType": "chromium",
+        "browserFlags": [],
+        "playwright": "1.63.0",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "headless": true,
+        "cpuThrottle": 1,
+        "cpuProfiling": false,
+        "editorMode": "compiled staging editor served from disk on its HTTPS origin",
+        "editorReadyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock",
+        "playerMode": "production-built Player served from the verified ZIP on loopback",
+        "seed": 42,
+        "attempts": 5,
+        "playbackMs": 1500,
+        "cycles": 3,
+        "linkSpritesToChart": false,
+        "profiles": [
+          "reference"
+        ]
+      },
+      "fixtures": [
+        {
+          "profile": "reference",
+          "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+          "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+          "runtimeId": "561c09eaf86a12c0cd122838e05dc059709d18b7a9c6708aa6fd69a60a82a64b",
+          "nodes": 50,
+          "edges": 75,
+          "sprites": 25,
+          "linkedSprites": 0
+        }
+      ],
+      "baseline": {
+        "revision": "950324d749547491b85d6ab9ca43a2db14c5c175",
+        "harnessRevision": "950324d749547491b85d6ab9ca43a2db14c5c175",
+        "build": {
+          "editorSha256": "51b19cd0ca2af0900de6153716f24ff8ac8a867b7171f915771d2f9c603d5f47",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a0271157ac812d43673f95063561bbf66c26e51f91fbb4571bea7f8b466dfbe1"
+        },
+        "capturedAt": "2026-12-13T23:10:52.105Z",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json",
+        "results": [
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 39.5,
+              "loadMs": 39.5,
+              "firstContentfulPaintMs": 36
+            },
+            "readyMs": 297.80000001192093,
+            "fitChartWallMs": 60.19429100000002,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.600000011921,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.61844197091235,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.809220985456175,
+              "observedScoreUpdatesPerSecond": 29.809220985456175
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  48.80000001192093,
+                  30.700000017881393,
+                  31.400000005960464
+                ],
+                "p95Ms": 48.80000001192093
+              },
+              "pause": {
+                "values": [
+                  31.799999982118607,
+                  29.5,
+                  29.80000001192093
+                ],
+                "p95Ms": 31.799999982118607
+              },
+              "reset": {
+                "values": [
+                  33.5,
+                  33.099999994039536,
+                  33.29999998211861
+                ],
+                "p95Ms": 33.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 19539572
+              },
+              {
+                "cycle": 1,
+                "bytes": 19857156
+              },
+              {
+                "cycle": 3,
+                "bytes": 19972296
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 31.900000005960464,
+              "loadMs": 31.900000005960464,
+              "firstContentfulPaintMs": 56
+            },
+            "readyMs": 75.5,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1513.0999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48053664685383,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.740268323426914,
+              "observedScoreUpdatesPerSecond": 29.740268323426914
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  47.900000005960464,
+                  31.600000023841858,
+                  31.799999982118607
+                ],
+                "p95Ms": 47.900000005960464
+              },
+              "pause": {
+                "values": [
+                  30.099999994039536,
+                  31.200000017881393,
+                  32
+                ],
+                "p95Ms": 32
+              },
+              "reset": {
+                "values": [
+                  31.299999982118607,
+                  32.5,
+                  31.400000005960464
+                ],
+                "p95Ms": 32.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5136344
+              },
+              {
+                "cycle": 1,
+                "bytes": 6589904
+              },
+              {
+                "cycle": 3,
+                "bytes": 6670404
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 39.80000001192093,
+              "loadMs": 40.80000001192093,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 301.30000001192093,
+            "fitChartWallMs": 67.87404199999946,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 44,
+              "elapsedMs": 1509.700000011921,
+              "longTasksMs": [],
+              "distinctObservedFrames": 44,
+              "callbackHz": 59.6144929451476,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.144863217627716,
+              "observedScoreUpdatesPerSecond": 29.144863217627716
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.79999998211861,
+                  30.600000023841858,
+                  30.5
+                ],
+                "p95Ms": 46.79999998211861
+              },
+              "pause": {
+                "values": [
+                  28.400000005960464,
+                  29.399999976158142,
+                  29.600000023841858
+                ],
+                "p95Ms": 29.600000023841858
+              },
+              "reset": {
+                "values": [
+                  33.19999998807907,
+                  32.900000005960464,
+                  33.400000005960464
+                ],
+                "p95Ms": 33.400000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18660648
+              },
+              {
+                "cycle": 1,
+                "bytes": 19815180
+              },
+              {
+                "cycle": 3,
+                "bytes": 19929656
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 31.19999998807907,
+              "loadMs": 31.400000005960464,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 74.2999999821186,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.9999999940396,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.4844679447155,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.74223397235775,
+              "observedScoreUpdatesPerSecond": 29.74223397235775
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  48.900000005960464,
+                  31.799999982118607,
+                  32.69999998807907
+                ],
+                "p95Ms": 48.900000005960464
+              },
+              "pause": {
+                "values": [
+                  28.69999998807907,
+                  31.299999982118607,
+                  30.19999998807907
+                ],
+                "p95Ms": 31.299999982118607
+              },
+              "reset": {
+                "values": [
+                  31.599999994039536,
+                  31.5,
+                  32.29999998211861
+                ],
+                "p95Ms": 32.29999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5137436
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593872
+              },
+              {
+                "cycle": 3,
+                "bytes": 6677740
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 39.79999998211861,
+              "loadMs": 39.79999998211861,
+              "firstContentfulPaintMs": 36
+            },
+            "readyMs": 305.2000000178814,
+            "fitChartWallMs": 64.51008400000137,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.9999999940396,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.60264900685778,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.80132450342889,
+              "observedScoreUpdatesPerSecond": 29.80132450342889
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  48.099999994039536,
+                  30.900000005960464,
+                  31.100000023841858
+                ],
+                "p95Ms": 48.099999994039536
+              },
+              "pause": {
+                "values": [
+                  32.900000005960464,
+                  29.80000001192093,
+                  30.100000023841858
+                ],
+                "p95Ms": 32.900000005960464
+              },
+              "reset": {
+                "values": [
+                  33.599999994039536,
+                  33,
+                  33.19999998807907
+                ],
+                "p95Ms": 33.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18693716
+              },
+              {
+                "cycle": 1,
+                "bytes": 19822608
+              },
+              {
+                "cycle": 3,
+                "bytes": 19940660
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 31.200000017881393,
+              "loadMs": 31.200000017881393,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 74.7000000178814,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.8999999880791,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48839976251514,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.74419988125757,
+              "observedScoreUpdatesPerSecond": 29.74419988125757
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  47.900000005960464,
+                  32.099999994039536,
+                  28.80000001192093
+                ],
+                "p95Ms": 47.900000005960464
+              },
+              "pause": {
+                "values": [
+                  32.5,
+                  31.19999998807907,
+                  32.19999998807907
+                ],
+                "p95Ms": 32.5
+              },
+              "reset": {
+                "values": [
+                  31.30000001192093,
+                  29.400000005960464,
+                  31.200000017881393
+                ],
+                "p95Ms": 31.30000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5137104
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593888
+              },
+              {
+                "cycle": 3,
+                "bytes": 6674388
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 43.10000002384186,
+              "loadMs": 43.20000001788139,
+              "firstContentfulPaintMs": 36
+            },
+            "readyMs": 298.2999999821186,
+            "fitChartWallMs": 56.84875000000102,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.8999999940397,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.60659646357724,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.80329823178862,
+              "observedScoreUpdatesPerSecond": 29.80329823178862
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.39999997615814,
+                  30.69999998807907,
+                  29.399999976158142
+                ],
+                "p95Ms": 46.39999997615814
+              },
+              "pause": {
+                "values": [
+                  33,
+                  30.400000005960464,
+                  27.900000005960464
+                ],
+                "p95Ms": 33
+              },
+              "reset": {
+                "values": [
+                  35.29999998211861,
+                  33.30000001192093,
+                  33.19999998807907
+                ],
+                "p95Ms": 35.29999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18757488
+              },
+              {
+                "cycle": 1,
+                "bytes": 19846508
+              },
+              {
+                "cycle": 3,
+                "bytes": 19969160
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 31.100000023841858,
+              "loadMs": 31.400000005960464,
+              "firstContentfulPaintMs": 60
+            },
+            "readyMs": 76.2000000178814,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1513.0999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48053664685383,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.740268323426914,
+              "observedScoreUpdatesPerSecond": 29.740268323426914
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  47.80000001192093,
+                  31.599999994039536,
+                  32.20000001788139
+                ],
+                "p95Ms": 47.80000001192093
+              },
+              "pause": {
+                "values": [
+                  31.299999982118607,
+                  31.80000001192093,
+                  33.80000001192093
+                ],
+                "p95Ms": 33.80000001192093
+              },
+              "reset": {
+                "values": [
+                  31.899999976158142,
+                  30.5,
+                  32.099999994039536
+                ],
+                "p95Ms": 32.099999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5136464
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593248
+              },
+              {
+                "cycle": 3,
+                "bytes": 6673748
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 45.5,
+              "loadMs": 45.599999994039536,
+              "firstContentfulPaintMs": 36
+            },
+            "readyMs": 322.39999997615814,
+            "fitChartWallMs": 73.38212500000009,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.8000000000002,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.610544442972575,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.805272221486288,
+              "observedScoreUpdatesPerSecond": 29.805272221486288
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  48.29999998211861,
+                  30.900000005960464,
+                  32.69999998807907
+                ],
+                "p95Ms": 48.29999998211861
+              },
+              "pause": {
+                "values": [
+                  32.69999998807907,
+                  30.900000005960464,
+                  30.099999994039536
+                ],
+                "p95Ms": 32.69999998807907
+              },
+              "reset": {
+                "values": [
+                  31.80000001192093,
+                  33.19999998807907,
+                  32.79999998211861
+                ],
+                "p95Ms": 33.19999998807907
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 19808036
+              },
+              {
+                "cycle": 1,
+                "bytes": 19853204
+              },
+              {
+                "cycle": 3,
+                "bytes": 19975268
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 33.099999994039536,
+              "loadMs": 33.099999994039536,
+              "firstContentfulPaintMs": 48
+            },
+            "readyMs": 80.59999999403954,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.9000000059605,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48839976181203,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.744199880906017,
+              "observedScoreUpdatesPerSecond": 29.744199880906017
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  48.80000001192093,
+                  32.099999994039536,
+                  30.299999982118607
+                ],
+                "p95Ms": 48.80000001192093
+              },
+              "pause": {
+                "values": [
+                  31.200000017881393,
+                  30.600000023841858,
+                  33.69999998807907
+                ],
+                "p95Ms": 33.69999998807907
+              },
+              "reset": {
+                "values": [
+                  31.900000005960464,
+                  32,
+                  33.39999997615814
+                ],
+                "p95Ms": 33.39999997615814
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5136436
+              },
+              {
+                "cycle": 1,
+                "bytes": 6589996
+              },
+              {
+                "cycle": 3,
+                "bytes": 6670496
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          }
+        ]
+      },
+      "candidate": {
+        "revision": "c3cbb5c390be5c9a5c4da9781562c0aea42f488f",
+        "harnessRevision": "c3cbb5c390be5c9a5c4da9781562c0aea42f488f",
+        "build": {
+          "editorSha256": "343ef1eb6feaa79a6b3f90b0ab56c3e0173aeed45eb9f309dfe2a550b5f44d5b",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a0271157ac812d43673f95063561bbf66c26e51f91fbb4571bea7f8b466dfbe1"
+        },
+        "capturedAt": "2026-12-13T23:11:20.760Z",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json",
+        "results": [
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 47.099999994039536,
+              "loadMs": 47.19999998807907,
+              "firstContentfulPaintMs": 36
+            },
+            "readyMs": 305.60000002384186,
+            "fitChartWallMs": 65.96070800000007,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1510.4000000119208,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.586864406309374,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.793432203154687,
+              "observedScoreUpdatesPerSecond": 29.793432203154687
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.599999994039536,
+                  29.099999994039536,
+                  31.099999994039536
+                ],
+                "p95Ms": 46.599999994039536
+              },
+              "pause": {
+                "values": [
+                  32.099999994039536,
+                  30.599999994039536,
+                  30
+                ],
+                "p95Ms": 32.099999994039536
+              },
+              "reset": {
+                "values": [
+                  31.69999998807907,
+                  32.599999994039536,
+                  31.099999994039536
+                ],
+                "p95Ms": 32.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18793236
+              },
+              {
+                "cycle": 1,
+                "bytes": 19861916
+              },
+              {
+                "cycle": 3,
+                "bytes": 19972448
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 34,
+              "loadMs": 34,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 78.80000001192093,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1513.9000000059605,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.44910496046347,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.724552480231736,
+              "observedScoreUpdatesPerSecond": 29.724552480231736
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.599999994039536,
+                  30.799999982118607,
+                  32.599999994039536
+                ],
+                "p95Ms": 46.599999994039536
+              },
+              "pause": {
+                "values": [
+                  32.099999994039536,
+                  31,
+                  32
+                ],
+                "p95Ms": 32.099999994039536
+              },
+              "reset": {
+                "values": [
+                  32.400000005960464,
+                  32,
+                  32.30000001192093
+                ],
+                "p95Ms": 32.400000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5139556
+              },
+              {
+                "cycle": 1,
+                "bytes": 6589988
+              },
+              {
+                "cycle": 3,
+                "bytes": 6670488
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 47.69999998807907,
+              "loadMs": 47.69999998807907,
+              "firstContentfulPaintMs": 40
+            },
+            "readyMs": 301.80000001192093,
+            "fitChartWallMs": 69.26170900000034,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1510.3999999940397,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.5868644070148,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.7934322035074,
+              "observedScoreUpdatesPerSecond": 29.7934322035074
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.19999998807907,
+                  30.799999982118607,
+                  29
+                ],
+                "p95Ms": 46.19999998807907
+              },
+              "pause": {
+                "values": [
+                  34.20000001788139,
+                  31.80000001192093,
+                  30.5
+                ],
+                "p95Ms": 34.20000001788139
+              },
+              "reset": {
+                "values": [
+                  32.400000005960464,
+                  32.79999998211861,
+                  32.69999998807907
+                ],
+                "p95Ms": 32.79999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18737048
+              },
+              {
+                "cycle": 1,
+                "bytes": 19833740
+              },
+              {
+                "cycle": 3,
+                "bytes": 19955504
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 33.20000001788139,
+              "loadMs": 33.20000001788139,
+              "firstContentfulPaintMs": 56
+            },
+            "readyMs": 79.90000000596046,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.9999999940396,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.4844679447155,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.74223397235775,
+              "observedScoreUpdatesPerSecond": 29.74223397235775
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  47.599999994039536,
+                  32.099999994039536,
+                  32.099999994039536
+                ],
+                "p95Ms": 47.599999994039536
+              },
+              "pause": {
+                "values": [
+                  31.400000005960464,
+                  32,
+                  32
+                ],
+                "p95Ms": 32
+              },
+              "reset": {
+                "values": [
+                  31.5,
+                  32.29999998211861,
+                  32.099999994039536
+                ],
+                "p95Ms": 32.29999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5137200
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593984
+              },
+              {
+                "cycle": 3,
+                "bytes": 6674484
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 44.80000001192093,
+              "loadMs": 44.80000001192093,
+              "firstContentfulPaintMs": 40
+            },
+            "readyMs": 301.59999999403954,
+            "fitChartWallMs": 69.07779200000004,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1511.0000000059604,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.563203176469216,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.781601588234608,
+              "observedScoreUpdatesPerSecond": 29.781601588234608
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  44,
+                  30.5,
+                  32.70000001788139
+                ],
+                "p95Ms": 44
+              },
+              "pause": {
+                "values": [
+                  33.099999994039536,
+                  29.900000005960464,
+                  30.799999982118607
+                ],
+                "p95Ms": 33.099999994039536
+              },
+              "reset": {
+                "values": [
+                  33,
+                  32.69999998807907,
+                  32.69999998807907
+                ],
+                "p95Ms": 33
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18715912
+              },
+              {
+                "cycle": 1,
+                "bytes": 19827940
+              },
+              {
+                "cycle": 3,
+                "bytes": 19952812
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 33.5,
+              "loadMs": 33.60000002384186,
+              "firstContentfulPaintMs": 56
+            },
+            "readyMs": 78.7000000178814,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1514.4999999821187,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.42555298848637,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.712776494243187,
+              "observedScoreUpdatesPerSecond": 29.712776494243187
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.20000001788139,
+                  31.900000005960464,
+                  33
+                ],
+                "p95Ms": 46.20000001788139
+              },
+              "pause": {
+                "values": [
+                  33.400000005960464,
+                  31.80000001192093,
+                  33.70000001788139
+                ],
+                "p95Ms": 33.70000001788139
+              },
+              "reset": {
+                "values": [
+                  31.099999994039536,
+                  32,
+                  31.599999994039536
+                ],
+                "p95Ms": 32
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5136664
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593344
+              },
+              {
+                "cycle": 3,
+                "bytes": 6673844
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 50.599999994039536,
+              "loadMs": 50.599999994039536,
+              "firstContentfulPaintMs": 40
+            },
+            "readyMs": 303.90000000596046,
+            "fitChartWallMs": 66.19641599999886,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1510.2000000238418,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.594755660560956,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.797377830280478,
+              "observedScoreUpdatesPerSecond": 29.797377830280478
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  44.79999998211861,
+                  30.19999998807907,
+                  30.69999998807907
+                ],
+                "p95Ms": 44.79999998211861
+              },
+              "pause": {
+                "values": [
+                  31,
+                  31.5,
+                  30.19999998807907
+                ],
+                "p95Ms": 31.5
+              },
+              "reset": {
+                "values": [
+                  32.099999994039536,
+                  32.19999998807907,
+                  32.19999998807907
+                ],
+                "p95Ms": 32.19999998807907
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18728476
+              },
+              {
+                "cycle": 1,
+                "bytes": 19831704
+              },
+              {
+                "cycle": 3,
+                "bytes": 19954108
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 33.69999998807907,
+              "loadMs": 33.79999998211861,
+              "firstContentfulPaintMs": 56
+            },
+            "readyMs": 80.2999999821186,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1513.1000000119209,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48053664615091,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.740268323075455,
+              "observedScoreUpdatesPerSecond": 29.740268323075455
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  47.400000005960464,
+                  31.700000017881393,
+                  33.19999998807907
+                ],
+                "p95Ms": 47.400000005960464
+              },
+              "pause": {
+                "values": [
+                  31.69999998807907,
+                  32.400000005960464,
+                  30.80000001192093
+                ],
+                "p95Ms": 32.400000005960464
+              },
+              "reset": {
+                "values": [
+                  31.5,
+                  31.900000005960464,
+                  33.099999994039536
+                ],
+                "p95Ms": 33.099999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5137220
+              },
+              {
+                "cycle": 1,
+                "bytes": 6594004
+              },
+              {
+                "cycle": 3,
+                "bytes": 6674504
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 52.79999998211861,
+              "loadMs": 52.89999997615814,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 315.5,
+            "fitChartWallMs": 71.29462499999863,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 44,
+              "elapsedMs": 1509.9000000119208,
+              "longTasksMs": [],
+              "distinctObservedFrames": 44,
+              "callbackHz": 59.606596462871344,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.141002715181546,
+              "observedScoreUpdatesPerSecond": 29.141002715181546
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  34.5,
+                  30.19999998807907,
+                  32.900000005960464
+                ],
+                "p95Ms": 34.5
+              },
+              "pause": {
+                "values": [
+                  29.900000005960464,
+                  31,
+                  31.5
+                ],
+                "p95Ms": 31.5
+              },
+              "reset": {
+                "values": [
+                  33.29999998211861,
+                  32.599999994039536,
+                  31.5
+                ],
+                "p95Ms": 33.29999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18778420
+              },
+              {
+                "cycle": 1,
+                "bytes": 19859056
+              },
+              {
+                "cycle": 3,
+                "bytes": 19966924
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 32.19999998807907,
+              "loadMs": 32.19999998807907,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 76.90000000596046,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.9000000178814,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.48839976134329,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.744199880671644,
+              "observedScoreUpdatesPerSecond": 29.744199880671644
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  49.69999998807907,
+                  31.900000005960464,
+                  30.80000001192093
+                ],
+                "p95Ms": 49.69999998807907
+              },
+              "pause": {
+                "values": [
+                  29.400000005960464,
+                  31.80000001192093,
+                  30.80000001192093
+                ],
+                "p95Ms": 31.80000001192093
+              },
+              "reset": {
+                "values": [
+                  31.599999994039536,
+                  32.79999998211861,
+                  30
+                ],
+                "p95Ms": 32.79999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5137336
+              },
+              {
+                "cycle": 1,
+                "bytes": 6593888
+              },
+              {
+                "cycle": 3,
+                "bytes": 6674388
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          }
+        ]
+      },
+      "regressions": [
+        {
+          "group": "reference / editor",
+          "metrics": []
+        },
+        {
+          "group": "reference / player",
+          "metrics": []
+        }
+      ]
+    },
+    {
+      "environment": {
+        "os": "darwin 27.2.0",
+        "arch": "arm64",
+        "cpu": "Apple M5 Pro",
+        "logicalCpus": 15,
+        "memoryBytes": 25769803776,
+        "browser": "158.0.8127.109",
+        "browserType": "chromium",
+        "browserFlags": [],
+        "playwright": "1.63.0",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "headless": true,
+        "cpuThrottle": 4,
+        "cpuProfiling": false,
+        "editorMode": "compiled staging editor served from disk on its HTTPS origin",
+        "editorReadyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock",
+        "playerMode": "production-built Player served from the verified ZIP on loopback",
+        "seed": 42,
+        "attempts": 5,
+        "playbackMs": 1500,
+        "cycles": 3,
+        "linkSpritesToChart": false,
+        "profiles": [
+          "reference",
+          "large"
+        ]
+      },
+      "fixtures": [
+        {
+          "profile": "reference",
+          "sourceSha256": "e2881186690d7935efc51f543ca99041cbcb6b4a9b34a87e2ed98914e5e75d1d",
+          "playerContentSha256": "4d620699a3906b381bdc2c7056e47b12e356a24eef664bde6ffbdfa638e425cf",
+          "runtimeId": "561c09eaf86a12c0cd122838e05dc059709d18b7a9c6708aa6fd69a60a82a64b",
+          "nodes": 50,
+          "edges": 75,
+          "sprites": 25,
+          "linkedSprites": 0
+        },
+        {
+          "profile": "large",
+          "sourceSha256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+          "playerContentSha256": "9dad61472583167cd816a12d173c87b52729d37ce442bca754f3d0cf9778597c",
+          "runtimeId": "561c09eaf86a12c0cd122838e05dc059709d18b7a9c6708aa6fd69a60a82a64b",
+          "nodes": 500,
+          "edges": 750,
+          "sprites": 250,
+          "linkedSprites": 0
+        }
+      ],
+      "baseline": {
+        "revision": "950324d749547491b85d6ab9ca43a2db14c5c175",
+        "harnessRevision": "950324d749547491b85d6ab9ca43a2db14c5c175",
+        "build": {
+          "editorSha256": "51b19cd0ca2af0900de6153716f24ff8ac8a867b7171f915771d2f9c603d5f47",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a0271157ac812d43673f95063561bbf66c26e51f91fbb4571bea7f8b466dfbe1"
+        },
+        "capturedAt": "2026-12-13T23:07:13.154Z",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json",
+        "results": [
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 118.7999999821186,
+              "loadMs": 119.39999997615814,
+              "firstContentfulPaintMs": 60
+            },
+            "readyMs": 1072.5,
+            "fitChartWallMs": 179.65616599999976,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1512.8000000000002,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 60.15335801163405,
+              "frameTimeP95Ms": 16.799999999999727,
+              "scoreFramesPerSecond": 30.407191961924905,
+              "observedScoreUpdatesPerSecond": 30.407191961924905
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  392.30000001192093,
+                  29.5,
+                  25.19999998807907
+                ],
+                "p95Ms": 392.30000001192093
+              },
+              "pause": {
+                "values": [
+                  23.299999982118607,
+                  34.19999998807907,
+                  32.29999998211861
+                ],
+                "p95Ms": 34.19999998807907
+              },
+              "reset": {
+                "values": [
+                  32.099999994039536,
+                  34.900000005960464,
+                  33.79999998211861
+                ],
+                "p95Ms": 34.900000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17733900
+              },
+              {
+                "cycle": 1,
+                "bytes": 19910772
+              },
+              {
+                "cycle": 3,
+                "bytes": 20017972
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 97.40000000596046,
+              "loadMs": 97.5,
+              "firstContentfulPaintMs": 152
+            },
+            "readyMs": 340.40000000596046,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.5,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.66191581040769,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.830957905203846,
+              "observedScoreUpdatesPerSecond": 29.830957905203846
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  58.80000001192093,
+                  27,
+                  29.5
+                ],
+                "p95Ms": 58.80000001192093
+              },
+              "pause": {
+                "values": [
+                  27.5,
+                  30.599999994039536,
+                  31.599999994039536
+                ],
+                "p95Ms": 31.599999994039536
+              },
+              "reset": {
+                "values": [
+                  29.19999998807907,
+                  29.599999994039536,
+                  28.30000001192093
+                ],
+                "p95Ms": 29.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167280
+              },
+              {
+                "cycle": 1,
+                "bytes": 6620688
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691124
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 121.69999998807907,
+              "loadMs": 122.2999999821186,
+              "firstContentfulPaintMs": 60
+            },
+            "readyMs": 1110.8999999761581,
+            "fitChartWallMs": 170.21395800000028,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.1000000178815,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.300841560480904,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.819097474963083,
+              "observedScoreUpdatesPerSecond": 29.819097474963083
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  399.80000001192093,
+                  28.099999994039536,
+                  24.900000005960464
+                ],
+                "p95Ms": 399.80000001192093
+              },
+              "pause": {
+                "values": [
+                  46.69999998807907,
+                  32.099999994039536,
+                  29.400000005960464
+                ],
+                "p95Ms": 46.69999998807907
+              },
+              "reset": {
+                "values": [
+                  32.30000001192093,
+                  35.099999994039536,
+                  31.900000005960464
+                ],
+                "p95Ms": 35.099999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17730992
+              },
+              {
+                "cycle": 1,
+                "bytes": 19904204
+              },
+              {
+                "cycle": 3,
+                "bytes": 20006868
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 99.7999999821186,
+              "loadMs": 99.89999997615814,
+              "firstContentfulPaintMs": 152
+            },
+            "readyMs": 344.5,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.6000000119209,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.65796102299405,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.828980511497026,
+              "observedScoreUpdatesPerSecond": 29.828980511497026
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  58.19999998807907,
+                  29.69999998807907,
+                  27.099999994039536
+                ],
+                "p95Ms": 58.19999998807907
+              },
+              "pause": {
+                "values": [
+                  29.799999982118607,
+                  27,
+                  28
+                ],
+                "p95Ms": 29.799999982118607
+              },
+              "reset": {
+                "values": [
+                  29.30000001192093,
+                  30.400000005960464,
+                  28.19999998807907
+                ],
+                "p95Ms": 30.400000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167344
+              },
+              {
+                "cycle": 1,
+                "bytes": 6620752
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691188
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 118.90000000596046,
+              "loadMs": 118.90000000596046,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 1110.4000000059605,
+            "fitChartWallMs": 134.60304200000246,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1503.699999988079,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.85236416885915,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.926182084429573,
+              "observedScoreUpdatesPerSecond": 29.926182084429573
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  371.09999999403954,
+                  28.80000001192093,
+                  25.599999994039536
+                ],
+                "p95Ms": 371.09999999403954
+              },
+              "pause": {
+                "values": [
+                  35.400000005960464,
+                  34.30000001192093,
+                  31.5
+                ],
+                "p95Ms": 35.400000005960464
+              },
+              "reset": {
+                "values": [
+                  36,
+                  36.5,
+                  32.5
+                ],
+                "p95Ms": 36.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17656536
+              },
+              {
+                "cycle": 1,
+                "bytes": 19790412
+              },
+              {
+                "cycle": 3,
+                "bytes": 19885896
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 93.19999998807907,
+              "loadMs": 93.2999999821186,
+              "firstContentfulPaintMs": 152
+            },
+            "readyMs": 333.40000000596046,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.8,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.61054444297258,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.80527222148629,
+              "observedScoreUpdatesPerSecond": 29.80527222148629
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  57.30000001192093,
+                  29.599999994039536,
+                  29.700000017881393
+                ],
+                "p95Ms": 57.30000001192093
+              },
+              "pause": {
+                "values": [
+                  29.80000001192093,
+                  30.5,
+                  29.5
+                ],
+                "p95Ms": 30.5
+              },
+              "reset": {
+                "values": [
+                  29.69999998807907,
+                  30.099999994039536,
+                  30.30000001192093
+                ],
+                "p95Ms": 30.30000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5168016
+              },
+              {
+                "cycle": 1,
+                "bytes": 6621436
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691836
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 114.09999999403954,
+              "loadMs": 114.80000001192093,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 1001.1000000238419,
+            "fitChartWallMs": 117.60537499999919,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1505.299999988079,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.45306583453176,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.894373214878343,
+              "observedScoreUpdatesPerSecond": 29.894373214878343
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  387.19999998807907,
+                  24.5,
+                  27.599999994039536
+                ],
+                "p95Ms": 387.19999998807907
+              },
+              "pause": {
+                "values": [
+                  21.700000017881393,
+                  31.30000001192093,
+                  32.099999994039536
+                ],
+                "p95Ms": 32.099999994039536
+              },
+              "reset": {
+                "values": [
+                  32.900000005960464,
+                  33.599999994039536,
+                  31.599999994039536
+                ],
+                "p95Ms": 33.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17620628
+              },
+              {
+                "cycle": 1,
+                "bytes": 19799764
+              },
+              {
+                "cycle": 3,
+                "bytes": 19886096
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 96.60000002384186,
+              "loadMs": 96.60000002384186,
+              "firstContentfulPaintMs": 148
+            },
+            "readyMs": 333.80000001192093,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1504.5999999880792,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.8165625420132,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.9082812710066,
+              "observedScoreUpdatesPerSecond": 29.9082812710066
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  46.20000001788139,
+                  31.5,
+                  30.30000001192093
+                ],
+                "p95Ms": 46.20000001788139
+              },
+              "pause": {
+                "values": [
+                  27.599999994039536,
+                  31.400000005960464,
+                  30.30000001192093
+                ],
+                "p95Ms": 31.400000005960464
+              },
+              "reset": {
+                "values": [
+                  28.400000005960464,
+                  27.900000005960464,
+                  30.5
+                ],
+                "p95Ms": 30.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167408
+              },
+              {
+                "cycle": 1,
+                "bytes": 6620828
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691228
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 112.60000002384186,
+              "loadMs": 112.7000000178814,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 1011.4000000059605,
+            "fitChartWallMs": 149.39462499999354,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1512.1999999999998,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 60.177225234757316,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 30.419256712075125,
+              "observedScoreUpdatesPerSecond": 30.419256712075125
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  399.89999997615814,
+                  27.5,
+                  25.69999998807907
+                ],
+                "p95Ms": 399.89999997615814
+              },
+              "pause": {
+                "values": [
+                  34.900000005960464,
+                  31.099999994039536,
+                  30.80000001192093
+                ],
+                "p95Ms": 34.900000005960464
+              },
+              "reset": {
+                "values": [
+                  34.30000001192093,
+                  33.70000001788139,
+                  31.400000005960464
+                ],
+                "p95Ms": 34.30000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17714628
+              },
+              {
+                "cycle": 1,
+                "bytes": 19919660
+              },
+              {
+                "cycle": 3,
+                "bytes": 20011224
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 95.30000001192093,
+              "loadMs": 95.30000001192093,
+              "firstContentfulPaintMs": 148
+            },
+            "readyMs": 336.5,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1511.3000000059606,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.55137960672602,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.77568980336301,
+              "observedScoreUpdatesPerSecond": 29.77568980336301
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  62.10000002384186,
+                  30.30000001192093,
+                  28.099999994039536
+                ],
+                "p95Ms": 62.10000002384186
+              },
+              "pause": {
+                "values": [
+                  27.400000005960464,
+                  30.69999998807907,
+                  31.599999994039536
+                ],
+                "p95Ms": 31.599999994039536
+              },
+              "reset": {
+                "values": [
+                  31,
+                  30.100000023841858,
+                  29.799999982118607
+                ],
+                "p95Ms": 31
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167408
+              },
+              {
+                "cycle": 1,
+                "bytes": 6620828
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691228
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 84.69999998807907,
+              "loadMs": 88.90000000596046,
+              "firstContentfulPaintMs": 124
+            },
+            "readyMs": 3842.0999999940395,
+            "fitChartWallMs": 835.6465420000022,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1514.800000011921,
+              "longTasksMs": [
+                51
+              ],
+              "distinctObservedFrames": 25,
+              "callbackHz": 38.28888302055952,
+              "frameTimeP95Ms": 50,
+              "scoreFramesPerSecond": 30.367045154236862,
+              "observedScoreUpdatesPerSecond": 16.503828888172208
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1648.199999988079,
+                  44,
+                  47.80000001192093
+                ],
+                "p95Ms": 1648.199999988079
+              },
+              "pause": {
+                "values": [
+                  120.90000000596046,
+                  103.30000001192093,
+                  83.09999999403954
+                ],
+                "p95Ms": 120.90000000596046
+              },
+              "reset": {
+                "values": [
+                  114.30000001192093,
+                  111.19999998807907,
+                  94.5
+                ],
+                "p95Ms": 114.30000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56633376
+              },
+              {
+                "cycle": 1,
+                "bytes": 60643952
+              },
+              {
+                "cycle": 3,
+                "bytes": 60756676
+              }
+            ],
+            "profile": "large",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 97.40000000596046,
+              "loadMs": 97.5,
+              "firstContentfulPaintMs": 152
+            },
+            "readyMs": 555.5999999940395,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1513.399999988079,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 60.129509713702134,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 30.395136778354924,
+              "observedScoreUpdatesPerSecond": 30.395136778354924
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  97.5,
+                  27.700000017881393,
+                  28.299999982118607
+                ],
+                "p95Ms": 97.5
+              },
+              "pause": {
+                "values": [
+                  25.099999994039536,
+                  23.19999998807907,
+                  22.599999994039536
+                ],
+                "p95Ms": 25.099999994039536
+              },
+              "reset": {
+                "values": [
+                  30,
+                  32.5,
+                  30.099999994039536
+                ],
+                "p95Ms": 32.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7876896
+              },
+              {
+                "cycle": 1,
+                "bytes": 9836800
+              },
+              {
+                "cycle": 3,
+                "bytes": 9885220
+              }
+            ],
+            "profile": "large",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 119.2999999821186,
+              "loadMs": 119.40000000596046,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 3927.199999988079,
+            "fitChartWallMs": 783.1760419999991,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1501.4999999940392,
+              "longTasksMs": [
+                55
+              ],
+              "distinctObservedFrames": 25,
+              "callbackHz": 38.62803862819198,
+              "frameTimeP95Ms": 50,
+              "scoreFramesPerSecond": 29.97002997014895,
+              "observedScoreUpdatesPerSecond": 16.650016650082748
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1541.6000000238419,
+                  43.70000001788139,
+                  43.79999998211861
+                ],
+                "p95Ms": 1541.6000000238419
+              },
+              "pause": {
+                "values": [
+                  120.19999998807907,
+                  104.5,
+                  109.19999998807907
+                ],
+                "p95Ms": 120.19999998807907
+              },
+              "reset": {
+                "values": [
+                  68,
+                  112.59999999403954,
+                  68.69999998807907
+                ],
+                "p95Ms": 112.59999999403954
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56721240
+              },
+              {
+                "cycle": 1,
+                "bytes": 60658592
+              },
+              {
+                "cycle": 3,
+                "bytes": 60771464
+              }
+            ],
+            "profile": "large",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 95.19999998807907,
+              "loadMs": 95.19999998807907,
+              "firstContentfulPaintMs": 148
+            },
+            "readyMs": 553,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1512.200000011921,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 60.177225234282915,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 30.41925671183532,
+              "observedScoreUpdatesPerSecond": 30.41925671183532
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  107.59999999403954,
+                  29.80000001192093,
+                  31.099999994039536
+                ],
+                "p95Ms": 107.59999999403954
+              },
+              "pause": {
+                "values": [
+                  19.899999976158142,
+                  21,
+                  23.900000005960464
+                ],
+                "p95Ms": 23.900000005960464
+              },
+              "reset": {
+                "values": [
+                  29.399999976158142,
+                  31.5,
+                  31.599999994039536
+                ],
+                "p95Ms": 31.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7875856
+              },
+              {
+                "cycle": 1,
+                "bytes": 9834440
+              },
+              {
+                "cycle": 3,
+                "bytes": 9882928
+              }
+            ],
+            "profile": "large",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 116.69999998807907,
+              "loadMs": 116.90000000596046,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 3923.300000011921,
+            "fitChartWallMs": 741.576166999992,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1530.7000000000007,
+              "longTasksMs": [],
+              "distinctObservedFrames": 26,
+              "callbackHz": 39.19775266218068,
+              "frameTimeP95Ms": 49.899999999999636,
+              "scoreFramesPerSecond": 30.051610374338523,
+              "observedScoreUpdatesPerSecond": 16.985692820278295
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1507.9000000059605,
+                  43.39999997615814,
+                  43.599999994039536
+                ],
+                "p95Ms": 1507.9000000059605
+              },
+              "pause": {
+                "values": [
+                  107.19999998807907,
+                  102.2999999821186,
+                  98
+                ],
+                "p95Ms": 107.19999998807907
+              },
+              "reset": {
+                "values": [
+                  100,
+                  114,
+                  69.89999997615814
+                ],
+                "p95Ms": 114
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56735336
+              },
+              {
+                "cycle": 1,
+                "bytes": 60654072
+              },
+              {
+                "cycle": 3,
+                "bytes": 60768604
+              }
+            ],
+            "profile": "large",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 93.90000000596046,
+              "loadMs": 94,
+              "firstContentfulPaintMs": 144
+            },
+            "readyMs": 544.1999999880791,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.5999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.65796102370117,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.828980511850585,
+              "observedScoreUpdatesPerSecond": 29.828980511850585
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  82,
+                  28.5,
+                  29.400000005960464
+                ],
+                "p95Ms": 82
+              },
+              "pause": {
+                "values": [
+                  24.799999982118607,
+                  23.19999998807907,
+                  21.099999994039536
+                ],
+                "p95Ms": 24.799999982118607
+              },
+              "reset": {
+                "values": [
+                  31,
+                  31.700000017881393,
+                  29.69999998807907
+                ],
+                "p95Ms": 31.700000017881393
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7876120
+              },
+              {
+                "cycle": 1,
+                "bytes": 9839092
+              },
+              {
+                "cycle": 3,
+                "bytes": 9887608
+              }
+            ],
+            "profile": "large",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 83,
+              "loadMs": 87,
+              "firstContentfulPaintMs": 124
+            },
+            "readyMs": 3738.9000000059605,
+            "fitChartWallMs": 716.492499999993,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 48,
+              "elapsedMs": 1533.1999999821182,
+              "longTasksMs": [],
+              "distinctObservedFrames": 27,
+              "callbackHz": 49.569527785602915,
+              "frameTimeP95Ms": 33.399999999999636,
+              "scoreFramesPerSecond": 31.307070180380787,
+              "observedScoreUpdatesPerSecond": 17.610226976464194
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1485.4000000059605,
+                  43.89999997615814,
+                  40.89999997615814
+                ],
+                "p95Ms": 1485.4000000059605
+              },
+              "pause": {
+                "values": [
+                  91.59999999403954,
+                  94.69999998807907,
+                  74.60000002384186
+                ],
+                "p95Ms": 94.69999998807907
+              },
+              "reset": {
+                "values": [
+                  63.79999998211861,
+                  60.69999998807907,
+                  62.30000001192093
+                ],
+                "p95Ms": 63.79999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56575752
+              },
+              {
+                "cycle": 1,
+                "bytes": 60660672
+              },
+              {
+                "cycle": 3,
+                "bytes": 60771412
+              }
+            ],
+            "profile": "large",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 92.80000001192093,
+              "loadMs": 92.80000001192093,
+              "firstContentfulPaintMs": 148
+            },
+            "readyMs": 517.1000000238419,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.6999999761583,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.614492946559785,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.807246473279893,
+              "observedScoreUpdatesPerSecond": 29.807246473279893
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  81.2999999821186,
+                  30.200000017881393,
+                  30.399999976158142
+                ],
+                "p95Ms": 81.2999999821186
+              },
+              "pause": {
+                "values": [
+                  29.099999994039536,
+                  24,
+                  23.299999982118607
+                ],
+                "p95Ms": 29.099999994039536
+              },
+              "reset": {
+                "values": [
+                  29.899999976158142,
+                  32.19999998807907,
+                  32.30000001192093
+                ],
+                "p95Ms": 32.30000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7875952
+              },
+              {
+                "cycle": 1,
+                "bytes": 9834492
+              },
+              {
+                "cycle": 3,
+                "bytes": 9882992
+              }
+            ],
+            "profile": "large",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 84.30000001192093,
+              "loadMs": 87.7000000178814,
+              "firstContentfulPaintMs": 124
+            },
+            "readyMs": 3560.5,
+            "fitChartWallMs": 679.6697500000009,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1527.5999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 27,
+              "callbackHz": 39.93191935077115,
+              "frameTimeP95Ms": 33.400000000000546,
+              "scoreFramesPerSecond": 30.112594920253656,
+              "observedScoreUpdatesPerSecond": 17.674783974931493
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1333.5999999940395,
+                  43.19999998807907,
+                  39.80000001192093
+                ],
+                "p95Ms": 1333.5999999940395
+              },
+              "pause": {
+                "values": [
+                  93.59999999403954,
+                  86.19999998807907,
+                  95.59999999403954
+                ],
+                "p95Ms": 95.59999999403954
+              },
+              "reset": {
+                "values": [
+                  62.400000005960464,
+                  58.099999994039536,
+                  72
+                ],
+                "p95Ms": 72
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56800436
+              },
+              {
+                "cycle": 1,
+                "bytes": 60730940
+              },
+              {
+                "cycle": 3,
+                "bytes": 60848628
+              }
+            ],
+            "profile": "large",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 91.2000000178814,
+              "loadMs": 91.90000000596046,
+              "firstContentfulPaintMs": 144
+            },
+            "readyMs": 519.5999999940395,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1508.0999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 59.67774020314018,
+              "frameTimeP95Ms": 16.800000000000182,
+              "scoreFramesPerSecond": 30.501956103827204,
+              "observedScoreUpdatesPerSecond": 30.501956103827204
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  81.19999998807907,
+                  30.900000005960464,
+                  31.599999994039536
+                ],
+                "p95Ms": 81.19999998807907
+              },
+              "pause": {
+                "values": [
+                  20.900000005960464,
+                  22.599999994039536,
+                  22.900000005960464
+                ],
+                "p95Ms": 22.900000005960464
+              },
+              "reset": {
+                "values": [
+                  33.099999994039536,
+                  32.5,
+                  29.299999982118607
+                ],
+                "p95Ms": 33.099999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7877244
+              },
+              {
+                "cycle": 1,
+                "bytes": 9837472
+              },
+              {
+                "cycle": 3,
+                "bytes": 9885156
+              }
+            ],
+            "profile": "large",
+            "attempt": 5
+          }
+        ]
+      },
+      "candidate": {
+        "revision": "c3cbb5c390be5c9a5c4da9781562c0aea42f488f",
+        "harnessRevision": "c3cbb5c390be5c9a5c4da9781562c0aea42f488f",
+        "build": {
+          "editorSha256": "343ef1eb6feaa79a6b3f90b0ab56c3e0173aeed45eb9f309dfe2a550b5f44d5b",
+          "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+          "playerDescriptorSha256": "a0271157ac812d43673f95063561bbf66c26e51f91fbb4571bea7f8b466dfbe1"
+        },
+        "capturedAt": "2026-12-13T23:09:07.782Z",
+        "trackedEditsAtStart": "M docs/third-party-licenses.json",
+        "results": [
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 107.90000000596046,
+              "loadMs": 107.90000000596046,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 828.0999999940395,
+            "fitChartWallMs": 154.708208,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1507.5999999880792,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.360838419155975,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.848766251230977,
+              "observedScoreUpdatesPerSecond": 29.848766251230977
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  277.2999999821186,
+                  27.400000005960464,
+                  24.900000005960464
+                ],
+                "p95Ms": 277.2999999821186
+              },
+              "pause": {
+                "values": [
+                  25.19999998807907,
+                  32.5,
+                  30.80000001192093
+                ],
+                "p95Ms": 32.5
+              },
+              "reset": {
+                "values": [
+                  35.400000005960464,
+                  34.10000002384186,
+                  33.30000001192093
+                ],
+                "p95Ms": 35.400000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17744548
+              },
+              {
+                "cycle": 1,
+                "bytes": 19915840
+              },
+              {
+                "cycle": 3,
+                "bytes": 20022232
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 90.80000001192093,
+              "loadMs": 90.80000001192093,
+              "firstContentfulPaintMs": 140
+            },
+            "readyMs": 314.40000000596046,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1505.7999999821186,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.768893612079125,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.884446806039563,
+              "observedScoreUpdatesPerSecond": 29.884446806039563
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  44.69999998807907,
+                  30.200000017881393,
+                  29.099999994039536
+                ],
+                "p95Ms": 44.69999998807907
+              },
+              "pause": {
+                "values": [
+                  27.599999994039536,
+                  29.599999994039536,
+                  29.30000001192093
+                ],
+                "p95Ms": 29.599999994039536
+              },
+              "reset": {
+                "values": [
+                  28.19999998807907,
+                  30.19999998807907,
+                  29.5
+                ],
+                "p95Ms": 30.19999998807907
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167984
+              },
+              {
+                "cycle": 1,
+                "bytes": 6623972
+              },
+              {
+                "cycle": 3,
+                "bytes": 6694372
+              }
+            ],
+            "profile": "reference",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 110.5,
+              "loadMs": 110.60000002384186,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 866.7000000178814,
+            "fitChartWallMs": 159.48904100000073,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1511.199999988079,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.21704605658936,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.77766013787386,
+              "observedScoreUpdatesPerSecond": 29.77766013787386
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  274.09999999403954,
+                  28.900000005960464,
+                  26.599999994039536
+                ],
+                "p95Ms": 274.09999999403954
+              },
+              "pause": {
+                "values": [
+                  24.599999994039536,
+                  31.900000005960464,
+                  31.400000005960464
+                ],
+                "p95Ms": 31.900000005960464
+              },
+              "reset": {
+                "values": [
+                  33.400000005960464,
+                  32.70000001788139,
+                  33.89999997615814
+                ],
+                "p95Ms": 33.89999997615814
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17706560
+              },
+              {
+                "cycle": 1,
+                "bytes": 19920512
+              },
+              {
+                "cycle": 3,
+                "bytes": 20029560
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 91.19999998807907,
+              "loadMs": 92,
+              "firstContentfulPaintMs": 140
+            },
+            "readyMs": 315.69999998807907,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.7999999940396,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.4923320996527,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.74616604982635,
+              "observedScoreUpdatesPerSecond": 29.74616604982635
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  59.5,
+                  29.900000005960464,
+                  30.80000001192093
+                ],
+                "p95Ms": 59.5
+              },
+              "pause": {
+                "values": [
+                  30.900000005960464,
+                  31.400000005960464,
+                  30.700000017881393
+                ],
+                "p95Ms": 31.400000005960464
+              },
+              "reset": {
+                "values": [
+                  31.099999994039536,
+                  30.19999998807907,
+                  31.900000005960464
+                ],
+                "p95Ms": 31.900000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5168088
+              },
+              {
+                "cycle": 1,
+                "bytes": 6622040
+              },
+              {
+                "cycle": 3,
+                "bytes": 6692404
+              }
+            ],
+            "profile": "reference",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 82.5,
+              "loadMs": 86.80000001192093,
+              "firstContentfulPaintMs": 124
+            },
+            "readyMs": 842.1999999880791,
+            "fitChartWallMs": 144.7320409999993,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.299999988079,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.332825035284245,
+              "frameTimeP95Ms": 16.800000000000182,
+              "scoreFramesPerSecond": 29.834913478986714,
+              "observedScoreUpdatesPerSecond": 29.834913478986714
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  215.5,
+                  29.899999976158142,
+                  27.5
+                ],
+                "p95Ms": 215.5
+              },
+              "pause": {
+                "values": [
+                  33.30000001192093,
+                  34.900000005960464,
+                  29.099999994039536
+                ],
+                "p95Ms": 34.900000005960464
+              },
+              "reset": {
+                "values": [
+                  33.19999998807907,
+                  35.60000002384186,
+                  33.69999998807907
+                ],
+                "p95Ms": 35.60000002384186
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 18000948
+              },
+              {
+                "cycle": 1,
+                "bytes": 19912876
+              },
+              {
+                "cycle": 3,
+                "bytes": 20016148
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 92,
+              "loadMs": 92,
+              "firstContentfulPaintMs": 140
+            },
+            "readyMs": 316.7999999821186,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.3,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.669826957501826,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.834913478750913,
+              "observedScoreUpdatesPerSecond": 29.834913478750913
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  45.39999997615814,
+                  29.69999998807907,
+                  31.100000023841858
+                ],
+                "p95Ms": 45.39999997615814
+              },
+              "pause": {
+                "values": [
+                  26.900000005960464,
+                  28.30000001192093,
+                  28.69999998807907
+                ],
+                "p95Ms": 28.69999998807907
+              },
+              "reset": {
+                "values": [
+                  29.899999976158142,
+                  30.400000005960464,
+                  29.5
+                ],
+                "p95Ms": 30.400000005960464
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5173056
+              },
+              {
+                "cycle": 1,
+                "bytes": 6628536
+              },
+              {
+                "cycle": 3,
+                "bytes": 6698936
+              }
+            ],
+            "profile": "reference",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 107.69999998807907,
+              "loadMs": 107.69999998807907,
+              "firstContentfulPaintMs": 68
+            },
+            "readyMs": 835,
+            "fitChartWallMs": 138.04170899999735,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1511.100000011921,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.221031036517836,
+              "frameTimeP95Ms": 16.799999999999727,
+              "scoreFramesPerSecond": 29.779630732343982,
+              "observedScoreUpdatesPerSecond": 29.779630732343982
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  274,
+                  30.700000017881393,
+                  27.900000005960464
+                ],
+                "p95Ms": 274
+              },
+              "pause": {
+                "values": [
+                  26.099999994039536,
+                  33,
+                  30.69999998807907
+                ],
+                "p95Ms": 33
+              },
+              "reset": {
+                "values": [
+                  33.70000001788139,
+                  33.80000001192093,
+                  33.5
+                ],
+                "p95Ms": 33.80000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17688544
+              },
+              {
+                "cycle": 1,
+                "bytes": 19863892
+              },
+              {
+                "cycle": 3,
+                "bytes": 19966084
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 90.7999999821186,
+              "loadMs": 90.7999999821186,
+              "firstContentfulPaintMs": 144
+            },
+            "readyMs": 314.69999998807907,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1512.7,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.49626495669994,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.74813247834997,
+              "observedScoreUpdatesPerSecond": 29.74813247834997
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  59.29999998211861,
+                  27.80000001192093,
+                  29.5
+                ],
+                "p95Ms": 59.29999998211861
+              },
+              "pause": {
+                "values": [
+                  28,
+                  29.900000005960464,
+                  29.69999998807907
+                ],
+                "p95Ms": 29.900000005960464
+              },
+              "reset": {
+                "values": [
+                  31.599999994039536,
+                  33,
+                  29.599999994039536
+                ],
+                "p95Ms": 33
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167348
+              },
+              {
+                "cycle": 1,
+                "bytes": 6624712
+              },
+              {
+                "cycle": 3,
+                "bytes": 6695740
+              }
+            ],
+            "profile": "reference",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 104.90000000596046,
+              "loadMs": 105,
+              "firstContentfulPaintMs": 52
+            },
+            "readyMs": 825.1000000238419,
+            "fitChartWallMs": 141.2252920000028,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1509.4000000119208,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 60.28885649879509,
+              "frameTimeP95Ms": 16.799999999999727,
+              "scoreFramesPerSecond": 29.81317079610746,
+              "observedScoreUpdatesPerSecond": 29.81317079610746
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  274,
+                  27.599999994039536,
+                  26
+                ],
+                "p95Ms": 274
+              },
+              "pause": {
+                "values": [
+                  24.900000005960464,
+                  34,
+                  31.700000017881393
+                ],
+                "p95Ms": 34
+              },
+              "reset": {
+                "values": [
+                  34,
+                  35,
+                  34.80000001192093
+                ],
+                "p95Ms": 35
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 17676276
+              },
+              {
+                "cycle": 1,
+                "bytes": 19890808
+              },
+              {
+                "cycle": 3,
+                "bytes": 19988452
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 90.09999999403954,
+              "loadMs": 90.19999998807907,
+              "firstContentfulPaintMs": 140
+            },
+            "readyMs": 313.19999998807907,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 50,
+            "chartEdgesInDom": 75,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1505.5999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.77683315645344,
+              "frameTimeP95Ms": 16.700000000000045,
+              "scoreFramesPerSecond": 29.88841657822672,
+              "observedScoreUpdatesPerSecond": 29.88841657822672
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  44.60000002384186,
+                  31.299999982118607,
+                  30.900000005960464
+                ],
+                "p95Ms": 44.60000002384186
+              },
+              "pause": {
+                "values": [
+                  28.700000017881393,
+                  30.700000017881393,
+                  29.599999994039536
+                ],
+                "p95Ms": 30.700000017881393
+              },
+              "reset": {
+                "values": [
+                  30,
+                  32.599999994039536,
+                  30.5
+                ],
+                "p95Ms": 32.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 5167980
+              },
+              {
+                "cycle": 1,
+                "bytes": 6621400
+              },
+              {
+                "cycle": 3,
+                "bytes": 6691800
+              }
+            ],
+            "profile": "reference",
+            "attempt": 5
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 81.59999999403954,
+              "loadMs": 84.7999999821186,
+              "firstContentfulPaintMs": 124
+            },
+            "readyMs": 3036.699999988079,
+            "fitChartWallMs": 691.9940829999978,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1500.400000023842,
+              "longTasksMs": [],
+              "distinctObservedFrames": 31,
+              "callbackHz": 39.989336176384015,
+              "frameTimeP95Ms": 50,
+              "scoreFramesPerSecond": 29.99200213228801,
+              "observedScoreUpdatesPerSecond": 20.661157024465073
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1204,
+                  42.099999994039536,
+                  43.5
+                ],
+                "p95Ms": 1204
+              },
+              "pause": {
+                "values": [
+                  95,
+                  105.10000002384186,
+                  93
+                ],
+                "p95Ms": 105.10000002384186
+              },
+              "reset": {
+                "values": [
+                  63.5,
+                  88.7999999821186,
+                  61.89999997615814
+                ],
+                "p95Ms": 88.7999999821186
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56585136
+              },
+              {
+                "cycle": 1,
+                "bytes": 60630560
+              },
+              {
+                "cycle": 3,
+                "bytes": 60748648
+              }
+            ],
+            "profile": "large",
+            "attempt": 1
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 88.69999998807907,
+              "loadMs": 88.69999998807907,
+              "firstContentfulPaintMs": 136
+            },
+            "readyMs": 507.59999999403954,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1508.5999999880792,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 59.65796102393688,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 30.491846745567738,
+              "observedScoreUpdatesPerSecond": 30.491846745567738
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  81.7000000178814,
+                  28.900000005960464,
+                  30.099999994039536
+                ],
+                "p95Ms": 81.7000000178814
+              },
+              "pause": {
+                "values": [
+                  14.400000005960464,
+                  21.400000005960464,
+                  19.900000005960464
+                ],
+                "p95Ms": 21.400000005960464
+              },
+              "reset": {
+                "values": [
+                  29.30000001192093,
+                  30.19999998807907,
+                  31.299999982118607
+                ],
+                "p95Ms": 31.299999982118607
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7877200
+              },
+              {
+                "cycle": 1,
+                "bytes": 9840420
+              },
+              {
+                "cycle": 3,
+                "bytes": 9888704
+              }
+            ],
+            "profile": "large",
+            "attempt": 1
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 110.30000001192093,
+              "loadMs": 110.40000000596046,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 3058.7000000178814,
+            "fitChartWallMs": 673.3645000000033,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 47,
+              "elapsedMs": 1503.0999999940395,
+              "longTasksMs": [],
+              "distinctObservedFrames": 27,
+              "callbackHz": 51.89275497326146,
+              "frameTimeP95Ms": 33.399999999999636,
+              "scoreFramesPerSecond": 31.268711330042162,
+              "observedScoreUpdatesPerSecond": 17.962876721513584
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1125.5999999940395,
+                  42.5,
+                  41.70000001788139
+                ],
+                "p95Ms": 1125.5999999940395
+              },
+              "pause": {
+                "values": [
+                  88.80000001192093,
+                  91.30000001192093,
+                  94.59999999403954
+                ],
+                "p95Ms": 94.59999999403954
+              },
+              "reset": {
+                "values": [
+                  61.599999994039536,
+                  57.79999998211861,
+                  60.900000005960464
+                ],
+                "p95Ms": 61.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56657940
+              },
+              {
+                "cycle": 1,
+                "bytes": 60634420
+              },
+              {
+                "cycle": 3,
+                "bytes": 60752444
+              }
+            ],
+            "profile": "large",
+            "attempt": 2
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 89.59999999403954,
+              "loadMs": 90.30000001192093,
+              "firstContentfulPaintMs": 144
+            },
+            "readyMs": 515.9000000059605,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.0999999880792,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.67774020337604,
+              "frameTimeP95Ms": 16.700000000000273,
+              "scoreFramesPerSecond": 29.83887010168802,
+              "observedScoreUpdatesPerSecond": 29.83887010168802
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  83.19999998807907,
+                  28.900000005960464,
+                  30.299999982118607
+                ],
+                "p95Ms": 83.19999998807907
+              },
+              "pause": {
+                "values": [
+                  24.80000001192093,
+                  25.5,
+                  22.900000005960464
+                ],
+                "p95Ms": 25.5
+              },
+              "reset": {
+                "values": [
+                  29.69999998807907,
+                  30.19999998807907,
+                  32.29999998211861
+                ],
+                "p95Ms": 32.29999998211861
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7875420
+              },
+              {
+                "cycle": 1,
+                "bytes": 9839448
+              },
+              {
+                "cycle": 3,
+                "bytes": 9885856
+              }
+            ],
+            "profile": "large",
+            "attempt": 2
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 106,
+              "loadMs": 106,
+              "firstContentfulPaintMs": 68
+            },
+            "readyMs": 3039.4000000059605,
+            "fitChartWallMs": 707.414208000002,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1505.9000000059605,
+              "longTasksMs": [],
+              "distinctObservedFrames": 26,
+              "callbackHz": 45.15572083121778,
+              "frameTimeP95Ms": 33.400000000000546,
+              "scoreFramesPerSecond": 30.546517032882615,
+              "observedScoreUpdatesPerSecond": 17.265422670759737
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1121.2999999821186,
+                  43.79999998211861,
+                  39.30000001192093
+                ],
+                "p95Ms": 1121.2999999821186
+              },
+              "pause": {
+                "values": [
+                  108.30000001192093,
+                  93.10000002384186,
+                  88.19999998807907
+                ],
+                "p95Ms": 108.30000001192093
+              },
+              "reset": {
+                "values": [
+                  65.40000000596046,
+                  64.5,
+                  63.599999994039536
+                ],
+                "p95Ms": 65.40000000596046
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56432500
+              },
+              {
+                "cycle": 1,
+                "bytes": 60614236
+              },
+              {
+                "cycle": 3,
+                "bytes": 60769256
+              }
+            ],
+            "profile": "large",
+            "attempt": 3
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 92,
+              "loadMs": 92,
+              "firstContentfulPaintMs": 140
+            },
+            "readyMs": 522.1999999880791,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1507.6000000178815,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.69753250128185,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.848766250640924,
+              "observedScoreUpdatesPerSecond": 29.848766250640924
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  81.5,
+                  31.100000023841858,
+                  30.200000017881393
+                ],
+                "p95Ms": 81.5
+              },
+              "pause": {
+                "values": [
+                  28.299999982118607,
+                  20.700000017881393,
+                  22.600000023841858
+                ],
+                "p95Ms": 28.299999982118607
+              },
+              "reset": {
+                "values": [
+                  30.599999994039536,
+                  29.80000001192093,
+                  30
+                ],
+                "p95Ms": 30.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7840472
+              },
+              {
+                "cycle": 1,
+                "bytes": 9834796
+              },
+              {
+                "cycle": 3,
+                "bytes": 9880956
+              }
+            ],
+            "profile": "large",
+            "attempt": 3
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 108.2999999821186,
+              "loadMs": 109,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 3046.4000000059605,
+            "fitChartWallMs": 692.4010839999974,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 47,
+              "elapsedMs": 1504.1000000000004,
+              "longTasksMs": [],
+              "distinctObservedFrames": 28,
+              "callbackHz": 43.88006116614586,
+              "frameTimeP95Ms": 33.399999999999636,
+              "scoreFramesPerSecond": 31.247922345588716,
+              "observedScoreUpdatesPerSecond": 18.615783525031574
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1128.3999999761581,
+                  43.5,
+                  45.79999998211861
+                ],
+                "p95Ms": 1128.3999999761581
+              },
+              "pause": {
+                "values": [
+                  93,
+                  87.19999998807907,
+                  135.7999999821186
+                ],
+                "p95Ms": 135.7999999821186
+              },
+              "reset": {
+                "values": [
+                  64.2999999821186,
+                  94.5,
+                  57.900000005960464
+                ],
+                "p95Ms": 94.5
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56418836
+              },
+              {
+                "cycle": 1,
+                "bytes": 60706260
+              },
+              {
+                "cycle": 3,
+                "bytes": 60866788
+              }
+            ],
+            "profile": "large",
+            "attempt": 4
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 90.40000000596046,
+              "loadMs": 91.10000002384186,
+              "firstContentfulPaintMs": 144
+            },
+            "readyMs": 515.5,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 45,
+              "elapsedMs": 1508.5,
+              "longTasksMs": [],
+              "distinctObservedFrames": 45,
+              "callbackHz": 59.66191581040769,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 29.830957905203846,
+              "observedScoreUpdatesPerSecond": 29.830957905203846
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  82.40000000596046,
+                  32.30000001192093,
+                  29.5
+                ],
+                "p95Ms": 82.40000000596046
+              },
+              "pause": {
+                "values": [
+                  26.400000005960464,
+                  21.400000005960464,
+                  19.100000023841858
+                ],
+                "p95Ms": 26.400000005960464
+              },
+              "reset": {
+                "values": [
+                  31.80000001192093,
+                  31.400000005960464,
+                  31.5
+                ],
+                "p95Ms": 31.80000001192093
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7840204
+              },
+              {
+                "cycle": 1,
+                "bytes": 9839872
+              },
+              {
+                "cycle": 3,
+                "bytes": 9886056
+              }
+            ],
+            "profile": "large",
+            "attempt": 4
+          },
+          {
+            "surface": "editor",
+            "navigation": {
+              "domContentLoadedMs": 108.59999999403954,
+              "loadMs": 108.69999998807907,
+              "firstContentfulPaintMs": 72
+            },
+            "readyMs": 3047.5999999940395,
+            "fitChartWallMs": 667.2049160000024,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 47,
+              "elapsedMs": 1504.7000000119206,
+              "longTasksMs": [],
+              "distinctObservedFrames": 27,
+              "callbackHz": 49.1792383859997,
+              "frameTimeP95Ms": 33.399999999999636,
+              "scoreFramesPerSecond": 31.23546221813495,
+              "observedScoreUpdatesPerSecond": 17.94377616786476
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  1114.3999999761581,
+                  44.19999998807907,
+                  42.70000001788139
+                ],
+                "p95Ms": 1114.3999999761581
+              },
+              "pause": {
+                "values": [
+                  92.30000001192093,
+                  139.09999999403954,
+                  132.5
+                ],
+                "p95Ms": 139.09999999403954
+              },
+              "reset": {
+                "values": [
+                  61.69999998807907,
+                  62.599999994039536,
+                  61.599999994039536
+                ],
+                "p95Ms": 62.599999994039536
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 56852848
+              },
+              {
+                "cycle": 1,
+                "bytes": 60705192
+              },
+              {
+                "cycle": 3,
+                "bytes": 60868988
+              }
+            ],
+            "profile": "large",
+            "attempt": 5
+          },
+          {
+            "surface": "player",
+            "navigation": {
+              "domContentLoadedMs": 91.09999999403954,
+              "loadMs": 92.19999998807907,
+              "firstContentfulPaintMs": 148
+            },
+            "readyMs": 534,
+            "fitChartWallMs": null,
+            "chartNodesInDom": 500,
+            "chartEdgesInDom": 750,
+            "playback": {
+              "startFrame": 0,
+              "endFrame": 46,
+              "elapsedMs": 1507.8000000238417,
+              "longTasksMs": [],
+              "distinctObservedFrames": 46,
+              "callbackHz": 59.689614006218925,
+              "frameTimeP95Ms": 16.799999999999955,
+              "scoreFramesPerSecond": 30.508024936511898,
+              "observedScoreUpdatesPerSecond": 30.508024936511898
+            },
+            "controlMs": {
+              "play": {
+                "values": [
+                  95.30000001192093,
+                  31.099999994039536,
+                  28.799999982118607
+                ],
+                "p95Ms": 95.30000001192093
+              },
+              "pause": {
+                "values": [
+                  20.599999994039536,
+                  23.80000001192093,
+                  23.5
+                ],
+                "p95Ms": 23.80000001192093
+              },
+              "reset": {
+                "values": [
+                  29.30000001192093,
+                  30,
+                  31.19999998807907
+                ],
+                "p95Ms": 31.19999998807907
+              }
+            },
+            "rendererHeapAfterGc": [
+              {
+                "cycle": 0,
+                "bytes": 7874924
+              },
+              {
+                "cycle": 1,
+                "bytes": 9834476
+              },
+              {
+                "cycle": 3,
+                "bytes": 9883128
+              }
+            ],
+            "profile": "large",
+            "attempt": 5
+          }
+        ]
+      },
+      "regressions": [
+        {
+          "group": "reference / editor",
+          "metrics": []
+        },
+        {
+          "group": "reference / player",
+          "metrics": []
+        },
+        {
+          "group": "large / editor",
+          "metrics": []
+        },
+        {
+          "group": "large / player",
+          "metrics": []
+        }
+      ]
+    }
+  ]
+}

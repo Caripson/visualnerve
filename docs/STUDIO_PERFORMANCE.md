@@ -286,6 +286,20 @@ Fem försök per profil och yta jämförde de rena kompilerade byggena `b29a5075
 
 I två separata diagnosprov på det stora projektet började begäran för Studio-koden efter 523–526 ms på baslinjen och efter 84 ms på kandidaten. Den sista observerade dekrypteringen avslutades efter 516–518 ms respektive 518–520 ms. Diagnosproven gav ungefär samma totala öppningstid i båda byggena. Ett försök med paketerad valvläsning i omgångar om åtta gav 1 021 ms i median och togs bort i `b5936148`. [Mätserier och diagnosprov](acceptance/studio-unlock-3c78517e.json)
 
+### Valvläsning vid upplåsning och första Play
+
+Chrome 158.0.8127.109 jämförde de rena kompilerade byggena `950324d7` och `c3cbb5c3` på M5 Pro med 24 GiB minne och 1 440 × 900. Provprojekten använde seed 42. Varje profil och yta kördes fem gånger med tre Play/Pause/Reset-cykler. Referensprojektet provades vid normal CPU-hastighet och både referensprojektet och det stora projektet provades med 4× CPU-begränsning.
+
+Editorn använder webbläsarens bytebaserade Base64-funktioner när de finns. Läsningen kontrollerar fortfarande tillåtet alfabet, bytegränser och att en ny kodning ger exakt den sparade strängen. Koden som skriver om poster vid byte av innehållsnyckel laddas när nyckelbytet begärs. [Base64 i webbläsaren](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array/fromBase64)
+
+| CPU och editorprofil | Redo, ms | Första Play, ms | Pause p95, ms | Reset p95, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Normal, referens | 301 → 304 | 48 → 45 | 33 → 32 | 34 → 33 |
+| 4× begränsning, referens | 1 073 → 835 | 392 → 274 | 35 → 33 | 35 → 35 |
+| 4× begränsning, stor | 3 842 → 3 046 | 1 508 → 1 126 | 107 → 108 | 113 → 65 |
+
+Samtliga 60 försök slutfördes utan regressionsflaggor. Tabellen visar medianen över fem försök. Player hade samma runtime-ID i båda byggena och det stora paketets första Play tog 82 ms i båda fallen med 4× CPU-begränsning. Den stora editorns första Play och Pause ligger fortfarande över 100 ms i det emulerade provet. En vald svagare fysisk enhet återstår. [Mätserier per försök](acceptance/studio-vault-performance-c3cbb5c3.json) · [CAR-356](https://linear.app/caripson/issue/CAR-356)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
