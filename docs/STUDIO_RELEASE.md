@@ -538,6 +538,12 @@ Köpaketet som granskades och exporterades från samma byggrevision passerade 24
 
 Den publika revisionen var `874ee6b` i staging och `b1b1c21` på produktionswebbplatsen och i produktionsappen när kandidatens lokala prov avslutades. [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) · [Produktionswebbplats](https://visualnerve.com/downloads/bridge-release.json) · [Produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json)
 
+### Granska Explore-reglagens mål före delning
+
+Revision `6d5e4673cecdf28502f0fde49226ecdfce146ae9` visar målets namn och ID för publikens och paketets interna Explore-reglage. Kopplingsreglage visar det publicerade modellflödets två ändpunkter. Reglage för ankomsttakt och kapacitet visar den berörda Source- eller Work-noden. Kontrollprovet på `a3de294b` hittade de publicerade startvärdena men saknade den första nodens mål. [Exportguiden](STUDIO_PLAYER_PACKAGE.md#review-and-download) · [CAR-350](https://linear.app/caripson/issue/CAR-350)
+
+Tre riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox. De jämförde de visade målen med den exakta ZIP-filen, kontrollerade granskning av paket förberedda genom REST och MCP över lokal TLS och provade publicering, ersättning och borttagning på en separat lokal HTTPS-värd. Typkontroll, 42 riktade frontendprov och Go-sviten passerade. OpenAPI och Player-runtimen matchade föregående bygge byte för byte. [Player-prov](../frontend/tests/studio-e2e/player-preview.spec.ts) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Publiceringsprov](../frontend/tests/studio-e2e/player-publication.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
