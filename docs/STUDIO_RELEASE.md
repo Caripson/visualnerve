@@ -586,6 +586,12 @@ På det kompilerade bygget `4e3498fa` kvitterade REST Play med `200` medan den �
 
 Fem riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox med den lokala TLS-bryggan. Chrome klarade dessutom 100 Play-, Pause- och Reset-cykler med en Stage-aktivering per cykel. Körningen gav samma slutläge för kö, Score, fysik och Behavior-spår vid varierande och stoppade bildrutecallbackar. Typkontroll, 11 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cykler och visningsfrekvens](../frontend/tests/studio-e2e/score-replay.spec.ts)
 
+### Visa pågående Reset i Studio
+
+På det kompilerade bygget `3afe585c` fortsatte Score att visa den tidigare väntesignalen när publiceringen av den återställda körningen fördröjdes. I `28c838ceb59067d1ef7eeb1b403bb949aa05d66e` visar Score, Stage-uppspelning och Explore **Resetting…**. Play, replay och berörda livekontroller är spärrade tills den återställda körningen har publicerats. Provet startade Reset med Enter och verifierade att fokus stannade kvar på Reset-knappen. Det avslutade också en väntande MCP-återställning med **Stop run** och verifierade **Ready** utan en aktiv körning även efter att det fördröjda svaret släppts. [Samtidighet i Linear](https://linear.app/caripson/issue/CAR-354) · [Bryggprov](../frontend/tests/studio-e2e/bridge.spec.ts)
+
+Fyra riktade prov vardera passerade på det rena kompilerade bygget i Chrome, WebKit och Firefox med den lokala TLS-bryggan. Chrome klarade dessutom 100 Play-, Pause- och Reset-cykler med en Stage-aktivering per cykel. Typkontroll, 21 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan och Player-runtimen matchade föregående bygge byte för byte. [Cykelprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
