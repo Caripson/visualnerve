@@ -662,6 +662,14 @@ Sex riktade prov vardera passerade på det rena kompilerade bygget i Chrome, Edg
 
 Chrome skapade och körde tre noder med Cast, Score och Code stängda i samma stagingbygge. Ett separat lokalt bygge med den krypterade appens produktionsflaggor körde ett v3 Behavior som skapade en nod, en koppling och två ritobjekt. Chrome och Playwright WebKit verifierade att ändringarna fanns kvar efter omladdning och upplåsning, att PNG- och SVG-export fungerade och att Studio-modulen aldrig laddades när sidan öppnades med `?studio=1`. Återgång mot den arkiverade klienten passerade i Chromium, Playwright WebKit och Firefox. [v3-flödet som återanvändes](../frontend/tests/e2e/behavior-workflow.spec.ts) · [Återgång](acceptance/studio-release-rollback.md)
 
+### Växla mellan touch och mellanslag i Score
+
+Den breda Chromium-körningen av `cb84988c` gav 382 godkända prov av 383. I det återstående provet lämnade mellanslag **Scene settings** öppet efter ett tryck på ikonen. På `dde75843` tog den fokuserade ikonen emot både nedtryckning och uppsläpp och klickhändelsen uteblev i två av tolv försök. I `cd2550d1f84dba561ca0d07b61f5c6a1d24a3d6d` växlar mellanslag den fokuserade inställningen direkt och ett nedhållet mellanslag växlar en gång. Fokus stannar på ikonen. [Score-prov](../frontend/tests/studio-e2e/score-editor-tools.spec.ts) · [Arbetsytan i Linear](https://linear.app/caripson/issue/CAR-346)
+
+Femton omkörningar passerade på det rena kompilerade bygget i Chrome. Playwright WebKit och Firefox passerade sceninställningarna, sparfel i scenredigering och Stage-fokus i en offline-ZIP. Typkontrollen, 50 riktade frontendprov och Go-sviten passerade. Genererat OpenAPI matchade källan. Player-filerna matchade `dde75843` byte för byte. [Tidigare verifierad runtime](acceptance/studio-player-browser-matrix-dde75843.json)
+
+Åtta integrerade prov i Chrome på `cd2550d1` täckte båda fokusrättningarna, Whiteboard, nedräkning, nätverksredundans och den studsande bollen. Den lokala TLS-bryggan verifierade behörigheter och jämförde samma körning från kassareceptet genom Studio, REST och MCP. [Integrationsprov](../frontend/tests/studio-e2e/bridge.spec.ts) · [Mallprov](../frontend/tests/studio-e2e/templates.spec.ts)
+
 ## Beta med nya användare
 
 Låt minst fem personer utanför utvecklingen börja på den verifierade stagingstartsidan i en ny webbläsarprofil. Använd samma stagingrevision under omgången. Deltagaren kan använda Help, mallguiden och appens instruktioner. Anteckna varje tillfälle då du själv behöver hjälpa till.
