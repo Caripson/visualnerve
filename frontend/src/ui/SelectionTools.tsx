@@ -16,7 +16,7 @@ import { colorPalette } from './colors';
 import { IconPicker, iconKey, withIcon } from './icons';
 import { nodeStatuses } from './status';
 
-export function SelectionTools() {
+export function SelectionTools({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph);
   const nodes = useEditor((state) => state.selectedNodes);
@@ -125,11 +125,12 @@ export function SelectionTools() {
         <>
           <details className="quick-picker status-picker">
             <summary
+              className={compact ? 'selection-icon-action' : undefined}
               aria-label={t('editor.selection.chooseStatus')}
               title={t('editor.properties.status')}
             >
-              <ListTodo size={17} />
-              <span>{t('editor.properties.status')}</span>
+              <ListTodo size={17} aria-hidden="true" />
+              {!compact && <span>{t('editor.properties.status')}</span>}
             </summary>
             <div className="picker-panel status-picker-panel">
               <label>
@@ -171,7 +172,7 @@ export function SelectionTools() {
             </div>
           </details>
           <button
-            className={`completion-action ${allDone ? 'is-done' : ''}`}
+            className={`completion-action${compact ? ' selection-icon-action' : ''}${allDone ? ' is-done' : ''}`}
             aria-label={
               allDone
                 ? t('editor.selection.reopenSelectedObjects')
@@ -182,8 +183,14 @@ export function SelectionTools() {
             }
             onClick={() => status(allDone ? 'in-progress' : 'done')}
           >
-            {allDone ? <RotateCcw size={17} /> : <CircleCheck size={17} />}
-            <span>{allDone ? t('editor.selection.reopen') : t('editor.selection.done')}</span>
+            {allDone ? (
+              <RotateCcw size={17} aria-hidden="true" />
+            ) : (
+              <CircleCheck size={17} aria-hidden="true" />
+            )}
+            {!compact && (
+              <span>{allDone ? t('editor.selection.reopen') : t('editor.selection.done')}</span>
+            )}
           </button>
           <details className="quick-picker color-picker">
             <summary

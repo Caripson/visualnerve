@@ -65,6 +65,44 @@ async function drag(page: Page, handle: Locator, deltaX: number, deltaY: number)
   await page.mouse.up();
 }
 
+test('keeps icon controls in Charts usable with the keyboard', async ({ page }) => {
+  await openStudio(page);
+  const checkIcon = async (control: Locator, title: string) => {
+    await expect(control).toHaveAttribute('title', title);
+    await expect(control).toHaveText('');
+    await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+  };
+
+  const explore = page.locator('.editor-toolbar').getByRole('button', { name: 'Explore data' });
+  await checkIcon(explore, 'Explore data');
+  await explore.press('Enter');
+  await expect(explore).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(explore).toHaveAttribute('aria-expanded', 'false');
+  await expect(explore).toBeFocused();
+
+  const node = studio(page).locator('.react-flow__node').filter({ hasText: 'Intake' });
+  await node.press('Enter');
+  const selection = studio(page).getByRole('group', { name: 'Selection actions' });
+  const status = selection.getByLabel('Choose status', { exact: true });
+  const select = selection.getByRole('combobox', { name: 'Selection status' });
+  await checkIcon(status, 'Status');
+  await status.press('Enter');
+  await expect(select).toBeVisible();
+  await select.selectOption('in-progress');
+  await expect(select).toBeHidden();
+  await expect(status).toBeFocused();
+
+  const done = selection.getByRole('button', { name: 'Mark selected objects done' });
+  await checkIcon(done, 'Mark as Done');
+  await done.press('Enter');
+  const reopen = selection.getByRole('button', { name: 'Reopen selected objects' });
+  await checkIcon(reopen, 'Reopen as In progress');
+  await reopen.press('Enter');
+  await status.press('Enter');
+  await expect(select).toHaveValue('in-progress');
+});
+
 test('docks, moves, resizes and restores the local panel layout after unlocking', async ({
   page,
 }) => {

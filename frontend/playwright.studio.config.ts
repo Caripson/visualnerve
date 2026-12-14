@@ -55,6 +55,7 @@ const compiledAlphaCases = new RegExp(
     'opens live targets, inspects exact captured source and trials a handler without mutating Studio',
     'rejects a stale duplicate while another tab saves the original',
     'starts on Stage and keeps the compact Charts and Score switches',
+    'keeps icon controls in Charts usable with the keyboard',
     'switches, renames and reopens encrypted workspace layouts without editing the project',
     'requires a fresh layout rename and removal review after another tab changes its name',
     'keeps the latest queued layout when switching diagrams',

@@ -52,16 +52,19 @@ export function DataToolActions({
 export function ToolbarDataTools({
   graph,
   open,
+  text = true,
 }: {
   graph: Graph;
   open: (name: DialogName) => void;
+  text?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <ToolbarMenu
       label={t('toolbar.exploreDataMenu')}
-      icon={<Database size={15} />}
+      icon={<Database size={15} aria-hidden="true" />}
       className="desktop-tools"
+      text={text}
     >
       <DataToolActions graph={graph} open={open} />
     </ToolbarMenu>

@@ -1328,7 +1328,7 @@ export function Canvas({
           (selectedNodes.length > 0 || selectedEdges.length > 0) && (
             <Panel position="top-center" className="selection-panel nowheel">
               <div className="context-toolbar">
-                <SelectionTools />
+                <SelectionTools compact={studioDocked} />
               </div>
             </Panel>
           )}
