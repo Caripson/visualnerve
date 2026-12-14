@@ -74,12 +74,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   verify:
-    name: Test and build
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    # The complete encrypted-storage and browser suites take about an hour on
-    # a shared machine. Include installation/build headroom; individual test
-    # deadlines still detect stalled operations.
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: staging
+            name: Test and build staging
+          - suite: studio
+            name: Studio browser tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,17 +118,25 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium
       - name: Test and build the staging-enabled application
+        if: ${{ matrix.suite == 'staging' }}
         env:
           VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW: '1'
           VITE_VISUAL_NERVE_STUDIO_PREVIEW: '1'
         run: ./scripts/test.sh --e2e
+      - name: Build the Studio browser test fixtures
+        if: ${{ matrix.suite == 'studio' }}
+        env:
+          VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW: '1'
+          VITE_VISUAL_NERVE_STUDIO_PREVIEW: '1'
+        run: ./build.sh
       - name: Verify Studio concurrency, Cast, layout, and browser lifecycle
+        if: ${{ matrix.suite == 'studio' }}
         run: ./scripts/test-studio-browser.sh
       - name: Preserve browser test failure diagnostics
         if: ${{ failure() && !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: playwright-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          name: playwright-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
           path: |
             frontend/test-results/
             frontend/playwright-report/
