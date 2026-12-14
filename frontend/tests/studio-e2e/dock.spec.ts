@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openWorkspace } from './fixtures';
+import { exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const queueFixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -65,6 +65,27 @@ async function drag(page: Page, handle: Locator, deltaX: number, deltaY: number)
   await page.mouse.up();
 }
 
+test('opens Studio with a temporary fit and saves an explicit chart camera', async ({ page }) => {
+  const password = await openStudio(page);
+  const charts = panel(page, 'Charts');
+  const viewport = charts.locator('.react-flow__viewport');
+  await expect(viewport).not.toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  const opened = await exportStudio(page);
+  expect(opened.graph.diagram.settings.viewport).toBeUndefined();
+
+  const initialTransform = await viewport.evaluate((view) => getComputedStyle(view).transform);
+  await charts.getByRole('button', { name: 'Fit view', exact: true }).press('Enter');
+  await expect(viewport).not.toHaveCSS('transform', initialTransform);
+  const fitted = await exportStudio(page);
+  expect(fitted.graph.diagram.version).toBe(opened.graph.diagram.version + 1);
+  expect(fitted.graph.diagram.settings.viewport).toBeDefined();
+  expect(fitted.graph.diagram.settings.viewportDevice).toBe('desktop');
+
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect((await exportStudio(page)).graph.diagram).toEqual(fitted.graph.diagram);
+});
+
 test('keeps icon controls in Charts usable with the keyboard', async ({ page }) => {
   await openStudio(page);
   const checkIcon = async (control: Locator, title: string) => {
@@ -73,13 +94,15 @@ test('keeps icon controls in Charts usable with the keyboard', async ({ page }) 
     await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
   };
 
-  const explore = page.locator('.editor-toolbar').getByRole('button', { name: 'Explore data' });
-  await checkIcon(explore, 'Explore data');
-  await explore.press('Enter');
-  await expect(explore).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(explore).toHaveAttribute('aria-expanded', 'false');
-  await expect(explore).toBeFocused();
+  for (const name of ['Explore data', 'Understand', 'Examples']) {
+    const control = page.locator('.editor-toolbar').getByRole('button', { name, exact: true });
+    await checkIcon(control, name);
+    await control.press('Enter');
+    await expect(control).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(control).toHaveAttribute('aria-expanded', 'false');
+    await expect(control).toBeFocused();
+  }
 
   const node = studio(page).locator('.react-flow__node').filter({ hasText: 'Intake' });
   await node.press('Enter');

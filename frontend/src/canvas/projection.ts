@@ -76,8 +76,14 @@ export function projectedBounds(nodes: CanvasNode[]) {
   };
   return getNodesBounds(nodes.map((node) => ({ ...node, position: absolute(node) })));
 }
+type CanvasProjectionGraph = Pick<Graph, 'nodes' | 'edges' | 'simulation'> & {
+  diagram: Pick<Graph['diagram'], 'id' | 'type'> & {
+    settings: Pick<Graph['diagram']['settings'], 'presentation' | 'timelineScale'>;
+  };
+};
+
 export function projectGraph(
-  graph: Graph,
+  graph: CanvasProjectionGraph,
   owners: Owner[],
   selectedNodes: string[] = [],
   selectedEdges: string[] = [],

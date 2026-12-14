@@ -106,7 +106,10 @@ describe('one authoritative graph during API and camera writes', () => {
     expect(stored.diagram.settings.viewport).toEqual({ x: 160, y: 12, zoom: 0.8 });
     expect(stored.nodes).toEqual(before.nodes);
     expect(stored.edges).toEqual(before.edges);
-    expect(useEditor.getState().graph).toEqual(stored);
+    const displayed = useEditor.getState().graph!;
+    expect(displayed).toEqual(stored);
+    expect(displayed.nodes).toBe(before.nodes);
+    expect(displayed.edges).toBe(before.edges);
   });
 
   it('saves a failed document draft along with the next 2D view', async () => {

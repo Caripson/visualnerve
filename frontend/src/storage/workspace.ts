@@ -139,8 +139,10 @@ function spatialNavigation(graph: Graph | null, path: string, method: string, va
 }
 
 function acknowledged(local: Graph, saved: Graph): Graph {
-  const nodes = new Map(saved.nodes.map((node) => [node.id, node]));
-  const edges = new Map(saved.edges.map((edge) => [edge.id, edge]));
+  const nodes =
+    local.nodes === saved.nodes ? undefined : new Map(saved.nodes.map((node) => [node.id, node]));
+  const edges =
+    local.edges === saved.edges ? undefined : new Map(saved.edges.map((edge) => [edge.id, edge]));
   const share = <T extends Graph['nodes'][number] | Graph['edges'][number]>(
     value: T,
     stored?: T,
@@ -162,8 +164,8 @@ function acknowledged(local: Graph, saved: Graph): Graph {
     ...saved,
     dataset: shareSource(saved.dataset),
     datasets: saved.datasets?.map((source) => shareSource(source)!),
-    nodes: local.nodes.map((node) => share(node, nodes.get(node.id))),
-    edges: local.edges.map((edge) => share(edge, edges.get(edge.id))),
+    nodes: nodes ? local.nodes.map((node) => share(node, nodes.get(node.id))) : local.nodes,
+    edges: edges ? local.edges.map((edge) => share(edge, edges.get(edge.id))) : local.edges,
   };
 }
 

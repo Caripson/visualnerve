@@ -950,7 +950,15 @@ export function App() {
                 <>
                   <SimulationFeature />
                   {StudioWorkspace ? (
-                    <Suspense fallback={<Canvas />}>
+                    <Suspense
+                      fallback={
+                        graph.diagram.settings.studio === undefined ? (
+                          <Canvas />
+                        ) : (
+                          <p role="status">{t('security.loader.loading')}</p>
+                        )
+                      }
+                    >
                       <StudioWorkspace
                         key={graph.diagram.id}
                         graph={graph}

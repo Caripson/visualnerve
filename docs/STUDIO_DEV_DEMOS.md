@@ -33,7 +33,7 @@ Tryck **Alt + W** (**Option + W** på Mac) från en rityta eller panelrubrik fö
 
 I diagrammets rubrikrad öppnar ikonen med två personer **Collaboration** och nedladdningsikonen öppnar **Export**.
 
-I diagramverktygsraden kör nätverksikonen bredvid riktningsväljaren **Auto layout**. Ikonen med tre fält öppnar **Examples** och databasikonen öppnar **Explore data**. I tankekartor lägger grenikonen till ett syskonämne. När en nod är markerad öppnar listikonen statusväljaren. Bocken markerar noden som klar och den böjda pilen återöppnar den. Håll pekaren över en ikon för att se åtgärdens namn.
+I diagramverktygsraden kör ikonen med sammankopplade rutor bredvid riktningsväljaren **Auto layout**. I Charts öppnar hierarkiikonen **Understand**, ikonen med tre fält **Examples** och databasikonen **Explore data**. I tankekartor lägger grenikonen bredvid **Add subtopic** till ett syskonämne. När en nod är markerad öppnar listikonen statusväljaren. Bocken markerar noden som klar och den böjda pilen återöppnar den. Håll pekaren över en ikon för att se åtgärdens namn.
 
 Verktygen för en markerad nod visas inne i Charts, även när Score är öppet under diagrammet.
 

@@ -109,6 +109,9 @@ test('keeps the Stage frame and its draft intact when encrypted saves fail', asy
   const alert = form.getByRole('alert');
   const save = form.getByRole('button', { name: 'Save frame', exact: true });
   const remove = form.getByRole('button', { name: 'Remove frame', exact: true });
+  await expect(remove).toHaveText('');
+  await expect(remove).toHaveAttribute('title', 'Remove frame');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   await width.fill('360');
@@ -145,7 +148,7 @@ test('keeps the Stage frame and its draft intact when encrypted saves fail', asy
   await preview.click();
   await expect(preview).toHaveAttribute('aria-pressed', 'true');
   await injectStudioWriteFault(page, 'quota', 'diagrams');
-  await remove.click();
+  await remove.press('Enter');
   await expect(alert).toContainText('Injected Studio write quota failure.');
   await expect(preview).toHaveAttribute('aria-pressed', 'true');
   await expect(frame).toHaveCSS('width', '360px');

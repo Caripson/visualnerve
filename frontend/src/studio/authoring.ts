@@ -463,14 +463,14 @@ export function placeStudioSpriteAtPlayhead(
   if (hasPlacement && active.some(isSameSpriteInScene))
     throw new StorageError(422, `This sprite already has a placement at Score frame ${frame}.`);
   const occupied = new Set(active.map(({ channelId }) => channelId));
-  const available = sceneChannels.filter(({ id }) => !occupied.has(id));
-  const solo = available.find(({ id }) => id === target.visibility?.soloChannelId);
-  const visible = available.filter(({ id }) => !target.visibility?.hiddenChannelIds.has(id));
+  const available = sceneChannels.filter(
+    ({ id }) => !occupied.has(id) && !target.visibility?.hiddenChannelIds.has(id),
+  );
   const channel =
-    visible.find(({ id }) => id === target.channelId) ??
-    solo ??
-    visible.find(({ id }) => id === target.selectedSpriteChannelId) ??
-    visible[0];
+    available.find(({ id }) => id === target.channelId) ??
+    available.find(({ id }) => id === target.visibility?.soloChannelId) ??
+    available.find(({ id }) => id === target.selectedSpriteChannelId) ??
+    available[0];
   const channelId = channel?.id ?? ids?.newChannelId ?? crypto.randomUUID();
   const channels = channel
     ? studio.channels

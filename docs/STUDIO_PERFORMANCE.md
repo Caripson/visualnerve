@@ -361,6 +361,26 @@ Node 22.23.5 körde 100 separata start-, paus-, återställnings- och stängning
 
 Vid 65 och 103 kroppar avvisade dokumentvalideringen körningen med 413 och Studio-runtime avvisade den på samma gräns. Provet på 64 kroppar körde 30 logiska minuter på 22,7 sekunder väggtid, med 108 000 fasta fysiksteg. Det slutliga modellresultatet stämde exakt med en oberoende körning i den befintliga simuleringsmotorn. Score-, Behavior- och kontaktspår stannade vid sina fasta gränser. Node-heapen efter GC var 11,3 MB före körningen, 13,3 MB vid horisonten och 10,2 MB efter återställning och stängning. RSS låg då kvar på 148,9 MB jämfört med 123,8 MB före provet. [Worker och fysik](acceptance/studio-runtime-baseline.json)
 
+### Fysik i Studio och Player
+
+Webbläsarprovet använder samma tre belastningsnivåer som runtimeprovet. Hinder och cirklar placeras i en Stage-ram. Alla kroppar har en synlig sprite. Tre försök per yta mäter bildrutecallbackar, layout, stilberäkning samt tiden för Play, Pause och Reset. Provet kontrollerar att en ritad boll flyttar sig och återgår till öppningsläget, att editorns **Stop run** stänger dess Worker och att varje körning når exakt samma fysiktillstånd vid 15 000 tick. I Node-provet körs också en separat variant med en räknare för kontaktstart på varje boll. Den mäter behandlingen av kontaktbatchar separat från solvern och jämför fysiktillståndet med körningen utan kontaktmanus.
+
+Kör kommandot för varje önskad CPU-inställning med separat rapportfil. `VN_PERF_ATTEMPTS` väljer antal försök och `VN_PERF_CPU_THROTTLE` använder Chromiums emulering.
+
+```sh
+VN_STUDIO_ALPHA_BUILD=/absolute/path/to/staging/public \
+VN_STUDIO_ALPHA_REVISION='<full-commit-sha>' \
+VN_PERF_PHYSICS=1 VN_PERF_CPU_THROTTLE=4 \
+VN_PERF_OUTPUT=/tmp/studio-physics-browser-4x.json npm run perf:studio
+node --expose-gc perf/studio-runtime.mjs > /tmp/studio-runtime.json
+```
+
+Webbläsarrapporten sparar huvudtrådens layout, stilberäkning och skripttid för mätfönstret. Node-rapportens kontakttid omfattar körning av Studio Behaviors för de kontakter solvern levererat. Den ingår även i Node-rapportens övriga schemaläggartid. Tiderna beskriver respektive provmiljö.
+
+Det rena bygget `8fb590de` passerade 36 körningar i installerad Chrome 158.0.8127.109 på M5 Pro med 24 GiB. Vid högsta provbelastningen gav 4× CPU-emulering en median av bildrutetidens p95 på 16,8 ms i båda ytorna. En editorkörning nådde 33,2 ms. Medianerna för Play, Pause och Reset var 86,4, 34,7 och 32,5 ms i editorn och 59,7, 25,0 och 29,7 ms i Player. Sluttillståndet vid varje belastning matchade exakt mellan ytor och CPU-inställningar.
+
+Vid 64 kroppar var medianen av fem Node-försöks p95 0,243 ms per solversteg och 0,020 ms per kontaktbatch med ett Behavior per boll. Slutläget för fysiken matchade motsvarande körningar utan Behavior. Kroppsgränsen är 64 i det provade bygget. Råserier och filhashar för bygget och provkoden finns i **Fysikbelastning i Studio och Player på 8fb590de** i Linear. Fysiskt prov på den utsedda svagare datorn återstår. [CAR-356](https://linear.app/caripson/issue/CAR-356)
+
 ### 30 minuter i webbläsaren
 
 Referensprojektet kördes i editor och paketerad Player från `b714935` i separata Chrome 158.0.8127.108-processer. Varje yta gav 31 mätpunkter under uppspelningen. Simuleringen gick cirka 1 800,04 s respektive 1 800,01 s under drygt 1 800 s väggtid. Samma körningsworker fanns kvar under hela provet och antalet gick till noll efter **Stop run** respektive paketbyte. Inga sidfel registrerades.

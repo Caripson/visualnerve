@@ -513,7 +513,7 @@ export function Toolbar({
           <SlidersHorizontal size={16} aria-hidden="true" />
         </button>
         <ToolbarDataTools graph={graph} open={open} text={!studioOpen} />
-        <UnderstandingTools open={open} />
+        <UnderstandingTools open={open} text={!studioOpen} />
         <ToolbarMenu
           label={t('toolbar.examples')}
           icon={<LayoutTemplate size={15} aria-hidden="true" />}

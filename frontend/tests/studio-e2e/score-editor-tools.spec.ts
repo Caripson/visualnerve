@@ -1440,6 +1440,58 @@ test('drawing on Stage honors the selected Score cell while a different channel 
   expect(authored(await exportStudio(page))).toEqual(project);
 });
 
+for (const method of ['drawing a rectangle', 'dragging from Cast'] as const) {
+  test(`does not place Stage content in a hidden solo channel when ${method}`, async ({ page }) => {
+    const { envelope, channelId } = scoreFixture();
+    const project = authored(envelope);
+    const hiddenChannel = { id: randomUUID(), sceneId: project.scenes[0].id, name: 'Hidden lane' };
+    project.channels.push(hiddenChannel);
+    await openScore(page, envelope);
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const hide = score.getByRole('button', { name: 'Hide channel Hidden lane', exact: true });
+    const solo = score.getByRole('button', { name: 'Solo channel Hidden lane', exact: true });
+    await hide.click();
+    await solo.click();
+    await expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await expect(solo).toHaveAttribute('aria-pressed', 'true');
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    await ruler.press('PageUp');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+
+    if (method === 'drawing a rectangle') {
+      const stage = page.locator('.studio-stage');
+      await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+      const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+      const { x, y, width, height } = (await drawing.boundingBox())!;
+      await page.mouse.move(x + width * 0.3, y + height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(x + width * 0.6, y + height * 0.6, { steps: 5 });
+      await page.mouse.up();
+      await drawing.press('Escape');
+    } else {
+      const member = page
+        .getByRole('complementary', { name: 'Cast', exact: true })
+        .getByRole('button', { name: castName, exact: true });
+      await dragCastMemberToStage(page, member);
+    }
+
+    const placed = authored(await exportStudio(page));
+    const sprite = placed.sprites.at(-1)!;
+    expect(placed.channels).toEqual(project.channels);
+    expect(placed.spans.at(-1)).toMatchObject({
+      spriteId: sprite.id,
+      channelId,
+      firstFrame: 10,
+      endFrame: nextOccupiedFrame,
+    });
+    await expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await expect(solo).toHaveAttribute('aria-pressed', 'false');
+    await expect(stageArtwork(page, sprite.id)).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(project);
+  });
+}
+
 test('opens the dropped Score frame on Stage so the new Cast sprite can be moved immediately', async ({
   page,
 }) => {

@@ -2,7 +2,9 @@ import type { Graph } from '../model/types';
 import { StorageError } from '../model/errors';
 import { emptyPresentation, validatePresentation, type PresentationDefinition } from './types';
 
-export function getPresentation(graph: Graph): PresentationDefinition {
+export function getPresentation(graph: {
+  diagram: { settings: Pick<Graph['diagram']['settings'], 'presentation'> };
+}): PresentationDefinition {
   const definition = graph.diagram.settings.presentation;
   if (definition === undefined) return emptyPresentation();
   validatePresentation(definition);

@@ -5,69 +5,41 @@ import { blankGraph } from '../src/model/types';
 import { SimulationEngine } from '../src/simulation/engine';
 import { createBasicModel } from '../src/simulation/examples';
 import type { StudioRunCapture, StudioRunState } from '../src/simulation/protocol';
-import { SeededRandom } from '../src/simulation/random';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { StudioBehaviorRuntime } from '../src/studio/behavior-runtime';
 import { emptyStudioProject, validateStudioGraph } from '../src/studio/document';
 import {
   studioPhysicsBodyLimit,
   studioPhysicsStepTicks,
-  type StudioPhysicsBody,
   type StudioPhysicsCommand,
 } from '../src/studio/physics-definition';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
-import { studioScoreLimits, studioScoreTicksPerSecond } from '../src/studio/score-runtime';
+import {
+  studioScoreFrameTicks,
+  studioScoreLimits,
+  studioScoreTicksPerSecond,
+} from '../src/studio/score-runtime';
+import {
+  createPhysicsLoad,
+  physicsLoadId as id,
+  physicsLoadMaxCircles as maxCircles,
+  physicsLoadObstacleCount as obstacleCount,
+} from './physics-load';
 
 const seed = 42;
-const obstacleCount = 3;
-const maxCircles = studioPhysicsBodyLimit - obstacleCount;
 const physicsSeconds = 20;
 const repetitions = 5;
 const lifecycleCycles = 100;
 const soakSeconds = 30 * 60;
 const ticks = (seconds: number) => seconds * studioScoreTicksPerSecond;
 const round = (number: number) => Number(number.toFixed(3));
-const id = (number: number) => `fb353600-0000-4000-8000-${number.toString(16).padStart(12, '0')}`;
 
 function capture(circles: number, durationSeconds: number, loop = false): StudioRunCapture {
   const project = emptyStudioProject();
-  const random = new SeededRandom(seed);
   const sceneId = id(2);
   project.scenes = [{ id: sceneId, name: 'Runtime timing', frameCount: 60 }];
   project.physics = { id: id(1), pixelsPerMetre: 100, gravityMps2: 9.81 };
-  const obstacle = (
-    index: number,
-    xM: number,
-    yM: number,
-    widthM: number,
-    heightM: number,
-  ): StudioPhysicsBody => ({
-    id: id(1000 + index),
-    type: 'static',
-    pose: { xM, yM, rotationRad: 0 },
-    collider: { id: id(2000 + index), kind: 'rectangle', widthM, heightM },
-    restitution: 0.6,
-    friction: 0.5,
-  });
-  project.bodies = [
-    obstacle(0, 0, -0.15, 10, 0.3),
-    obstacle(1, -4.7, 3.5, 0.3, 7),
-    obstacle(2, 4.7, 3.5, 0.3, 7),
-    ...Array.from(
-      { length: circles },
-      (_, i): StudioPhysicsBody => ({
-        id: id(1003 + i),
-        type: 'dynamic',
-        pose: { xM: (i % 8) * 0.78 - 2.73, yM: 1.15 + Math.floor(i / 8) * 0.77, rotationRad: 0 },
-        velocity: { xMps: random.next() * 0.4 - 0.2, yMps: 0, angularRadps: 0 },
-        collider: { id: id(2003 + i), kind: 'circle', radiusM: 0.25 },
-        massKg: 1 + (i % 3),
-        restitution: 0.6,
-        friction: 0.4,
-        linearDamping: 0.03,
-        angularDamping: 0.03,
-      }),
-    ),
-  ];
+  project.bodies = createPhysicsLoad(circles, seed);
   const behaviorSources: StudioRunCapture['behaviorSources'] = [];
   if (loop) {
     const markerId = id(3);
@@ -100,12 +72,47 @@ function capture(circles: number, durationSeconds: number, loop = false): Studio
   };
 }
 
+function addContactBehaviors(config: StudioRunCapture) {
+  const { project } = config;
+  const castId = id(7);
+  const definitionId = id(8);
+  // Keep the sprites active through the entire fixed physics horizon.
+  project.scenes[0].frameCount = ticks(physicsSeconds) / studioScoreFrameTicks + 1;
+  project.cast = [{ id: castId, name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } }];
+  project.sprites = project
+    .bodies!.filter(({ type }) => type === 'dynamic')
+    .map(({ id: bodyId }, index) => ({
+      id: id(3000 + index),
+      castId,
+      bodyId,
+      name: `Ball ${index + 1}`,
+      opacity: 1,
+      transform: { xPx: 0, yPx: 0, widthPx: 50, heightPx: 50, rotationRad: 0 },
+    }));
+  project.behaviorInstances = project.sprites.map(({ id: spriteId }, index) => ({
+    id: id(4000 + index),
+    spriteId,
+    definitionId,
+    enabled: true,
+    parameters: {},
+  }));
+  config.behaviorSources = [
+    {
+      id: definitionId,
+      version: 4,
+      name: 'Count collisions',
+      source: 'property hits as number = 0\non spriteContactBegin\n  set hits to hits + 1\nend',
+    },
+  ];
+}
+
 class StepTimings {
   steps = 0;
   contactRows = 0;
   solverMs = 0;
   physicsMs = 0;
   solverSamples: number[] = [];
+  contactDispatchSamples: number[] = [];
 
   constructor(readonly sampleSteps: boolean) {}
 }
@@ -170,6 +177,14 @@ function physicsSample(config: StudioRunCapture) {
     fixedSteps(physicsSeconds, timing, state);
     assert.equal(state.status, 'completed');
     assert(timing.contactRows > 0);
+    if (config.project.behaviorInstances?.length) {
+      assert(timing.contactDispatchSamples.length > 0);
+      assert(
+        state.behaviors?.trace.some(
+          ({ event, outcome }) => event.kind === 'spriteContactBegin' && outcome === 'handled',
+        ),
+      );
+    }
     return {
       schedulerSlices: schedulerSlices.length,
       workerP95SliceMs: p95(schedulerSlices),
@@ -178,7 +193,13 @@ function physicsSample(config: StudioRunCapture) {
       solverP95StepMs: p95(timing.solverSamples),
       physicsAdapterMs: round(timing.physicsMs - timing.solverMs),
       workerOutsidePhysicsMs: round(workerMs - timing.physicsMs),
+      contactDispatchBatches: timing.contactDispatchSamples.length,
+      contactDispatchMs: round(timing.contactDispatchSamples.reduce((sum, time) => sum + time, 0)),
+      contactDispatchP95BatchMs: timing.contactDispatchSamples.length
+        ? p95(timing.contactDispatchSamples)
+        : null,
       contactRows: timing.contactRows,
+      finalPhysicsSha256: createHash('sha256').update(JSON.stringify(state.physics)).digest('hex'),
       finalStateSha256: fingerprint(state),
     };
   } finally {
@@ -187,10 +208,13 @@ function physicsSample(config: StudioRunCapture) {
   }
 }
 
-function physicsCurve(circles: number) {
+function physicsCurve(circles: number, withContactBehaviors = false) {
   const config = capture(circles, physicsSeconds);
+  if (withContactBehaviors) addContactBehaviors(config);
   const graph = blankGraph('Runtime load');
   graph.diagram.settings.studio = config.project;
+  if (config.behaviorSources?.length)
+    graph.diagram.settings.behaviors = { definitions: config.behaviorSources, bindings: [] };
   validateStudioGraph(graph);
   physicsSample(config);
   const samples = Array.from({ length: repetitions }, () => physicsSample(config));
@@ -355,6 +379,7 @@ function soak() {
 
 export function measureStudioRuntime() {
   const originalStep = World.prototype.step;
+  const originalContacts = StudioBehaviorRuntime.prototype.contacts;
   World.prototype.step = function (...args: Parameters<World['step']>) {
     const start = performance.now();
     originalStep.apply(this, args);
@@ -363,8 +388,23 @@ export function measureStudioRuntime() {
     timing.solverMs += elapsed;
     if (timing.sampleSteps) timing.solverSamples.push(elapsed);
   };
+  StudioBehaviorRuntime.prototype.contacts = function (
+    ...args: Parameters<StudioBehaviorRuntime['contacts']>
+  ) {
+    const start = performance.now();
+    const effects = originalContacts.apply(this, args);
+    if (timing?.sampleSteps) timing.contactDispatchSamples.push(performance.now() - start);
+    return effects;
+  };
   try {
-    const physics = [10, 32, maxCircles].map(physicsCurve);
+    const loads = [10, 32, maxCircles];
+    const physics = loads.map((circles) => physicsCurve(circles));
+    const physicsWithContactBehaviors = loads.map((circles, index) => {
+      const withHandlers = physicsCurve(circles, true);
+      for (const sample of withHandlers.samples)
+        assert.equal(sample.finalPhysicsSha256, physics[index].samples[0].finalPhysicsSha256);
+      return withHandlers;
+    });
     const rejected = [maxCircles + 1, 100].map(rejectPhysicsLoad);
     const cycles = lifecycle();
     const endurance = soak();
@@ -373,11 +413,13 @@ export function measureStudioRuntime() {
       physicsLogicalSecondsPerSample: physicsSeconds,
       physicsBodyLimit: studioPhysicsBodyLimit,
       physics,
+      physicsWithContactBehaviors,
       rejected,
       lifecycle: cycles,
       soak: { ...endurance, afterDispose: memory() },
     };
   } finally {
     World.prototype.step = originalStep;
+    StudioBehaviorRuntime.prototype.contacts = originalContacts;
   }
 }

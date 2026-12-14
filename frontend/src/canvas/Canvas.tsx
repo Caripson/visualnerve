@@ -31,6 +31,7 @@ import {
   type NodeChange,
   type EdgeChange,
   type Edge,
+  type OnMove,
   type Viewport,
 } from '@xyflow/react';
 import { Maximize } from 'lucide-react';
@@ -304,6 +305,15 @@ export function Canvas({
   const canvasShell = useRef<HTMLDivElement>(null);
   const presentationViewport = useRef(false);
   const presentationViewports = useRef(new Set<string>());
+  const defaultStudioViewport = useRef<
+    { key?: string; interacted: boolean; fit: AbortController } | undefined
+  >(undefined);
+  const observeDefaultViewport = useCallback<OnMove>((event, viewport) => {
+    const request = defaultStudioViewport.current;
+    if (!request || request.fit.signal.aborted) return;
+    if (event || request.interacted) request.fit.abort();
+    else request.key = presentationViewportKey(viewport);
+  }, []);
   const interruptPresentation = useRef(() => {});
   const focusNavigation = useMemo(() => new CanvasFocusAnimation(flow), [flow]);
   const [minimap, setMinimap] = useState(true);
@@ -400,36 +410,60 @@ export function Canvas({
     },
     [commit],
   );
-  const baseProjected = useMemo(
-    () =>
-      renderGraph
-        ? projectGraph(
-            renderGraph,
-            owners,
-            selectedNodes,
-            selectedEdges,
-            filters,
-            false,
-            resize,
-            dataCache.current,
-            renderCache.current,
-            undefined,
-            exploration ? (explorationResult ?? pendingExploration) : undefined,
-            nodeAriaLabel,
-          )
-        : { nodes: [], edges: [] },
-    [
-      renderGraph,
+  const projectionDiagramId = renderGraph?.diagram.id;
+  const projectionDiagramType = renderGraph?.diagram.type;
+  const projectionPresentation = renderGraph?.diagram.settings.presentation;
+  const projectionTimelineScale = renderGraph?.diagram.settings.timelineScale;
+  const projectionNodes = renderGraph?.nodes;
+  const projectionEdges = renderGraph?.edges;
+  const projectionSimulation = renderGraph?.simulation;
+  const baseProjected = useMemo(() => {
+    if (!projectionDiagramId || !projectionDiagramType || !projectionNodes || !projectionEdges)
+      return { nodes: [], edges: [] };
+    // Saving the camera does not change the inputs to the node or edge projection.
+    return projectGraph(
+      {
+        diagram: {
+          id: projectionDiagramId,
+          type: projectionDiagramType,
+          settings: {
+            presentation: projectionPresentation,
+            timelineScale: projectionTimelineScale,
+          },
+        },
+        nodes: projectionNodes,
+        edges: projectionEdges,
+        simulation: projectionSimulation,
+      },
       owners,
       selectedNodes,
       selectedEdges,
       filters,
+      false,
       resize,
-      exploration,
-      explorationResult,
+      dataCache.current,
+      renderCache.current,
+      undefined,
+      exploration ? (explorationResult ?? pendingExploration) : undefined,
       nodeAriaLabel,
-    ],
-  );
+    );
+  }, [
+    projectionDiagramId,
+    projectionDiagramType,
+    projectionPresentation,
+    projectionTimelineScale,
+    projectionNodes,
+    projectionEdges,
+    projectionSimulation,
+    owners,
+    selectedNodes,
+    selectedEdges,
+    filters,
+    resize,
+    exploration,
+    explorationResult,
+    nodeAriaLabel,
+  ]);
   const overviewZoom = useOverviewZoom(graph?.diagram.id, spatial);
   const zoomLevel = overviewZoom.level;
   const preview = useOverviewPreview();
@@ -698,6 +732,7 @@ export function Canvas({
     }
     // The Studio dock's resize handler keeps the same camera when the layout crosses a breakpoint.
     if (studioDocked && initializedStudioChart.current === diagramId) return;
+    let defaultFit: AbortController | undefined;
     const frame = requestAnimationFrame(() => {
       if (studioDocked) initializedStudioChart.current = diagramId;
       if (getOverviewConfig(graph).enabled) {
@@ -739,16 +774,52 @@ export function Canvas({
           padding: 0.25,
           maxZoom: 0.9,
         });
-      } else
-        void flow.fitView({
+      } else {
+        const options = {
           ...(processProjection?.active && processProjection.focusNodeIds.length
             ? { nodes: fitProcessNodes(), minZoom: 0.72 }
             : {}),
           padding: graph.diagram.type === 'mindmap' ? 0.14 : processProjection?.active ? 0.16 : 0.3,
           maxZoom: 1,
-        });
+        };
+        if (
+          !studioDocked ||
+          !graph.diagram.settings.studio ||
+          !graph.nodes.length ||
+          viewport ||
+          processProjection?.active
+        ) {
+          void flow.fitView(options);
+          return;
+        }
+        // The default camera is a fallback for an unopened view. A user action owns
+        // any subsequent fit, including one React Flow combines with this request.
+        const fit = new AbortController();
+        defaultFit = fit;
+        const request: NonNullable<typeof defaultStudioViewport.current> = {
+          interacted: false,
+          fit,
+        };
+        defaultStudioViewport.current = request;
+        const interact = () => {
+          request.interacted = true;
+        };
+        const listener = { capture: true, signal: fit.signal };
+        window.addEventListener('pointerdown', interact, listener);
+        window.addEventListener('keydown', interact, listener);
+        window.addEventListener('wheel', interact, listener);
+        void flow.fitView(options).then(
+          (applied) => {
+            if (!applied || !request.key) fit.abort();
+          },
+          () => fit.abort(),
+        );
+      }
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      defaultFit?.abort();
+    };
   }, [diagramId, touch, spatial, studioDocked]);
   const persistViewport = useCallback(
     (viewport: { x: number; y: number; zoom: number }) => {
@@ -1271,7 +1342,18 @@ export function Canvas({
           commit(new Map((moved.length ? moved : [node]).map((n) => [n.id, n.position])))
         }
         onSelectionDragStop={(_, moved) => commit(new Map(moved.map((n) => [n.id, n.position])))}
+        onMove={observeDefaultViewport}
         onMoveEnd={(event, viewport) => {
+          const defaultView = defaultStudioViewport.current;
+          if (defaultView) {
+            defaultStudioViewport.current = undefined;
+            const transient =
+              !event &&
+              !defaultView.fit.signal.aborted &&
+              defaultView.key === presentationViewportKey(viewport);
+            defaultView.fit.abort();
+            if (transient) return;
+          }
           if (
             presentationViewport.current ||
             overview?.active ||

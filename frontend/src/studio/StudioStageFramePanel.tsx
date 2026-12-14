@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Field } from '../components/Field';
 import { studioStageFrameMaxPixels, type StudioStageFrame } from './document';
@@ -124,13 +124,21 @@ export function StudioStageFramePanel({
           {expected ? 'Save frame' : 'Create frame'}
         </button>
         {expected && (
-          <button type="button" disabled={unavailable} onClick={() => submit(undefined)}>
-            Remove frame
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Remove frame"
+            title="Remove frame"
+            disabled={unavailable}
+            onClick={() => submit(undefined)}
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         )}
         {draft && (
           <button
             type="button"
+            className="studio-action-icon"
             aria-label="Discard Stage frame draft"
             title="Discard Stage frame draft"
             disabled={unavailable}

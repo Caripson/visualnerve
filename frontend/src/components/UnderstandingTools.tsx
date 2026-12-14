@@ -23,13 +23,20 @@ export function UnderstandingActions({ open }: { open: (name: DialogName) => voi
     </>
   );
 }
-export function UnderstandingTools({ open }: { open: (name: DialogName) => void }) {
+export function UnderstandingTools({
+  open,
+  text = true,
+}: {
+  open: (name: DialogName) => void;
+  text?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <ToolbarMenu
       label={t('toolbar.understandMenu')}
-      icon={<Network size={15} />}
+      icon={<Network size={15} aria-hidden="true" />}
       className="desktop-tools"
+      text={text}
     >
       <UnderstandingActions open={open} />
     </ToolbarMenu>

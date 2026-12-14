@@ -6,7 +6,7 @@ const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'browser.spec.ts',
+  testMatch: process.env.VN_PERF_PHYSICS === '1' ? 'browser-physics.spec.ts' : 'browser.spec.ts',
   timeout: 600_000,
   expect: { timeout: 30_000 },
   workers: 1,
