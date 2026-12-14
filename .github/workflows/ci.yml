@@ -56,7 +56,7 @@ jobs:
         run: ./build.sh
       - name: Install the browser on the test host
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: bash ../scripts/install-ci-chromium.sh
       - name: Install in clean Linux containers, then connect the browser
         shell: bash
         run: |
@@ -116,7 +116,7 @@ jobs:
         run: npm ci
       - name: Install browser test dependencies
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: bash ../scripts/install-ci-chromium.sh
       - name: Test and build the staging-enabled application
         if: ${{ matrix.suite == 'staging' }}
         env:
