@@ -30,7 +30,7 @@
     padding: 10px;
     border-radius: 10px;
   }
-  .canvas-shell:has(.selection-tools) .canvas-toggles {
+  .canvas-shell:where(:not(.studio-charts *)):has(.selection-tools) .canvas-toggles {
     margin-bottom: calc(
       var(--selection-toolbar-height, 102px) + 12px + env(safe-area-inset-bottom)
     );
@@ -46,7 +46,7 @@
   .canvas-shell :is(.react-flow__controls-zoomin, .react-flow__controls-zoomout) {
     display: none;
   }
-  .canvas-shell:has(.selection-tools) .react-flow__controls {
+  .canvas-shell:where(:not(.studio-charts *)):has(.selection-tools) .react-flow__controls {
     margin-bottom: calc(
       var(--selection-toolbar-height, 102px) + 24px + env(safe-area-inset-bottom)
     ) !important;

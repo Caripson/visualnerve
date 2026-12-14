@@ -2311,7 +2311,8 @@ kbd {
     justify-content: flex-start;
     font-size: 13px;
   }
-  .context-toolbar {
+  /* Studio keeps selection tools inside Charts when another panel shares the workspace. */
+  .context-toolbar:where(:not(.studio-charts *)) {
     position: fixed;
     bottom: calc(16px + env(safe-area-inset-bottom));
     left: 50%;
@@ -2324,7 +2325,7 @@ kbd {
     padding: 5px;
     box-shadow: var(--shadow);
   }
-  .react-flow__panel.selection-panel.top.center {
+  .react-flow__panel.selection-panel.top.center:where(:not(.studio-charts *)) {
     position: static;
     width: auto;
     max-width: none;
@@ -2345,7 +2346,7 @@ kbd {
   .selection-tools > .quick-picker > summary span {
     display: none;
   }
-  .selection-tools .picker-panel {
+  .selection-tools:where(:not(.studio-charts *)) .picker-panel {
     position: fixed;
     top: auto;
     bottom: calc(100% + 12px);
@@ -2356,13 +2357,13 @@ kbd {
     max-height: none;
     overflow: visible;
   }
-  .selection-tools .status-picker-panel {
+  .selection-tools:where(:not(.studio-charts *)) .status-picker-panel {
     width: min(240px, calc(100vw - 28px));
   }
   .status-picker-panel select {
     min-height: 44px;
   }
-  .selection-tools .icon-picker {
+  .selection-tools:where(:not(.studio-charts *)) .icon-picker {
     position: fixed;
     left: 50%;
     width: min(320px, calc(100vw - 28px));
@@ -2432,7 +2433,7 @@ kbd {
   .canvas-toggles {
     margin-bottom: 0;
   }
-  .canvas-shell:has(.selection-tools) .canvas-toggles {
+  .canvas-shell:where(:not(.studio-charts *)):has(.selection-tools) .canvas-toggles {
     margin-bottom: calc(110px + env(safe-area-inset-bottom));
   }
   .canvas-toggles button {
@@ -2442,7 +2443,7 @@ kbd {
   .react-flow__controls {
     margin: 0 0 22px 10px !important;
   }
-  .canvas-shell:has(.selection-tools) .react-flow__controls {
+  .canvas-shell:where(:not(.studio-charts *)):has(.selection-tools) .react-flow__controls {
     margin-bottom: calc(130px + env(safe-area-inset-bottom)) !important;
   }
   .react-flow__controls-button {

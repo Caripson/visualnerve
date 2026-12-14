@@ -103,6 +103,27 @@ test('keeps icon controls in Charts usable with the keyboard', async ({ page }) 
   await expect(select).toHaveValue('in-progress');
 });
 
+test.describe('Chart selection with touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 768, height: 1024 } });
+
+  test('keeps Chart selection tools tappable with Score docked on a tablet', async ({ page }) => {
+    await openStudio(page);
+    await expect(panel(page, 'Score')).toBeVisible();
+    await expect(panel(page, 'Score')).toHaveAttribute('data-dock', 'bottom');
+    await page.getByRole('button', { name: 'Fit diagram', exact: true }).tap();
+    await studio(page).locator('.react-flow__node').getByText('Intake', { exact: true }).tap();
+
+    const selection = studio(page).getByRole('group', { name: 'Selection actions' });
+    const status = selection.getByLabel('Choose status', { exact: true });
+    const select = selection.getByRole('combobox', { name: 'Selection status' });
+    await status.tap();
+    await select.selectOption('in-progress');
+    await selection.getByRole('button', { name: 'Mark selected objects done' }).tap();
+    await expect(selection.getByRole('button', { name: 'Reopen selected objects' })).toBeVisible();
+    await expect(panel(page, 'Score')).toBeVisible();
+  });
+});
+
 test('docks, moves, resizes and restores the local panel layout after unlocking', async ({
   page,
 }) => {
