@@ -30,6 +30,7 @@ import {
   Code2,
   LayoutTemplate,
   Clapperboard,
+  Workflow,
 } from 'lucide-react';
 import { useEditor } from '../state/editor';
 import { fitDiagram } from '../drawing/navigation';
@@ -98,6 +99,7 @@ export function Toolbar({
   if (!graph) return null;
   const mindmap = graph.diagram.type === 'mindmap';
   const spatial = getSpatialView(graph).mode === '3d';
+  const layoutLabel = busy ? t('toolbar.layingOut') : t('toolbar.autoLayout');
   const studioLibraryRequest =
     studioEnabled && behaviorLibraryRequest?.diagramId === graph.diagram.id
       ? behaviorLibraryRequest
@@ -356,12 +358,13 @@ export function Toolbar({
               </button>
               <button
                 className="sibling-button"
+                aria-label={t('toolbar.sibling')}
                 title={t('toolbar.addSiblingHint')}
                 disabled={!selectionCount}
                 onClick={() => addTopic(true)}
               >
-                <GitBranch size={14} />
-                <span>{t('toolbar.sibling')}</span>
+                <GitBranch size={14} aria-hidden="true" />
+                {!studioOpen && <span>{t('toolbar.sibling')}</span>}
               </button>
             </>
           ) : (
@@ -438,12 +441,17 @@ export function Toolbar({
             <option value="RADIAL">{t('toolbar.radialLayout')}</option>
           </select>
           <button
+            aria-label={layoutLabel}
             disabled={spatial || busy || !graph.nodes.length}
             onClick={runLayout}
-            title={spatial ? t('toolbar.arrangeNeeds2DHint') : undefined}
+            title={spatial ? t('toolbar.arrangeNeeds2DHint') : layoutLabel}
           >
-            <GitBranch size={14} />
-            {busy ? t('toolbar.layingOut') : t('toolbar.autoLayout')}
+            {studioOpen && busy ? (
+              <LoaderCircle size={14} className="spin" aria-hidden="true" />
+            ) : (
+              <Workflow size={14} aria-hidden="true" />
+            )}
+            {!studioOpen && layoutLabel}
           </button>
         </div>
         <div className="toolbar-spacer" />
@@ -508,8 +516,9 @@ export function Toolbar({
         <UnderstandingTools open={open} />
         <ToolbarMenu
           label={t('toolbar.examples')}
-          icon={<LayoutTemplate size={15} />}
+          icon={<LayoutTemplate size={15} aria-hidden="true" />}
           className="desktop-tools"
+          text={!studioOpen}
         >
           <h3>{t('toolbar.examplesTitle')}</h3>
           <p>{t('toolbar.examplesHint')}</p>

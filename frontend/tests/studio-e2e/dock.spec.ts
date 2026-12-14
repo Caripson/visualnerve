@@ -77,6 +77,20 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   await expect(windowButton(page)).toHaveCount(1);
   await expectDefaultDocks(page);
 
+  const chartsTools = page.locator('.editor-toolbar');
+  for (const name of ['Auto layout', 'Examples']) {
+    const tool = chartsTools.getByRole('button', { name, exact: true });
+    await expect(tool).toHaveAttribute('title', name);
+    await expect(tool).toHaveText('');
+    await expect(tool.locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
+  const examples = chartsTools.getByRole('button', { name: 'Examples', exact: true });
+  await examples.press('Enter');
+  await expect(examples).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(examples).toHaveAttribute('aria-expanded', 'false');
+  await expect(examples).toBeFocused();
+
   const cast = panel(page, 'Cast');
   await expect(cast).toHaveAttribute('data-inline', 'true');
   const placement = cast.getByRole('combobox', { name: 'Dock Cast panel', exact: true });
