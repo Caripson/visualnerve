@@ -127,6 +127,14 @@ test('preserves a newer Score span range when another tab submits an old draft',
   await end.fill('24');
   const sibling = await context.newPage();
   try {
+    await sibling.addInitScript(() => {
+      const postMessage = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function (message: unknown) {
+        // Simulate a workspace notification missed while the other tab is inactive.
+        if (this.name.startsWith('visualnerve-workspace-changes:')) return;
+        postMessage.call(this, message);
+      };
+    });
     await sibling.goto(page.url());
     await unlockStudioWorkspace(sibling, password);
     await sibling.locator(selector).press('Enter');
@@ -137,6 +145,8 @@ test('preserves a newer Score span range when another tab submits an old draft',
     const saved = authored(await exportStudio(sibling));
 
     await page.bringToFront();
+    // Headless tabs can stay visible without emitting a window focus event.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(page.locator(selector)).toHaveAccessibleName(/frames 0 through 26$/);
     await expect(end).toHaveValue('24');
     await form.getByRole('button', { name: 'Apply range', exact: true }).press('Enter');

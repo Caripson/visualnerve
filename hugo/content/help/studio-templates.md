@@ -170,6 +170,8 @@ If an audio placement fails, use **Retry audio placement** to try again at the o
 
 If the encrypted save fails, choose **Retry sprite paste** to reuse the original frame and channels, or **Retry sequence reversal** to retry the selected sequence. If another edit has changed those channels or the selected spans and tracks, review the saved timeline before trying again.
 
+When you return to a tab, Score refreshes the saved span ranges and keeps your range draft open. If **Apply range** reports that another tab changed the span, use **Discard span draft** to load the latest range before editing it again.
+
 - **Tempo.** Click or tap a frame on the **Tempo** track, or focus the track and choose a frame with the arrow keys and **Enter**. Use **+** beside the track to start at the playhead. Choose the frame and tempo rate in the dialog. Click a saved point to edit it, or use the trash can in its dialog to remove it. Tempo changes the presentation rate and keeps simulation time independent.
 - **Markers and cues.** Edit a point on the timeline or in **Score controls → Markers and cues**. A failed save keeps the draft open. If a move fails, choose **Retry move** to use the intended frame. If another tab has updated the same point, close the draft and reopen the saved point to edit it again.
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it. Use the trash can to remove the point.

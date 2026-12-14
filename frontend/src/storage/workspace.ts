@@ -567,11 +567,27 @@ export class Workspace {
       )
         await this.openCaptured(job, last.value, navigation);
       await job.check();
-      this.observer = db.subscribe((change) => {
+      const unsubscribe = db.subscribe((change) => {
         if (lifecycle !== this.lifecycle || this.stopped) return;
         if (change.stores.some((store) => ['diagrams', 'owners', 'settings'].includes(store)))
           void this.refreshAfterStorageChange(lifecycle);
       });
+      if (typeof document === 'undefined') {
+        this.observer = unsubscribe;
+      } else {
+        const refreshOnReturn = () => {
+          // A background tab may miss the notification for a committed workspace change.
+          if (document.visibilityState === 'visible')
+            void this.refreshAfterStorageChange(lifecycle);
+        };
+        document.addEventListener('visibilitychange', refreshOnReturn);
+        window.addEventListener('focus', refreshOnReturn);
+        this.observer = () => {
+          unsubscribe();
+          document.removeEventListener('visibilitychange', refreshOnReturn);
+          window.removeEventListener('focus', refreshOnReturn);
+        };
+      }
       if (this.repo === repository) {
         await job.check();
         bridge.start();
