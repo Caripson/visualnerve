@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Visual Nerve for developers | Local-first diagrams, simulation and MCP
+    </title>
+    <meta
+      name="description"
+      content="Explore Visual Nerve’s open-source graph editor. See how React Flow, IndexedDB and a local Go bridge work together, run it locally and contribute on GitHub."
+    />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="author" content="Johan Caripson" />
+    <link rel="canonical" href="https://caripson.github.io/visualnerve/" />
+    <meta property="og:url" content="https://caripson.github.io/visualnerve/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Visual Nerve for developers" />
+    <meta
+      property="og:description"
+      content="Explore the source, run the editor and connect your tools over REST or MCP."
+    />
+    <meta
+      property="og:image"
+      content="https://caripson.github.io/visualnerve/desktop-dark.webp"
+    />
+    <meta
+      property="og:image:alt"
+      content="Customer delivery flowchart in the Visual Nerve editor"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="site.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="./"><span>⌘</span>Visual Nerve</a>
+        <div class="links">
+          <a href="#architecture">Architecture</a><a href="#setup">Quickstart</a
+          ><a href="#contribute">Contribute</a>
+        </div>
+        <a class="button" href="https://app.visualnerve.com/">Open app ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="intro">
+          <small>Open source · MPL 2.0</small>
+          <h1>Visual Nerve<span>.</span></h1>
+          <p>
+            A local-first graph editor for developers. Trace dependencies,
+            simulate systems and explore diagrams in 2D or 3D, all in your
+            browser.
+          </p>
+          <div class="actions">
+            <a
+              class="button primary"
+              href="https://github.com/Caripson/visualnerve"
+              ><svg
+                width="20"
+                height="20"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.88 3.75-3.67 3.95.29.25.54.74.54 1.49v2.33c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
+                /></svg
+              >View on GitHub</a
+            >
+            <a class="button" href="#setup"><code>&gt;_</code> Run locally</a>
+          </div>
+        </div>
+        <canvas aria-hidden="true"></canvas>
+      </section>
+      <section id="editor">
+        <div class="row">
+          <h2>Inside the editor</h2>
+          <div class="switch" hidden></div>
+        </div>
+        <figure>
+          <a href="desktop-dark.webp"
+            ><img
+              src="desktop-dark.webp"
+              width="1920"
+              height="1080"
+              alt="Editable delivery flowchart with decision paths and an object inspector"
+          /></a>
+          <figcaption>
+            Follow a request from intake to delivery. Switch to 3D and back
+            without losing the 2D layout.
+          </figcaption>
+        </figure>
+        <figure>
+          <a href="infrastructure-datacenter-dark.webp"
+            ><img
+              loading="lazy"
+              src="infrastructure-datacenter-dark.webp"
+              width="1440"
+              height="900"
+              alt="Datacenter capacity model with shared resources in Process Simulator"
+          /></a>
+          <figcaption>
+            Change a resource limit and rerun the same seeded workload. Compare
+            queue times to see where requests stall.
+          </figcaption>
+        </figure>
+        <figure>
+          <a href="visual-nerve-code-dark.webp"
+            ><img
+              loading="lazy"
+              src="visual-nerve-code-dark.webp"
+              width="1120"
+              height="700"
+              alt="Visual Nerve Script editor beside a three-step request workflow"
+          /></a>
+          <figcaption>
+            Bind script parameters to nodes and check the connection between
+            review and delivery in the diagram.
+          </figcaption>
+        </figure>
+      </section>
+      <section id="architecture">
+        <small>Architecture</small>
+        <h2>Where does a change go?</h2>
+        <div class="grid">
+          <article>
+            <code>01 / React Flow</code>
+            <h3>Edit the graph</h3>
+            <p>
+              Drag a node in the React editor. The TypeScript model holds its
+              position and relationships. Both views read the same graph.
+            </p>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/DATA_MODEL.md"
+              >Data model ↗</a
+            >
+          </article>
+          <article>
+            <code>02 / IndexedDB</code>
+            <h3>Save in the browser</h3>
+            <p>
+              The hosted app encrypts workspace records with Web Crypto before
+              saving locally. Each browser profile and origin has its own data.
+              Export a backup before moving.
+            </p>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/docs/STORAGE.md"
+              >Storage design ↗</a
+            >
+          </article>
+          <article>
+            <code>03 / Go + WebSocket</code>
+            <h3>Connect a client</h3>
+            <p>
+              The optional Go bridge forwards REST and MCP requests to the open
+              tab. Access starts off. Grant read or write access in Settings.
+              The bridge stores no diagrams.
+            </p>
+            <a href="https://www.visualnerve.com/api/docs/">API reference ↗</a>
+          </article>
+        </div>
+      </section>
+      <section id="setup" class="split">
+        <div>
+          <small>Quickstart</small>
+          <h2>Run locally</h2>
+          <p>
+            Install Go 1.26+, Node.js 22.12+, npm and Hugo 0.140+ on macOS,
+            Linux or WSL.
+          </p>
+          <a
+            href="https://github.com/Caripson/visualnerve/blob/main/DEVELOPMENT.md"
+            >Development guide ↗</a
+          >
+        </div>
+        <div class="terminal">
+          <div class="row">
+            <code>bash</code><button id="copy" hidden>Copy commands</button>
+          </div>
+          <pre>
+git clone https://github.com/Caripson/visualnerve.git
+cd visualnerve
+./dev.sh</pre
+          >
+          <p>
+            Open
+            <a href="http://localhost:47417/app/">localhost:47417/app/ ↗</a>
+            after the build.
+          </p>
+        </div>
+      </section>
+      <section id="contribute">
+        <small>Contribute</small>
+        <h2>Start with a small fix</h2>
+        <p>
+          Found a confusing label or a broken import? Reproduce it with
+          synthetic data. Fork the repo, run <code>./scripts/test.sh</code> and
+          send a pull request to <code>main</code> with your test results. For
+          larger changes, open a feature request first.
+        </p>
+        <div class="actions">
+          <a
+            class="button primary"
+            href="https://github.com/Caripson/visualnerve/blob/main/CONTRIBUTING.md"
+            >Contribution guide ↗</a
+          ><a href="https://github.com/Caripson/visualnerve/issues/new/choose"
+            >Open an issue ↗</a
+          ><a href="https://github.com/Caripson/visualnerve/security/policy"
+            >Report privately ↗</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>Created by <strong>Johan Caripson</strong></span
+      ><a href="https://www.visualnerve.com/">Product site ↗</a
+      ><a href="https://github.com/Caripson/visualnerve/blob/main/LICENSE"
+        >MPL 2.0 ↗</a
+      >
+    </footer>
+  </body>
+</html>
