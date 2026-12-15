@@ -40,10 +40,10 @@ const mint = "#68f3c4",
   orange = "#ffa363";
 const hubs = [
   [302, 230, mint, "Graph model"],
-  [159, 123, mint, "React Flow"],
-  [437, 105, blue, "Workers"],
-  [487, 286, orange, "Go bridge"],
-  [218, 367, blue, "IndexedDB"],
+  [164, 135, mint, "React Flow"],
+  [425, 123, blue, "Workers"],
+  [455, 294, orange, "Go bridge"],
+  [211, 351, blue, "IndexedDB"],
 ];
 function draw() {
   const scale = (canvas.clientWidth * devicePixelRatio) / 600;
@@ -94,21 +94,24 @@ function draw() {
   });
   hubs.forEach((hub, i) => {
     const [x, y, color, label] = hub;
-    dot(hub, i ? 8 : 12);
-    dot([x, y, "white"], i ? 3 : 5);
-    const fontSize = canvas.clientWidth < 440 ? 20 : 14;
+    // Center each badge on its cluster and keep the marker inside the badge.
+    const fontSize = Math.min(22, Math.max(15, 7200 / canvas.clientWidth));
     ctx.font = `bold ${fontSize}px monospace`;
     ctx.textAlign = "center";
-    const w = ctx.measureText(label).width + 18;
+    ctx.textBaseline = "middle";
+    const width = ctx.measureText(label).width + 2.6 * fontSize;
+    const height = 2 * fontSize;
+    const left = x - width / 2;
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y + 15, w, fontSize + 12, 6);
+    ctx.roundRect(left, y - height / 2, width, height, height / 3);
     ctx.fillStyle = "#0a1416";
     ctx.fill();
-    ctx.strokeStyle = color + "88";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = i ? 1 : 2;
     ctx.stroke();
+    dot([left + fontSize, y, color], fontSize * 0.28);
     ctx.fillStyle = color;
-    ctx.fillText(label, x, y + fontSize + 4);
+    ctx.fillText(label, x + fontSize / 2, y + 1);
   });
 }
 new ResizeObserver(draw).observe(canvas);
