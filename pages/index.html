@@ -31,15 +31,16 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="mark.svg" />
     <link rel="stylesheet" href="style.css" />
-    <script defer src="site.js"></script>
+    <script type="module" src="site.js"></script>
+    <script type="module" src="demo.js"></script>
   </head>
   <body>
     <header>
       <nav>
         <a class="brand" href="./"><span>⌘</span>Visual Nerve</a>
         <div class="links">
-          <a href="#architecture">Architecture</a><a href="#setup">Quickstart</a
-          ><a href="#contribute">Contribute</a>
+          <a href="#why">Why join?</a><a href="#architecture">Architecture</a
+          ><a href="#setup">Quickstart</a><a href="#contribute">Contribute</a>
         </div>
         <a class="button" href="https://app.visualnerve.com/">Open app ↗</a>
       </nav>
@@ -50,9 +51,9 @@
           <small>Open source · MPL 2.0</small>
           <h1>Visual Nerve<span>.</span></h1>
           <p>
-            A local-first graph editor for developers. Trace dependencies,
-            simulate systems and explore diagrams in 2D or 3D, all in your
-            browser.
+            A local-first graph editor for developers. Bring your own data
+            through REST or MCP, explore it in 2D or 3D and run simulations in
+            the browser.
           </p>
           <div class="actions">
             <a
@@ -74,6 +75,135 @@
           </div>
         </div>
         <canvas aria-hidden="true"></canvas>
+      </section>
+      <section id="why">
+        <small>Build or contribute?</small>
+        <h2>What happens on the second import?</h2>
+        <p class="lead">
+          Say you’ve built a script that maps services to their dependencies.
+          The first graph looks great. Then someone moves a node, adds an owner
+          and writes a note. Tomorrow your script runs again.
+        </p>
+        <div class="grid">
+          <article>
+            <h3>Keep your own tool</h3>
+            <p>
+              If the graph is a disposable build artifact, generate an SVG in
+              CI. You control the rendering and can run it on a server with no
+              browser session.
+            </p>
+          </article>
+          <article>
+            <h3>Plug in your script</h3>
+            <p>
+              Give each service a stable <code>externalId</code>. Read the
+              diagram version and bulk upsert only the fields your script owns.
+              Leave human edits alone. On a stale version, fetch the graph again
+              and reconcile the changes.
+            </p>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/API.md#idempotent-population"
+              >Read the bulk API contract ↗</a
+            >
+          </article>
+          <article>
+            <h3>Extend the editor</h3>
+            <p>
+              If every user needs a new import rule, contribute it once. Convert
+              the input into native nodes and edges, then use the existing
+              editor, history, 3D view and JSON export. Add a fixture so future
+              changes have to pass your case.
+            </p>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/code/analyzer.ts"
+              >Trace the code importer ↗</a
+            >
+          </article>
+        </div>
+        <details>
+          <summary>See the request that keeps a manual layout intact</summary>
+          <p>
+            With the local bridge running and read/write access enabled, send
+            this JSON to <code>POST /api/v1/diagrams/{diagramId}/bulk</code>.
+            Substitute the diagram UUID and replace 7 with the current diagram
+            version.
+          </p>
+          <pre>
+{
+  "baseVersion": 7,
+  "upsert": true,
+  "nodes": [
+    { "externalId": "svc-billing", "title": "Billing API" }
+  ]
+}</pre
+          >
+          <p>
+            On the first run, the editor creates the node. Move it and add a
+            note. Read the latest version, change the title in this request and
+            send it again. The same node keeps its position, owners and notes.
+            If another edit wins the race, the stale version returns HTTP 409
+            and the whole batch is rejected.
+          </p>
+          <a
+            href="https://github.com/Caripson/visualnerve/blob/main/docs/MCP.md"
+            >Connect the local bridge ↗</a
+          >
+        </details>
+      </section>
+      <section id="experiment" class="split">
+        <div>
+          <small>Live experiment</small>
+          <h2>How much capacity is enough?</h2>
+          <p>
+            100 jobs arrive together. Each takes exactly one minute. Change how
+            many can run at once. The editor’s TypeScript simulation engine runs
+            here in your browser.
+          </p>
+          <p>
+            Try three slots. After 33 minutes, one job remains. The fourth slot
+            saves nine minutes on this workload. Real workloads can have uneven
+            arrivals and shared bottlenecks.
+          </p>
+          <a
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/engine.ts"
+            >Explore the engine ↗</a
+          >
+        </div>
+        <div class="terminal lab">
+          <label for="capacity"
+            >Parallel slots <strong id="slots">2</strong></label
+          >
+          <input
+            id="capacity"
+            type="range"
+            min="1"
+            max="10"
+            value="2"
+            disabled
+          />
+          <div aria-live="polite">
+            <div class="row">One slot <b>100 min</b></div>
+            <div class="track"></div>
+            <div class="row">
+              Your run <b><span id="duration">50</span> min</b>
+            </div>
+            <div class="track"><div id="bar"></div></div>
+            <p>
+              <span id="completed">100</span> completed ·
+              <span id="wait">24.5</span> min average queue wait
+            </p>
+          </div>
+          <pre>
+const model = createBasicModel({
+  particles: 100, capacity
+})
+runSimulation(model, { untilComplete: true })</pre
+          >
+          <a
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/simulation-engine.test.ts"
+            >Inspect the capacity test (AT-03) ↗</a
+          >
+        </div>
       </section>
       <section id="editor">
         <div class="row">
@@ -156,8 +286,9 @@
             <h3>Connect a client</h3>
             <p>
               The optional Go bridge forwards REST and MCP requests to the open
-              tab. Access starts off. Grant read or write access in Settings.
-              The bridge stores no diagrams.
+              tab. Without a connected browser, graph requests return HTTP 503.
+              Enable read-only or read/write access in Settings. The bridge
+              stores no diagrams.
             </p>
             <a href="https://www.visualnerve.com/api/docs/">API reference ↗</a>
           </article>
@@ -194,12 +325,59 @@ cd visualnerve
       </section>
       <section id="contribute">
         <small>Contribute</small>
-        <h2>Start with a small fix</h2>
+        <h2>Pick a test and change one assumption</h2>
         <p>
-          Found a confusing label or a broken import? Reproduce it with
-          synthetic data. Fork the repo, run <code>./scripts/test.sh</code> and
-          send a pull request to <code>main</code> with your test results. For
-          larger changes, open a feature request first.
+          After local setup, run these from <code>frontend/</code>. Each example
+          gives you a small experiment to try before proposing a patch.
+        </p>
+        <div class="grid paths">
+          <article>
+            <small>Simulation</small>
+            <h3>Test a partial batch</h3>
+            <p>
+              Extend AT-03 with three slots. Assert that the last of 100 jobs
+              finishes at 2,040 seconds and that revenue stays the same.
+            </p>
+            <pre>npm test -- tests/simulation-engine.test.ts -t AT-03</pre>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/examples.ts"
+              >Open the model ↗</a
+            >
+          </article>
+          <article>
+            <small>Code analysis</small>
+            <h3>Challenge the parser</h3>
+            <p>
+              One file extension can identify several languages. Add a tiny
+              ambiguous .m file and check that the importer asks for a choice
+              when it lacks evidence.
+            </p>
+            <pre>npm test -- tests/code-project.test.ts</pre>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/code-project.test.ts"
+              >Open the fixtures ↗</a
+            >
+          </article>
+          <article>
+            <small>3D rendering</small>
+            <h3>Move a nested group</h3>
+            <p>
+              Give a child node a different depth. Move the parent in 2D and
+              check that the child follows once and keeps its Z coordinate.
+            </p>
+            <pre>npm test -- tests/spatial-movement.test.ts</pre>
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/spatial-movement.test.ts"
+              >Open the movement tests ↗</a
+            >
+          </article>
+        </div>
+        <h3>Send a patch</h3>
+        <p>
+          Fork the repo, use synthetic data, run
+          <code>./scripts/test.sh</code> and send a pull request to
+          <code>main</code> with your test results. For larger changes, open a
+          feature request first.
         </p>
         <div class="actions">
           <a

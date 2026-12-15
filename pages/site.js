@@ -18,7 +18,7 @@ controls.hidden = false;
 const copy = document.querySelector("#copy");
 copy.hidden = !navigator.clipboard;
 copy.onclick = async () => {
-  const commands = document.querySelector("pre");
+  const commands = document.querySelector("#setup pre");
   try {
     await navigator.clipboard.writeText(commands.textContent);
     copy.textContent = "Copied!";

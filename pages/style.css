@@ -309,3 +309,73 @@ footer span {
     font-size: 17px;
   }
 }
+.lead {
+  font-size: 20px;
+}
+.grid article,
+.split > * {
+  min-width: 0;
+}
+#why h3 {
+  margin: 0;
+}
+.lab {
+  padding-block: 26px;
+}
+.lab label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 20px;
+}
+.lab strong,
+.lab b {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+input[type="range"] {
+  width: 100%;
+  margin: 24px 0;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+.track,
+#bar {
+  height: 10px;
+  border-radius: 4px;
+  background: #425653;
+  margin: 6px 0 16px;
+}
+.track:has(#bar) {
+  background: #24302f;
+}
+#bar {
+  background: var(--mint);
+  width: 50%;
+}
+.paths {
+  margin-bottom: 50px;
+}
+.paths pre {
+  margin-top: auto;
+  color: var(--mint);
+}
+.paths a {
+  margin-top: 0;
+}
+@media (max-width: 1000px) {
+  .links {
+    gap: 14px;
+  }
+}
+details {
+  margin-top: 32px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-weight: 600;
+}
