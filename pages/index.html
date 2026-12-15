@@ -39,6 +39,19 @@
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="site.js"></script>
     <script type="module" src="demo.js"></script>
+    <noscript
+      ><style>
+        #menu {
+          display: none !important;
+        }
+        #sections {
+          display: flex !important;
+        }
+        header {
+          position: static !important;
+        }
+      </style></noscript
+    >
   </head>
   <body id="top">
     <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -90,7 +103,7 @@
           ><svg aria-hidden="true"><use href="#command" /></svg>Visual
           Nerve<span>Developers</span></a
         >
-        <button id="menu" aria-expanded="false" aria-controls="sections" hidden>
+        <button id="menu" aria-expanded="false" aria-controls="sections">
           Menu<svg aria-hidden="true" viewBox="0 0 20 20">
             <path d="m5 8 5 5 5-5" />
           </svg>
@@ -173,63 +186,85 @@
       <section id="editor" class="gallery">
         <div class="picker">
           <h2>Editor views</h2>
-          <div
-            class="switch"
-            role="group"
-            aria-label="Editor screenshots"
-            hidden
-          ></div>
+          <div class="switch" role="radiogroup" aria-label="Editor screenshots">
+            <label>
+              <span class="option"
+                ><input
+                  type="radio"
+                  name="view"
+                  aria-controls="flowchart"
+                  checked
+                />
+                <svg aria-hidden="true"><use href="#flow" /></svg>
+                <strong>Flowchart</strong></span
+              >
+              <span class="description"
+                >Trace a delivery from intake to handoff. Switch to 3D without
+                changing the 2D layout.</span
+              >
+            </label>
+            <label>
+              <span class="option"
+                ><input type="radio" name="view" aria-controls="simulation" />
+                <svg aria-hidden="true"><use href="#chart" /></svg>
+                <strong>Simulation</strong></span
+              >
+              <span class="description"
+                >Change a resource limit and replay the same workload to see
+                where queues form.</span
+              >
+            </label>
+            <label>
+              <span class="option"
+                ><input type="radio" name="view" aria-controls="scripting" />
+                <svg aria-hidden="true"><use href="#script" /></svg>
+                <strong>Scripting</strong></span
+              >
+              <span class="description"
+                >Bind script parameters to nodes and check that a review leads
+                to delivery.</span
+              >
+            </label>
+          </div>
         </div>
         <div class="screens">
-          <figure id="flowchart" data-icon="flow">
+          <figure id="flowchart">
             <a href="desktop-dark.webp"
               ><img
                 src="desktop-dark.webp"
                 width="1920"
                 height="1080"
-                alt="Customer delivery flowchart with decision paths and an object inspector"
-            /></a>
-            <figcaption>
-              <strong>Flowchart</strong>
-              <span
-                >Trace a delivery from intake to handoff. Switch to 3D without
-                changing the 2D layout.</span
+                alt="Customer delivery flowchart with decision paths and an object inspector" /><svg
+                aria-hidden="true"
               >
-            </figcaption>
+                <use href="#expand" /></svg
+            ></a>
           </figure>
-          <figure id="simulation" data-icon="chart">
+          <figure id="simulation">
             <a href="infrastructure-datacenter-dark.webp"
               ><img
                 loading="lazy"
                 src="infrastructure-datacenter-dark.webp"
                 width="1440"
                 height="900"
-                alt="Datacenter capacity model with shared resources in Process Simulator"
-            /></a>
-            <figcaption>
-              <strong>Simulation</strong>
-              <span
-                >Change a resource limit and replay the same workload to see
-                where queues form.</span
+                alt="Datacenter capacity model with shared resources in Process Simulator" /><svg
+                aria-hidden="true"
               >
-            </figcaption>
+                <use href="#expand" /></svg
+            ></a>
           </figure>
-          <figure id="scripting" data-icon="script">
+          <figure id="scripting">
             <a href="visual-nerve-code-dark.webp"
               ><img
                 loading="lazy"
                 src="visual-nerve-code-dark.webp"
                 width="1120"
                 height="700"
-                alt="Visual Nerve Script editor beside a three-step request workflow"
-            /></a>
-            <figcaption>
-              <strong>Scripting</strong>
-              <span
-                >Bind script parameters to nodes and check that a review leads
-                to delivery.</span
+                alt="Visual Nerve Script editor beside a three-step request workflow" /><svg
+                aria-hidden="true"
               >
-            </figcaption>
+                <use href="#expand" /></svg
+            ></a>
           </figure>
         </div>
         <dialog aria-labelledby="preview-title">

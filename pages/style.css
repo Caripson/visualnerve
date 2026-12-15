@@ -415,15 +415,30 @@ canvas {
 .picker h2 {
   margin-bottom: 1.8rem;
 }
-.switch button {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  width: 100%;
-  text-align: left;
-  gap: 0.3rem 0.85rem;
+.switch label {
+  display: block;
   border-left: 2px solid var(--line);
   padding: 0.9rem 0 0.9rem 1.25rem;
   color: var(--muted);
+  cursor: pointer;
+}
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.option input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.option:has(:focus-visible) {
+  outline: 3px solid var(--mint);
+  outline-offset: 3px;
 }
 .switch svg {
   width: 1.25rem;
@@ -433,21 +448,25 @@ canvas {
   color: var(--body);
   font-size: 1.06rem;
 }
-.switch span {
-  grid-column: 2;
+.description {
+  display: block;
+  margin: 0.3rem 0 0 2.1rem;
   font-size: 0.92rem;
   line-height: 1.55;
   text-wrap: pretty;
 }
-.switch button[aria-pressed="true"] {
-  border-left-color: var(--mint);
+.switch label:has(:checked) {
+  border-color: var(--mint);
   background: linear-gradient(90deg, #76ebbc0e, transparent);
-}
-.switch button[aria-pressed="true"] span {
   color: var(--body);
 }
-.switch button:is(:hover, [aria-pressed="true"]) :is(strong, svg) {
+.switch label:is(:hover, :has(:checked)) :is(strong, svg) {
   color: var(--mint);
+}
+.gallery:has([aria-controls="flowchart"]:checked) figure:not(#flowchart),
+.gallery:has([aria-controls="simulation"]:checked) figure:not(#simulation),
+.gallery:has([aria-controls="scripting"]:checked) figure:not(#scripting) {
+  display: none;
 }
 .screens a {
   display: block;
@@ -455,7 +474,7 @@ canvas {
   cursor: zoom-in;
 }
 @media (min-width: 57.01rem) {
-  .gallery:has(.switch:not([hidden])) .screens {
+  .screens {
     display: grid;
     align-items: center;
     aspect-ratio: 16/10;
@@ -484,14 +503,6 @@ canvas {
 .screens a:hover svg {
   color: var(--mint);
   border-color: var(--mint);
-}
-figcaption {
-  color: var(--body);
-  font-size: 0.95rem;
-  margin: 1rem 0 2rem;
-}
-.gallery:has(.switch:not([hidden])) figcaption {
-  display: none;
 }
 dialog {
   padding: 0;
@@ -825,11 +836,14 @@ footer svg {
     grid-template-columns: minmax(17rem, 1fr) 2fr;
     gap: 2rem;
   }
-  .switch button {
+  .switch label {
     padding: 0.7rem 0 0.7rem 0.9rem;
-    gap: 0.22rem 0.65rem;
   }
-  .switch span {
+  .option {
+    gap: 0.65rem;
+  }
+  .description {
+    margin: 0.22rem 0 0 1.9rem;
     font-size: 0.865rem;
   }
   .hero {
@@ -866,7 +880,7 @@ footer svg {
     gap: 0 1.5rem;
     padding-bottom: 1rem;
   }
-  #menu:not([hidden])[aria-expanded="false"] + #sections {
+  #menu[aria-expanded="false"] + #sections {
     display: none;
   }
   #menu[aria-expanded="true"] + #sections {
@@ -892,36 +906,39 @@ footer svg {
     gap: 1.55rem;
   }
   .gallery {
-    display: block;
+    grid-template-columns: repeat(3, auto) 1fr;
+    column-gap: 1.7rem;
+    row-gap: 1rem;
+  }
+  .picker,
+  .switch,
+  .switch label {
+    display: contents;
   }
   .picker h2 {
-    margin-bottom: 1rem;
+    grid-column: 1/-1;
+    margin: 0;
   }
-  .switch {
-    display: flex;
-    gap: 1.7rem;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 1.25rem;
-  }
-  .switch button {
-    display: flex;
-    width: auto;
-    padding: 0.6rem 0;
-    border: 0;
+  .option {
+    grid-row: 2;
+    padding: 0.65rem 0;
     border-bottom: 2px solid transparent;
   }
-  .switch button[aria-pressed="true"] {
-    border-bottom-color: var(--mint);
-    background: none;
+  .switch label:has(:checked) .option {
+    border-color: var(--mint);
   }
-  .switch span {
-    display: none;
+  .screens {
+    grid-column: 1/-1;
+    grid-row: 3;
   }
-  .gallery:has(.switch:not([hidden])) figcaption {
-    display: block;
-    margin-bottom: 0;
+  .description {
+    grid-column: 1/-1;
+    grid-row: 4;
+    margin: 0;
+    font-size: 0.95rem;
+    color: var(--body);
   }
-  .gallery:has(.switch:not([hidden])) figcaption strong {
+  .switch label:not(:has(:checked)) .description {
     display: none;
   }
   .split {
@@ -1030,9 +1047,12 @@ footer svg {
   .actions {
     gap: 0.6rem;
   }
-  .switch {
-    gap: 0;
-    justify-content: space-between;
+  .gallery {
+    grid-template-columns: repeat(3, 1fr);
+    column-gap: 0.25rem;
+  }
+  .option {
+    justify-content: center;
   }
   .switch strong {
     font-size: 0.925rem;

@@ -9,7 +9,6 @@ const targets = links.map((link) => document.querySelector(link.hash));
 function setMenu(open) {
   menu.setAttribute("aria-expanded", String(open));
 }
-menu.hidden = false;
 menu.onclick = () => setMenu(menu.getAttribute("aria-expanded") !== "true");
 navigation.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
@@ -45,8 +44,7 @@ currentSection();
 window.addEventListener("scroll", currentSection, { passive: true });
 window.addEventListener("resize", currentSection);
 
-// The screenshots remain ordinary links with captions without JavaScript.
-const controls = document.querySelector(".switch");
+// Native radio controls work independently of the optional image viewer.
 const shots = document.querySelectorAll(".screens figure");
 const preview = document.querySelector("dialog");
 const enlarged = preview.querySelector("img");
@@ -86,34 +84,11 @@ enlarged.onclick = (event) => {
   );
 };
 
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const use = document.createElementNS(svg.namespaceURI, "use");
-  use.setAttribute("href", "#" + name);
-  svg.setAttribute("aria-hidden", "true");
-  svg.append(use);
-  return svg;
-}
-function selectView(selected) {
-  shots.forEach((shot, index) => {
-    shot.hidden = index !== selected;
-    controls.children[index].setAttribute(
-      "aria-pressed",
-      String(index === selected),
-    );
-  });
-}
-shots.forEach((shot, index) => {
-  const caption = shot.querySelector("figcaption");
-  const name = caption.querySelector("strong").textContent;
-  const button = document.createElement("button");
-  button.append(icon(shot.dataset.icon), ...caption.cloneNode(true).childNodes);
-  button.setAttribute("aria-controls", shot.id);
-  button.onclick = () => selectView(index);
-  controls.append(button);
-  const link = shot.querySelector("a");
+shots.forEach((shot) => {
   if (!preview.showModal) return;
-  link.append(icon("expand"));
+  const link = shot.querySelector("a");
+  const input = document.querySelector(`input[aria-controls="${shot.id}"]`);
+  const name = input.labels[0].querySelector("strong").textContent;
   link.setAttribute("aria-haspopup", "dialog");
   link.setAttribute("aria-label", "Enlarge " + name + " screenshot");
   link.addEventListener("click", (event) => {
@@ -128,8 +103,6 @@ shots.forEach((shot, index) => {
     updateZoom();
   });
 });
-selectView(0);
-controls.hidden = false;
 preview.onclose = () => setZoom(false);
 preview.querySelector("[autofocus]").onclick = () => preview.close();
 preview.onclick = (event) => {
