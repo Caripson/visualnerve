@@ -40,7 +40,8 @@ jobs:
         run: |
           cp hugo/static/site/mark.svg tmp/developer-site/
           cp hugo/static/site/images/{desktop,infrastructure-datacenter,visual-nerve-code}-dark.webp tmp/developer-site/
-          cp pages/{robots.txt,sitemap.xml} tmp/developer-site/
+          cp pages/{robots.txt,sitemap.xml} LICENSE NOTICE tmp/developer-site/
+          cp pages/fonts/Geist-OFL.txt tmp/developer-site/assets/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: tmp/developer-site

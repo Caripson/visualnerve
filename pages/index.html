@@ -3,14 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>
-      Visual Nerve for developers | Local-first diagrams, simulation and MCP
-    </title>
+    <title>Visual Nerve developer guide · Architecture, REST and MCP</title>
     <meta
       name="description"
-      content="Explore Visual Nerve’s open-source graph editor. See how React Flow, IndexedDB and a local Go bridge work together, run it locally and contribute on GitHub."
+      content="A technical guide to Visual Nerve, a local-first graph editor. Inspect the source, run a queue simulation, update diagrams over REST and set up a local build."
     />
     <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="theme-color" content="#0c1112" />
     <meta name="author" content="Johan Caripson" />
     <link rel="canonical" href="https://caripson.github.io/visualnerve/" />
     <meta property="og:url" content="https://caripson.github.io/visualnerve/" />
@@ -18,7 +17,7 @@
     <meta property="og:title" content="Visual Nerve for developers" />
     <meta
       property="og:description"
-      content="Explore the source, run the editor and connect your tools over REST or MCP."
+      content="Architecture, working examples and contributor notes for the local-first graph editor."
     />
     <meta
       property="og:image"
@@ -30,374 +29,534 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="mark.svg" />
+    <link
+      rel="preload"
+      href="./fonts/geist-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="site.js"></script>
     <script type="module" src="demo.js"></script>
   </head>
-  <body>
+  <body id="top">
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="command" viewBox="0 0 24 24">
+        <path
+          d="M8 8H5a3 3 0 1 1 3-3v14a3 3 0 1 1-3-3h14a3 3 0 1 1-3 3V5a3 3 0 1 1 3 3Z"
+        />
+      </symbol>
+      <symbol id="github" viewBox="0 0 16 16" fill="currentColor" stroke="none">
+        <path
+          d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.88 3.75-3.67 3.95.29.25.54.74.54 1.49v2.33c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
+        />
+      </symbol>
+      <symbol id="external" viewBox="0 0 20 20">
+        <path d="M5 15 15 5M5 5h10v10" />
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 20 20">
+        <path d="m3 5 5 5-5 5m7 0h7" />
+      </symbol>
+      <symbol id="copy-icon" viewBox="0 0 20 20">
+        <rect x="7" y="7" width="10" height="11" rx="2" />
+        <path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 20 20">
+        <path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 20 20">
+        <path d="m4 4 12 12M4 16 16 4" />
+      </symbol>
+      <symbol id="flow" viewBox="0 0 24 24">
+        <rect x="2" y="3" width="8" height="6" rx="1.5" />
+        <rect x="14" y="15" width="8" height="6" rx="1.5" />
+        <path d="M6 9v7a2 2 0 0 0 2 2h6m-4-3 3 3-3 3" />
+      </symbol>
+      <symbol id="chart" viewBox="0 0 24 24">
+        <path d="M3 20h18M5 16v-6m7 6V3m7 13V7" />
+      </symbol>
+      <symbol id="script" viewBox="0 0 24 24">
+        <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" />
+      </symbol>
+      <symbol id="up" viewBox="0 0 20 20">
+        <path d="M10 17V3m-6 6 6-6 6 6" />
+      </symbol>
+    </svg>
+    <a class="skip" href="#main">Skip to content</a>
     <header>
-      <nav>
-        <a class="brand" href="./"><span>⌘</span>Visual Nerve</a>
-        <div class="links">
-          <a href="#why">Why join?</a><a href="#architecture">Architecture</a
-          ><a href="#setup">Quickstart</a><a href="#contribute">Contribute</a>
+      <nav aria-label="Main">
+        <a class="brand" href="#top"
+          ><svg aria-hidden="true"><use href="#command" /></svg>Visual
+          Nerve<span>Developers</span></a
+        >
+        <button id="menu" aria-expanded="false" aria-controls="sections" hidden>
+          Menu<svg aria-hidden="true" viewBox="0 0 20 20">
+            <path d="m5 8 5 5 5-5" />
+          </svg>
+        </button>
+        <div id="sections">
+          <a href="#editor">Editor</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#why">Integration</a>
+          <a href="#experiment">Simulation</a>
+          <a href="#setup">Setup</a>
+          <a href="#contribute">Contribute</a>
         </div>
-        <a class="button" href="https://app.visualnerve.com/">Open app ↗</a>
+        <a class="app" href="https://app.visualnerve.com/"
+          >Open app <svg aria-hidden="true"><use href="#external" /></svg
+        ></a>
       </nav>
     </header>
-    <main>
+    <main id="main">
       <section class="hero">
         <div class="intro">
-          <small>Open source · MPL 2.0</small>
-          <h1>Visual Nerve<span>.</span></h1>
-          <p>
-            A local-first graph editor for developers. Bring your own data
-            through REST or MCP, explore it in 2D or 3D and run simulations in
-            the browser.
+          <p class="eyebrow">Open source <span>·</span> MPL 2.0</p>
+          <h1>Visual Nerve</h1>
+          <p class="lede">
+            A local-first graph editor for mapping dependencies and simulating
+            processes. Work in 2D or 3D in your browser, or connect a local tool
+            over REST or MCP.
           </p>
           <div class="actions">
             <a
-              class="button primary"
+              class="button source"
               href="https://github.com/Caripson/visualnerve"
-              ><svg
-                width="20"
-                height="20"
-                viewBox="0 0 16 16"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.88 3.75-3.67 3.95.29.25.54.74.54 1.49v2.33c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
-                /></svg
-              >View on GitHub</a
+              ><svg aria-hidden="true"><use href="#github" /></svg>View on
+              GitHub</a
             >
-            <a class="button" href="#setup"><code>&gt;_</code> Run locally</a>
+            <a class="button" href="#setup"
+              ><svg aria-hidden="true"><use href="#terminal" /></svg>Run
+              locally</a
+            >
           </div>
         </div>
-        <canvas aria-hidden="true"></canvas>
+        <div
+          class="network"
+          role="group"
+          aria-label="Component source files on GitHub"
+        >
+          <canvas width="1200" height="900" aria-hidden="true"></canvas>
+          <a
+            class="core"
+            style="--node: #71e4ba; left: 50%; top: 49%"
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/model/types.ts"
+            title="Graph model · types.ts on GitHub"
+            >Graph model</a
+          >
+          <a
+            style="--node: #71e4ba; left: 24%; top: 28%"
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/canvas/Canvas.tsx"
+            title="React Flow · Canvas.tsx on GitHub"
+            >React Flow</a
+          >
+          <a
+            style="--node: #80bffc; left: 70%; top: 23%"
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/worker.ts"
+            title="Workers · simulation/worker.ts on GitHub"
+            >Workers</a
+          >
+          <a
+            style="--node: #ffad70; left: 78%; top: 66%"
+            href="https://github.com/Caripson/visualnerve/blob/main/backend/internal/server/server.go"
+            title="Go bridge · server.go on GitHub"
+            >Go bridge</a
+          >
+          <a
+            style="--node: #80bffc; left: 33%; top: 78%"
+            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/storage/encrypted-database.ts"
+            title="IndexedDB · encrypted-database.ts on GitHub"
+            >IndexedDB</a
+          >
+        </div>
       </section>
-      <section id="why">
-        <small>Build or contribute?</small>
-        <h2>What happens on the second import?</h2>
-        <p class="lead">
-          Say you’ve built a script that maps services to their dependencies.
-          The first graph looks great. Then someone moves a node, adds an owner
-          and writes a note. Tomorrow your script runs again.
-        </p>
-        <div class="grid">
+      <section id="editor" class="gallery">
+        <div class="picker">
+          <h2>Editor views</h2>
+          <div
+            class="switch"
+            role="group"
+            aria-label="Editor screenshots"
+            hidden
+          ></div>
+        </div>
+        <div class="screens">
+          <figure id="flowchart" data-icon="flow">
+            <a href="desktop-dark.webp"
+              ><img
+                src="desktop-dark.webp"
+                width="1920"
+                height="1080"
+                alt="Customer delivery flowchart with decision paths and an object inspector"
+            /></a>
+            <figcaption>
+              <strong>Flowchart</strong>
+              <span
+                >Trace a delivery from intake to handoff. Switch to 3D without
+                changing the 2D layout.</span
+              >
+            </figcaption>
+          </figure>
+          <figure id="simulation" data-icon="chart">
+            <a href="infrastructure-datacenter-dark.webp"
+              ><img
+                loading="lazy"
+                src="infrastructure-datacenter-dark.webp"
+                width="1440"
+                height="900"
+                alt="Datacenter capacity model with shared resources in Process Simulator"
+            /></a>
+            <figcaption>
+              <strong>Simulation</strong>
+              <span
+                >Change a resource limit and replay the same workload to see
+                where queues form.</span
+              >
+            </figcaption>
+          </figure>
+          <figure id="scripting" data-icon="script">
+            <a href="visual-nerve-code-dark.webp"
+              ><img
+                loading="lazy"
+                src="visual-nerve-code-dark.webp"
+                width="1120"
+                height="700"
+                alt="Visual Nerve Script editor beside a three-step request workflow"
+            /></a>
+            <figcaption>
+              <strong>Scripting</strong>
+              <span
+                >Bind script parameters to nodes and check that a review leads
+                to delivery.</span
+              >
+            </figcaption>
+          </figure>
+        </div>
+        <dialog aria-labelledby="preview-title">
+          <div class="row">
+            <strong id="preview-title"></strong
+            ><button id="zoom">Actual size</button
+            ><a aria-label="Open original image" title="Open original image"
+              ><svg aria-hidden="true"><use href="#external" /></svg></a
+            ><button autofocus aria-label="Close preview">
+              <svg aria-hidden="true"><use href="#close" /></svg>
+            </button>
+          </div>
+          <div class="photo"><img alt="" /></div>
+        </dialog>
+      </section>
+      <section id="architecture">
+        <div class="row heading">
+          <h2>Architecture</h2>
+          <a
+            class="out"
+            href="https://github.com/Caripson/visualnerve/blob/main/ARCHITECTURE.md"
+            >Design notes</a
+          >
+        </div>
+        <div class="columns">
           <article>
-            <h3>Keep your own tool</h3>
+            <p class="eyebrow">React Flow · Three.js</p>
+            <h3>One graph, two views</h3>
             <p>
-              If the graph is a disposable build artifact, generate an SVG in
-              CI. You control the rendering and can run it on a server with no
-              browser session.
-            </p>
-          </article>
-          <article>
-            <h3>Plug in your script</h3>
-            <p>
-              Give each service a stable <code>externalId</code>. Read the
-              diagram version and bulk upsert only the fields your script owns.
-              Leave human edits alone. On a stale version, fetch the graph again
-              and reconcile the changes.
+              Nodes and edges keep the same IDs in both views. Moving a node in
+              2D shifts its 3D position while preserving its depth.
             </p>
             <a
-              href="https://github.com/Caripson/visualnerve/blob/main/API.md#idempotent-population"
-              >Read the bulk API contract ↗</a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/DATA_MODEL.md"
+              >Data model</a
             >
           </article>
           <article>
-            <h3>Extend the editor</h3>
+            <p class="eyebrow">Web Crypto · IndexedDB</p>
+            <h3>Local storage</h3>
             <p>
-              If every user needs a new import rule, contribute it once. Convert
-              the input into native nodes and edges, then use the existing
-              editor, history, 3D view and JSON export. Add a fixture so future
-              changes have to pass your case.
+              The hosted editor encrypts records before saving them in the
+              browser. Each origin and browser profile has its own workspace.
+              Export a backup before switching.
             </p>
             <a
-              href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/code/analyzer.ts"
-              >Trace the code importer ↗</a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/docs/STORAGE.md"
+              >Storage design</a
+            >
+          </article>
+          <article>
+            <p class="eyebrow">Go · WebSocket</p>
+            <h3>REST and MCP</h3>
+            <p>
+              An optional Go bridge forwards requests to the open tab. It stores
+              no diagrams. Without a connected browser, graph requests return
+              HTTP 503.
+            </p>
+            <a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/docs/MCP.md"
+              >Bridge setup</a
             >
           </article>
         </div>
-        <details>
-          <summary>See the request that keeps a manual layout intact</summary>
+      </section>
+      <section id="why" class="split">
+        <div>
+          <p class="eyebrow">REST example</p>
+          <h2>Updating a dependency map</h2>
           <p>
-            With the local bridge running and read/write access enabled, send
-            this JSON to <code>POST /api/v1/diagrams/{diagramId}/bulk</code>.
-            Substitute the diagram UUID and replace 7 with the current diagram
-            version.
+            A nightly import refreshes service names. The team maintains the
+            layout, ownership and notes in the editor.
           </p>
-          <pre>
-{
-  "baseVersion": 7,
-  "upsert": true,
-  "nodes": [
-    { "externalId": "svc-billing", "title": "Billing API" }
-  ]
-}</pre
-          >
           <p>
-            On the first run, the editor creates the node. Move it and add a
-            note. Read the latest version, change the title in this request and
-            send it again. The same node keeps its position, owners and notes.
-            If another edit wins the race, the stale version returns HTTP 409
-            and the whole batch is rejected.
+            Give each service a stable <code>externalId</code>. With
+            <code>upsert</code> enabled, this request creates the billing node
+            on the first run. On later runs it updates only the title,
+            preserving the team’s edits.
           </p>
-          <a
-            href="https://github.com/Caripson/visualnerve/blob/main/docs/MCP.md"
-            >Connect the local bridge ↗</a
-          >
-        </details>
+          <div class="references">
+            <a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/API.md#idempotent-population"
+              >Bulk updates</a
+            ><a class="out" href="https://www.visualnerve.com/api/docs/"
+              >API reference</a
+            >
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <code><b>POST</b> /api/v1/diagrams/<wbr />{diagramId}/bulk</code>
+          </div>
+          <pre><code>{
+  <span>"baseVersion"</span>: <em>7</em>,
+  <span>"upsert"</span>: <em>true</em>,
+  <span>"nodes"</span>: [{
+    <span>"externalId"</span>: <i>"svc-billing"</i>,
+    <span>"title"</span>: <i>"Billing API"</i>
+  }]
+}</code></pre>
+          <p class="panel-note">
+            Enable read/write access in the open tab. Use the diagram UUID and
+            replace <code>7</code> with its current version. A stale version
+            returns <code>409</code> and rejects the entire batch.
+          </p>
+        </div>
+        <aside class="choice">
+          <h3>Build or contribute?</h3>
+          <p>
+            For a static report, a script that generates SVG in CI needs no open
+            browser. Use the bridge if people edit the result. To support a new
+            format in the editor, follow the
+            <a
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/code/analyzer.ts"
+              >code importer</a
+            >
+            and map your input to native nodes and edges. History, 3D and JSON
+            export then work on the same records.
+          </p>
+        </aside>
       </section>
       <section id="experiment" class="split">
         <div>
-          <small>Live experiment</small>
-          <h2>How much capacity is enough?</h2>
+          <p class="eyebrow">Interactive example</p>
+          <h2>Queue simulation</h2>
           <p>
-            100 jobs arrive together. Each takes exactly one minute. Change how
-            many can run at once. The editor’s TypeScript simulation engine runs
-            here in your browser.
+            100 jobs arrive at once. Each job takes one minute. Adjust the
+            number of parallel slots to run the editor’s simulation engine in
+            this tab.
           </p>
           <p>
-            Try three slots. After 33 minutes, one job remains. The fourth slot
-            saves nine minutes on this workload. Real workloads can have uneven
-            arrivals and shared bottlenecks.
+            With three slots, 99 jobs finish in 33 minutes. The last job needs
+            another minute, even though two slots are idle.
           </p>
-          <a
-            href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/engine.ts"
-            >Explore the engine ↗</a
-          >
-        </div>
-        <div class="terminal lab">
-          <label for="capacity"
-            >Parallel slots <strong id="slots">2</strong></label
-          >
-          <input
-            id="capacity"
-            type="range"
-            min="1"
-            max="10"
-            value="2"
-            disabled
-          />
-          <div aria-live="polite">
-            <div class="row">One slot <b>100 min</b></div>
-            <div class="track"></div>
-            <div class="row">
-              Your run <b><span id="duration">50</span> min</b>
-            </div>
-            <div class="track"><div id="bar"></div></div>
-            <p>
-              <span id="completed">100</span> completed ·
-              <span id="wait">24.5</span> min average queue wait
-            </p>
+          <div class="references">
+            <a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/engine.ts"
+              >Engine source</a
+            ><a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/simulation-engine.test.ts"
+              >Capacity test</a
+            >
           </div>
-          <pre>
-const model = createBasicModel({
-  particles: 100, capacity
+        </div>
+        <div class="panel lab">
+          <div class="lab-controls">
+            <div class="row">
+              <label for="capacity">Parallel slots</label
+              ><strong id="slots">2</strong>
+            </div>
+            <input
+              id="capacity"
+              type="range"
+              min="1"
+              max="10"
+              value="2"
+              disabled
+            />
+            <div class="row scale" aria-hidden="true">
+              <span>1</span><span>10</span>
+            </div>
+            <div aria-live="polite" aria-atomic="true">
+              <div class="row">Single slot <b>100 min</b></div>
+              <div class="track"></div>
+              <div class="row">
+                Selected capacity <b><span id="duration">50</span> min</b>
+              </div>
+              <div class="track"><div id="bar"></div></div>
+              <p>
+                <span id="completed">100</span> jobs completed
+                <span>·</span> Mean wait
+                <strong><span id="wait">24.5</span> min</strong>
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>Simulation code</summary>
+            <pre><code><em>const</em> model = createBasicModel({
+  <span>particles</span>: <em>100</em>, <span>capacity</span>: <em id="value">2</em>
 })
-runSimulation(model, { untilComplete: true })</pre
-          >
-          <a
-            href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/simulation-engine.test.ts"
-            >Inspect the capacity test (AT-03) ↗</a
-          >
-        </div>
-      </section>
-      <section id="editor">
-        <div class="row">
-          <h2>Inside the editor</h2>
-          <div class="switch" hidden></div>
-        </div>
-        <figure>
-          <a href="desktop-dark.webp"
-            ><img
-              src="desktop-dark.webp"
-              width="1920"
-              height="1080"
-              alt="Editable delivery flowchart with decision paths and an object inspector"
-          /></a>
-          <figcaption>
-            Follow a request from intake to delivery. Switch to 3D and back
-            without losing the 2D layout.
-          </figcaption>
-        </figure>
-        <figure>
-          <a href="infrastructure-datacenter-dark.webp"
-            ><img
-              loading="lazy"
-              src="infrastructure-datacenter-dark.webp"
-              width="1440"
-              height="900"
-              alt="Datacenter capacity model with shared resources in Process Simulator"
-          /></a>
-          <figcaption>
-            Change a resource limit and rerun the same seeded workload. Compare
-            queue times to see where requests stall.
-          </figcaption>
-        </figure>
-        <figure>
-          <a href="visual-nerve-code-dark.webp"
-            ><img
-              loading="lazy"
-              src="visual-nerve-code-dark.webp"
-              width="1120"
-              height="700"
-              alt="Visual Nerve Script editor beside a three-step request workflow"
-          /></a>
-          <figcaption>
-            Bind script parameters to nodes and check the connection between
-            review and delivery in the diagram.
-          </figcaption>
-        </figure>
-      </section>
-      <section id="architecture">
-        <small>Architecture</small>
-        <h2>Where does a change go?</h2>
-        <div class="grid">
-          <article>
-            <code>01 / React Flow</code>
-            <h3>Edit the graph</h3>
-            <p>
-              Drag a node in the React editor. The TypeScript model holds its
-              position and relationships. Both views read the same graph.
-            </p>
-            <a
-              href="https://github.com/Caripson/visualnerve/blob/main/DATA_MODEL.md"
-              >Data model ↗</a
-            >
-          </article>
-          <article>
-            <code>02 / IndexedDB</code>
-            <h3>Save in the browser</h3>
-            <p>
-              The hosted app encrypts workspace records with Web Crypto before
-              saving locally. Each browser profile and origin has its own data.
-              Export a backup before moving.
-            </p>
-            <a
-              href="https://github.com/Caripson/visualnerve/blob/main/docs/STORAGE.md"
-              >Storage design ↗</a
-            >
-          </article>
-          <article>
-            <code>03 / Go + WebSocket</code>
-            <h3>Connect a client</h3>
-            <p>
-              The optional Go bridge forwards REST and MCP requests to the open
-              tab. Without a connected browser, graph requests return HTTP 503.
-              Enable read-only or read/write access in Settings. The bridge
-              stores no diagrams.
-            </p>
-            <a href="https://www.visualnerve.com/api/docs/">API reference ↗</a>
-          </article>
+runSimulation(model, { <span>untilComplete</span>: <em>true</em> })</code></pre>
+          </details>
         </div>
       </section>
       <section id="setup" class="split">
         <div>
-          <small>Quickstart</small>
+          <p class="eyebrow">Development</p>
           <h2>Run locally</h2>
           <p>
-            Install Go 1.26+, Node.js 22.12+, npm and Hugo 0.140+ on macOS,
-            Linux or WSL.
+            On macOS, Linux or WSL, install Go 1.26+, Node.js 22.12+, npm and
+            Hugo 0.140+.
+          </p>
+          <p>
+            For REST or MCP, use <code>./dev.sh --bridge</code>. Choose the
+            access level in <strong>Settings → MCP / API integration</strong>.
+            Access defaults to off.
           </p>
           <a
+            class="out"
             href="https://github.com/Caripson/visualnerve/blob/main/DEVELOPMENT.md"
-            >Development guide ↗</a
+            >Development guide</a
           >
         </div>
-        <div class="terminal">
-          <div class="row">
-            <code>bash</code><button id="copy" hidden>Copy commands</button>
+        <div class="panel">
+          <div class="panel-head">
+            <svg aria-hidden="true"><use href="#terminal" /></svg>Shell<button
+              id="copy"
+              hidden
+            >
+              <svg aria-hidden="true"><use href="#copy-icon" /></svg
+              ><span role="status">Copy commands</span>
+            </button>
           </div>
-          <pre>
-git clone https://github.com/Caripson/visualnerve.git
-cd visualnerve
-./dev.sh</pre
-          >
-          <p>
-            Open
-            <a href="http://localhost:47417/app/">localhost:47417/app/ ↗</a>
-            after the build.
+          <pre><code><span>git clone</span> https://github.com/<wbr>Caripson/visualnerve.git
+<span>cd</span> visualnerve
+<span>./dev.sh</span></code></pre>
+          <p class="panel-note">
+            After the build, open
+            <a class="out" href="http://localhost:47417/app/"
+              >localhost:47417/app/</a
+            >
           </p>
         </div>
       </section>
       <section id="contribute">
-        <small>Contribute</small>
-        <h2>Pick a test and change one assumption</h2>
+        <div class="row heading">
+          <h2>Contributing</h2>
+          <a
+            class="out"
+            href="https://github.com/Caripson/visualnerve/blob/main/CONTRIBUTING.md"
+            >Contribution guide</a
+          >
+        </div>
         <p>
-          After local setup, run these from <code>frontend/</code>. Each example
-          gives you a small experiment to try before proposing a patch.
+          Start with a small, reproducible case. These exercises use the
+          existing test suite. Run the commands from
+          <code>frontend/</code> after local setup.
         </p>
-        <div class="grid paths">
-          <article>
-            <small>Simulation</small>
-            <h3>Test a partial batch</h3>
+        <div class="exercises">
+          <details>
+            <summary>
+              <svg aria-hidden="true"><use href="#chart" /></svg>Simulate a
+              partial batch <code>simulation-engine.test.ts</code>
+            </summary>
             <p>
-              Extend AT-03 with three slots. Assert that the last of 100 jobs
-              finishes at 2,040 seconds and that revenue stays the same.
+              Extend test AT-03 with three parallel slots. Check that the last
+              of 100 jobs finishes at 2,040 seconds and that revenue stays the
+              same.
             </p>
             <pre>npm test -- tests/simulation-engine.test.ts -t AT-03</pre>
             <a
+              class="out"
               href="https://github.com/Caripson/visualnerve/blob/main/frontend/src/simulation/examples.ts"
-              >Open the model ↗</a
+              >Simulation model</a
             >
-          </article>
-          <article>
-            <small>Code analysis</small>
-            <h3>Challenge the parser</h3>
+          </details>
+          <details>
+            <summary>
+              <svg aria-hidden="true"><use href="#script" /></svg>Identify an
+              ambiguous file <code>code-project.test.ts</code>
+            </summary>
             <p>
-              One file extension can identify several languages. Add a tiny
-              ambiguous .m file and check that the importer asks for a choice
-              when it lacks evidence.
+              Several languages use the <code>.m</code> extension. Add a short
+              example with too little evidence to infer a language and check
+              that the importer leaves the choice to the user.
             </p>
             <pre>npm test -- tests/code-project.test.ts</pre>
             <a
+              class="out"
               href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/code-project.test.ts"
-              >Open the fixtures ↗</a
+              >Parser fixtures</a
             >
-          </article>
-          <article>
-            <small>3D rendering</small>
-            <h3>Move a nested group</h3>
+          </details>
+          <details>
+            <summary>
+              <svg aria-hidden="true"><use href="#flow" /></svg>Move a nested
+              group <code>spatial-movement.test.ts</code>
+            </summary>
             <p>
               Give a child node a different depth. Move the parent in 2D and
               check that the child follows once and keeps its Z coordinate.
             </p>
             <pre>npm test -- tests/spatial-movement.test.ts</pre>
             <a
+              class="out"
               href="https://github.com/Caripson/visualnerve/blob/main/frontend/tests/spatial-movement.test.ts"
-              >Open the movement tests ↗</a
+              >Movement tests</a
             >
-          </article>
+          </details>
         </div>
-        <h3>Send a patch</h3>
-        <p>
-          Fork the repo, use synthetic data, run
-          <code>./scripts/test.sh</code> and send a pull request to
-          <code>main</code> with your test results. For larger changes, open a
-          feature request first.
-        </p>
-        <div class="actions">
-          <a
-            class="button primary"
-            href="https://github.com/Caripson/visualnerve/blob/main/CONTRIBUTING.md"
-            >Contribution guide ↗</a
-          ><a href="https://github.com/Caripson/visualnerve/issues/new/choose"
-            >Open an issue ↗</a
-          ><a href="https://github.com/Caripson/visualnerve/security/policy"
-            >Report privately ↗</a
-          >
+        <div class="submission">
+          <p>
+            For larger changes, open a feature request first. Use synthetic
+            data, run <code>./scripts/test.sh</code> from the repository root
+            and include the results in a pull request from your fork to
+            <code>main</code>.
+          </p>
+          <div class="references">
+            <a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/issues/new/choose"
+              >Open an issue</a
+            ><a
+              class="out"
+              href="https://github.com/Caripson/visualnerve/security/policy"
+              >Report a vulnerability privately</a
+            >
+          </div>
         </div>
       </section>
     </main>
     <footer>
-      <span>Created by <strong>Johan Caripson</strong></span
-      ><a href="https://www.visualnerve.com/">Product site ↗</a
-      ><a href="https://github.com/Caripson/visualnerve/blob/main/LICENSE"
-        >MPL 2.0 ↗</a
+      <span>Created by <strong>Johan Caripson</strong></span>
+      <a href="https://www.visualnerve.com/">Product site</a>
+      <a href="https://github.com/Caripson/visualnerve">GitHub</a>
+      <a href="https://github.com/Caripson/visualnerve/blob/main/LICENSE"
+        >MPL 2.0</a
       >
+      <a href="#top" aria-label="Back to top"
+        ><svg aria-hidden="true"><use href="#up" /></svg
+      ></a>
     </footer>
   </body>
 </html>
