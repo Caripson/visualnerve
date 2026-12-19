@@ -308,6 +308,7 @@ export interface StudioBridgeProjection {
     studioSpriteTransforms?: boolean;
     studioSpriteQuad?: boolean;
     studioSpriteInk?: boolean;
+    studioSpriteBackdropInk?: boolean;
     studioVectorShapes?: boolean;
     studioCastFrames?: boolean;
     studioTextRuns?: boolean;
@@ -598,6 +599,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
       studioSpriteInk: true,
+      studioSpriteBackdropInk: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioTextRuns: true,

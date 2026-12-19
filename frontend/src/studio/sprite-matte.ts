@@ -1,4 +1,5 @@
 import type { StudioAssetV1, StudioSpriteInk, CastMember } from './document';
+import { isStudioBackdropInk } from './ink-modes';
 import { decodeMattePng, decodeRgbaPng } from './matte-png';
 
 export interface MatteRect {
@@ -136,6 +137,7 @@ export function inkMaskAsset(
 // pointer contour. In particular a white pixel is valid ink under a black
 // mask, unlike the white-keyed Matte mode.
 export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1) {
+  if (isStudioBackdropInk(ink)) throw new Error('This Ink needs a projected Stage backdrop.');
   const pixels = decodeRgbaPng(asset);
   if (ink.kind === 'notCopy') {
     for (let i = 0; i < pixels.length; i += 4) {
@@ -203,7 +205,7 @@ function readInk(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1
   if (known && sameImage(asset, known.source) && sameImage(mask, known.mask)) return known.result;
   let result: InkResult;
   try {
-    if (ink.kind === 'notCopy') {
+    if (ink.kind === 'notCopy' || isStudioBackdropInk(ink)) {
       // Validate the PNG but keep the rectangular hit area.
       decodeMattePng(asset);
       result = {};

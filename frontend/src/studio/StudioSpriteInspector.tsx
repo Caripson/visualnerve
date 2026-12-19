@@ -1,4 +1,9 @@
 import {
+  backdropInkLabels,
+  isStudioBackdropInkKind,
+  type StudioBackdropInkKind,
+} from './ink-modes';
+import {
   Brush,
   Eraser,
   FlipHorizontal2,
@@ -544,6 +549,41 @@ export function StudioSpriteGroupInspector({
   );
 }
 
+const logicalInks = [
+  'transparent',
+  'reverse',
+  'ghost',
+  'notTransparent',
+  'notReverse',
+  'notGhost',
+] as const;
+const arithmeticInks = ['add', 'addPin', 'subtract', 'subtractPin', 'lightest', 'darkest'] as const;
+function inkOption(kind: StudioBackdropInkKind) {
+  return (
+    <option key={kind} value={kind}>
+      {backdropInkLabels[kind]}
+    </option>
+  );
+}
+
+const backdropHints: Record<StudioBackdropInkKind, string> = {
+  transparent:
+    'Combine the image with the colors behind it. White leaves those colors unchanged. Black stays black.',
+  reverse: 'Black inverts the colors behind the image. White leaves them unchanged.',
+  ghost: 'Black turns the colors behind it white. White leaves them unchanged.',
+  notTransparent:
+    'Invert the image before applying Transparent. Black leaves the colors behind it unchanged.',
+  notReverse: 'White inverts the colors behind the image. Black leaves them unchanged.',
+  notGhost: 'White stays white. Black leaves the colors behind it unchanged.',
+  add: 'Add each color channel to the one behind it. Values above 255 wrap to zero and continue.',
+  addPin: 'Add each color channel to the one behind it. Stop at 255.',
+  subtract:
+    'Subtract each color channel from the one behind it. Values below zero wrap to 255 and continue.',
+  subtractPin: 'Subtract each color channel from the one behind it. Stop at zero.',
+  lightest: 'Keep the higher red, green and blue values from the image and the artwork behind it.',
+  darkest: 'Keep the lower red, green and blue values from the image and the artwork behind it.',
+};
+
 export function StudioSpriteInspector({
   sprite,
   member,
@@ -641,7 +681,7 @@ export function StudioSpriteInspector({
         ? { kind: 'mask', castId: suggestedMask.id }
         : value === 'backgroundTransparent'
           ? { kind: 'backgroundTransparent', color: '#ffffff' }
-          : value === 'notCopy' || value === 'blend'
+          : value === 'notCopy' || value === 'blend' || isStudioBackdropInkKind(value)
             ? { kind: value }
             : null;
     changeProperty('ink', 'Ink', next, ink ?? null, value === 'mask' ? suggestedMask?.name : label);
@@ -767,6 +807,8 @@ export function StudioSpriteInspector({
                 </option>
                 <option value="backgroundTransparent">Background Transparent</option>
                 <option value="notCopy">Not Copy</option>
+                <optgroup label="Logical">{logicalInks.map(inkOption)}</optgroup>
+                <optgroup label="Color arithmetic">{arithmeticInks.map(inkOption)}</optgroup>
               </>
             )}
           </select>
@@ -831,17 +873,19 @@ export function StudioSpriteInspector({
         )}
         {mode !== 'copy' && (
           <p id={inkHint}>
-            {mode === 'matte'
-              ? member.content.kind === 'asset'
-                ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
-                : 'Use the shape outline for clicks and overlap tests.'
-              : mode === 'mask'
-                ? 'Black reveals the image. White hides it. Gray lets the background show through.'
-                : mode === 'backgroundTransparent'
-                  ? 'Click through transparent pixels and exact matches in the original image, before tinting.'
-                  : mode === 'notCopy'
-                    ? 'Invert the original colors and keep their transparency.'
-                    : 'Adjust Opacity to blend the sprite with the artwork behind it.'}
+            {isStudioBackdropInkKind(mode)
+              ? backdropHints[mode]
+              : mode === 'matte'
+                ? member.content.kind === 'asset'
+                  ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
+                  : 'Use the shape outline for clicks and overlap tests.'
+                : mode === 'mask'
+                  ? 'Black reveals the image. White hides it. Gray lets the background show through.'
+                  : mode === 'backgroundTransparent'
+                    ? 'Click through transparent pixels and exact matches in the original image, before tinting.'
+                    : mode === 'notCopy'
+                      ? 'Invert the original colors and keep their transparency.'
+                      : 'Adjust Opacity to blend the sprite with the artwork behind it.'}
           </p>
         )}
         {propertySaveError('ink')}

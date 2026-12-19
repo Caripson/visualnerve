@@ -1,5 +1,6 @@
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react';
 import {
+  Fragment,
   lazy,
   Suspense,
   memo,
@@ -21,6 +22,9 @@ import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { matteClipPath, studioMattePath } from './sprite-matte';
+import { isStudioBackdropInk } from './ink-modes';
+import { StageInkCanvas } from './StageInkCanvas';
+import { useStageInkLayers, type LiveInkSource } from './use-stage-ink-layers';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { studioDrawingShape } from './stage-drawing';
 import { projectStudioFilmLoop } from './film-loop-projection';
@@ -29,6 +33,7 @@ import {
   StudioContextMenu,
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
+import { studioStageFrameMaxPixels } from './document';
 import type {
   CastMember,
   SpriteInstance,
@@ -998,6 +1003,102 @@ export function StudioStageSprites({
     });
   }
 
+  const usesBackdrop = useMemo(
+    () =>
+      hasVisibleArtwork &&
+      project.sprites.some((sprite) => {
+        if (isStudioBackdropInk(sprite.ink)) return true;
+        const content = cast.get(sprite.castId)?.content;
+        return (
+          content?.kind === 'filmLoop' &&
+          content.source.sprites.some((s) => isStudioBackdropInk(s.ink))
+        );
+      }),
+    [project.sprites, cast, hasVisibleArtwork],
+  );
+  // The Build surface extends past the frame. Only its visible world-space
+  // rectangle needs a backdrop, even on an unframed or negative canvas.
+  const unbounded = usesBackdrop && !audienceFrame;
+  const camera = useStore((s) => (unbounded ? s.transform : undefined));
+  const viewportW = useStore((s) => (unbounded ? s.width : 0));
+  const viewportH = useStore((s) => (unbounded ? s.height : 0));
+  const inkSource = useMemo<LiveInkSource | undefined>(() => {
+    if (!usesBackdrop) return;
+    // Project the exact unsaved geometry under the pointer. Frame scaling
+    // and the registration point are applied later by the shared renderer.
+    let visible = project;
+    let poses = animation;
+    if ((preview && interactive) || deformation) {
+      visible = {
+        ...project,
+        sprites: project.sprites.map((sprite) => {
+          if (distort && deformation?.sprite === sprite)
+            return { ...sprite, transform: { ...sprite.transform, quad: deformation.quad } };
+          if (!interactive || sprite.locked || preview?.spriteId !== sprite.id) return sprite;
+          const pose = animation?.get(sprite.id);
+          if (pose)
+            poses = new Map(animation).set(sprite.id, { ...pose, position: preview.position });
+          return {
+            ...sprite,
+            transform: { ...sprite.transform, ...preview.position, ...preview.size },
+          };
+        }),
+      };
+    }
+    const viewport = camera && camera[2] > 0 && viewportW > 0 && viewportH > 0;
+    const frame = viewport
+      ? {
+          widthPx: Math.min(studioStageFrameMaxPixels, Math.ceil(viewportW / camera[2]) + 1),
+          heightPx: Math.min(studioStageFrameMaxPixels, Math.ceil(viewportH / camera[2]) + 1),
+          background: project.stageFrame?.background ?? 'transparent',
+        }
+      : project.stageFrame;
+    if (!frame) return;
+    // At very small zoom factors, keep the bounded working area centered.
+    const origin = viewport
+      ? {
+          x: Math.floor(
+            (-camera[0] + Math.max(0, viewportW - camera[2] * frame.widthPx) / 2) / camera[2],
+          ),
+          y: Math.floor(
+            (-camera[1] + Math.max(0, viewportH - camera[2] * frame.heightPx) / 2) / camera[2],
+          ),
+        }
+      : undefined;
+    return {
+      frame,
+      origin,
+      chart: { diagramName: graph.diagram.name, nodeTitles },
+      project: visible,
+      animation: poses,
+      boundProperties,
+      media,
+      positionOverrides,
+      opacityOverrides,
+      colorOverrides,
+      physics,
+    };
+  }, [
+    project,
+    usesBackdrop,
+    camera,
+    viewportW,
+    viewportH,
+    distort,
+    deformation,
+    preview,
+    interactive,
+    graph.diagram.name,
+    nodeTitles,
+    animation,
+    boundProperties,
+    media,
+    positionOverrides,
+    opacityOverrides,
+    colorOverrides,
+    physics,
+  ]);
+  const composed = useStageInkLayers(inkSource, diagramId);
   const highlights: ReactNode[] = [];
   let cornerEditor: ReactNode;
   const orderedFields = orderStageFields(project, animation, fields);
@@ -1209,9 +1310,14 @@ export function StudioStageSprites({
               />,
             );
           }
-          return (
+          const layer =
+            inkSource &&
+            !invisible &&
+            (isStudioBackdropInk(sprite.ink) || content.kind === 'filmLoop')
+              ? composed.layers.get(sprite.id)
+              : undefined;
+          const control = (
             <div
-              key={sprite.id}
               className={
                 pointerTarget || keyTarget ? 'studio-stage-sprite nopan' : 'studio-stage-sprite'
               }
@@ -1284,7 +1390,7 @@ export function StudioStageSprites({
                   : { clipPath: matteClip }),
               }}
             >
-              {content.kind === 'filmLoop' ? (
+              {layer ? null : content.kind === 'filmLoop' ? (
                 <FilmLoopArtwork
                   loop={content}
                   frame={filmFrame!}
@@ -1434,6 +1540,18 @@ export function StudioStageSprites({
                 )}
             </div>
           );
+          return (
+            <Fragment key={sprite.id}>
+              {layer && (
+                <StageInkCanvas
+                  layer={layer}
+                  spriteId={sprite.id}
+                  zIndex={orderedFields?.layers.get(sprite.id)}
+                />
+              )}
+              {control}
+            </Fragment>
+          );
         })}
         {!!drawings?.length && (
           <svg
@@ -1508,6 +1626,11 @@ export function StudioStageSprites({
   return (
     <>
       {artwork}
+      {composed.error && (
+        <p className="studio-stage-ink-error" role="alert">
+          Ink preview unavailable. {composed.error}
+        </p>
+      )}
       {actionFocus.label !== undefined && (
         <p className="studio-stage-action-name" aria-hidden="true">
           Focused action: {actionFocus.label}

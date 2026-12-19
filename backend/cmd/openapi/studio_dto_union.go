@@ -65,9 +65,10 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 		g.emit("{token: %s", branch.token)
 		if len(branch.resolved.Required) > 0 {
 			g.emit(", required: %#v", branch.resolved.Required)
-			// A whole scene and a single frame both require sceneId. A closed
-			// selector with no optional keys must match its complete field set.
-			if path == "" && string(branch.resolved.AdditionalProperties) == "false" &&
+			// Closed selectors and tag-only variants must match their full
+			// field set. A tag-only Ink would otherwise drop stale mask fields.
+			tagOnly := len(branch.resolved.Required) == 1 && branch.resolved.Required[0] == path
+			if (path == "" || tagOnly) && string(branch.resolved.AdditionalProperties) == "false" &&
 				len(branch.resolved.Required) == len(branch.resolved.Properties) {
 				g.emit(", exactFields: true")
 			}

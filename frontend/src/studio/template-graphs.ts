@@ -18,6 +18,7 @@ import { createStudioPinwheelsExample } from './pinwheels-example';
 import { createStudioPixelArcadeExample } from './pixel-art-example';
 import { createStudioVectorWingsExample } from './vector-wings-example';
 import { createStudioMoveableExample } from './moveable-example';
+import { createStudioOrbitLightsExample } from './orbit-lights-example';
 import { createStudioSemaphoreExample } from './semaphore-example';
 import { createStudioMatteExample } from './matte-example';
 import { createStudioMinimapExample } from './minimap-example';
@@ -282,6 +283,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-minimap': createStudioMinimapExample,
   'studio-matte': createStudioMatteExample,
   'studio-semaphore': createStudioSemaphoreExample,
+  'studio-orbit-lights': createStudioOrbitLightsExample,
   'studio-redundancy': redundancyGraph,
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
   'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),

@@ -7,6 +7,7 @@ import { StudioStageSprites } from '../src/studio/StudioStageSprites';
 
 vi.mock('@xyflow/react', () => ({
   ViewportPortal: ({ children }: { children: ReactNode }) => children,
+  useStore: () => 1,
   useReactFlow: () => ({ screenToFlowPosition: vi.fn() }),
 }));
 

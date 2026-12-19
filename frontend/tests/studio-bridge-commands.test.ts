@@ -478,6 +478,56 @@ it('places, replaces and clears sprite Ink without changing Cast artwork or opac
   expect(getStudioProject(matte)?.assets).toEqual(original.assets);
 });
 
+it('round-trips each backdrop Ink on PNG placements and timed sprites with a PNG sequence', () => {
+  const { send, placed, base, span, write, replacement, update } = castFrameFixture();
+  const sequence = write({ castFrames: [{ frame: 2, castId: replacement.id }] });
+  const position = { xPx: 15, yPx: 10, widthPx: 35, heightPx: 40 };
+  const sceneId = getStudioProject(placed)!.scenes[0].id;
+  for (const kind of [
+    'transparent',
+    'reverse',
+    'ghost',
+    'notTransparent',
+    'notReverse',
+    'notGhost',
+    'addPin',
+    'add',
+    'subtractPin',
+    'subtract',
+    'lightest',
+    'darkest',
+  ]) {
+    const ink = { kind };
+    const saved = send(
+      placed,
+      sequence,
+      update({ matte: true }),
+      update({ ink, opacity: 0.6 }),
+      { type: 'sprite.place', spriteId: id(), castId: base.id, position, ink },
+      {
+        type: 'sprite.placeAtPlayhead',
+        spriteId: id(),
+        castId: base.id,
+        position,
+        ink,
+        frame: 0,
+        sceneId,
+        spanId: id(),
+      },
+    );
+    const { capabilities, project } = readStudioBridgeProjection(saved);
+    expect(capabilities.studioSpriteBackdropInk).toBe(true);
+    expect(project?.sprites).toMatchObject([
+      { id: span.spriteId, ink, opacity: 0.6 },
+      { ink },
+      { ink },
+    ]);
+    expect(project?.sprites[0].matte).not.toBe(true);
+    expect(project?.cast).toEqual(getStudioProject(placed)!.cast);
+    expect(getStudioProject(send(saved, update({ ink: null })))!.sprites[0].ink).toBeUndefined();
+  }
+});
+
 it('rejects invalid Ink objects, conflicting Matte and incompatible PNG references atomically', () => {
   const { send, placed, base, replacement, jpeg, shape, write, update } = castFrameFixture();
   const original = structuredClone(placed);
@@ -491,6 +541,13 @@ it('rejects invalid Ink objects, conflicting Matte and incompatible PNG referenc
   const rejected = expect.objectContaining({ status: 422 });
   for (const changes of [
     { ink: { kind: 'other' } },
+    { ink: { kind: 'darken' } },
+    { ink: { kind: 'toString' } },
+    { ink: { kind: 'notReverse', color: '#ffffff' } },
+    { ink: { kind: 'addPin', castId: replacement.id } },
+    { ink: { kind: 'ghost' }, matte: true },
+    { ink: { kind: 'darkest' }, castId: jpeg.id },
+    { ink: { kind: 'subtract' }, castId: shape.id },
     { ink: { kind: 'notCopy', color: '#ffffff' } },
     { ink: { kind: 'blend', opacity: 0.2 } },
     { ink: { kind: 'backgroundTransparent', color: '#fff' } },
@@ -520,6 +577,10 @@ it('rejects invalid Ink objects, conflicting Matte and incompatible PNG referenc
     expect(() => send(placed, update({ ink }), exposure)).toThrow(rejected);
     expect(() => send(placed, exposure, update({ ink }))).toThrow(rejected);
   }
+  const nonPng = write({ castFrames: [{ frame: 2, castId: jpeg.id }] });
+  const add = update({ ink: { kind: 'add' } });
+  expect(() => send(placed, add, nonPng)).toThrow(rejected);
+  expect(() => send(placed, nonPng, add)).toThrow(rejected);
   expect(placed).toEqual(original);
 });
 
@@ -1816,6 +1877,7 @@ describe('Studio bridge edits', () => {
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteInk: true,
+      studioSpriteBackdropInk: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
@@ -2114,6 +2176,7 @@ describe('Studio bridge edits', () => {
         studioGeometryValues: true,
         studioSpriteHits: true,
         studioSpriteInk: true,
+        studioSpriteBackdropInk: true,
         studioSpriteRegistration: true,
         studioSpriteTransforms: true,
         studioSpriteQuad: true,

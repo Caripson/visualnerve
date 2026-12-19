@@ -274,17 +274,36 @@ func addStudioSchemas(schemas object) {
 	// branch of oneOf for a patch with an explicit null to match.
 	ink := func(patch bool) object {
 		blend := studioShape("blend", nil, object{})
-		result := object{"type": "object", "oneOf": []any{
+		choices := []any{
 			studioShape("mask", []string{"castId"}, object{"castId": id}),
 			studioShape("backgroundTransparent", []string{"color"}, object{"color": hexColor}),
 			studioShape("notCopy", nil, object{}),
 			blend,
-		}}
+		}
+		for _, effect := range []struct{ kind, description string }{
+			{"transparent", "Bitwise AND of the source and backdrop channels."},
+			{"reverse", "Bitwise XOR of the inverted source and backdrop channels."},
+			{"ghost", "Bitwise OR of the inverted source and backdrop channels."},
+			{"notTransparent", "Bitwise AND of the inverted source and backdrop channels."},
+			{"notReverse", "Bitwise XOR of the source and backdrop channels."},
+			{"notGhost", "Bitwise OR of the source and backdrop channels."},
+			{"addPin", "Add source to backdrop, limiting each channel to 255."},
+			{"add", "Add source to backdrop, wrapping each channel modulo 256."},
+			{"subtractPin", "Subtract source from backdrop, limiting each channel to a minimum of zero."},
+			{"subtract", "Subtract source from backdrop, wrapping each channel modulo 256."},
+			{"lightest", "Take the greater source or backdrop value for each channel."},
+			{"darkest", "Take the lesser source or backdrop value for each channel."},
+		} {
+			choice := studioShape(effect.kind, nil, object{})
+			choice["description"] = effect.description
+			choices = append(choices, choice)
+		}
+		result := object{"type": "object", "oneOf": choices}
 		if patch {
 			result["nullable"], blend["nullable"] = true, true
 			result["description"] = "Replace the complete sprite ink, clearing active Matte. Omit ink to keep it. Null clears ink only. Enabling Matte clears ink."
 		} else {
-			result["description"] = "Ink for a sprite or Film Loop layer. Blend uses sprite opacity. Other inks require static PNG artwork throughout the span. Mask takes the UUID of a separate PNG Cast member. Black reveals, white hides and intermediate tones retain partial opacity. Background Transparent hides an exact RGB color before tint. Not Copy inverts RGB and preserves alpha."
+			result["description"] = "Ink for a sprite or Film Loop layer. Blend uses sprite opacity. Other inks require static PNG artwork throughout the span. Mask takes the UUID of a separate PNG Cast member. Black reveals, white hides and intermediate tones retain partial opacity. Background Transparent hides an exact RGB color before tint. Not Copy inverts RGB and preserves alpha. Effects that combine RGB with the backdrop require capabilities.studioSpriteBackdropInk and keep the normal box hit area."
 		}
 		return result
 	}
@@ -350,7 +369,7 @@ func addStudioSchemas(schemas object) {
 		"moveable": moveable,
 		"castFrames": object{
 			"type": "array", "minItems": 0, "maxItems": 256, "uniqueItems": true, "items": ref("StudioCastFrame"),
-			"description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacements may mix shapes and images. Matte requires PNG for every image. Mask, Background Transparent and Not Copy require static PNG artwork on every exposure. A Mask must use a separate Cast member. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
+			"description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacements may mix shapes and images. Matte requires PNG for every image. All inks except Blend require static PNG artwork on every exposure. A Mask must use a separate Cast member. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
 		},
 		"mediaVolume": object{"type": "number", "minimum": 0, "maximum": 1, "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field."},
 	})
@@ -761,6 +780,7 @@ func addStudioSchemas(schemas object) {
 		"studioSpriteRegistration": object{"type": "boolean", "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
 		"studioSpriteTransforms":   object{"type": "boolean", "description": "Use sprite.update changes.transform with flipH, flipV or skewDeg for an individual sprite. Film Loop layers use the same transform. Physics body poses keep their original rigid format."},
 		"studioSpriteInk":          object{"type": "boolean", "description": "Set per-sprite ink in sprite.place, sprite.placeAtPlayhead and sprite.update. Set changes.ink to null to remove it."},
+		"studioSpriteBackdropInk":  object{"type": "boolean", "description": "The connected browser can combine static PNG sprites with the artwork behind them using per-channel logical, arithmetic and min/max Ink effects."},
 		"studioSpriteQuad":         object{"type": "boolean", "description": "Use sprite.update changes.transform.quad to set all four perspective corners or null to reset them. Film Loop layers can also include a saved quad."},
 		"studioVectorShapes":       object{"type": "boolean", "description": "Use cast.upsert with kind vector for reusable open and closed Bézier paths, a shared stroke and solid or gradient fills."},
 		"studioCastFrames":         object{"type": "boolean", "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork."},

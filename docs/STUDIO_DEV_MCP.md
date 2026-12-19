@@ -88,6 +88,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-minimap` | [Try Map explorer](#try-map-explorer). Map points and rectangles between views. |
 | `studio-matte` | [Try Matte lab](#try-matte-lab). Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. |
 | `studio-semaphore` | [Try Signal yard](#try-signal-yard). Two sizes of the same signal arm rotate around their hinges. |
+| `studio-orbit-lights` | [Try Orbit lights](#try-orbit-lights). Watch three tinted copies of a white image combine and compare Add Pin with Add. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -399,6 +400,15 @@ Create a freeform **Signal yard** copy with `POST /diagrams` and `{"name":"Hinge
 
 In the Studio tab, select **Signal arm** in Cast and choose **Edit registration point**. Use **Reset registration point to center** for the second step. To restore the hinge, enter 20 for both X and Y in pixels and choose **Save registration point**. Inspector shows the same point as 10% and 50% on each sprite.
 
+### Try Orbit lights
+
+Create an editable freeform copy with `POST /diagrams` and `{"name":"Color study","template":"studio-orbit-lights"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteBackdropInk`. The project has no Chart nodes or scripts. Score position tracks move **Coral**, **Jade** and **Cobalt** across a 960 × 540 Stage. They all use the same white **Lens** PNG in Cast with different sprite tints. The locked **Observatory** sprite stays behind all three.
+
+1. Choose **Preview Stage → Play**. Where the lights overlap, Add Pin combines the colors and caps each channel at 255. Scrub to **Overlap** (frame 0) or **Cross** (frame 120) to see the overlap. At **Separate** (frame 60) and **Separate again** (frame 180) the centers move apart.
+2. [Export frame 120](#export-a-stage-frame) with animation enabled and the Stage background included. Stop playback. Find the **Cobalt** ID in `project.sprites`.
+3. With the latest `baseVersion`, send a [sprite update](#combine-a-sprite-with-its-backdrop) for **Cobalt** with `"changes":{"ink":{"kind":"add"}}`. Export the same frame at the new revision. A channel that exceeded 255 now wraps around. The two other sprites keep Add Pin.
+4. To restore the original appearance, change **Cobalt** back to `{"kind":"addPin"}`. In Studio, select **Cobalt** and choose **Inspector → Sprite appearance → Ink → Add Pin**.
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across movies, scenes, frames, sprites and spans. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -613,9 +623,28 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteInk`
 
 Send the batch to `POST /diagrams/{diagramId}/studio/commands/validate`, then to `POST /diagrams/{diagramId}/studio/commands`. Export a saved Stage frame at the new revision. Black in the mask reveals the original, gray makes it translucent and white hides it. Clicks pass through fully hidden pixels.
 
-Use the same `ink` object directly on `sprite.place` or `sprite.placeAtPlayhead`. To switch effects, replace the whole object. Try `{"kind":"backgroundTransparent","color":"#00ff00"}` for a green screen, `{"kind":"notCopy"}` for a color negative or `{"kind":"blend"}` with `changes.opacity` set to `0.5` for half opacity. Only Blend accepts other Cast types. Keep all exposures on static PNGs for the other three effects.
+Use the same `ink` object directly on `sprite.place` or `sprite.placeAtPlayhead`. To switch effects, replace the whole object. Try `{"kind":"backgroundTransparent","color":"#00ff00"}` for a green screen, `{"kind":"notCopy"}` for a color negative or `{"kind":"blend"}` with `changes.opacity` set to `0.5` for half opacity. Only Blend accepts other Cast types. Keep all exposures on static PNGs for the other effects.
 
 Send `"changes":{"ink":null}` to clear Ink while keeping opacity. Setting `matte` to `true` clears Ink. Choosing Ink clears active Matte. Sending both together fails validation. [Pixel and hit-test rules](STUDIO_DEV_CONTRACT.md#sprite-ink)
+
+### Combine a sprite with its backdrop
+
+Check `capabilities.studioSpriteBackdropInk` in `GET /diagrams/{diagramId}/studio`. Use a PNG foreground with an opaque `#3c3c3c` area over an opaque `#d2d2d2` background. Choose a frame where both colors overlap without any tint or opacity animation. Replace the ID and revision in this batch.
+
+```json
+{
+  "baseVersion": 15,
+  "actions": [
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": { "ink": { "kind": "addPin" }, "opacity": 1 }
+    }
+  ]
+}
+```
+
+Validate and apply the batch as in [Apply sprite ink](#apply-sprite-ink). [Export that frame](#export-a-stage-frame) with `transparentBackground: false`. Inside the overlap, `addPin` limits 210 + 60 to 255, giving white. Repeat with the latest revision and `{"kind":"add"}`. Each channel wraps to 14 and the result is `#0e0e0e`. Try `{"kind":"reverse"}` for `#111111`. Set `opacity` alongside `ink`. The object inside `ink` accepts only `kind` for these [twelve backdrop modes](STUDIO_DEV_CONTRACT.md#backdrop-ink).
 
 ### Set a registration point
 
@@ -934,6 +963,8 @@ For the state observed in a Studio run, set `source` to `{"kind":"run","baseVers
 
 Run snapshots include visible `state.behaviors.runtimeSprites` above the authored sprites and active `state.behaviors.drawings` above both in SVG and PNG. A saved frame renders the authored artwork without dispatching events.
 
+When using [backdrop Ink](STUDIO_DEV_CONTRACT.md#backdrop-ink), choose the export background before comparing pixels. A transparent background removes the Stage color from the calculation. Sprites behind the foreground still contribute. SVG embeds affected layers at Stage resolution. See the [rendering limits](STUDIO_DEV_CONTRACT.md#backdrop-ink) if a job reports that the layers exceed the Stage pixel budget.
+
 When `capabilities.stageFrameExportAnimationToggle` is true, use `animationsEnabled: false` alongside `format` to match the editor's **Animate keyframes** checkbox when unchecked. Omit the option or set it to `true` to sample Score keyframes. This applies to PNG and SVG for either source. Both settings use the supplied frame's active spans, media and fade, along with available run effects. The request makes its own choice independently of the editor checkbox. An animation value other than a boolean returns 422.
 
 The start response is 201 with the job ID, source, format, dimensions, timestamps and status. Poll `GET /studio/frame-exports/{jobId}` until the job succeeds or reports a failure. A failed job's status includes `error.code` and `error.message`. Once the job succeeds, request `GET /studio/frame-exports/{jobId}/result?offset=0&limit=786432`. The offset is measured in raw bytes and defaults to zero. The limit accepts 1 through 786,432 raw bytes and defaults to 786,432. Decode each padded `data` chunk separately, append the decoded bytes, and follow `nextOffset` until `complete` is true. Use the returned `mimeType` for the file. The result is the only route that accepts query parameters.
@@ -1234,7 +1265,7 @@ Suppose the base image is blue. Use this action inside a Studio command batch, r
 
 [Export a saved Stage frame](#export-a-stage-frame) at scene frames 3, 5, 10 and 11. The sprite is blue at 3–4, amber at 5–10 and blue at 11–12. The end frame 13 is excluded. The amber artwork has half the base width and 1.5 times the base height around the same center. Both multipliers return to 1 at the next switch. Omit custom dimensions on physics sprites. Disabling keyframe animation still shows the artwork selected by the Score frame.
 
-Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. Mask, Background Transparent and Not Copy require static PNGs on every frame. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
+Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. All Ink effects except Blend require static PNGs on every frame. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
 
 ### Place artwork at the Score playhead
 

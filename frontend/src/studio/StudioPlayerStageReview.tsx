@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { backdropInkLabels, isStudioBackdropInk } from './ink-modes';
 import type { GraphNode } from '../model/types';
 import {
   getStudioStageLayerOrder,
@@ -52,6 +53,7 @@ function isArtworkMember(member: CastMember): member is ArtworkMember {
 
 function inkLabel({ ink, matte }: SpriteInstance, names: ReadonlyMap<string, string>) {
   if (matte) return 'Matte';
+  if (isStudioBackdropInk(ink)) return backdropInkLabels[ink.kind];
   switch (ink?.kind) {
     case 'mask':
       return `Mask · ${names.get(ink.castId) ?? ink.castId}`;

@@ -1,4 +1,5 @@
 import type { CastMember, SpriteInstance, StudioAssetV1 } from './document';
+import { isStudioBackdropInk } from './ink-modes';
 import { encodeInkPng } from './bitmap';
 import { inkMaskAsset, studioInkPixels, studioInkSurface } from './sprite-matte';
 
@@ -17,7 +18,7 @@ export function studioInkArtwork(
   cast: ReadonlyMap<string, CastMember>,
   assets: ReadonlyMap<string, StudioAssetV1>,
 ) {
-  if (!ink || ink.kind === 'blend') return;
+  if (!ink || ink.kind === 'blend' || isStudioBackdropInk(ink)) return;
   const mask = inkMaskAsset(ink, cast, assets);
   const surface = studioInkSurface(asset, ink, mask);
   let png = rendered.get(surface);

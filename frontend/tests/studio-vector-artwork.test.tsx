@@ -31,6 +31,7 @@ import { studioVectorDrawing, studioVectorPathData } from '../src/studio/vector-
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
   ViewportPortal: ({ children }: { children: ReactNode }) => children,
+  useStore: () => 1,
   useReactFlow: () => ({ screenToFlowPosition: (p: { x: number; y: number }) => p }),
 }));
 vi.mock('../src/studio/StudioStageViewport', () => ({ StudioStageViewport: () => null }));

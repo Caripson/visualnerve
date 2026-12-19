@@ -30,6 +30,7 @@ const keys = [
   'studio-minimap',
   'studio-matte',
   'studio-semaphore',
+  'studio-orbit-lights',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

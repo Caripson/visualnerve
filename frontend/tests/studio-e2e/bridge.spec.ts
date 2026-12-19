@@ -766,6 +766,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     const commands = path + '/commands';
     const initial = await rest<StudioDocument>(path);
     expect(initial.capabilities.studioSpriteInk).toBe(true);
+    expect(initial.capabilities.studioSpriteBackdropInk).toBe(true);
     const image = (name: string, bitmap: ReturnType<typeof createBitmap>) => ({
       type: 'cast.image.import',
       castId: randomUUID(),
@@ -798,6 +799,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     });
     const read = await mcp<StudioDocument>(path);
     expect(read.capabilities.studioSpriteInk).toBe(true);
+    expect(read.capabilities.studioSpriteBackdropInk).toBe(true);
     const sprite = (document: StudioDocument) =>
       document.project!.sprites.find((s) => s.id === spriteId)!;
     expect(sprite(read).ink).toEqual(ink);
@@ -831,6 +833,10 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     for (const [effect, expected] of [
       [{ kind: 'backgroundTransparent', color: '#224466' }, white],
       [{ kind: 'notCopy' }, inverted],
+      [{ kind: 'addPin' }, white],
+      [{ kind: 'add' }, [33, 67, 101, 255]],
+      [{ kind: 'subtractPin' }, inverted],
+      [{ kind: 'notReverse' }, inverted],
       [null, blue],
     ] as const) {
       const result = await mcp<AuthoringResult>(commands, 'POST', {
@@ -17858,6 +17864,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-matte',
       'studio-minimap',
       'studio-moveable',
+      'studio-orbit-lights',
       'studio-pinwheels',
       'studio-pixel-arcade',
       'studio-proof',
@@ -17953,6 +17960,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-minimap', 'freeform'],
       ['studio-matte', 'freeform'],
       ['studio-semaphore', 'freeform'],
+      ['studio-orbit-lights', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

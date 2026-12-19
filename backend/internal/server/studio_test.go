@@ -174,14 +174,15 @@ func TestStudioSpriteQuadForwarding(t *testing.T) {
 func TestStudioSpriteInkForwarding(t *testing.T) {
 	const batch = `{"baseVersion":3,"actions":[
 		{"type":"sprite.place","spriteId":"00000000-0000-4000-8000-000000000033","castId":"00000000-0000-4000-8000-000000000044","position":{"xPx":10,"yPx":20},"ink":{"kind":"mask","castId":"00000000-0000-4000-8000-000000000055"}},
+		{"type":"sprite.update","spriteId":"00000000-0000-4000-8000-000000000033","changes":{"ink":{"kind":"addPin"}}},
 		{"type":"sprite.update","spriteId":"00000000-0000-4000-8000-000000000066","changes":{"ink":null}}
 	]}`
-	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"sprite.place","id":"00000000-0000-4000-8000-000000000033"},{"type":"sprite.update","id":"00000000-0000-4000-8000-000000000066"}]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"sprite.place","id":"00000000-0000-4000-8000-000000000033"},{"type":"sprite.update","id":"00000000-0000-4000-8000-000000000033"},{"type":"sprite.update","id":"00000000-0000-4000-8000-000000000066"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
-		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":2}`, 200},
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
 		{studioFixturePath + "/commands", "POST", batch, result, 200},
 	})
-	for _, term := range []string{"capabilities.studioSpriteInk is true", "changes.ink as null", "mask", "backgroundTransparent", "notCopy", "blend", "matte:true"} {
+	for _, term := range []string{"capabilities.studioSpriteInk is true", "changes.ink as null", "mask", "backgroundTransparent", "notCopy", "blend", "matte:true", "capabilities.studioSpriteBackdropInk is true", "studio-orbit-lights (Orbit lights)", "Lens", "Cobalt", "addPin", "subtractPin", "darkest", "lightest", "notReverse", "notTransparent", "notGhost"} {
 		if !strings.Contains(mcpAPIGuide, term) {
 			t.Errorf("Missing Ink guidance for %q", term)
 		}

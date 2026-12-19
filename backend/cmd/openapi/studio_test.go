@@ -891,8 +891,10 @@ func TestStudioSpriteRegistrationContract(t *testing.T) {
 func TestStudioSpriteInkContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
-	if properties("StudioAuthoringCapabilities")["studioSpriteInk"].(object)["type"] != "boolean" {
-		t.Fatal("Missing sprite ink capability")
+	for _, key := range []string{"studioSpriteInk", "studioSpriteBackdropInk"} {
+		if properties("StudioAuthoringCapabilities")[key].(object)["type"] != "boolean" {
+			t.Errorf("Missing %s capability", key)
+		}
 	}
 	if !reflect.DeepEqual(properties("StudioSprite")["ink"], ref("StudioSpriteInk")) || slices.Contains(schemas["StudioSprite"].(object)["required"].([]any), any("ink")) {
 		t.Fatal("Sprite ink must be optional")
@@ -902,11 +904,18 @@ func TestStudioSpriteInkContract(t *testing.T) {
 	}
 	for patch, union := range map[bool]object{false: schemas["StudioSpriteInk"].(object), true: properties("StudioSpriteChanges")["ink"].(object)} {
 		kinds := map[string][]any{"mask": {"kind", "castId"}, "backgroundTransparent": {"kind", "color"}, "notCopy": {"kind"}, "blend": {"kind"}}
+		for _, kind := range []string{"transparent", "reverse", "ghost", "notTransparent", "notReverse", "notGhost", "addPin", "add", "subtractPin", "subtract", "lightest", "darkest"} {
+			kinds[kind] = []any{"kind"}
+		}
 		nullable := 0
 		for _, raw := range union["oneOf"].([]any) {
 			branch := raw.(object)
 			fields := branch["properties"].(object)
-			kind := fields["kind"].(object)["enum"].([]any)[0].(string)
+			values := fields["kind"].(object)["enum"].([]any)
+			if len(values) != 1 {
+				t.Fatalf("Expected a single discriminator per ink variant, got %v", values)
+			}
+			kind := values[0].(string)
 			if branch["additionalProperties"] != false || !reflect.DeepEqual(branch["required"], kinds[kind]) || len(fields) != len(kinds[kind]) {
 				t.Errorf("Unexpected %s ink schema %v", kind, branch)
 			}
@@ -919,7 +928,7 @@ func TestStudioSpriteInkContract(t *testing.T) {
 			delete(kinds, kind)
 		}
 		if len(kinds) != 0 || (union["nullable"] == true) != patch || (patch && nullable != 1) || (!patch && nullable != 0) {
-			t.Errorf("Only updates accept null alongside the four ink kinds, got %v", union)
+			t.Errorf("Only updates accept null alongside the ink kinds, got %v", union)
 		}
 	}
 }

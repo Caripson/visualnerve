@@ -70,6 +70,18 @@ export function StudioTemplateCard({
             <circle cx="54" cy="33" r="7" fill="#2764d7" stroke="#fff" strokeWidth="2" />
           </svg>
         )}
+        {template.key === 'studio-orbit-lights' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#070e24" />
+            <circle cx="62" cy="33" r="28" stroke="#b69568" strokeDasharray="2 2" />
+            <path d="M12 33H32M92 33H112" stroke="#b69568" />
+            <circle cx="62" cy="24" r="14" fill="#fa1930" />
+            <g style={{ mixBlendMode: 'screen' }}>
+              <circle cx="70" cy="38" r="14" fill="#09e970" />
+            </g>
+            <circle cx="54" cy="38" r="14" fill="#2148ff" style={{ mixBlendMode: 'screen' }} />
+          </svg>
+        )}
         {template.key === 'studio-semaphore' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#a2cfd2" />

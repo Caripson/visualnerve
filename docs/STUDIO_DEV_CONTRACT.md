@@ -272,6 +272,8 @@ type StudioSpriteInk =
   | { kind: 'mask'; castId: UUID }
   | { kind: 'backgroundTransparent'; color: string }
   | { kind: 'notCopy' }
+  | { kind: 'transparent' | 'reverse' | 'ghost' | 'notTransparent' | 'notReverse' | 'notGhost' }
+  | { kind: 'addPin' | 'add' | 'subtractPin' | 'subtract' | 'lightest' | 'darkest' }
   | { kind: 'blend' };
 
 interface SpriteInstance {
@@ -771,7 +773,7 @@ When `capabilities.authoringActions` includes `span.spaceToTime`, submit a saved
 
 With `capabilities.studioCastFrames`, a Score span can display a sequence of shapes and images on one sprite. Each `castFrames` entry contains a zero-based integer `frame` relative to `firstFrame` and a `castId` UUID for a saved Cast member in this project. The offsets increase strictly and stay below `endFrame - firstFrame`. The limit is 256 entries per span. An oversized list returns 413 `STUDIO_LIMIT`. Invalid order, offsets or references return 422.
 
-The base and replacements may mix shapes and images (`content.kind` is `shape` or `asset`). Mask, Background Transparent and Not Copy require every exposure to be a static PNG. If the sprite has a Matte setting, every image must be PNG. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the artwork. Each image uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active artwork even when keyframe animation is disabled.
+The base and replacements may mix shapes and images (`content.kind` is `shape` or `asset`). With any [Ink](#sprite-ink) other than Blend, every exposure must be a static PNG. If the sprite has a Matte setting, every image must be PNG. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the artwork. Each image uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active artwork even when keyframe animation is disabled.
 
 Each entry starts with the base sprite dimensions regardless of the native image size. Optional `widthScale` and `heightScale` multiply those dimensions around the same center. Multipliers and resulting dimensions must be finite and positive. The dimensions stay fixed until the next switch, where each omitted multiplier defaults to 1. Sprites with a physics body require both multipliers to be omitted or set to 1.
 
@@ -853,11 +855,40 @@ With `capabilities.studioSpriteInk`, `ink` belongs to the sprite. Two placements
 | `{"kind":"notCopy"}` | Subtract each original RGB channel from 255. Preserve alpha and the default rectangular hit area. |
 | `{"kind":"blend"}` | Use the sprite’s existing opacity and its normal animation. Blend has no separate amount and works on every sprite. |
 
-The first three effects require static PNGs for the base image and every `castFrames` entry. For Mask the mask UUID must differ from each foreground Cast UUID. A missing, incompatible or self-referencing mask invalidates the edit. The UUID survives Cast reordering. Clear or replace the reference before removing that member.
+All Ink effects except Blend require static PNGs for the base image and every `castFrames` entry. This includes the [effects that use the backdrop](#backdrop-ink). For Mask the mask UUID must differ from each foreground Cast UUID. A missing, incompatible or self-referencing mask invalidates the edit. The UUID survives Cast reordering. Clear or replace the reference before removing that member.
 
 For each source pixel, Mask samples the nearest mask pixel at the corresponding pixel center, scaling each axis independently. For example, the horizontal index is `floor((x + 0.5) * maskWidth / sourceWidth)`. Given byte components, compute `Y = 0.2126 R + 0.7152 G + 0.0722 B` on the mask’s encoded sRGB channels. The output alpha is `round(sourceAlpha × (maskAlpha / 255) × (1 − Y / 255))`. Round once at the end. Mask and Background Transparent derive their contours from the resulting nonzero alpha. White source pixels can therefore remain visible. Both modes use the [same contour limits](#sprite-hit-tests) as Matte.
 
 Pass `ink` directly to `sprite.place` or `sprite.placeAtPlayhead`. In `sprite.update`, replace `changes.ink` as a whole, omit it to preserve the effect or set it to `null` to remove it. Only an update accepts null. Setting an ink object clears active Matte. Setting `matte: true` clears Ink. Supplying both in one edit returns 422. With neither active, the sprite uses its original artwork and the normal box hit test.
+
+#### Backdrop ink
+
+With `capabilities.studioSpriteBackdropInk`, a PNG sprite can combine its colors with the pixels behind it. Pass only `kind` in the `ink` object, for example `{"kind":"addPin"}`. Extra fields, an unknown kind or an incompatible exposure reject the whole batch. These effects use the sprite’s normal box for clicks and overlap tests. In particular, `transparent` combines colors. To make a color a hole, use `backgroundTransparent`.
+
+Studio samples the nearest source pixel at each Stage pixel center and applies the current tint before computing the effect. The backdrop consists of the Stage background and the lower layers in the displayed order. Outside the authored Stage frame the Build view begins with transparency. A Film Loop begins with a transparent surface and uses only its own lower layers for this calculation. Upper layers draw over the result.
+
+The table gives Studio’s interpretation of the Director modes per red, green and blue channel. `S` is the source byte, `D` the backdrop byte, and `B` the result in their overlap. AND, XOR and OR operate on the eight bits of each byte. The Not variants of the three logical modes invert the source first.
+
+| `kind` | `B` | Example with `S = 60`, `D = 210` |
+| --- | --- | --- |
+| `transparent` | `S AND D` | 16 |
+| `reverse` | `(255 − S) XOR D` | 17 |
+| `ghost` | `(255 − S) OR D` | 211 |
+| `notTransparent` | `(255 − S) AND D` | 194 |
+| `notReverse` | `S XOR D` | 238 |
+| `notGhost` | `S OR D` | 254 |
+| `addPin` | `min(255, D + S)` | 255 |
+| `add` | `(D + S) mod 256` | 14 |
+| `subtractPin` | `max(0, D − S)` | 150 |
+| `subtract` | `(D − S + 256) mod 256` | 150 |
+| `lightest` | `max(S, D)` | 210 |
+| `darkest` | `min(S, D)` | 60 |
+
+With `D = 20` and `S = 60`, `subtractPin` gives 0 and `subtract` wraps to 216. Lightest and Darkest choose each component independently. Lighten and Darken are separate Director effects and are unavailable here.
+
+For backdrop alpha byte `A`, use `round(((255 − A) × S + A × B) / 255)` as the straight source channel. Composite this color with ordinary source-over using the source alpha and sprite opacity once. A fully transparent backdrop therefore leaves the source untouched. With a fully opaque backdrop, a fully opaque source and sprite opacity 1, the result is exactly `B`. [Try Orbit lights](STUDIO_DEV_MCP.md#try-orbit-lights) · [Try an overlapping pair](STUDIO_DEV_MCP.md#combine-a-sprite-with-its-backdrop)
+
+For each visible sprite with backdrop Ink, Studio keeps a bitmap of its transformed bounds cropped to the frame. A Film Loop with backdrop Ink counts once per placement using the clipped loop bounds. The combined limit for these bitmaps in one render is 67,108,864 pixels (8,192 × 8,192). Overlapping areas count once for each placement. If the render exceeds this limit, reduce the frame size or the number of visible effects. A downloaded SVG embeds these layers as PNGs at Stage resolution. Changing the background after export cannot recalculate the effect. To use a different backdrop, export the project again with the desired background.
 
 ### Sprite hit tests
 

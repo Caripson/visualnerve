@@ -11,6 +11,13 @@ import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { matteClipPath, studioMattePath } from './sprite-matte';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
+import { isStudioBackdropInk } from './ink-modes';
+import {
+  renderInkStack,
+  type StageInkLayer,
+  type InkEntry,
+  type InkWindow,
+} from './stage-ink-raster';
 import { spriteCorners } from './sprite-quad';
 import {
   quadAffineMatrix,
@@ -54,7 +61,11 @@ import {
 } from './stage-sprite-rendering';
 import type { captureStudioStageTheme, StudioStageChart } from './stage-projection';
 
+export type { StageInkLayer } from './stage-ink-raster';
+
 export interface StudioStageFrameExportSource {
+  /** Optional top-left world coordinate of a live editing viewport. */
+  origin?: { x: number; y: number };
   drawings?: readonly StudioDrawing[];
   frame: StudioStageFrame;
   /** Stage projection whose sprites have already been filtered to the displayed frame. */
@@ -107,10 +118,8 @@ function spriteArtwork(
   const cy = yPx + h / 2;
   // SVG has no portable projective transform. Only a genuine perspective
   // needs special handling, since any parallelogram is still affine.
-  const corners =
-    (bounds.quad || place || content.kind === 'filmLoop') && spriteCorners(bounds, scale);
-  const projection =
-    (place || bounds.quad) && corners ? (place ?? stageQuadPlacement)(corners) : undefined;
+  const corners = spriteCorners(bounds, scale);
+  const projection = place || bounds.quad ? (place ?? stageQuadPlacement)(corners) : undefined;
   let transform: string | undefined;
   if (projection) {
     transform = quadAffineMatrix(projection, w, h);
@@ -129,7 +138,8 @@ function spriteArtwork(
     h,
     opacity,
     transform,
-    corners,
+    corners: projection?.corners ?? corners,
+    placement: projection,
     perspective: transform ? undefined : projection,
     color: svgPaint(rendered.color, ''),
   };
@@ -165,6 +175,10 @@ function* visibleArtwork(
     });
     if (!rendered) continue;
     const { transform: bounds, scale, opacity } = rendered;
+    if (source.origin) {
+      bounds.xPx -= source.origin.x;
+      bounds.yPx -= source.origin.y;
+    }
     if (opacity <= 0 || !stageSpriteIntersectsFrame(source.frame, bounds, scale)) continue;
 
     yield spriteArtwork(sprite, runtimeSpriteContent(sprite, member.content), rendered, pose);
@@ -241,6 +255,8 @@ export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
 ): string {
+  if (needsInk(source.project))
+    throw new Error('Backdrop Ink needs the asynchronous Stage renderer.');
   const snapshot = stageFrameLayers('snapshot', source, videoFrames);
   let layer = snapshot.next();
   while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
@@ -316,12 +332,20 @@ function frameResources() {
   return { defs, mattes, assetReference, vectorReference, tintReference };
 }
 
-// Use the same artwork and compositing order for synchronous snapshots
-// and asynchronous downloads. Only perspective layers need a renderer.
+type Artwork = ReturnType<typeof spriteArtwork>;
+interface InkBatch {
+  layers: Artwork[];
+  bounds: InkWindow;
+}
+
+// Normal layers below an Ink sprite pass through this same renderer in
+// order. During that pass omit transitions, overlays and the frame color.
 function* stageFrameLayers(
   mode: 'snapshot' | 'download',
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
+  inkLayers?: ReadonlyMap<string, StageInkLayer>,
+  batch?: InkBatch,
 ): Generator<StageQuadArtwork, string, string> {
   const { chart, project, theme, transitionOpacity = 1 } = source;
   const { width, height, background } = frameSize(source.frame);
@@ -608,8 +632,32 @@ function* stageFrameLayers(
       );
     }
   }
+  if (batch) {
+    const { x, y, width, height } = batch.bounds;
+    for (const artwork of batch.layers) yield* drawArtwork(art, artwork);
+    const svg = new SvgWriter();
+    svg.add(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}"><defs>`,
+    );
+    svg.add(shared.defs.finish());
+    svg.add('</defs>');
+    svg.add(art.finish());
+    svg.add('</svg>');
+    return svg.finish();
+  }
   for (const artwork of visibleArtwork(source, casts)) {
-    yield* drawArtwork(art, artwork);
+    if (inkLayers && (isStudioBackdropInk(artwork.sprite.ink) || hasFilmInk(artwork.content))) {
+      const layer = inkLayers.get(artwork.sprite.id);
+      if (layer) {
+        const { canvas, x, y } = layer;
+        const href = canvas.toDataURL('image/png');
+        if (!href.startsWith('data:image/png;base64,'))
+          throw new Error('Could not encode the Stage Ink layer.');
+        art.add(
+          `<image ${attrs({ x, y, width: canvas.width, height: canvas.height, preserveAspectRatio: 'none', href })}/>`,
+        );
+      }
+    } else yield* drawArtwork(art, artwork);
     highlightSprite(artwork);
   }
 
@@ -731,12 +779,16 @@ async function sampleVideoFrame(
   }
 }
 
-async function sampleVisibleVideos(source: StudioStageFrameExportSource, guard?: ExportGuard) {
+async function sampleVisibleVideos(
+  source: StudioStageFrameExportSource,
+  guard?: ExportGuard,
+  layers: Iterable<Artwork> = visibleArtwork(source),
+) {
   if (!source.project.mediaAssets?.length || (source.transitionOpacity ?? 1) <= 0) return;
   const assets = new Map(source.project.mediaAssets.map((asset) => [asset.id, asset]));
   const samples = new Map<string, string>();
   const frames = new Map<string, string>();
-  for (const { sprite, content } of visibleArtwork(source)) {
+  for (const { sprite, content } of layers) {
     if (content.kind !== 'media') continue;
     const asset = assets.get(content.assetId);
     if (!asset) throw new Error('A visible Stage video is missing.');
@@ -756,6 +808,138 @@ async function sampleVisibleVideos(source: StudioStageFrameExportSource, guard?:
   return frames;
 }
 
+function hasFilmInk(content: CastContent) {
+  return (
+    content.kind === 'filmLoop' && content.source.sprites.some((s) => isStudioBackdropInk(s.ink))
+  );
+}
+
+function needsInk(project: StudioProjectV1) {
+  if (project.sprites.some((s) => isStudioBackdropInk(s.ink))) return true;
+  const loops = new Set(project.cast.filter((m) => hasFilmInk(m.content)).map((m) => m.id));
+  return loops.size > 0 && project.sprites.some((s) => loops.has(s.castId));
+}
+
+async function downloadSVG(
+  snapshot: Generator<StageQuadArtwork, string, string>,
+  guard?: ExportGuard,
+) {
+  assertExportActive(guard);
+  let layer = snapshot.next();
+  if (!layer.done) {
+    const { rasterStageQuad } = await waitForExport(import('./stage-quad-raster'), guard);
+    while (!layer.done) layer = snapshot.next(await rasterStageQuad(layer.value, guard));
+  }
+  return layer.value;
+}
+
+async function composeInk(
+  source: StudioStageFrameExportSource,
+  videoFrames?: ReadonlyMap<string, string>,
+  guard?: ExportGuard,
+) {
+  assertExportActive(guard);
+  const casts = new Map(source.project.cast.map((m) => [m.id, m]));
+  const assets = new Map(source.project.assets.map((a) => [a.id, a]));
+  function prepare(artwork: Artwork): InkEntry<Artwork> {
+    const { sprite, content, corners, opacity, color, filmFrame, w, h } = artwork;
+    if (isStudioBackdropInk(sprite.ink)) {
+      const asset = content.kind === 'asset' && assets.get(content.assetId);
+      if (!asset || asset.mime !== 'image/png')
+        throw new Error('A visible Ink sprite needs its original PNG.');
+      return {
+        type: 'bitmap',
+        id: sprite.id,
+        placement: artwork.placement ?? stageQuadPlacement(corners),
+        asset,
+        opacity,
+        color,
+        ink: sprite.ink.kind,
+      };
+    }
+    if (content.kind === 'filmLoop' && hasFilmInk(content)) {
+      const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
+      const { clip, place } = filmQuadPlacement(corners, w, h, film, content.bounds);
+      return {
+        type: 'film',
+        id: sprite.id,
+        clip,
+        opacity,
+        layers: film.layers.map((layer) =>
+          prepare(
+            spriteArtwork(layer.sprite, layer.member.content, layer.rendered, undefined, place),
+          ),
+        ),
+      };
+    }
+    const original =
+      content.kind === 'asset' &&
+      !color &&
+      !artwork.perspective &&
+      !sprite.matte &&
+      (!sprite.ink || sprite.ink.kind === 'blend') &&
+      !runtimeSpritePng(sprite)
+        ? assets.get(content.assetId)
+        : undefined;
+    return {
+      type: 'ordinary',
+      artwork,
+      corners,
+      image: original?.mime === 'image/png' ? { asset: original, opacity } : undefined,
+    };
+  }
+  const {
+    origin,
+    project: { stageFrame },
+  } = source;
+  return renderInkStack(
+    source.frame,
+    Array.from(visibleArtwork(source, casts), prepare),
+    (layers, bounds) =>
+      downloadSVG(
+        stageFrameLayers('download', source, videoFrames, undefined, { layers, bounds }),
+        guard,
+      ),
+    guard,
+    // Outside an authored Stage, the Build viewport has no background.
+    origin && {
+      x: -origin.x,
+      y: -origin.y,
+      width: stageFrame?.widthPx ?? 0,
+      height: stageFrame?.heightPx ?? 0,
+    },
+  );
+}
+
+/** Render the transformed foreground at Stage resolution, before transitions.
+ * The caller owns the returned canvases and places them at world coordinates. */
+export async function renderStudioInkLayers(
+  source: StudioStageFrameExportSource,
+  guard?: ExportGuard,
+): Promise<Map<string, StageInkLayer>> {
+  assertExportActive(guard);
+  frameSize(source.frame);
+  if (!needsInk(source.project)) return new Map();
+  // Videos above the last affected sprite play in their own media elements.
+  // Film Loop contents are isolated, so they don't read Stage video either.
+  let frames: ReadonlyMap<string, string> | undefined;
+  if (source.project.mediaAssets?.length) {
+    const visible = Array.from(visibleArtwork(source));
+    let end = 0;
+    visible.forEach(({ sprite }, i) => {
+      if (isStudioBackdropInk(sprite.ink)) end = i;
+    });
+    if (end) frames = await sampleVisibleVideos(source, guard, visible.slice(0, end));
+  }
+  const layers = await composeInk(source, frames, guard);
+  if (source.origin)
+    for (const layer of layers.values()) {
+      layer.x += source.origin.x;
+      layer.y += source.origin.y;
+    }
+  return layers;
+}
+
 export async function renderStudioStageFrame(
   format: 'svg' | 'png',
   source: StudioStageFrameExportSource,
@@ -765,13 +949,16 @@ export async function renderStudioStageFrame(
   const { width, height } = frameSize(source.frame);
   const videoFrames = await sampleVisibleVideos(source, guard);
   assertExportActive(guard);
-  const snapshot = stageFrameLayers('download', source, videoFrames);
-  let layer = snapshot.next();
-  if (!layer.done) {
-    const { rasterStageQuad } = await waitForExport(import('./stage-quad-raster'), guard);
-    while (!layer.done) layer = snapshot.next(await rasterStageQuad(layer.value, guard));
+  const inkLayers = needsInk(source.project)
+    ? await composeInk(source, videoFrames, guard)
+    : undefined;
+  let markup: string;
+  try {
+    markup = await downloadSVG(stageFrameLayers('download', source, videoFrames, inkLayers), guard);
+  } finally {
+    if (inkLayers) for (const { canvas } of inkLayers.values()) canvas.width = canvas.height = 0;
   }
-  const svg = new Blob([layer.value], {
+  const svg = new Blob([markup], {
     type: 'image/svg+xml;charset=utf-8',
   });
   if (format === 'svg') {

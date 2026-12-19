@@ -29,6 +29,7 @@ export type StudioTemplateKey =
   | 'studio-minimap'
   | 'studio-matte'
   | 'studio-semaphore'
+  | 'studio-orbit-lights'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -279,7 +280,7 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
       'Choose Preview Stage and Play. Drag the disc right or use the arrow keys.',
     ],
     result: 'The disc turns orange at the edge and green once it fits on the tile.',
-    edit: 'Turn off Matte on Tile. Play again to compare the rectangular bounds with the notch.',
+    edit: 'Choose Ink → Copy on Tile. Play again to compare the rectangular bounds with the notch.',
   },
   {
     key: 'studio-semaphore',
@@ -295,6 +296,22 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Each red arm rotates around its brass pin as the train passes.',
     edit: 'Reset the point to center. Restore the hinge at X 20 and Y 20 pixels.',
+  },
+  {
+    key: 'studio-orbit-lights',
+    name: 'Orbit lights',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Mix three moving lights using one shared Cast image.',
+    assumptions:
+      'Coral, Jade and Cobalt use Add Pin with different tints on separate Score channels.',
+    steps: [
+      'Choose Preview Stage and Play, or compare frames 0, 60 and 120.',
+      'Stop playback. Select Cobalt and change Ink from Add Pin to Add.',
+    ],
+    result:
+      'Overlaps brighten with Add Pin. Add wraps high color values back to the dark end of the scale.',
+    edit: 'Try Subtract or Reverse on one lens. Use Undo to restore the previous effect.',
   },
   {
     key: 'studio-redundancy',

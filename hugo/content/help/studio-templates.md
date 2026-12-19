@@ -137,6 +137,20 @@ Select a sprite on Stage and open **Inspector → Sprite appearance → Ink**. T
 
 **Remove one color.** Choose **Background Transparent** and set **Transparent color** with the color picker or enter a six-digit hex color. Exact matches in the original become holes, even inside the picture. **Not Copy** inverts the colors and keeps the original alpha and rectangular click target. Mask, Background Transparent and Not Copy need PNG originals for every Score frame. A mask must be a separate Cast member from all those frames.
 
+**Combine colors with layers behind a PNG.** Choose a mode under **Logical** or **Color arithmetic**. The backdrop is the Stage background plus visible artwork lower in the layer order. As a sprite moves, the same source pixel can produce a different color. A fully transparent backdrop shows the original color. Inside a Film Loop, the colors come from the loop's own lower layers.
+
+| Choose | Result on an opaque background |
+| --- | --- |
+| Transparent | White leaves the background visible. Black stays black. Other colors combine channel by channel using a bitwise AND. |
+| Reverse | Black inverts the background. White leaves it unchanged. |
+| Ghost | Black turns the background white. White leaves it unchanged. |
+| Not Transparent, Not Reverse, Not Ghost | Invert the sprite's colors first, then apply the corresponding mode. |
+| Add Pin or Subtract Pin | Add the image color to the backdrop or subtract it. Stop at 255 or 0 in each color channel. |
+| Add or Subtract | Wrap values beyond those limits. For example, adding 100 to 200 gives 44. |
+| Lightest or Darkest | Keep the higher or lower value separately for red, green and blue. |
+
+These modes sample a PNG at the center of each Stage pixel and keep the rectangular click area. Every Score exposure needs a PNG. To let clicks reach a sprite behind a hole, use Matte, Mask or Background Transparent. SVG frame exports embed the affected sprite or Film Loop as a PNG. Changing the background in Studio and exporting again recalculates the colors.
+
 **Click through a cutout.** Place a PNG over a button, select the image on Stage and choose **Ink → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
 
 On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, choose Matte, Mask or Background Transparent on each one. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
@@ -413,9 +427,17 @@ For labels that sit over the scene without a box, use **Edit content → Text ba
 
 Choose **Probe** and allow **Check fit**. Start **Preview Stage → Play**. Move the blue disc to the right by dragging it or pressing the arrow keys. It turns orange when it touches the tile and green when the tile contains the entire disc. The upper half of the notch is white in the PNG. The lower half has zero alpha. Matte treats both as empty.
 
-Stop playback, select **Tile** and clear **Matte** under **Sprite appearance**. Play again. The disc starts green because the full rectangle now counts, including the notch. Rotate the tile to see the test follow its edges.
+Stop playback, select **Tile** and choose **Sprite appearance → Ink → Copy**. Play again. The disc starts green because the full rectangle now counts, including the notch. Rotate the tile to see the test follow its edges.
 
 To inspect a result, pause and open **Window → Behavior diagnostics**. Expand **Sprite hits** on a handled **spriteMessage**, choose **Use event in trial**, change **Within** and select **Run isolated trial**. **Use saved positions** recomputes the pair from the original placements at their saved rotation and size. Animation, physics and script changes apply during playback.
+
+### Orbit lights
+
+Open **New diagram → Studio examples → Orbit lights** and choose **Preview Stage → Play**. Three moving lights use the same white **Lens** in Cast. Each has a different tint and its own position track. The locked **Observatory** image sits behind them.
+
+1. Preview frames 0, 60 and 120 in Score. The center goes from bright to dark and back to bright as the lenses move.
+2. Return to the live Score, stop playback and select **Cobalt** in **Stage sprite**. Under **Inspector → Sprite appearance → Ink**, switch from **Add Pin** to **Add**. Look for dark colors where two bright channels add up to more than 255.
+3. Try **Reverse** or **Subtract Pin**. Use **Undo** to restore the previous effect. The other placements keep their own Ink settings.
 
 ### Signal yard
 

@@ -1221,6 +1221,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
+	StudioSpriteBackdropInk         *bool    `json:"studioSpriteBackdropInk,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteInk                 *bool    `json:"studioSpriteInk,omitempty"`
@@ -3456,8 +3457,8 @@ func (*StudioRunControlExploreSet) isStudioRunControlVariant()     {}
 func (*StudioRunControlPhysicsCommand) isStudioRunControlVariant() {}
 
 var rulesForStudioRunControl = []variantRule{
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"replay"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"replay"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
@@ -3640,7 +3641,7 @@ func (*StudioRuntimeVectorFillLinear) isStudioRuntimeVectorFillVariant() {}
 func (*StudioRuntimeVectorFillRadial) isStudioRuntimeVectorFillVariant() {}
 
 var rulesForStudioRuntimeVectorFill = []variantRule{
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"none"}},
 	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"linear"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"radial"}},
@@ -3905,7 +3906,7 @@ type StudioSpriteHit struct {
 // StudioSpriteHits. One observation per distinct ordered (firstId, secondId) pair. Reversing the IDs is a separate pair. A sprite can be compared with itself. Trials use captured or supplied observations independently of spriteGeometry.
 type StudioSpriteHits []StudioSpriteHit
 
-// StudioSpriteInk. Ink for a sprite or Film Loop layer. Blend uses sprite opacity. Other inks require static PNG artwork throughout the span. Mask takes the UUID of a separate PNG Cast member. Black reveals, white hides and intermediate tones retain partial opacity. Background Transparent hides an exact RGB color before tint. Not Copy inverts RGB and preserves alpha.
+// StudioSpriteInk. Ink for a sprite or Film Loop layer. Blend uses sprite opacity. Other inks require static PNG artwork throughout the span. Mask takes the UUID of a separate PNG Cast member. Black reveals, white hides and intermediate tones retain partial opacity. Background Transparent hides an exact RGB color before tint. Not Copy inverts RGB and preserves alpha. Effects that combine RGB with the backdrop require capabilities.studioSpriteBackdropInk and keep the normal box hit area.
 type StudioSpriteInk struct{ Value StudioSpriteInkVariant }
 
 type StudioSpriteInkVariant interface{ isStudioSpriteInkVariant() }
@@ -3914,12 +3915,36 @@ func (*StudioSpriteInkMask) isStudioSpriteInkVariant()                  {}
 func (*StudioSpriteInkBackgroundTransparent) isStudioSpriteInkVariant() {}
 func (*StudioSpriteInkNotCopy) isStudioSpriteInkVariant()               {}
 func (*StudioSpriteInkBlend) isStudioSpriteInkVariant()                 {}
+func (*StudioSpriteInkTransparent) isStudioSpriteInkVariant()           {}
+func (*StudioSpriteInkReverse) isStudioSpriteInkVariant()               {}
+func (*StudioSpriteInkGhost) isStudioSpriteInkVariant()                 {}
+func (*StudioSpriteInkNotTransparent) isStudioSpriteInkVariant()        {}
+func (*StudioSpriteInkNotReverse) isStudioSpriteInkVariant()            {}
+func (*StudioSpriteInkNotGhost) isStudioSpriteInkVariant()              {}
+func (*StudioSpriteInkAddPin) isStudioSpriteInkVariant()                {}
+func (*StudioSpriteInkAdd) isStudioSpriteInkVariant()                   {}
+func (*StudioSpriteInkSubtractPin) isStudioSpriteInkVariant()           {}
+func (*StudioSpriteInkSubtract) isStudioSpriteInkVariant()              {}
+func (*StudioSpriteInkLightest) isStudioSpriteInkVariant()              {}
+func (*StudioSpriteInkDarkest) isStudioSpriteInkVariant()               {}
 
 var rulesForStudioSpriteInk = []variantRule{
 	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
 	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"backgroundTransparent"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"notCopy"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"blend"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notCopy"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"blend"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"transparent"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"reverse"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"ghost"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notTransparent"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notReverse"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notGhost"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"addPin"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"add"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtractPin"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtract"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"lightest"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"darkest"}},
 }
 
 func (value *StudioSpriteInk) UnmarshalJSON(data []byte) error {
@@ -3937,6 +3962,30 @@ func (value *StudioSpriteInk) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioSpriteInkNotCopy)
 	case 3:
 		decoded = new(StudioSpriteInkBlend)
+	case 4:
+		decoded = new(StudioSpriteInkTransparent)
+	case 5:
+		decoded = new(StudioSpriteInkReverse)
+	case 6:
+		decoded = new(StudioSpriteInkGhost)
+	case 7:
+		decoded = new(StudioSpriteInkNotTransparent)
+	case 8:
+		decoded = new(StudioSpriteInkNotReverse)
+	case 9:
+		decoded = new(StudioSpriteInkNotGhost)
+	case 10:
+		decoded = new(StudioSpriteInkAddPin)
+	case 11:
+		decoded = new(StudioSpriteInkAdd)
+	case 12:
+		decoded = new(StudioSpriteInkSubtractPin)
+	case 13:
+		decoded = new(StudioSpriteInkSubtract)
+	case 14:
+		decoded = new(StudioSpriteInkLightest)
+	case 15:
+		decoded = new(StudioSpriteInkDarkest)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioSpriteInk: %w", err)
@@ -3956,6 +4005,30 @@ func (value StudioSpriteInk) MarshalJSON() ([]byte, error) {
 		expected = 2
 	case *StudioSpriteInkBlend:
 		expected = 3
+	case *StudioSpriteInkTransparent:
+		expected = 4
+	case *StudioSpriteInkReverse:
+		expected = 5
+	case *StudioSpriteInkGhost:
+		expected = 6
+	case *StudioSpriteInkNotTransparent:
+		expected = 7
+	case *StudioSpriteInkNotReverse:
+		expected = 8
+	case *StudioSpriteInkNotGhost:
+		expected = 9
+	case *StudioSpriteInkAddPin:
+		expected = 10
+	case *StudioSpriteInkAdd:
+		expected = 11
+	case *StudioSpriteInkSubtractPin:
+		expected = 12
+	case *StudioSpriteInkSubtract:
+		expected = 13
+	case *StudioSpriteInkLightest:
+		expected = 14
+	case *StudioSpriteInkDarkest:
+		expected = 15
 	default:
 		return nil, fmt.Errorf("StudioSpriteInk needs a variant")
 	}
@@ -4053,7 +4126,7 @@ func (*StudioVectorEffectFillLinear) isStudioVectorEffectFillVariant() {}
 func (*StudioVectorEffectFillRadial) isStudioVectorEffectFillVariant() {}
 
 var rulesForStudioVectorEffectFill = []variantRule{
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"none"}},
 	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle"}, path: []string{"kind"}, values: []string{"linear"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle"}, path: []string{"kind"}, values: []string{"radial"}},
@@ -4121,7 +4194,7 @@ func (*StudioVectorFillLinear) isStudioVectorFillVariant() {}
 func (*StudioVectorFillRadial) isStudioVectorFillVariant() {}
 
 var rulesForStudioVectorFill = []variantRule{
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"none"}},
 	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"linear"}},
 	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"radial"}},
@@ -5775,7 +5848,7 @@ var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "shape"}, path: []string{"kind"}, values: []string{"shape"}},
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"text"}},
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"button"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"chartNode"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"chartNode"}},
 	{token: objectToken, required: []string{"kind", "source", "bounds", "loop", "audio", "framing"}, path: []string{"kind"}, values: []string{"filmLoop"}},
 	{token: objectToken, required: []string{"kind", "intrinsicSize", "paths", "fill", "stroke", "strokeWidthPx"}, path: []string{"kind"}, values: []string{"vector"}},
 }
@@ -6829,12 +6902,36 @@ func (*StudioSpriteChangesInkMask) isStudioSpriteChangesInkVariant()            
 func (*StudioSpriteChangesInkBackgroundTransparent) isStudioSpriteChangesInkVariant() {}
 func (*StudioSpriteChangesInkNotCopy) isStudioSpriteChangesInkVariant()               {}
 func (*StudioSpriteChangesInkBlend) isStudioSpriteChangesInkVariant()                 {}
+func (*StudioSpriteChangesInkTransparent) isStudioSpriteChangesInkVariant()           {}
+func (*StudioSpriteChangesInkReverse) isStudioSpriteChangesInkVariant()               {}
+func (*StudioSpriteChangesInkGhost) isStudioSpriteChangesInkVariant()                 {}
+func (*StudioSpriteChangesInkNotTransparent) isStudioSpriteChangesInkVariant()        {}
+func (*StudioSpriteChangesInkNotReverse) isStudioSpriteChangesInkVariant()            {}
+func (*StudioSpriteChangesInkNotGhost) isStudioSpriteChangesInkVariant()              {}
+func (*StudioSpriteChangesInkAddPin) isStudioSpriteChangesInkVariant()                {}
+func (*StudioSpriteChangesInkAdd) isStudioSpriteChangesInkVariant()                   {}
+func (*StudioSpriteChangesInkSubtractPin) isStudioSpriteChangesInkVariant()           {}
+func (*StudioSpriteChangesInkSubtract) isStudioSpriteChangesInkVariant()              {}
+func (*StudioSpriteChangesInkLightest) isStudioSpriteChangesInkVariant()              {}
+func (*StudioSpriteChangesInkDarkest) isStudioSpriteChangesInkVariant()               {}
 
 var rulesForStudioSpriteChangesInk = []variantRule{
 	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
 	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"backgroundTransparent"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"notCopy"}},
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"blend"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notCopy"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"blend"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"transparent"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"reverse"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"ghost"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notTransparent"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notReverse"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"notGhost"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"addPin"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"add"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtractPin"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtract"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"lightest"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"darkest"}},
 }
 
 func (value *StudioSpriteChangesInk) UnmarshalJSON(data []byte) error {
@@ -6852,6 +6949,30 @@ func (value *StudioSpriteChangesInk) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioSpriteChangesInkNotCopy)
 	case 3:
 		decoded = new(StudioSpriteChangesInkBlend)
+	case 4:
+		decoded = new(StudioSpriteChangesInkTransparent)
+	case 5:
+		decoded = new(StudioSpriteChangesInkReverse)
+	case 6:
+		decoded = new(StudioSpriteChangesInkGhost)
+	case 7:
+		decoded = new(StudioSpriteChangesInkNotTransparent)
+	case 8:
+		decoded = new(StudioSpriteChangesInkNotReverse)
+	case 9:
+		decoded = new(StudioSpriteChangesInkNotGhost)
+	case 10:
+		decoded = new(StudioSpriteChangesInkAddPin)
+	case 11:
+		decoded = new(StudioSpriteChangesInkAdd)
+	case 12:
+		decoded = new(StudioSpriteChangesInkSubtractPin)
+	case 13:
+		decoded = new(StudioSpriteChangesInkSubtract)
+	case 14:
+		decoded = new(StudioSpriteChangesInkLightest)
+	case 15:
+		decoded = new(StudioSpriteChangesInkDarkest)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioSpriteChangesInk: %w", err)
@@ -6871,6 +6992,30 @@ func (value StudioSpriteChangesInk) MarshalJSON() ([]byte, error) {
 		expected = 2
 	case *StudioSpriteChangesInkBlend:
 		expected = 3
+	case *StudioSpriteChangesInkTransparent:
+		expected = 4
+	case *StudioSpriteChangesInkReverse:
+		expected = 5
+	case *StudioSpriteChangesInkGhost:
+		expected = 6
+	case *StudioSpriteChangesInkNotTransparent:
+		expected = 7
+	case *StudioSpriteChangesInkNotReverse:
+		expected = 8
+	case *StudioSpriteChangesInkNotGhost:
+		expected = 9
+	case *StudioSpriteChangesInkAddPin:
+		expected = 10
+	case *StudioSpriteChangesInkAdd:
+		expected = 11
+	case *StudioSpriteChangesInkSubtractPin:
+		expected = 12
+	case *StudioSpriteChangesInkSubtract:
+		expected = 13
+	case *StudioSpriteChangesInkLightest:
+		expected = 14
+	case *StudioSpriteChangesInkDarkest:
+		expected = 15
 	default:
 		return nil, fmt.Errorf("StudioSpriteChangesInk needs a variant")
 	}
@@ -6922,6 +7067,66 @@ type StudioSpriteInkNotCopy struct {
 }
 
 type StudioSpriteInkBlend struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkTransparent. Bitwise AND of the source and backdrop channels.
+type StudioSpriteInkTransparent struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkReverse. Bitwise XOR of the inverted source and backdrop channels.
+type StudioSpriteInkReverse struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkGhost. Bitwise OR of the inverted source and backdrop channels.
+type StudioSpriteInkGhost struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkNotTransparent. Bitwise AND of the inverted source and backdrop channels.
+type StudioSpriteInkNotTransparent struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkNotReverse. Bitwise XOR of the source and backdrop channels.
+type StudioSpriteInkNotReverse struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkNotGhost. Bitwise OR of the source and backdrop channels.
+type StudioSpriteInkNotGhost struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkAddPin. Add source to backdrop, limiting each channel to 255.
+type StudioSpriteInkAddPin struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkAdd. Add source to backdrop, wrapping each channel modulo 256.
+type StudioSpriteInkAdd struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkSubtractPin. Subtract source from backdrop, limiting each channel to a minimum of zero.
+type StudioSpriteInkSubtractPin struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkSubtract. Subtract source from backdrop, wrapping each channel modulo 256.
+type StudioSpriteInkSubtract struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkLightest. Take the greater source or backdrop value for each channel.
+type StudioSpriteInkLightest struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkDarkest. Take the lesser source or backdrop value for each channel.
+type StudioSpriteInkDarkest struct {
 	Kind string `json:"kind"`
 }
 
@@ -7569,7 +7774,7 @@ func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemInten
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()     {}
 
 var rulesForStudioRunStateInputsItemIntent = []variantRule{
-	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"hold", "resume", "next"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"hold", "resume", "next"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
@@ -7688,6 +7893,66 @@ type StudioSpriteChangesInkNotCopy struct {
 }
 
 type StudioSpriteChangesInkBlend struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkTransparent. Bitwise AND of the source and backdrop channels.
+type StudioSpriteChangesInkTransparent struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkReverse. Bitwise XOR of the inverted source and backdrop channels.
+type StudioSpriteChangesInkReverse struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkGhost. Bitwise OR of the inverted source and backdrop channels.
+type StudioSpriteChangesInkGhost struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkNotTransparent. Bitwise AND of the inverted source and backdrop channels.
+type StudioSpriteChangesInkNotTransparent struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkNotReverse. Bitwise XOR of the source and backdrop channels.
+type StudioSpriteChangesInkNotReverse struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkNotGhost. Bitwise OR of the source and backdrop channels.
+type StudioSpriteChangesInkNotGhost struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkAddPin. Add source to backdrop, limiting each channel to 255.
+type StudioSpriteChangesInkAddPin struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkAdd. Add source to backdrop, wrapping each channel modulo 256.
+type StudioSpriteChangesInkAdd struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkSubtractPin. Subtract source from backdrop, limiting each channel to a minimum of zero.
+type StudioSpriteChangesInkSubtractPin struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkSubtract. Subtract source from backdrop, wrapping each channel modulo 256.
+type StudioSpriteChangesInkSubtract struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkLightest. Take the greater source or backdrop value for each channel.
+type StudioSpriteChangesInkLightest struct {
+	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkDarkest. Take the lesser source or backdrop value for each channel.
+type StudioSpriteChangesInkDarkest struct {
 	Kind string `json:"kind"`
 }
 

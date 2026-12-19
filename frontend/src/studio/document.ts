@@ -36,6 +36,7 @@ import {
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import { studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
+import { isStudioBackdropInkKind, type StudioBackdropInkKind } from './ink-modes';
 import { studioMatteError, studioInkError } from './sprite-matte';
 import {
   studioPhysicsAdapterVersion,
@@ -285,7 +286,10 @@ export type SpriteOrientation = {
   quad?: SpriteQuad;
 };
 
+export { isStudioBackdropInk, type StudioBackdropInkKind } from './ink-modes';
+
 export type StudioSpriteInk =
+  | { kind: StudioBackdropInkKind }
   | { kind: 'mask'; castId: UUID }
   | { kind: 'backgroundTransparent'; color: string }
   | { kind: 'notCopy' }
@@ -1301,6 +1305,10 @@ export function validateStudioInk(
   fields: FieldCheck = strictStudioFields,
 ): asserts value is StudioSpriteInk {
   requireValue(record(value), path, 'Choose a sprite Ink effect.');
+  if (isStudioBackdropInkKind(value.kind)) {
+    fields(value, path, ['kind']);
+    return;
+  }
   switch (value.kind) {
     case 'mask':
       fields(value, path, ['kind', 'castId']);
@@ -1315,11 +1323,7 @@ export function validateStudioInk(
       fields(value, path, ['kind']);
       break;
     default:
-      requireValue(
-        false,
-        path + '.kind',
-        'Choose Mask, Background Transparent, Not Copy or Blend.',
-      );
+      requireValue(false, path + '.kind', 'Choose a supported sprite Ink effect.');
   }
 }
 
