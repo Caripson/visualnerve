@@ -194,6 +194,14 @@ export function remapStudioGraph(
       member.content.assetId = remap('assets', member.content.assetId);
     if (member.content.kind === 'media')
       member.content.assetId = remap('mediaAssets', member.content.assetId);
+    if (member.content.kind === 'filmLoop') {
+      // Local Score IDs may equal outer IDs. Only the Cast is shared.
+      const { source } = member.content;
+      for (const sprite of source.sprites) sprite.castId = remap('cast', sprite.castId);
+      for (const span of source.spans)
+        for (const key of span.castFrames ?? []) key.castId = remap('cast', key.castId);
+      for (const clip of source.audioClips) clip.castId = remap('cast', clip.castId);
+    }
     if (member.content.kind === 'button' && member.content.action)
       member.content.action.markerId = remap('markers', member.content.action.markerId);
   }

@@ -7,6 +7,7 @@ import {
   getStudioProject,
   isStudioCastFrameContent,
   supportsStudioMatte,
+  studioFilmLoopCastIds,
   validateStudioCastContent,
   type CastContent,
   type CastMember,
@@ -217,6 +218,14 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
     throw new StorageError(
       422,
       'Replace the Score frames that use this Cast image before deleting it.',
+    );
+  const owner = project.cast.find(
+    ({ content }) => content.kind === 'filmLoop' && studioFilmLoopCastIds(content.source).has(id),
+  );
+  if (owner)
+    throw new StorageError(
+      422,
+      `Replace this member in the Film Loop “${owner.name}” before deleting it.`,
     );
   if (project.audioClips?.some(({ castId }) => castId === id))
     throw new StorageError(

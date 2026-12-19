@@ -31,6 +31,7 @@ import {
 import {
   emptyStudioProject,
   getStudioProject,
+  studioFilmLoopCastIds,
   studioBehaviorInstances,
   type CastMember,
   type StudioAssetV1,
@@ -188,6 +189,15 @@ function requireSelection<T extends { id: string }>(
   return chosen;
 }
 
+function selectedCastMembers(members: readonly CastMember[], selection: readonly string[]) {
+  const chosen = requireSelection(members, selection, 'Cast member');
+  const ids = new Set(selection);
+  for (const { content } of chosen)
+    if (content.kind === 'filmLoop')
+      for (const id of studioFilmLoopCastIds(content.source)) ids.add(id);
+  return requireSelection(members, [...ids], 'Cast member');
+}
+
 function readDependencyIds(members: readonly CastMember[]) {
   const assets = new Set<string>();
   const mediaAssets = new Set<string>();
@@ -293,7 +303,7 @@ export function createStudioCastCollection(
   selection: StudioCastCollectionSelection,
 ): StudioCastCollection {
   const project = supportedProject(graph);
-  const members = requireSelection(project.cast, selection.memberIds, 'Cast member');
+  const members = selectedCastMembers(project.cast, selection.memberIds);
   const definitions = studioScriptSelection(
     getBehaviorLibrary(graph).definitions,
     selection.behaviorIds,
@@ -476,30 +486,29 @@ export function previewStudioCastCollectionImport(
     library.definitions.map(({ name }) => studioCastCollectionNameKey(name)),
   );
   const markers = new Map(collection.markers.map((marker) => [marker.id, marker]));
+  const members = selectedCastMembers(collection.members, selection.memberIds);
   const destinationIds = {
     bodies: new Set(project.bodies?.map(({ id }) => id)),
     exploreControls: new Set(project.exploreControls?.map(({ id }) => id)),
     colliders: new Set(project.bodies?.map(({ collider }) => collider.id)),
-    cast: new Set([...project.cast.map(({ id }) => id), ...selection.memberIds]),
+    cast: new Set([...project.cast.map(({ id }) => id), ...members.map((m) => m.id)]),
     sprites: new Set(project.sprites.map(({ id }) => id)),
     scenes: new Set(project.scenes.map(({ id }) => id)),
     spans: new Set(project.spans.map(({ id }) => id)),
     senderBindings: new Set(studioBehaviorInstances(project).map(({ id }) => id)),
   };
   return {
-    members: requireSelection(collection.members, selection.memberIds, 'Cast member').map(
-      (source) => {
-        const marker =
-          source.content.kind === 'button' && source.content.action
-            ? markers.get(source.content.action.markerId)
-            : undefined;
-        return {
-          source,
-          name: destinationName(source.name, memberNames),
-          ...(marker ? { marker } : {}),
-        };
-      },
-    ),
+    members: members.map((source) => {
+      const marker =
+        source.content.kind === 'button' && source.content.action
+          ? markers.get(source.content.action.markerId)
+          : undefined;
+      return {
+        source,
+        name: destinationName(source.name, memberNames),
+        ...(marker ? { marker } : {}),
+      };
+    }),
     behaviors: studioScriptSelection(collection.behaviors, selection.behaviorIds).map((source) => ({
       source,
       name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
@@ -631,6 +640,13 @@ export function importStudioCastCollection(
   const memberIds = new Map(
     preview.members.map(({ source }, index) => [source.id, cast[index].id]),
   );
+  for (const { content } of cast)
+    if (content.kind === 'filmLoop') {
+      for (const sprite of content.source.sprites) sprite.castId = memberIds.get(sprite.castId)!;
+      for (const span of content.source.spans)
+        for (const key of span.castFrames ?? []) key.castId = memberIds.get(key.castId)!;
+      for (const clip of content.source.audioClips) clip.castId = memberIds.get(clip.castId)!;
+    }
   const definitions = copyStudioDefinitions(
     preview.behaviors.map(({ source, name }) => {
       try {

@@ -3,6 +3,14 @@
   pointer-events: none;
 }
 
+/* Also used in the standalone Film Loop preview, outside a Stage sprite. */
+[data-film-layer] > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
 .studio-stage-sprite[data-stage-key-target] {
   pointer-events: auto;
 }

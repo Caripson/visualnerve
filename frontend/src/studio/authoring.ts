@@ -167,6 +167,7 @@ export function applyStudioSpriteChanges(
         : undefined;
     if (!content || !supportsStudioMatte(content, asset)) delete updated.matte;
   }
+  if (updated.castId !== current.castId) delete updated.filmLoop;
   if (updated.castId !== current.castId || editable === null) delete updated.editable;
   if (editable !== undefined && editable !== null) {
     if (project.cast.find(({ id }) => id === updated.castId)?.content.kind !== 'text')
@@ -386,7 +387,10 @@ export function placeStudioMember(
   if (media?.kind === 'audio') throw new StorageError(422, 'Place audio on its Score track.');
   const reference = studio.sprites.find((sprite) => sprite.castId === castId);
   const intrinsicSize = 'intrinsicSize' in cast.content ? cast.content.intrinsicSize : undefined;
-  let size = intrinsicSize ?? reference?.transform;
+  let size =
+    cast.content.kind === 'filmLoop'
+      ? cast.content.bounds
+      : (intrinsicSize ?? reference?.transform);
   if (media) {
     const scale = Math.min(1, 480 / Math.max(media.widthPx, media.heightPx));
     size = { widthPx: media.widthPx * scale, heightPx: media.heightPx * scale };
@@ -478,6 +482,7 @@ function spriteSpanDuration(
   stillDurationFrames?: number,
 ) {
   const member = studio.cast.find(({ id }) => id === sprite?.castId);
+  if (member?.content.kind === 'filmLoop') return member.content.source.scene.frameCount;
   const assetId = member?.content.kind === 'media' ? member.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === assetId);
   return media?.kind === 'video'

@@ -49,14 +49,18 @@ import {
   isStudioTrackProperty,
   studioAssetLimits,
   studioCastFrameLimit,
+  studioFilmLoopLimits,
   studioStageFrameFields,
   validateStudioCastContent,
   validateStudioCurvature,
   validateStudioExplainStep,
   validateStudioExploreControl,
+  validateStudioFilmLoopBounds,
+  validateStudioFilmLoopSource,
   validateStudioPhysicsScenario,
   validateStudioPositionTween,
   validateStudioRegistrationPoint,
+  validateStudioSpriteFilmLoop,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
   type CastMember,
@@ -65,6 +69,7 @@ import {
   type ScoreSpan,
   type StudioBehaviorInstance,
   type StudioAudioClip,
+  type StudioFilmLoop,
   type StudioKeyframe,
   type StudioMarker,
   type StudioProjectV1,
@@ -77,6 +82,13 @@ import {
   upsertStudioExplainStep,
 } from './explain-step-authoring';
 import { removeStudioExploreControl, upsertStudioExploreControl } from './explore-controls';
+import {
+  captureStudioFilmLoop,
+  restoreStudioFilmLoop,
+  type StudioFilmLoopPatch,
+  updateStudioFilmLoop,
+  setStudioSpriteFilmLoop,
+} from './film-loop';
 import { StudioBridgeCommandError } from './bridge-authority';
 export { assertStudioBridgeAccess, StudioBridgeCommandError } from './bridge-authority';
 import {
@@ -152,6 +164,10 @@ const actionFields = {
   'cast.image.replace': ['castId', 'data'],
   'cast.media.import': ['castId', 'name', 'mime', 'data'],
   'cast.media.replace': ['castId', 'mime', 'data'],
+  'filmLoop.capture': ['name', 'sceneId', 'spanIds', 'firstFrame', 'endFrame'],
+  'filmLoop.restore': ['castId', 'sceneId', 'firstFrame'],
+  'filmLoop.update': ['castId', 'changes'],
+  'sprite.filmLoop': ['spriteId', 'settings'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.placeAtPlayhead': ['spriteId', 'castId', 'position', 'sceneId', 'frame', 'spanId'],
   'sprite.scheduleAtPlayhead': ['spriteId', 'sceneId', 'frame', 'spanId'],
@@ -221,6 +237,7 @@ const timedPlacementFields = [
 ];
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
+  'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
   'sprite.place': ['name', 'nodeId', 'matte', 'pivot'],
   'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'pivot', ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
@@ -242,6 +259,7 @@ export interface StudioBridgeActionResult {
   spanId?: string;
   channelId?: string;
   spanIds?: string[];
+  audioClipIds?: string[];
   rewrittenBehaviorCount?: number;
 }
 
@@ -349,12 +367,56 @@ function stableId(value: unknown, path: string): string {
   return value;
 }
 
-function readSpanIds(value: unknown, path: string, minimum = 1): string[] {
-  if (!Array.isArray(value) || value.length < minimum || value.length > studioSpanRangeEditLimit)
-    invalid(path, `Provide ${minimum}–${studioSpanRangeEditLimit} saved span IDs.`);
+function readSavedIds(
+  value: unknown,
+  path: string,
+  label: string,
+  minimum: number,
+  maximum: number,
+) {
+  if (!Array.isArray(value) || value.length < minimum || value.length > maximum)
+    invalid(path, `Provide ${minimum}–${maximum} saved ${label} IDs.`);
   const ids = Array.from(value, (id, index) => stableId(id, `${path}.${index}`));
-  if (new Set(ids).size !== ids.length) invalid(path, 'Use distinct span IDs.');
+  if (new Set(ids).size !== ids.length) invalid(path, `Use distinct ${label} IDs.`);
   return ids;
+}
+
+function readSpanIds(value: unknown, path: string, minimum = 1): string[] {
+  return readSavedIds(value, path, 'span', minimum, studioSpanRangeEditLimit);
+}
+
+function filmLoopOptions(input: Record<string, unknown>, path: string) {
+  const options: Partial<Pick<StudioFilmLoop, 'loop' | 'audio' | 'framing'>> = {};
+  for (const key of ['loop', 'audio'] as const) {
+    if (!Object.hasOwn(input, key)) continue;
+    const value = input[key];
+    if (typeof value !== 'boolean') invalid(`${path}.${key}`, 'Choose true or false.');
+    options[key] = value;
+  }
+  if (Object.hasOwn(input, 'framing')) {
+    const { framing } = input;
+    if (framing !== 'scale' && framing !== 'crop' && framing !== 'center')
+      invalid(`${path}.framing`, 'Choose scale, crop or center.');
+    options.framing = framing;
+  }
+  return options;
+}
+
+function filmLoopChanges(value: unknown, path: string) {
+  const keys = ['name', 'source', 'bounds', 'loop', 'audio', 'framing'];
+  const input = fields(value, path, [], keys);
+  if (!Object.keys(input).length) invalid(path, 'Provide at least one Film Loop change.');
+  const patch: StudioFilmLoopPatch = filmLoopOptions(input, path);
+  if (Object.hasOwn(input, 'name')) patch.name = text(input.name, `${path}.name`);
+  if (Object.hasOwn(input, 'source')) {
+    validateStudioFilmLoopSource(input.source, `${path}.source`, fields);
+    patch.source = input.source;
+  }
+  if (Object.hasOwn(input, 'bounds')) {
+    validateStudioFilmLoopBounds(input.bounds, `${path}.bounds`, fields);
+    patch.bounds = input.bounds;
+  }
+  return patch;
 }
 
 function identifier(value: unknown, path: string): string {
@@ -609,6 +671,56 @@ function applyAction(
     case 'cast.remove': {
       const id = stableId(input.castId, `${path}.castId`);
       return done(deleteStudioCastMember(graph, id), id);
+    }
+    case 'filmLoop.capture': {
+      const { spans, audioClips } = studioFilmLoopLimits;
+      const capture = captureStudioFilmLoop(
+        graph,
+        {
+          name: text(input.name, `${path}.name`),
+          sceneId: stableId(input.sceneId, `${path}.sceneId`),
+          spanIds: readSavedIds(input.spanIds, `${path}.spanIds`, 'span', 1, spans),
+          firstFrame: number(input.firstFrame, `${path}.firstFrame`),
+          endFrame: number(input.endFrame, `${path}.endFrame`),
+          ...(Object.hasOwn(input, 'audioClipIds') && {
+            audioClipIds: readSavedIds(
+              input.audioClipIds,
+              `${path}.audioClipIds`,
+              'audio clip',
+              0,
+              audioClips,
+            ),
+          }),
+          ...filmLoopOptions(input, path),
+        },
+        path,
+      );
+      return done(capture.graph, capture.castId);
+    }
+    case 'filmLoop.restore': {
+      const castId = stableId(input.castId, `${path}.castId`);
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      const firstFrame = number(input.firstFrame, `${path}.firstFrame`);
+      const {
+        graph: next,
+        spanIds,
+        audioClipIds,
+      } = restoreStudioFilmLoop(graph, castId, sceneId, firstFrame, path);
+      return {
+        graph: next,
+        result: { type, id: spanIds[0], spanIds, audioClipIds } satisfies StudioBridgeActionResult,
+      };
+    }
+    case 'filmLoop.update': {
+      const id = stableId(input.castId, `${path}.castId`);
+      const changes = filmLoopChanges(input.changes, `${path}.changes`);
+      return done(updateStudioFilmLoop(graph, id, changes, path), id);
+    }
+    case 'sprite.filmLoop': {
+      const id = stableId(input.spriteId, `${path}.spriteId`);
+      const { settings } = input;
+      if (settings !== null) validateStudioSpriteFilmLoop(settings, `${path}.settings`, fields);
+      return done(setStudioSpriteFilmLoop(graph, id, settings, path), id);
     }
     case 'cast.image.import':
     case 'cast.image.replace':
@@ -1070,14 +1182,12 @@ function applyAction(
       return done(removeStudioSpan(graph, id), id);
     }
     case 'audioClip.upsert': {
-      const clip = entity<StudioAudioClip>(input.clip, `${path}.clip`, [
-        'sceneId',
-        'castId',
-        'name',
-        'firstFrame',
-        'endFrame',
-        'volume',
-      ]);
+      const clip = entity<StudioAudioClip>(
+        input.clip,
+        `${path}.clip`,
+        ['sceneId', 'castId', 'name', 'firstFrame', 'endFrame', 'volume'],
+        ['offsetFrames'],
+      );
       return done(upsertStudioAudioClip(graph, clip), clip.id);
     }
     case 'audioClip.remove': {

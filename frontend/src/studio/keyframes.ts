@@ -8,6 +8,7 @@ import {
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
+import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import { puppetSamples, type StudioPuppetChannel } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
 
@@ -50,6 +51,8 @@ export function studioSpanCastAt(span: ScoreSpan, relativeFrame: number): string
 }
 
 export interface StudioSpriteKeyframeProjection {
+  /** Local Film Loop frame during playback. A stopped editor shows the opening phase. */
+  filmFrame?: number;
   castId?: string;
   widthScale?: number;
   heightScale?: number;
@@ -279,12 +282,33 @@ function sampleTrackSegment(
   return undefined;
 }
 
+function initialPose(
+  sprite: SpriteInstance,
+  spanId: string,
+  change?: StudioCastFrame,
+): StudioSpriteKeyframeProjection {
+  const { xPx, yPx, rotationRad } = sprite.transform;
+  return {
+    ...(change && { castId: change.castId }),
+    ...(change?.widthScale !== undefined && { widthScale: change.widthScale }),
+    ...(change?.heightScale !== undefined && { heightScale: change.heightScale }),
+    spanId,
+    spriteId: sprite.id,
+    position: { xPx, yPx },
+    scale: 1,
+    rotationRad,
+    opacity: sprite.opacity,
+    drivers: {},
+  };
+}
+
 /** Read the pose of each sprite visible at a Score position, independently of the worker and renderer cadence. */
 export function projectStudioKeyframes(
   project: StudioProjectV1,
   position: StudioScorePosition,
   enabled = true,
   puppetChannels?: readonly StudioPuppetChannel[],
+  advanceFilmLoops = false,
 ): ReadonlyMap<string, StudioSpriteKeyframeProjection> {
   const sceneId = position.sceneId;
   const frameCount = project.scenes.find(({ id }) => id === sceneId)?.frameCount;
@@ -301,6 +325,7 @@ export function projectStudioKeyframes(
     project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
   );
   const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
+  const films = advanceFilmLoops ? studioFilmIndex(project) : undefined;
   const tracksBySpan = new Map<string, StudioTrack[]>();
   if (enabled)
     for (const track of project.tracks ?? []) {
@@ -322,20 +347,10 @@ export function projectStudioKeyframes(
       continue;
     const sprite = sprites.get(span.spriteId);
     if (!sprite) continue;
-    const { xPx, yPx, rotationRad } = sprite.transform;
     const change = studioSpanCastFrameAt(span, frame - span.firstFrame);
-    const projection: StudioSpriteKeyframeProjection = {
-      ...(change && { castId: change.castId }),
-      ...(change?.widthScale !== undefined && { widthScale: change.widthScale }),
-      ...(change?.heightScale !== undefined && { heightScale: change.heightScale }),
-      spanId: span.id,
-      spriteId: sprite.id,
-      position: { xPx, yPx },
-      scale: 1,
-      rotationRad,
-      opacity: sprite.opacity,
-      drivers: {},
-    };
+    const projection = initialPose(sprite, span.id, change);
+    const film = films?.members.get(sprite.castId);
+    if (film) projection.filmFrame = studioFilmSample(film, sprite, frame - span.firstFrame).frame;
     for (const track of tracksBySpan.get(span.id) ?? []) {
       if (sprite.bodyId !== undefined && studioBodyOwnsTrack(track.property)) continue;
       const value = evaluateStudioTrack(track, frame - span.firstFrame);
@@ -368,5 +383,15 @@ export function projectStudioKeyframes(
     }
     result.set(sprite.id, projection);
   }
+  // Untimed placements are visible throughout each scene, including a scene
+  // without any active spans. Never restart a scheduled film in a Score gap.
+  if (films)
+    for (const sprite of project.sprites) {
+      const film = films.members.get(sprite.castId);
+      if (!film || films.scheduled.has(sprite.id)) continue;
+      const projection = initialPose(sprite, '');
+      projection.filmFrame = studioFilmSample(film, sprite, position.frame).frame;
+      result.set(sprite.id, projection);
+    }
   return result;
 }

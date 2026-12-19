@@ -65,6 +65,7 @@ import {
   type CastMember,
   type ScoreSpan,
   studioCastSpriteUses,
+  studioFilmLoopCastIds,
   type StudioProjectV1,
 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
@@ -75,6 +76,7 @@ import { useStudioMediaUrl } from './StudioMediaPlayback';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './cast-panel.css';
 
+export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
 export const studioCastAudioDragType = 'application/x-visual-nerve-studio-cast-audio';
 export type { StudioCastBehaviorTarget } from './cast-behaviors';
@@ -90,6 +92,7 @@ type CastFileRequest = { documentSession: number; castId?: string; originalKey?:
 
 const appearances = {
   asset: { icon: Image, type: 'Image' },
+  filmLoop: { icon: Film, type: 'Film Loop' },
   media: { icon: Video, type: 'Media' },
   ellipse: { icon: Circle, type: 'Ellipse' },
   rectangle: { icon: Square, type: 'Rectangle' },
@@ -111,6 +114,7 @@ const castTypes = {
   all: 'All types',
   asset: 'Images',
   media: 'Audio and video',
+  filmLoop: 'Film Loops',
   shape: 'Shapes',
   text: 'Text',
   button: 'Buttons',
@@ -203,6 +207,8 @@ interface StudioCastPanelProps {
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
+  onEditFilmLoop?: (id: string) => void;
+  onDropFilmLoop?: (ids: readonly string[]) => void;
   onPaint?: (id?: string) => void;
   onOpenMemberScripts?: (id: string) => void;
   onDelete?: (member: CastMember) => Promise<void>;
@@ -278,6 +284,8 @@ export function StudioCastPanel({
   scorePlacement,
   onRename,
   onEditContent,
+  onEditFilmLoop,
+  onDropFilmLoop,
   onPaint,
   onOpenMemberScripts,
   onNewMovieScript,
@@ -362,7 +370,23 @@ export function StudioCastPanel({
   const selectedChartNode = needsChartNode ? chartPlacementNode(selected.id) : undefined;
   const placementDisabled = busy || (needsChartNode && !selectedChartNode);
   const selectedClips = project?.audioClips?.filter(({ castId }) => castId === selected?.id);
-  const hasSelectedUses = !!(selectedUses?.length || selectedClips?.length);
+  const loopUses = useMemo(() => {
+    const owners = new Map<string, CastMember[]>();
+    for (const member of members)
+      if (member.content.kind === 'filmLoop')
+        for (const id of studioFilmLoopCastIds(member.content.source)) {
+          const users = owners.get(id) ?? [];
+          users.push(member);
+          owners.set(id, users);
+        }
+    return owners;
+  }, [members]);
+  const selectedLoops = selected && loopUses.get(selected.id);
+  const hasSelectedUses = !!(
+    selectedUses?.length ||
+    selectedClips?.length ||
+    selectedLoops?.length
+  );
   const scriptCounts = new Map<string, number>();
   for (const { castId } of project?.castBehaviors ?? [])
     scriptCounts.set(castId, (scriptCounts.get(castId) ?? 0) + 1);
@@ -397,6 +421,8 @@ export function StudioCastPanel({
   const usageCounts = new Map([...uses].map(([id, sprites]) => [id, sprites.length]));
   for (const clip of project?.audioClips ?? [])
     usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
+  for (const [id, loops] of loopUses)
+    usageCounts.set(id, (usageCounts.get(id) ?? 0) + loops.length);
   const usageId = `${heading}-usage`;
   const usageHelp = `${usageId}-help`;
   const scriptHelp = `${usageId}-scripts`;
@@ -523,7 +549,8 @@ export function StudioCastPanel({
   }
 
   const acceptsDrop = (event: DragEvent) =>
-    event.dataTransfer.types.includes('Files') && !isWorkspaceFileDrag(event.dataTransfer);
+    (event.dataTransfer.types.includes('Files') && !isWorkspaceFileDrag(event.dataTransfer)) ||
+    (!!onDropFilmLoop && event.dataTransfer.types.includes(studioLoopDragType));
   const claimDrop = (event: DragEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -564,6 +591,25 @@ export function StudioCastPanel({
         if (dragDepth.current === 0) setDraggingFiles(false);
       }}
       onDrop={(event) => {
+        if (event.dataTransfer.types.includes(studioLoopDragType)) {
+          claimDrop(event);
+          dragDepth.current = 0;
+          setDraggingFiles(false);
+          if (fileControlsDisabled || !onDropFilmLoop) return;
+          const [source, ...ids] = event.dataTransfer.getData(studioLoopDragType).split('/');
+          if (
+            !source ||
+            source !== graph?.diagram.id ||
+            !ids.length ||
+            ids.some((id) => !projectSpans?.some((span) => span.id === id))
+          ) {
+            setDropError('Choose spans from this diagram.');
+            return;
+          }
+          setDropError('');
+          onDropFilmLoop(ids);
+          return;
+        }
         const files = event.dataTransfer.files;
         if (!event.dataTransfer.types.includes('Files') && files.length === 0) return;
         dragDepth.current = 0;
@@ -780,9 +826,19 @@ export function StudioCastPanel({
                   aria-pressed={member.id === selectedCastId}
                   disabled={busy}
                   draggable={draggable}
-                  title={asset && onPaint ? 'Double-click to edit in Paint' : undefined}
+                  title={
+                    content.kind === 'filmLoop' && onEditFilmLoop
+                      ? 'Double-click to edit Film Loop'
+                      : asset && onPaint
+                        ? 'Double-click to edit in Paint'
+                        : undefined
+                  }
                   onDoubleClick={
-                    asset && onPaint && !fileControlsDisabled ? () => onPaint(member.id) : undefined
+                    content.kind === 'filmLoop' && onEditFilmLoop
+                      ? () => onEditFilmLoop(member.id)
+                      : asset && onPaint && !fileControlsDisabled
+                        ? () => onPaint(member.id)
+                        : undefined
                   }
                   onClick={() => {
                     setRename(undefined);
@@ -872,6 +928,27 @@ export function StudioCastPanel({
             <LocateFixed size={16} aria-hidden="true" />
           </button>
         </div>
+      )}
+      {showMembers && selectedLoops && (
+        <details className="studio-cast-usage" key={'loops-' + selected.id}>
+          <summary>
+            Used by {selectedLoops.length} Film {selectedLoops.length === 1 ? 'Loop' : 'Loops'}
+          </summary>
+          <ul>
+            {selectedLoops.map((m) => (
+              <li key={m.id}>
+                {onEditFilmLoop ? (
+                  <button type="button" disabled={busy} onClick={() => onEditFilmLoop(m.id)}>
+                    {m.name}
+                  </button>
+                ) : (
+                  m.name
+                )}
+              </li>
+            ))}
+          </ul>
+          <p>Replace this original in the Film Loop before deleting it.</p>
+        </details>
       )}
       {showMembers && selectedUses && (
         <details className="studio-cast-usage" key={selected?.id}>
@@ -1090,6 +1167,18 @@ export function StudioCastPanel({
                 <CodeXml size={16} aria-hidden="true" />
               </button>
             )}
+          {onEditFilmLoop && selected?.content.kind === 'filmLoop' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit Film Loop"
+              title="Edit Film Loop"
+              disabled={busy}
+              onClick={() => onEditFilmLoop(selected.id)}
+            >
+              <Film size={16} aria-hidden="true" />
+            </button>
+          )}
           {onSequence && selected?.content.kind === 'asset' && (
             <button
               type="button"

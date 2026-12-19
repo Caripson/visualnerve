@@ -136,7 +136,7 @@ To rename a Cast member, select it and choose **Rename**. Use the **Save name** 
 
 To change an existing sprite, select it on Stage or in Score and choose **Sprite Inspector → Shared Chart model → Linked Chart node**. The sprite keeps its Cast source, Score spans, keyframes and Behaviors. Choose **No linked Chart node** to clear an optional link. Chart artwork needs a node. An open run keeps the Chart link it captured. A new run uses the saved link.
 
-Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
+Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio, video and Film Loops keep their source-duration rules.
 
 When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. When a panel shrinks, Studio scrolls the focused field into view with its draft intact. Use the connected nodes icon (**Charts**) or the clapperboard icon (**Stage**) to switch canvases. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
@@ -233,6 +233,42 @@ Select one span with position keys and choose **Edit Score → Tweening…**. Yo
 4. Choose **Play preview** or drag the slider. Diamonds mark keys. Dots mark equal frame intervals. At constant tempo, wider gaps indicate faster movement. Choose **Apply tweening** to save.
 
 **Reset tweening** clears the path settings and segment overrides in the preview. Choose **Apply tweening** to keep the reset. The position keys and their easing stay intact.
+
+## Reuse an animation with a Film Loop
+
+A Film Loop keeps several layers of animation and sound together in one Cast member. The main Score controls when its sprite appears and where it moves on Stage. The Film Loop has its own Score for the movement inside that sprite. For example, animate a bird's wings once, then place two birds on different flight paths.
+
+### Capture the layers
+
+1. Stop playback. In one Score scene, select the visual spans that make up the movement. Choose **Edit Score → Film Loop…** or right-click a selected span and choose **Film Loop…**. You can also click the **Create Film Loop** filmstrip in the Score toolbar or drag it to Cast.
+2. Name the loop. Set **First frame** and **Last frame (inclusive)**. Frames 32 through 36 give you five local frames numbered 0 through 4. Each selected span must overlap the range.
+3. Under **Include Score audio**, select any WAV clips you want to keep. If a clip starts before the selection, Studio skips the corresponding part of the recording. Clear **Play audio** to mute the sound while keeping the clips.
+4. Choose **Framing**. **Scale to sprite** fits the animation into the sprite's box. **Crop from top left** and **Crop from center** keep the original size and hide anything outside the box. Use **Play Film Loop** to check the movement.
+5. Choose **Create Film Loop** to keep the original layers on the main Score. To turn the selection into a single sprite there, first check **Replace selection on Score**. This needs complete spans and sounds, unlocked sprites and room on one of the selected channels for the entire range.
+
+If Cast already contains a Film Loop, **Save to** also lets you update an existing member. **Update Film Loop** changes the animation everywhere that member appears. Choose **New Cast member** to keep both versions.
+
+### Give each sprite its own timing
+
+Drag the member from Cast onto Stage or Score, or use **Place at Score frame**. The new span fits one cycle or the space left on that channel, whichever is shorter. Extend the span to repeat the animation. **Place untimed on Stage** starts the animation at the beginning of each scene.
+
+Select one sprite. Open **Inspector → Film Loop playback**, change **Starting frame** and choose **Save playback**. Try starting one bird on frame 0 and the other on frame 2. **Cast default** follows the shared settings. **Loop** wraps to frame 0. **Play once** holds the last picture and stops the sound. You can mute either bird separately.
+
+**Why does the picture stay still when I step through Score?** The stopped main Score shows each Film Loop at its starting pose. Press **Play** to see it move with the scene. To inspect the wing movement one frame at a time, double-click the loop in Cast and drag the **Film Loop frame** slider.
+
+### Edit the original or restore its layers
+
+Double-click the member in Cast, select **Edit Film Loop** in Cast or choose **Edit Film Loop in Cast** in Inspector. In the local Score, move or trim spans, edit keyframes, change **Layer original** or **Layer opacity (%)** and adjust each sound's volume. For an image sequence, use **Exchange Cast Member** on the span. **Undo Score edit** steps back through local edits. **Save Film Loop** updates every sprite using the member.
+
+To get a separate set of editable tracks, save changes first. Open the member again and choose **Restore to Score…**. Pick the destination scene and first frame, then choose **Restore to Score**. Studio adds fresh channels for the saved layers, keys and audio, extending the scene if needed. The Film Loop and its placements stay in place. The restored sprites still share their artwork in Cast.
+
+Player includes the artwork and sounds used by the loop. Saving a Film Loop in a Cast collection also includes its originals so you can reuse it in another project.
+
+### What fits in a Film Loop?
+
+Use shapes, images, static text and WAV audio. Keep scripts, model bindings, physics, draggable layers, text fields, buttons, linked Chart nodes, video and other Film Loops outside the captured layers. Change colors inside the Film Loop.
+
+Capture up to 256 spans, 256 sounds and 3,600 frames. The lengths of all captured spans together can total 20,000 frames. For example, two layers visible for 100 frames each count as 200. Across all Film Loop sprites, the project can play up to 4,096 internal sprites and sounds combined, including at most 256 sounds. Each copy counts separately.
 
 ## Edit on Score, Stage and Cast
 

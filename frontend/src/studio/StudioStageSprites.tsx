@@ -20,6 +20,7 @@ import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
+import { projectStudioFilmLoop } from './film-loop-projection';
 import {
   scriptMenuAnchor,
   StudioContextMenu,
@@ -29,6 +30,7 @@ import type {
   CastMember,
   SpriteInstance,
   StudioAssetV1,
+  StudioFilmLoop,
   StudioProjectV1,
   StudioStageFrame,
 } from './document';
@@ -254,6 +256,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   keyTarget,
   asset,
   runtimePng,
+  matte,
   video,
   nodeTitle,
   widthPx,
@@ -268,6 +271,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   keyTarget?: string;
   asset?: StudioAssetV1;
   runtimePng?: string;
+  matte?: boolean;
   video?: StudioMediaPlayback;
   nodeTitle?: string;
   widthPx: number;
@@ -288,7 +292,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
           src={url}
           alt={member.name}
           draggable={false}
-          style={runtimePng ? { imageRendering: 'pixelated' } : undefined}
+          style={runtimePng || matte ? { imageRendering: 'pixelated' } : undefined}
         />
         {color && (
           <span
@@ -321,6 +325,8 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   const paint = stageSpritePaint(content, widthPx, heightPx, color);
   const text = paint.textStyle;
   const appearance: CSSProperties = {
+    borderRadius:
+      matte && content.kind === 'shape' && content.shape === 'rectangle' ? 0 : undefined,
     backgroundColor: paint.fill,
     borderColor: paint.stroke,
     borderWidth: paint.strokeWidthPx,
@@ -368,6 +374,81 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
     >
       {artwork}
     </span>
+  );
+});
+
+export const FilmLoopArtwork = memo(function FilmLoopArtwork({
+  loop,
+  frame,
+  widthPx,
+  heightPx,
+  cast,
+  assets,
+}: {
+  loop: StudioFilmLoop;
+  frame: number;
+  widthPx: number;
+  heightPx: number;
+  cast: ReadonlyMap<string, CastMember>;
+  assets: ReadonlyMap<string, StudioAssetV1>;
+}) {
+  const { x, y, scaleX, scaleY, layers } = projectStudioFilmLoop(
+    loop,
+    frame,
+    widthPx,
+    heightPx,
+    cast,
+  );
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        pointerEvents: 'none',
+        overflow: 'hidden',
+        left: x,
+        top: y,
+        width: loop.bounds.widthPx,
+        height: loop.bounds.heightPx,
+        transformOrigin: '0 0',
+        transform: `scale(${scaleX}, ${scaleY})`,
+      }}
+    >
+      {layers.map(({ sprite, member, rendered }) => {
+        const { transform, color, opacity, scale } = rendered;
+        const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
+        const asset =
+          member.content.kind === 'asset' ? assets.get(member.content.assetId) : undefined;
+        return (
+          <div
+            key={sprite.id}
+            data-film-layer={sprite.id}
+            style={{
+              position: 'absolute',
+              overflow: 'hidden',
+              left: xPx,
+              top: yPx,
+              width: widthPx,
+              height: heightPx,
+              opacity,
+              transform: `rotate(${rotationRad}rad) scale(${scale})`,
+              clipPath:
+                sprite.matte && asset
+                  ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
+                  : undefined,
+            }}
+          >
+            <StageSpriteArtwork
+              member={member}
+              asset={asset}
+              matte={sprite.matte}
+              widthPx={widthPx}
+              heightPx={heightPx}
+              color={color}
+            />
+          </div>
+        );
+      })}
+    </div>
   );
 });
 
@@ -901,6 +982,10 @@ export function StudioStageSprites({
           const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
           const pose = animation?.get(sprite.id);
+          const filmFrame =
+            content.kind === 'filmLoop'
+              ? (pose?.filmFrame ?? sprite.filmLoop?.startFrame ?? 0)
+              : undefined;
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
           const bodyState = body && bodyStates.get(body.id);
           const rendered = projectStudioSpriteProperties(sprite, content, {
@@ -1049,7 +1134,8 @@ export function StudioStageSprites({
               }
               data-sprite-id={sprite.id}
               data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
-              data-span-id={pose?.spanId}
+              data-span-id={pose?.spanId || undefined}
+              data-film-frame={filmFrame}
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
               data-position-controlled={interactive && !canMovePosition(sprite) ? true : undefined}
@@ -1098,25 +1184,38 @@ export function StudioStageSprites({
                   : { clipPath: matteClip }),
               }}
             >
-              <StageSpriteArtwork
-                member={member.content === content ? member : { ...member, content }}
-                field={
-                  field
-                    ? { sprite, route: field, enabled: !!fieldEditor && inputVisible }
-                    : undefined
-                }
-                keyTarget={keyTarget}
-                asset={asset}
-                runtimePng={runtimeSpritePng(sprite)}
-                video={video}
-                nodeTitle={nodeTitle}
-                widthPx={widthPx}
-                heightPx={heightPx}
-                color={color}
-                onActivate={button && activate ? (input) => activate(sprite.id, input) : undefined}
-                hidden={button && invisible}
-                available={available}
-              />
+              {content.kind === 'filmLoop' ? (
+                <FilmLoopArtwork
+                  loop={content}
+                  frame={filmFrame!}
+                  widthPx={widthPx}
+                  heightPx={heightPx}
+                  cast={cast}
+                  assets={assets}
+                />
+              ) : (
+                <StageSpriteArtwork
+                  member={member.content === content ? member : { ...member, content }}
+                  field={
+                    field
+                      ? { sprite, route: field, enabled: !!fieldEditor && inputVisible }
+                      : undefined
+                  }
+                  keyTarget={keyTarget}
+                  asset={asset}
+                  runtimePng={runtimeSpritePng(sprite)}
+                  video={video}
+                  nodeTitle={nodeTitle}
+                  widthPx={widthPx}
+                  heightPx={heightPx}
+                  color={color}
+                  onActivate={
+                    button && activate ? (input) => activate(sprite.id, input) : undefined
+                  }
+                  hidden={button && invisible}
+                  available={available}
+                />
+              )}
               {activate && !button && !invisible && (
                 <StageActivationButton
                   label={`Activate ${sprite.name}`}

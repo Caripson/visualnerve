@@ -1,3 +1,4 @@
+import type { StudioFilmLoopRequest } from './film-loop-edit';
 import { ReactFlowProvider } from '@xyflow/react';
 import {
   ArrowDown,
@@ -11,6 +12,7 @@ import {
   Diamond,
   Download,
   Eye,
+  Film,
   LocateFixed,
   Maximize,
   Minimize,
@@ -413,6 +415,7 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioFilmLoopDialog = lazy(() => import('./StudioFilmLoopDialog'));
 const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
@@ -697,6 +700,11 @@ function StudioWorkspaceView({
 }: StudioWorkspaceProps) {
   const diagramId = graph.diagram.id;
   const documentSession = useEditor((state) => state.documentSession);
+  // A Film Loop dialog snapshots the current revision, including span ranges.
+  // Wait for earlier Score writes so a just-extended sprite can be edited directly.
+  const filmEditPending = useEditor(
+    (state) => state.pendingStudioWrites > 0 || state.status === 'saving',
+  );
   const project = useMemo(() => getStudioProject(graph), [graph]);
   const stageSpriteOptions = useMemo(
     () =>
@@ -913,7 +921,7 @@ function StudioWorkspaceView({
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     | {
-        id: 'inspector' | 'score' | 'code' | 'paint';
+        id: 'inspector' | 'score' | 'code' | 'paint' | 'cast';
         focus?: 'cast-usage';
         scoreUsage?: StudioScoreUsageRequest;
       }
@@ -954,6 +962,11 @@ function StudioWorkspaceView({
   const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreSequenceDraft, setScoreSequenceDraft] = useState<StudioScoreSequenceDraft>();
+  const [filmDialog, setFilmDialog] = useState<{
+    graph: Graph;
+    documentSession: number;
+    request: StudioFilmLoopRequest;
+  }>();
   const [motionDialog, setMotionDialog] = useState<
     {
       documentSession: number;
@@ -974,6 +987,7 @@ function StudioWorkspaceView({
     if (run) {
       setSpaceToTime(undefined);
       setMotionDialog(undefined);
+      setFilmDialog(undefined);
     }
   }, [run]);
   const [scoreActionStatus, setScoreActionStatus] = useState<{
@@ -990,6 +1004,7 @@ function StudioWorkspaceView({
     setScoreClipboard(undefined);
     setSpaceToTime(undefined);
     setMotionDialog(undefined);
+    setFilmDialog(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
@@ -1476,6 +1491,7 @@ function StudioWorkspaceView({
   const frame = renderedStagePosition?.frame;
   const frameScene = renderedStagePosition?.sceneId;
   const puppetChannels = previewPosition ? undefined : live?.behaviors?.puppetChannels;
+  const advanceFilmLoops = !!live?.score.started && !previewPosition;
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
@@ -1484,9 +1500,10 @@ function StudioWorkspaceView({
             { sceneId: frameScene, frame },
             animationsEnabled,
             puppetChannels,
+            advanceFilmLoops,
           )
         : undefined,
-    [capture, frameScene, frame, animationsEnabled, puppetChannels],
+    [capture, frameScene, frame, animationsEnabled, puppetChannels, advanceFilmLoops],
   );
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
@@ -2666,6 +2683,22 @@ function StudioWorkspaceView({
 
   const canCombinePoses = editable && !run && !untimedStageSelection?.length;
   const canEditMotion = editable && !run && !recording && !untimedStageSelection?.length;
+  function captureFilm(spanIds: readonly string[]) {
+    if (filmEditPending || !canEditMotion || !scene || !project || !spanIds.length) return;
+    setFilmDialog({
+      graph,
+      documentSession,
+      request: { kind: 'capture', sceneId: scene.id, spanIds: [...spanIds] },
+    });
+  }
+  function editFilm(castId: string, spriteId?: string) {
+    if (filmEditPending || !editable || run || !project) return;
+    setFilmDialog({
+      graph,
+      documentSession,
+      request: { kind: 'edit', sceneId: scene?.id, castId, spriteId, frame: scorePlacementFrame },
+    });
+  }
   function openMotionRecording(spanIds: readonly string[], firstFrame: number) {
     if (!canEditMotion || !scene || !project) return;
     setKeyframeEditor(undefined);
@@ -3306,7 +3339,7 @@ function StudioWorkspaceView({
   }
 
   function revealPanel(
-    id: 'inspector' | 'score' | 'code' | 'paint',
+    id: 'inspector' | 'score' | 'code' | 'paint' | 'cast',
     scoreUsage?: StudioScoreUsageRequest,
   ) {
     const saved = currentLayout.current;
@@ -4769,6 +4802,8 @@ function StudioWorkspaceView({
         newStagePlacement?.documentSession === documentSession ? newStagePlacement : undefined
       }
       onSelect={setCastId}
+      onEditFilmLoop={editable && !run && !filmEditPending ? editFilm : undefined}
+      onDropFilmLoop={canEditMotion && !filmEditPending ? captureFilm : undefined}
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
       onSequence={editable && !run ? (source) => void openSequence(source) : undefined}
@@ -4877,6 +4912,31 @@ function StudioWorkspaceView({
       />
     ) : selected && selectedMember && inspectedMember && project ? (
       <>
+        {inspectedMember.content.kind === 'filmLoop' && (
+          <div className="studio-edit-cast-actions">
+            <button
+              type="button"
+              className="studio-action-icon"
+              title="Film Loop playback"
+              aria-label="Film Loop playback"
+              disabled={!editable || !!run || busy || filmEditPending}
+              onClick={() => editFilm(inspectedMember.id, selected.id)}
+            >
+              <Settings2 size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="studio-action-icon"
+              title="Edit Film Loop in Cast"
+              aria-label="Edit Film Loop in Cast"
+              disabled={!editable || !!run || busy || filmEditPending}
+              onClick={() => editFilm(inspectedMember.id)}
+            >
+              <Film size={16} aria-hidden="true" />
+            </button>
+            <span>Film Loop · {inspectedMember.content.source.scene.frameCount} frames</span>
+          </div>
+        )}
         {inspectedMember.content.kind === 'asset' && (
           <div className="studio-edit-cast-actions">
             <button
@@ -5657,6 +5717,7 @@ function StudioWorkspaceView({
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
           onReverseSequence={editable ? reverseScoreSequence : undefined}
+          onFilmLoop={canEditMotion && !filmEditPending ? captureFilm : undefined}
           onSpaceToTime={canCombinePoses ? openSpaceToTime : undefined}
           onRecordMotion={canEditMotion ? openMotionRecording : undefined}
           onTweenPosition={canEditMotion ? openPositionTween : undefined}
@@ -6634,6 +6695,51 @@ function StudioWorkspaceView({
         <Modal title={`${template.name} guide`} close={() => setTemplateGuideOpen(false)}>
           <StudioTemplateInstructions template={template} />
         </Modal>
+      )}
+      {editable && !run && filmDialog?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Loading Film Loop…</p>}>
+          <StudioFilmLoopDialog
+            graph={filmDialog.graph}
+            request={filmDialog.request}
+            onCancel={() => setFilmDialog(undefined)}
+            onSave={async (edit) => {
+              const result = await workspace.saveStudioFilmLoopEdit(
+                { diagramId, documentSession },
+                filmDialog.graph.diagram.version,
+                edit,
+              );
+              const state = useEditor.getState();
+              if (
+                state.documentSession !== documentSession ||
+                state.graph?.diagram.id !== diagramId
+              )
+                return;
+              setFilmDialog(undefined);
+              const { castId, spanIds, sceneId, firstFrame } = result;
+              setCastId(castId);
+              if (spanIds?.length && sceneId && firstFrame !== undefined) {
+                const current = getStudioProject(state.graph);
+                const span = current?.spans.find((s) => s.id === spanIds[0]);
+                if (!span) return;
+                revealStagePlacement(
+                  { spanId: span.id, channelId: span.channelId },
+                  sceneId,
+                  stagePlacementVisibility(sceneId)?.soloChannelId,
+                );
+                applyStudioEditSelection({
+                  spriteId: span.spriteId,
+                  spanId: span.id,
+                  openStage: true,
+                  behaviorScope: 'sprite',
+                });
+                if (spanIds.length > 1)
+                  setScoreSpanSelection({ sceneId, primaryId: span.id, ids: spanIds });
+                changeEditorPreview({ sceneId, frame: firstFrame });
+                revealPanel('score', { kind: 'span', spanId: span.id, sceneId });
+              } else if (edit.kind !== 'placement') revealPanel('cast');
+            }}
+          />
+        </Suspense>
       )}
       {editable && !run && motionDialog?.documentSession === documentSession && (
         <Suspense fallback={<p role="status">Loading sprite motion…</p>}>

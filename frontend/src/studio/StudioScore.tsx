@@ -5,6 +5,7 @@ import {
   Code2,
   Eye,
   EyeOff,
+  Film,
   Flag,
   Focus,
   Gauge,
@@ -53,7 +54,7 @@ import {
   type StudioTrack,
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
-import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
+import { studioCastAudioDragType, studioCastDragType, studioLoopDragType } from './StudioCastPanel';
 import { StudioDockPanelVisibility } from './StudioDock';
 import type {
   ScoreEntryEdit,
@@ -130,6 +131,8 @@ interface StudioScoreProps {
   ) => void;
   onReverseSequence?: (spanIds: readonly string[]) => void;
   onSpaceToTime?: (spanIds: readonly string[]) => void;
+  onFilmLoop?: (spanIds: readonly string[]) => void;
+  allowMoveable?: boolean;
   onTweenPosition?: (trackId: string) => void;
   onRecordMotion?: (spanIds: readonly string[], firstFrame: number) => void;
   onEditChannel?: (change: StudioScoreChannelChange) => Promise<void>;
@@ -960,6 +963,7 @@ function ScoreSpanDraftError({
 
 function ScoreRangeEditor({
   span,
+  allowMoveable,
   exchangeProject,
   currentFrame,
   channels,
@@ -972,6 +976,7 @@ function ScoreRangeEditor({
   busy,
 }: {
   span: ScoreSpan;
+  allowMoveable: boolean;
   exchangeProject?: StudioProjectV1;
   currentFrame: number;
   channels: ScoreChannel[];
@@ -1104,13 +1109,15 @@ function ScoreRangeEditor({
           />
         </label>
       )}
-      <StudioSpanMoveable
-        span={span}
-        sceneId={sceneId}
-        onEditSpans={onEditSpans}
-        disabled={disabled}
-        rangePending={changed}
-      />
+      {allowMoveable && (
+        <StudioSpanMoveable
+          span={span}
+          sceneId={sceneId}
+          onEditSpans={onEditSpans}
+          disabled={disabled}
+          rangePending={changed}
+        />
+      )}
       {exchangeProject && (
         <button
           type="button"
@@ -1624,6 +1631,8 @@ export function StudioScore({
   onPasteSprites,
   onReverseSequence,
   onSpaceToTime,
+  onFilmLoop,
+  allowMoveable = true,
   onTweenPosition,
   onRecordMotion,
   onEditChannel,
@@ -2160,6 +2169,7 @@ export function StudioScore({
   const canEditSequence = !!(
     onReverseSequence ||
     onSpaceToTime ||
+    onFilmLoop ||
     onTweenPosition ||
     onRecordMotion
   );
@@ -3193,6 +3203,16 @@ export function StudioScore({
       disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
       choose: () => onSpaceToTime(actionSpanIds),
     });
+  if (onFilmLoop && (activeMenu?.kind === 'edit' || menuSpan))
+    menuItems.push({
+      label: 'Film Loop…',
+      disabled:
+        !actionSpanIds.length ||
+        scoreSequenceSaving ||
+        spanMovementSave.saving ||
+        channelSave.saving,
+      choose: () => onFilmLoop(actionSpanIds),
+    });
   if (onRecordMotion && actionSpanIds.length && (activeMenu?.kind === 'edit' || menuSpan))
     menuItems.push({
       label: 'Record motion…',
@@ -3320,6 +3340,27 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
+        {onFilmLoop && diagramId && actionSpanIds.length > 0 && (
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Create Film Loop"
+            title="Create Film Loop or drag to Cast"
+            draggable
+            disabled={scoreSequenceSaving || spanMovementSave.saving || channelSave.saving}
+            onDragStart={(event) => {
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = 'copy';
+              event.dataTransfer.setData(
+                studioLoopDragType,
+                [diagramId, ...actionSpanIds].join('/'),
+              );
+            }}
+            onClick={() => onFilmLoop(actionSpanIds)}
+          >
+            <Film size={16} aria-hidden="true" />
+          </button>
+        )}
         {(clipboardEditable ||
           canEditSequence ||
           canUpdateRanges ||
@@ -3831,6 +3872,7 @@ export function StudioScore({
           />
         ) : (
           <ScoreRangeEditor
+            allowMoveable={allowMoveable}
             key={`${documentSession}/${selectedSpan.id}`}
             span={selectedSpan}
             exchangeProject={

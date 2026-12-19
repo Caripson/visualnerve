@@ -764,6 +764,10 @@ func (*StudioActionSpanRecordMotion) isStudioActionVariant()         {}
 func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
 func (*StudioActionChannelMove) isStudioActionVariant()              {}
 func (*StudioActionSpriteGroupUpdate) isStudioActionVariant()        {}
+func (*StudioActionFilmLoopCapture) isStudioActionVariant()          {}
+func (*StudioActionFilmLoopRestore) isStudioActionVariant()          {}
+func (*StudioActionFilmLoopUpdate) isStudioActionVariant()           {}
+func (*StudioActionSpriteFilmLoop) isStudioActionVariant()           {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -831,6 +835,10 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
 	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
 	{token: objectToken, required: []string{"type", "spriteIds", "changes"}, path: []string{"type"}, values: []string{"sprite.group.update"}},
+	{token: objectToken, required: []string{"type", "name", "sceneId", "spanIds", "firstFrame", "endFrame"}, path: []string{"type"}, values: []string{"filmLoop.capture"}},
+	{token: objectToken, required: []string{"type", "castId", "sceneId", "firstFrame"}, path: []string{"type"}, values: []string{"filmLoop.restore"}},
+	{token: objectToken, required: []string{"type", "castId", "changes"}, path: []string{"type"}, values: []string{"filmLoop.update"}},
+	{token: objectToken, required: []string{"type", "spriteId", "settings"}, path: []string{"type"}, values: []string{"sprite.filmLoop"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -970,6 +978,14 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionChannelMove)
 	case 64:
 		decoded = new(StudioActionSpriteGroupUpdate)
+	case 65:
+		decoded = new(StudioActionFilmLoopCapture)
+	case 66:
+		decoded = new(StudioActionFilmLoopRestore)
+	case 67:
+		decoded = new(StudioActionFilmLoopUpdate)
+	case 68:
+		decoded = new(StudioActionSpriteFilmLoop)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1111,6 +1127,14 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 63
 	case *StudioActionSpriteGroupUpdate:
 		expected = 64
+	case *StudioActionFilmLoopCapture:
+		expected = 65
+	case *StudioActionFilmLoopRestore:
+		expected = 66
+	case *StudioActionFilmLoopUpdate:
+		expected = 67
+	case *StudioActionSpriteFilmLoop:
+		expected = 68
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -1139,15 +1163,16 @@ type StudioAssetMetadata struct {
 	WidthPx       int64  `json:"widthPx"`
 }
 
-// StudioAudioClip. Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. A clip must fit its saved scene and its source starts at time zero.
+// StudioAudioClip. Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames before playback and defaults to zero. The offset plus clip length must fit a safe integer.
 type StudioAudioClip struct {
-	CastID     string  `json:"castId"`
-	EndFrame   int64   `json:"endFrame"`
-	FirstFrame int64   `json:"firstFrame"`
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	SceneID    string  `json:"sceneId"`
-	Volume     float64 `json:"volume"`
+	CastID       string  `json:"castId"`
+	EndFrame     int64   `json:"endFrame"`
+	FirstFrame   int64   `json:"firstFrame"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	OffsetFrames *int64  `json:"offsetFrames,omitempty"`
+	SceneID      string  `json:"sceneId"`
+	Volume       float64 `json:"volume"`
 }
 
 type StudioAuthoringCapabilities struct {
@@ -2591,6 +2616,34 @@ type StudioFieldValue struct {
 	Text     string            `json:"text"`
 }
 
+// StudioFilmLoopBounds. Source rectangle in Stage pixels. Both dimensions must be finite and positive.
+type StudioFilmLoopBounds struct {
+	HeightPx float64 `json:"heightPx"`
+	WidthPx  float64 `json:"widthPx"`
+	XPx      float64 `json:"xPx"`
+	YPx      float64 `json:"yPx"`
+}
+
+type StudioFilmLoopChanges struct {
+	Audio   *bool                 `json:"audio,omitempty"`
+	Bounds  *StudioFilmLoopBounds `json:"bounds,omitempty"`
+	Framing *string               `json:"framing,omitempty"`
+	Loop    *bool                 `json:"loop,omitempty"`
+	Name    *string               `json:"name,omitempty"`
+	Source  *StudioFilmLoopSource `json:"source,omitempty"`
+}
+
+// StudioFilmLoopSource. A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.
+type StudioFilmLoopSource struct {
+	AudioClips      []StudioAudioClip         `json:"audioClips"`
+	Channels        []StudioChannel           `json:"channels"`
+	Scene           StudioFilmLoopSourceScene `json:"scene"`
+	Spans           []StudioSpan              `json:"spans"`
+	Sprites         []StudioSprite            `json:"sprites"`
+	StageLayerOrder string                    `json:"stageLayerOrder"`
+	Tracks          []StudioTrack             `json:"tracks"`
+}
+
 type StudioFrameBinding struct {
 	DefinitionID string                                       `json:"definitionId"`
 	Enabled      bool                                         `json:"enabled"`
@@ -2969,7 +3022,7 @@ type StudioPhysicsWorldChanges struct {
 	ImpactThresholdNs *float64 `json:"impactThresholdNs,omitempty"`
 }
 
-// StudioPlacement. Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels.
+// StudioPlacement. Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds.
 type StudioPlacement struct {
 	HeightPx *float64 `json:"heightPx,omitempty"`
 	WidthPx  *float64 `json:"widthPx,omitempty"`
@@ -3586,6 +3639,7 @@ type StudioSprite struct {
 	CastID    string                   `json:"castId"`
 	Color     *string                  `json:"color,omitempty"`
 	Editable  *bool                    `json:"editable,omitempty"`
+	FilmLoop  *StudioSpriteFilmLoop    `json:"filmLoop,omitempty"`
 	ID        string                   `json:"id"`
 	Locked    *bool                    `json:"locked,omitempty"`
 	Matte     *bool                    `json:"matte,omitempty"`
@@ -3618,6 +3672,13 @@ type StudioSpriteChanges struct {
 	Opacity   *float64                           `json:"opacity,omitempty"`
 	Pivot     Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
 	Transform *StudioSpriteChangesTransform      `json:"transform,omitempty"`
+}
+
+// StudioSpriteFilmLoop. Playback overrides for a Film Loop sprite only. Omitted loop and audio settings inherit the Cast member's values. Across all Film Loop sprites the project permits up to 4,096 local sprites and audio clips combined, including at most 256 audio clips.
+type StudioSpriteFilmLoop struct {
+	Audio      *bool  `json:"audio,omitempty"`
+	Loop       *bool  `json:"loop,omitempty"`
+	StartFrame *int64 `json:"startFrame,omitempty"`
 }
 
 type StudioSpriteGeometry struct {
@@ -4257,6 +4318,42 @@ type StudioActionSpriteGroupUpdate struct {
 	Changes   StudioSpriteGroupChanges `json:"changes"`
 	SpriteIDs []string                 `json:"spriteIds"`
 	Type      string                   `json:"type"`
+}
+
+// StudioActionFilmLoopCapture. Capture a saved Score range as a new Film Loop Cast member. The first frame is inclusive and the end exclusive. Playback defaults to scale, loop and audio enabled. Only listed audioClipIds are included. The original scene stays editable. The result id is the new Cast UUID. Read it before placing the loop with sprite.placeAtPlayhead.
+type StudioActionFilmLoopCapture struct {
+	Audio        *bool     `json:"audio,omitempty"`
+	AudioClipIDs *[]string `json:"audioClipIds,omitempty"`
+	EndFrame     int64     `json:"endFrame"`
+	FirstFrame   int64     `json:"firstFrame"`
+	Framing      *string   `json:"framing,omitempty"`
+	Loop         *bool     `json:"loop,omitempty"`
+	Name         string    `json:"name"`
+	SceneID      string    `json:"sceneId"`
+	SpanIDs      []string  `json:"spanIds"`
+	Type         string    `json:"type"`
+}
+
+// StudioActionFilmLoopRestore. Restore the local Score to editable channels at firstFrame in the destination scene. Keep shared Cast references and generate new placement IDs. The result id is the first new span UUID. Read spanIds and audioClipIds for the entire restoration.
+type StudioActionFilmLoopRestore struct {
+	CastID     string `json:"castId"`
+	FirstFrame int64  `json:"firstFrame"`
+	SceneID    string `json:"sceneId"`
+	Type       string `json:"type"`
+}
+
+// StudioActionFilmLoopUpdate. Update shared Film Loop settings. Supply the entire source or bounds when replacing either field. A new source recomputes the bounds unless supplied in the same update. The result id is the Cast UUID.
+type StudioActionFilmLoopUpdate struct {
+	CastID  string                `json:"castId"`
+	Changes StudioFilmLoopChanges `json:"changes"`
+	Type    string                `json:"type"`
+}
+
+// StudioActionSpriteFilmLoop. Replace or clear playback overrides for one Film Loop sprite. Other placements keep their settings. The result id is the sprite UUID.
+type StudioActionSpriteFilmLoop struct {
+	Settings *StudioActionSpriteFilmLoopSettings `json:"settings"`
+	SpriteID string                              `json:"spriteId"`
+	Type     string                              `json:"type"`
 }
 
 type StudioBehaviorPropertyValueString string
@@ -5153,6 +5250,7 @@ func (*StudioCastMemberContentShape) isStudioCastMemberContentVariant()     {}
 func (*StudioCastMemberContentText) isStudioCastMemberContentVariant()      {}
 func (*StudioCastMemberContentButton) isStudioCastMemberContentVariant()    {}
 func (*StudioCastMemberContentChartNode) isStudioCastMemberContentVariant() {}
+func (*StudioCastMemberContentFilmLoop) isStudioCastMemberContentVariant()  {}
 
 var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "assetId"}, path: []string{"kind"}, values: []string{"asset"}},
@@ -5161,6 +5259,7 @@ var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"text"}},
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"button"}},
 	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"chartNode"}},
+	{token: objectToken, required: []string{"kind", "source", "bounds", "loop", "audio", "framing"}, path: []string{"kind"}, values: []string{"filmLoop"}},
 }
 
 func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
@@ -5182,6 +5281,8 @@ func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioCastMemberContentButton)
 	case 5:
 		decoded = new(StudioCastMemberContentChartNode)
+	case 6:
+		decoded = new(StudioCastMemberContentFilmLoop)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioCastMemberContent: %w", err)
@@ -5205,6 +5306,8 @@ func (value StudioCastMemberContent) MarshalJSON() ([]byte, error) {
 		expected = 4
 	case *StudioCastMemberContentChartNode:
 		expected = 5
+	case *StudioCastMemberContentFilmLoop:
+		expected = 6
 	default:
 		return nil, fmt.Errorf("StudioCastMemberContent needs a variant")
 	}
@@ -5229,6 +5332,7 @@ type StudioChartBindingAction struct {
 
 type StudioCommandResultResultsItem struct {
 	AssetID                *string   `json:"assetId,omitempty"`
+	AudioClipIDs           *[]string `json:"audioClipIds,omitempty"`
 	ChannelID              *string   `json:"channelId,omitempty"`
 	ID                     string    `json:"id"`
 	RewrittenBehaviorCount *int64    `json:"rewrittenBehaviorCount,omitempty"`
@@ -5310,6 +5414,12 @@ type StudioExploreRunStateChangesItem struct {
 type StudioExploreValueBoolean bool
 
 type StudioExploreValueNumber float64
+
+type StudioFilmLoopSourceScene struct {
+	FrameCount int64  `json:"frameCount"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+}
 
 type StudioFrameBindingParametersValue struct {
 	Value StudioFrameBindingParametersValueVariant
@@ -6189,6 +6299,13 @@ type StudioActionPhysicsMaterialUpdateChanges struct {
 	Restitution   *float64 `json:"restitution,omitempty"`
 }
 
+// StudioActionSpriteFilmLoopSettings. Replace this sprite's playback overrides. Null clears all overrides.
+type StudioActionSpriteFilmLoopSettings struct {
+	Audio      *bool  `json:"audio,omitempty"`
+	Loop       *bool  `json:"loop,omitempty"`
+	StartFrame *int64 `json:"startFrame,omitempty"`
+}
+
 type StudioBehaviorTrialResultBehaviorTrialSuccess StudioBehaviorTrialSuccess
 
 type StudioBehaviorTrialResultBehaviorTrialFailure StudioBehaviorTrialFailure
@@ -6321,6 +6438,15 @@ type StudioCastMemberContentButton struct {
 
 type StudioCastMemberContentChartNode struct {
 	Kind string `json:"kind"`
+}
+
+type StudioCastMemberContentFilmLoop struct {
+	Audio   bool                 `json:"audio"`
+	Bounds  StudioFilmLoopBounds `json:"bounds"`
+	Framing string               `json:"framing"`
+	Kind    string               `json:"kind"`
+	Loop    bool                 `json:"loop"`
+	Source  StudioFilmLoopSource `json:"source"`
 }
 
 type StudioExploreControlEdgeEnabledInput struct {

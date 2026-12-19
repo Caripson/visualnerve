@@ -1696,6 +1696,36 @@ export class Workspace {
       },
     );
   }
+  async saveStudioFilmLoopEdit(
+    destination: StudioEditDestination,
+    version: number,
+    edit: import('../studio/film-loop-edit').StudioFilmLoopEdit,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioFilmLoopEdit } = await import('../studio/film-loop-edit');
+    const labels = {
+      capture: 'Create Film Loop',
+      restore: 'Restore Film Loop to Score',
+      update: 'Edit Film Loop',
+      placement: 'Change Film Loop playback',
+    };
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: labels[edit.kind],
+        action: 'saving a Film Loop',
+        recovery: 'Reopen the Film Loop.',
+        conflict: 'The Score or Cast changed during this edit. Review the saved Film Loop.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(409, 'This project changed. Reopen the Film Loop.');
+        return applyStudioFilmLoopEdit(graph, edit);
+      },
+    );
+  }
+
   async saveStudioMotionEdit(
     destination: StudioEditDestination,
     version: number,

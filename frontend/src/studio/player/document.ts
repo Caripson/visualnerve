@@ -35,6 +35,7 @@ import {
 import { captureStudioBehaviorSources, compileStudioBehaviorBindings } from '../behavior-runtime';
 import {
   getStudioProject,
+  studioFilmLoopCastIds,
   studioBehaviorInstances,
   validateStudioGraph,
   type StudioBehaviorInstance,
@@ -425,6 +426,16 @@ function checkStudioSources(
   );
   for (const id of usedMembers)
     for (const { program } of memberBindings.get(id) ?? []) addPlacements(program);
+  // Originals inside a Film Loop supply passive artwork and samples, not script entry points.
+  for (const { id, content } of project.cast)
+    if (usedMembers.has(id) && content.kind === 'filmLoop')
+      for (const dependency of studioFilmLoopCastIds(content.source)) {
+        requireValue(
+          usedMembers.has(dependency) || !memberBindings.has(dependency),
+          'Player includes an unused Cast Behavior on a Film Loop original.',
+        );
+        usedMembers.add(dependency);
+      }
   return { used, usedMembers, needsPhysics, declaredParameters };
 }
 
@@ -804,6 +815,12 @@ export function projectStudioPlayer(
     includedSprites.has(spriteId),
   );
   for (const { castId } of audioClips ?? []) includedCast.add(castId);
+  const filmOriginals = new Set<string>();
+  for (const id of includedCast) {
+    const content = cast.get(id)?.content;
+    if (content?.kind === 'filmLoop')
+      for (const dependency of studioFilmLoopCastIds(content.source)) filmOriginals.add(dependency);
+  }
   const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
   // The only explicit editing override can be in an unpublished scene.
   // Keep the remaining siblings scriptable without importing that scene.
@@ -813,8 +830,11 @@ export function projectStudioPlayer(
   const inheritedFields = new Set(
     keptSprites.filter((sprite) => fieldIds.has(sprite.id)).map((sprite) => sprite.castId),
   );
+  // A shared Film Loop caption must remain static. Keep its outer field
+  // placements addressable by setting the read-only default on those sprites.
+  const readOnlyPlacements = new Set<string>();
   const members = original.cast
-    .filter(({ id }) => includedCast.has(id))
+    .filter(({ id }) => includedCast.has(id) || filmOriginals.has(id))
     .map((member) => {
       const { id, content } = member;
       if (
@@ -822,8 +842,10 @@ export function projectStudioPlayer(
         content.editable === undefined &&
         inheritedFields.has(id) &&
         !remainingOverrides.has(id)
-      )
-        return { ...member, content: { ...content, editable: false } };
+      ) {
+        if (!filmOriginals.has(id)) return { ...member, content: { ...content, editable: false } };
+        readOnlyPlacements.add(id);
+      }
       return member;
     });
   const assetIds = new Set(
@@ -836,7 +858,9 @@ export function projectStudioPlayer(
     schemaVersion: 1,
     assets: original.assets.filter(({ id }) => assetIds.has(id)),
     cast: members,
-    sprites: keptSprites,
+    sprites: keptSprites.map((sprite) =>
+      readOnlyPlacements.has(sprite.castId) ? { ...sprite, editable: false } : sprite,
+    ),
     scenes: original.scenes.filter(({ id }) => includedScenes.has(id)),
     channels: keptChannels,
     spans,

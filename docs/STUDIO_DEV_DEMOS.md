@@ -149,6 +149,16 @@ GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid 
 5. Markera ett av spannen i Score och välj **Edit Score → Tweening…**. Ställ **Curvature** på `1`. Välj **Smooth changes** och, på en sluten bana, **Continuous at endpoints**. Klicka på ett segment, markera **Override curvature** och dra reglaget till `0` för en rak sträcka. Spela upp och spara med **Apply tweening**.
 6. Ångra kurvändringen och därefter inspelningen. Båda figurerna ska vara tillbaka i sina ursprungliga lägen. Gör om båda ändringarna och jämför Stage med **Verify replay** och den exporterade Playern.
 
+## Återanvänd vingslag i två sprites
+
+1. Börja med en bildserie från **Cast to Time**. Välj sex bilder och fyra rutor per bild. Rita en oval som skugga under fågeln. Ge skuggan samma intervall, ruta 0 till och med 23, på en egen kanal. Lägg gärna till ett kort WAV-ljud på samma tid.
+2. Markera båda spannen och välj **Edit Score → Film Loop…**. Du kan också dra filmikonen från Score till Cast. Välj först rutorna 4 till och med 11. Kontrollera de två vinglägena i förhandsvisningen. Avbryt och kontrollera att båda spannen är kvar.
+3. Öppna på nytt med alla 24 rutor. Skriv **Wingbeat**, ta med ljudet och markera **Replace selection on Score**. Välj **Create Film Loop**. En sprite ersätter de två lagren och ljudet. Ångra och gör om ändringen.
+4. Placera **Wingbeat** på en annan kanal vid ruta 9. Välj **Inspector → Film Loop playback** för den nya spriten. Sätt **Starting frame** till 12 och **Audio** till **Mute**. Spara. Förläng båda spannen till ruta 149 och ge fåglarna varsin bana med positionsnycklar.
+5. Dra spelhuvudet till ruta 73. Båda fåglarna visar sitt valda startläge. Välj **Play**. Vingslagen upprepas var 24:e ruta medan fåglarna följer sina egna banor. Byt den ena till **Play once** och kontrollera att den behåller sista bilden. Ändra storlek och jämför **Scale to sprite**, **Crop from top left** och **Crop from center** i Cast.
+6. Dubbelklicka på **Wingbeat** i Cast. Markera vingspannet i dess egen Score och välj **Exchange Cast Member**. Byt bilden på en enda ruta. Spara med **Save Film Loop** och spela upp båda fåglarna. Exportera och öppna i fristående Player.
+7. Öppna **Wingbeat** igen och välj **Restore to Score…**. Återställ från ruta 0. De återställda spannen går att redigera separat på nya kanaler. Kontrollera att de två placeringarna också finns kvar. För att låta ändringar i de återställda spannen slå igenom i båda väljer du spannen, öppnar **Film Loop…** och anger **Wingbeat** i **Save to**.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

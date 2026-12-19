@@ -39173,7 +39173,7 @@
                 "type": "string"
               },
               "stillDurationFrames": {
-                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration.",
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration.",
                 "maximum": 9007199254740991,
                 "minimum": 1,
                 "type": "integer"
@@ -39238,7 +39238,7 @@
                 "type": "string"
               },
               "stillDurationFrames": {
-                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration.",
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration.",
                 "maximum": 9007199254740991,
                 "minimum": 1,
                 "type": "integer"
@@ -40743,6 +40743,180 @@
               "changes"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Capture a saved Score range as a new Film Loop Cast member. The first frame is inclusive and the end exclusive. Playback defaults to scale, loop and audio enabled. Only listed audioClipIds are included. The original scene stays editable. The result id is the new Cast UUID. Read it before placing the loop with sprite.placeAtPlayhead.",
+            "properties": {
+              "audio": {
+                "default": true,
+                "type": "boolean"
+              },
+              "audioClipIds": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "endFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "firstFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "framing": {
+                "default": "scale",
+                "enum": [
+                  "scale",
+                  "crop",
+                  "center"
+                ],
+                "type": "string"
+              },
+              "loop": {
+                "default": true,
+                "type": "boolean"
+              },
+              "name": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spanIds": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "filmLoop.capture"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "sceneId",
+              "spanIds",
+              "firstFrame",
+              "endFrame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Restore the local Score to editable channels at firstFrame in the destination scene. Keep shared Cast references and generate new placement IDs. The result id is the first new span UUID. Read spanIds and audioClipIds for the entire restoration.",
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "firstFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "filmLoop.restore"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "sceneId",
+              "firstFrame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Update shared Film Loop settings. Supply the entire source or bounds when replacing either field. A new source recomputes the bounds unless supplied in the same update. The result id is the Cast UUID.",
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "changes": {
+                "$ref": "#/components/schemas/StudioFilmLoopChanges"
+              },
+              "type": {
+                "enum": [
+                  "filmLoop.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "changes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Replace or clear playback overrides for one Film Loop sprite. Other placements keep their settings. The result id is the sprite UUID.",
+            "properties": {
+              "settings": {
+                "additionalProperties": false,
+                "description": "Replace this sprite's playback overrides. Null clears all overrides.",
+                "nullable": true,
+                "properties": {
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "loop": {
+                    "type": "boolean"
+                  },
+                  "startFrame": {
+                    "description": "Zero-based starting frame within the Film Loop source. Omit for frame zero.",
+                    "maximum": 3599,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "sprite.filmLoop"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "settings"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40807,7 +40981,7 @@
       },
       "StudioAudioClip": {
         "additionalProperties": false,
-        "description": "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. A clip must fit its saved scene and its source starts at time zero.",
+        "description": "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames before playback and defaults to zero. The offset plus clip length must fit a safe integer.",
         "properties": {
           "castId": {
             "format": "uuid",
@@ -40830,6 +41004,11 @@
           "name": {
             "minLength": 1,
             "type": "string"
+          },
+          "offsetFrames": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "sceneId": {
             "format": "uuid",
@@ -40922,7 +41101,11 @@
                 "span.recordMotion",
                 "stageLayerOrder.set",
                 "channel.move",
-                "sprite.group.update"
+                "sprite.group.update",
+                "filmLoop.capture",
+                "filmLoop.restore",
+                "filmLoop.update",
+                "sprite.filmLoop"
               ],
               "type": "string"
             },
@@ -45375,6 +45558,46 @@
                   "kind"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "bounds": {
+                    "$ref": "#/components/schemas/StudioFilmLoopBounds"
+                  },
+                  "framing": {
+                    "enum": [
+                      "scale",
+                      "crop",
+                      "center"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "filmLoop"
+                    ],
+                    "type": "string"
+                  },
+                  "loop": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "$ref": "#/components/schemas/StudioFilmLoopSource"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "source",
+                  "bounds",
+                  "loop",
+                  "audio",
+                  "framing"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -45507,6 +45730,15 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "audioClipIds": {
+                  "description": "New audio clip UUIDs from filmLoop.restore, empty for a silent source.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
                 "channelId": {
                   "description": "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead.",
                   "format": "uuid",
@@ -45529,7 +45761,7 @@
                   "type": "string"
                 },
                 "spanIds": {
-                  "description": "New Score span UUIDs returned by span.copy, sorted by start frame then by channel.",
+                  "description": "New Score span UUIDs from span.copy or filmLoop.restore. A copy sorts the results by start frame then by channel.",
                   "items": {
                     "format": "uuid",
                     "type": "string"
@@ -46725,6 +46957,145 @@
           "text",
           "start",
           "end"
+        ],
+        "type": "object"
+      },
+      "StudioFilmLoopBounds": {
+        "additionalProperties": false,
+        "description": "Source rectangle in Stage pixels. Both dimensions must be finite and positive.",
+        "properties": {
+          "heightPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "widthPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "xPx": {
+            "type": "number"
+          },
+          "yPx": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "xPx",
+          "yPx",
+          "widthPx",
+          "heightPx"
+        ],
+        "type": "object"
+      },
+      "StudioFilmLoopChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "audio": {
+            "type": "boolean"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/StudioFilmLoopBounds"
+          },
+          "framing": {
+            "enum": [
+              "scale",
+              "crop",
+              "center"
+            ],
+            "type": "string"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "name": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/StudioFilmLoopSource"
+          }
+        },
+        "type": "object"
+      },
+      "StudioFilmLoopSource": {
+        "additionalProperties": false,
+        "description": "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.",
+        "properties": {
+          "audioClips": {
+            "items": {
+              "$ref": "#/components/schemas/StudioAudioClip"
+            },
+            "maxItems": 256,
+            "minItems": 0,
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/StudioChannel"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "type": "array"
+          },
+          "scene": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioScene"
+              },
+              {
+                "properties": {
+                  "frameCount": {
+                    "maximum": 3600,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                }
+              }
+            ]
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSpan"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "type": "array"
+          },
+          "sprites": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSprite"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "type": "array"
+          },
+          "stageLayerOrder": {
+            "description": "Stage drawing order. Sprite uses the saved sprite order. Score sorts active timed sprites within their saved slots, with later channels in front. Untimed sprites retain their slots. An omitted setting uses sprite order for compatibility. New Studio projects use score order.",
+            "enum": [
+              "sprite",
+              "score"
+            ],
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/StudioTrack"
+            },
+            "maxItems": 1280,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scene",
+          "channels",
+          "sprites",
+          "spans",
+          "tracks",
+          "audioClips",
+          "stageLayerOrder"
         ],
         "type": "object"
       },
@@ -48281,7 +48652,7 @@
       },
       "StudioPlacement": {
         "additionalProperties": false,
-        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels.",
+        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,
@@ -51427,6 +51798,9 @@
             "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock.",
             "type": "boolean"
           },
+          "filmLoop": {
+            "$ref": "#/components/schemas/StudioSpriteFilmLoop"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -51651,6 +52025,25 @@
               }
             },
             "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "StudioSpriteFilmLoop": {
+        "additionalProperties": false,
+        "description": "Playback overrides for a Film Loop sprite only. Omitted loop and audio settings inherit the Cast member's values. Across all Film Loop sprites the project permits up to 4,096 local sprites and audio clips combined, including at most 256 audio clips.",
+        "properties": {
+          "audio": {
+            "type": "boolean"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "startFrame": {
+            "description": "Zero-based starting frame within the Film Loop source. Omit for frame zero.",
+            "maximum": 3599,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "type": "object"

@@ -321,7 +321,7 @@ interface StudioDockProps {
     applyLayout: (layout: StudioPanelLayoutV1) => void,
   ) => ReactNode;
   panelRequest?: {
-    id: Exclude<StudioPanelId, 'cast'>;
+    id: StudioPanelId;
     focus?: 'cast-usage';
   };
   surfaceRequest?: StudioSurfaceRequest;

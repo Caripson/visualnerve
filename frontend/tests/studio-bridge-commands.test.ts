@@ -490,6 +490,178 @@ it('rejects malformed Space to Time input and preserves the original graph', () 
   expect(getStudioProject(source)?.spans).toEqual(spans);
 });
 
+function filmLoopFixture() {
+  const { source, spans, sceneId, cast } = spaceToTimeFixture();
+  const send = (target: Graph, ...actions: unknown[]) =>
+    applyStudioBridgeCommands(target, { baseVersion: target.diagram.version, actions });
+  const capture = {
+    type: 'filmLoop.capture',
+    name: 'Three shapes',
+    spanIds: spans.map((s) => s.id),
+    sceneId,
+    firstFrame: 10,
+    endFrame: 14,
+  };
+  const { graph, results } = send(source, capture);
+  const castId = results[0].id;
+  const member = getStudioProject(graph)!.cast.find((item) => item.id === castId)!;
+  if (member.content.kind !== 'filmLoop') throw new Error('Expected Film Loop content');
+  const spriteId = id();
+  const place = { type: 'sprite.place', spriteId, castId, position: { xPx: 20, yPx: 30 } };
+  const update = { type: 'filmLoop.update', castId };
+  const playback = { type: 'sprite.filmLoop', spriteId };
+  const restore = { type: 'filmLoop.restore', castId, sceneId, firstFrame: 1 };
+  return {
+    source,
+    graph,
+    send,
+    cast,
+    capture,
+    member,
+    loop: member.content,
+    place,
+    update,
+    playback,
+    restore,
+  };
+}
+
+it('captures a local Score shared by two Film Loop sprites and restores editable placements', () => {
+  const { source, graph, send, cast, capture, member, loop, place, update, playback, restore } =
+    filmLoopFixture();
+  const actions = [capture, update, playback, restore].map(({ type }) => type);
+  expect(readStudioBridgeProjection(graph).capabilities.authoringActions).toEqual(
+    expect.arrayContaining(actions),
+  );
+  expect(getStudioProject(graph)?.spans).toEqual(getStudioProject(source)?.spans);
+  expect(loop).toMatchObject({
+    loop: true,
+    audio: true,
+    framing: 'scale',
+    source: { scene: { frameCount: 4 }, audioClips: [] },
+  });
+  expect(loop.source.spans.map((s) => [s.firstFrame, s.endFrame])).toEqual([
+    [0, 2],
+    [0, 3],
+    [0, 4],
+  ]);
+  expect(loop.source.sprites.map((s) => s.castId)).toEqual(cast.map((m) => m.id));
+  const other = {
+    ...place,
+    type: 'sprite.placeAtPlayhead',
+    spriteId: id(),
+    spanId: id(),
+    sceneId: capture.sceneId,
+    frame: 3,
+  };
+  const settings = { startFrame: 2, audio: false, loop: true };
+  const changes = { name: 'Shared', loop: false, framing: 'crop' };
+  const { graph: placed, results } = send(
+    graph,
+    place,
+    {
+      type: 'sprite.scheduleAtPlayhead',
+      spriteId: place.spriteId,
+      sceneId: capture.sceneId,
+      frame: 0,
+      spanId: id(),
+    },
+    other,
+    { ...playback, settings },
+    { ...update, changes },
+  );
+  expect(results.slice(-2)).toEqual([
+    { type: playback.type, id: place.spriteId },
+    { type: update.type, id: member.id },
+  ]);
+  const project = getStudioProject(placed)!;
+  expect(project.cast.at(-1)).toMatchObject({
+    name: 'Shared',
+    content: { ...loop, framing: 'crop', loop: false },
+  });
+  const [a, b] = project.sprites.slice(-2);
+  expect(a.filmLoop).toEqual(settings);
+  expect(b.filmLoop).toBeUndefined();
+  expect(a.transform).toMatchObject({
+    widthPx: loop.bounds.widthPx,
+    heightPx: loop.bounds.heightPx,
+  });
+  const cleared = send(placed, { ...playback, settings: null }).graph;
+  expect(getStudioProject(cleared)!.sprites.find((s) => s.id === a.id)).not.toHaveProperty(
+    'filmLoop',
+  );
+  const restored = send(cleared, restore);
+  const restoredProject = getStudioProject(restored.graph)!;
+  const added = restoredProject.spans.slice(project.spans.length);
+  const spanIds = added.map((s) => s.id);
+  expect(restored.results).toEqual([
+    { type: restore.type, id: spanIds[0], spanIds, audioClipIds: [] },
+  ]);
+  expect(added.map((s) => [s.firstFrame, s.endFrame])).toEqual([
+    [1, 3],
+    [1, 4],
+    [1, 5],
+  ]);
+  expect(restoredProject.channels).toHaveLength(project.channels.length + 3);
+  expect(restoredProject.sprites.slice(-3).map((s) => s.castId)).toEqual(cast.map((m) => m.id));
+  expect(restoredProject.cast).toEqual(project.cast);
+});
+
+it('checks nested Film Loop changes and full Cast replacements without mutating on failure', () => {
+  const { graph, send, member, loop, place, update, playback, restore, capture } =
+    filmLoopFixture();
+  const placed = send(graph, place).graph;
+  const before = structuredClone(placed);
+  const source = structuredClone(loop.source);
+  source.scene.name = 'New local name';
+  const bounds = { ...loop.bounds, widthPx: 120.5 };
+  const clone = {
+    type: 'cast.upsert',
+    member: { ...member, id: id(), content: { ...loop, source, bounds } },
+  };
+  const changed = getStudioProject(
+    send(placed, clone, { ...update, changes: { source, bounds } }).graph,
+  )!;
+  expect(changed.cast.slice(-2).map((m) => m.content)).toEqual([
+    clone.member.content,
+    clone.member.content,
+  ]);
+  const nested = {
+    ...source,
+    sprites: source.sprites.map((s) => ({ ...s, castId: member.id })),
+  };
+  for (const invalid of [
+    { ...capture, name: ' ' },
+    { ...capture, spanIds: [] },
+    { ...capture, spanIds: [capture.spanIds[0], capture.spanIds[0]] },
+    { ...capture, firstFrame: 14 },
+    { ...capture, endFrame: 12.5 },
+    { ...capture, audioClipIds: null },
+    { ...capture, audioClipIds: ['x'] },
+    { ...capture, audio: 0 },
+    { ...capture, framing: 'stretch' },
+    { ...capture, loop: null },
+    { ...update, changes: {} },
+    { ...update, changes: { extra: true } },
+    { ...update, changes: { bounds: { ...bounds, heightPx: 0 } } },
+    { ...update, changes: { source: { ...source, scene: { ...source.scene, extra: 0 } } } },
+    { ...update, changes: { source: nested } },
+    { ...clone, member: { ...clone.member, content: { ...loop, source: nested } } },
+    { ...playback, settings: { startFrame: 4 } },
+    { ...playback, settings: { loop: 1 } },
+    { ...playback, settings: { extra: false } },
+    { ...playback, spriteId: getStudioProject(graph)!.sprites[0].id, settings: { startFrame: 0 } },
+    { ...restore, firstFrame: -1 },
+    { ...restore, sceneId: id() },
+  ]) {
+    expect(
+      () => send(placed, { ...update, changes: { audio: false } }, invalid),
+      JSON.stringify(invalid),
+    ).toThrow(expect.objectContaining({ status: 422 }));
+  }
+  expect(placed).toEqual(before);
+});
+
 function motionFixture() {
   const { source, spans, sceneId } = spaceToTimeFixture();
   const spanId = spans[1].id;

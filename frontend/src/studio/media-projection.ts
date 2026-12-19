@@ -1,5 +1,6 @@
 import type { StudioRunState } from '../simulation/protocol';
-import type { StudioProjectV1 } from './document';
+import type { StudioAudioClip, StudioProjectV1 } from './document';
+import { studioFilmIndex, studioFilmSample } from './film-loop-time';
 import type { StudioMediaAssetV1 } from './media-definition';
 import { puppetSamples } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
@@ -137,60 +138,84 @@ export function projectStudioMedia(
     id: string,
     name: string,
     asset: StudioMediaAssetV1,
-    firstFrame: number | undefined,
+    elapsed: number | undefined,
     volume: number,
     pinnedFrame?: number,
   ): StudioMediaPlayback => {
     const duration = asset.durationMs / 1000;
     const offset =
-      firstFrame === undefined || !position
+      elapsed === undefined
         ? 0
-        : ((pinnedFrame ?? position.frame) -
-            firstFrame +
-            (pinnedFrame === undefined ? fraction : 0)) /
-          framesPerSecond;
+        : (elapsed + (pinnedFrame === undefined ? fraction : 0)) / framesPerSecond;
     return {
       id,
       name,
       asset,
       timeSeconds: Math.min(offset, duration),
-      playing:
-        pinnedFrame === undefined && playing && firstFrame !== undefined && offset < duration,
+      playing: pinnedFrame === undefined && playing && elapsed !== undefined && offset < duration,
       playbackRate,
       volume,
       seekKey: pinnedFrame === undefined ? seekKey : `${seekKey}:pinned:${pinnedFrame}`,
     };
   };
+  const audio: StudioMediaPlayback[] = [];
+  function addAudio(
+    clip: StudioAudioClip,
+    frame: number,
+    film?: { id: string; cycle: number; pinned?: number },
+  ) {
+    if (frame < clip.firstFrame || frame >= clip.endFrame || clip.volume === 0) return;
+    const entry = castMedia.get(clip.castId);
+    if (entry?.asset.kind !== 'audio') return;
+    const sound = playback(
+      film ? `film:${film.id}:${clip.id}` : clip.id,
+      clip.name,
+      entry.asset,
+      frame - clip.firstFrame + (clip.offsetFrames ?? 0),
+      clip.volume,
+      film?.pinned,
+    );
+    // Keep the element mounted, but force a seek even when a short loop
+    // rewinds by less than the media player's normal drift allowance.
+    if (film) sound.seekKey += `:cycle:${film.cycle}`;
+    audio.push(sound);
+  }
+  const films = score?.started ? studioFilmIndex(project) : undefined;
+  if (position && score?.started)
+    for (const clip of project.audioClips ?? [])
+      if (clip.sceneId === position.sceneId) addAudio(clip, position.frame);
   const videos = new Map<string, StudioMediaPlayback>();
   for (const sprite of project.sprites) {
+    const span = activeSpans.get(sprite.id);
+    const pinned = span && pinnedFrames?.get(span.id);
+    const elapsed = position && (pinned ?? position.frame) - (span?.firstFrame ?? 0);
+    const film = films?.members.get(sprite.castId);
+    if (film && elapsed !== undefined) {
+      if (!(sprite.filmLoop?.audio ?? film.audio) || (!span && films?.scheduled.has(sprite.id)))
+        continue;
+      const sample = studioFilmSample(film, sprite, elapsed);
+      if (sample.ended) continue;
+      for (const clip of film.source.audioClips)
+        addAudio(clip, sample.frame, {
+          id: `${sprite.id}:${span?.id ?? ''}`,
+          cycle: sample.cycle,
+          pinned,
+        });
+      continue;
+    }
     const entry = castMedia.get(sprite.castId);
     if (entry?.asset.kind !== 'video') continue;
-    const span = activeSpans.get(sprite.id);
     videos.set(
       sprite.id,
       playback(
         span?.id ?? sprite.id,
         sprite.name,
         entry.asset,
-        span?.firstFrame,
+        span ? elapsed : undefined,
         span?.mediaVolume ?? 1,
-        span && pinnedFrames?.get(span.id),
+        pinned,
       ),
     );
   }
-  const audio: StudioMediaPlayback[] = [];
-  if (position && score?.started)
-    for (const clip of project.audioClips ?? []) {
-      if (
-        clip.sceneId !== position.sceneId ||
-        position.frame < clip.firstFrame ||
-        position.frame >= clip.endFrame ||
-        clip.volume === 0
-      )
-        continue;
-      const entry = castMedia.get(clip.castId);
-      if (entry?.asset.kind !== 'audio') continue;
-      audio.push(playback(clip.id, clip.name, entry.asset, clip.firstFrame, clip.volume));
-    }
   return { audio, videos };
 }

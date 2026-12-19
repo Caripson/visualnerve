@@ -246,11 +246,12 @@ func addStudioSchemas(schemas object) {
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("chartNode", nil, object{}),
+			studioFilmLoopContent(),
 		}},
 	})
 	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
 	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
-	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels."
+	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds."
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
 	savedSpriteColor := clone(hexColor)
@@ -259,6 +260,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "matte": matte,
 		"pivot":     ref("StudioRegistrationPoint"),
+		"filmLoop":  ref("StudioSpriteFilmLoop"),
 		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
 		"color":     savedSpriteColor,
 		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
@@ -308,8 +310,9 @@ func addStudioSchemas(schemas object) {
 	})
 	schemas["StudioAudioClip"] = strictObject([]string{"id", "sceneId", "castId", "name", "firstFrame", "endFrame", "volume"}, object{
 		"id": id, "sceneId": id, "castId": id, "name": name, "firstFrame": frame, "endFrame": spanEndFrame, "volume": studioNumber(0, 1),
+		"offsetFrames": behaviorInteger(0),
 	})
-	schemas["StudioAudioClip"].(object)["description"] = "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. A clip must fit its saved scene and its source starts at time zero."
+	schemas["StudioAudioClip"].(object)["description"] = "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames before playback and defaults to zero. The offset plus clip length must fit a safe integer."
 	schemas["StudioSpanRangeEdit"] = strictObject([]string{"spanId", "channelId", "firstFrame", "endFrame"}, object{
 		"spanId": id, "channelId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 	})
@@ -519,7 +522,7 @@ func addStudioSchemas(schemas object) {
 	preferredChannelID["description"] = "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene."
 	newChannelID["description"] = "An optional fresh UUID for the new channel if all existing channels are occupied."
 	stillDuration := behaviorInteger(1)
-	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration."
+	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration."
 	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
 		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
@@ -669,6 +672,7 @@ func addStudioSchemas(schemas object) {
 		moveChannel,
 		updateSpriteGroup,
 	}
+	actions = append(actions, studioFilmLoopActions(schemas, dimensions, layerOrder)...)
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))
 	for _, action := range actions {
@@ -743,7 +747,8 @@ func addStudioSchemas(schemas object) {
 		"results": behaviorArray(strictObject([]string{"type", "id"}, object{
 			"type": text, "id": resultID, "trackId": id, "assetId": assetID,
 			"spanId": placedSpanID, "channelId": placedChannelID,
-			"spanIds":                object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": id, "description": "New Score span UUIDs returned by span.copy, sorted by start frame then by channel."},
+			"spanIds":                object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": id, "description": "New Score span UUIDs from span.copy or filmLoop.restore. A copy sorts the results by start frame then by channel."},
+			"audioClipIds":           object{"type": "array", "maxItems": studioFilmLoopItemLimit, "items": id, "description": "New audio clip UUIDs from filmLoop.restore, empty for a silent source."},
 			"rewrittenBehaviorCount": object{"type": "integer", "minimum": 1, "description": "Number of separate Behavior definitions written by span.copy to retarget source literals. Their copied attachments start disabled for review. Omitted when no definitions were rewritten."},
 		})),
 	})

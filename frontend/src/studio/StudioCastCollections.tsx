@@ -49,6 +49,7 @@ const emptySelection: StudioCastCollectionSelection = { memberIds: [], behaviorI
 const memberKinds: Record<CastMember['content']['kind'], string> = {
   asset: 'Image',
   media: 'Audio or video',
+  filmLoop: 'Film Loop',
   shape: 'Shape',
   text: 'Text',
   button: 'Button',

@@ -140,6 +140,30 @@ func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
 	})
 }
 
+func TestStudioFilmLoopForwarding(t *testing.T) {
+	const batch = `{"baseVersion":3,"actions":[
+		{"type":"filmLoop.capture","name":"Flap","sceneId":"00000000-0000-4000-8000-000000000033","firstFrame":0,"endFrame":5,"spanIds":["00000000-0000-4000-8000-000000000051"]},
+		{"type":"filmLoop.update","castId":"00000000-0000-4000-8000-000000000099","changes":{"framing":"center","audio":false}},
+		{"type":"sprite.filmLoop","spriteId":"00000000-0000-4000-8000-000000000029","settings":null},
+		{"type":"filmLoop.restore","castId":"00000000-0000-4000-8000-000000000099","sceneId":"00000000-0000-4000-8000-000000000033","firstFrame":10}
+	]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[
+		{"type":"filmLoop.capture","id":"00000000-0000-4000-8000-000000000002"},
+		{"type":"filmLoop.update","id":"00000000-0000-4000-8000-000000000099"},
+		{"type":"sprite.filmLoop","id":"00000000-0000-4000-8000-000000000029"},
+		{"type":"filmLoop.restore","id":"00000000-0000-4000-8000-000000000003","spanIds":["00000000-0000-4000-8000-000000000003"],"audioClipIds":[]}
+	]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":4}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, result, 200},
+	})
+	for _, phrase := range []string{"filmLoop.capture", "filmLoop.restore", "filmLoop.update", "sprite.filmLoop", "offsetFrames", "audioClipIds", "20,000 active sprite frames", "settings null"} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Film Loop guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioMotionForwarding(t *testing.T) {
 	const batch = `{"baseVersion":3,"actions":[
 		{"type":"span.recordMotion","sceneId":"00000000-0000-4000-8000-000000000033","firstFrame":0,"keySpacing":2,
@@ -363,9 +387,9 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		method, path, request, status, response string
 		dependencies                            []string
 	}{
-		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioSprite", "StudioCastFrame", "StudioPositionTween", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
-		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun", "StudioMotionTake", "StudioPositionSegmentEdit"}},
-		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioMotionTake", "StudioPositionSegmentEdit"}},
+		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioSprite", "StudioCastFrame", "StudioFilmLoopSource", "StudioSpriteFilmLoop", "StudioPositionTween", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
+		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun", "StudioFilmLoopSource", "StudioFilmLoopChanges", "StudioFilmLoopBounds", "StudioMotionTake", "StudioPositionSegmentEdit"}},
+		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioFilmLoopSource", "StudioFilmLoopChanges", "StudioFilmLoopBounds", "StudioMotionTake", "StudioPositionSegmentEdit"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
 		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioSpriteGeometry", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioBehaviorTrialDiagnostic", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},

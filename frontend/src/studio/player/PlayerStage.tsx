@@ -71,12 +71,19 @@ export function PlayerStage({
     physics,
   );
   const puppetChannels = state?.preview ? undefined : state?.behaviors?.puppetChannels;
+  const advanceFilmLoops = !!state?.score.started && !state.preview;
   const pose = useMemo(
     () =>
       sceneId !== undefined && frame !== undefined
-        ? projectStudioKeyframes(project, { sceneId, frame }, true, puppetChannels)
+        ? projectStudioKeyframes(
+            project,
+            { sceneId, frame },
+            true,
+            puppetChannels,
+            advanceFilmLoops,
+          )
         : undefined,
-    [project, sceneId, frame, puppetChannels],
+    [project, sceneId, frame, puppetChannels, advanceFilmLoops],
   );
   const placements = state?.behaviors?.runtimeSprites;
   const bitmaps = state?.behaviors?.runtimeBitmaps;

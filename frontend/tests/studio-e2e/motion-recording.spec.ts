@@ -205,9 +205,11 @@ test('one continuous drag creates a timed path with adjustable spacing, curved s
   await button(page, 'Undo').click();
   expect(authored(await exportStudio(page))).toEqual(before);
   await button(page, 'Redo').click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await unlockStudioWorkspace(page, password);
   await expect(title).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
   const id = project.sprites[0].id;
   const at = (frame: number) => projectStudioKeyframes(saved, { sceneId, frame }).get(id)!.position;
   const actor = (view: Locator) => view.locator('[data-sprite-id="' + id + '"]');

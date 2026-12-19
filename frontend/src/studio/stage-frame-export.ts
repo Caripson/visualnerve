@@ -11,8 +11,12 @@ import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
+import { projectStudioFilmLoop } from './film-loop-projection';
 import {
   studioStageFrameMaxPixels,
+  type CastContent,
+  type CastMember,
+  type SpriteInstance,
   type StudioAssetV1,
   type StudioProjectV1,
   type StudioStageFrame,
@@ -25,6 +29,7 @@ import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioBoundSpriteProperties } from './property-bindings';
 import {
   projectStudioSpriteProperties,
+  type StudioRenderedSpriteProperties,
   type StudioSpriteColorOverride,
   type StudioSpriteOpacityOverride,
   type StudioSpritePositionOverride,
@@ -77,10 +82,38 @@ function embeddedAsset(asset: Pick<StudioAssetV1, 'mime' | 'data'>): string {
   return `data:${asset.mime};base64,${asset.data}`;
 }
 
-function* visibleArtwork(source: StudioStageFrameExportSource) {
+function spriteArtwork(
+  sprite: SpriteInstance,
+  content: CastContent,
+  rendered: StudioRenderedSpriteProperties,
+  pose?: StudioSpriteKeyframeProjection,
+) {
+  const { transform: bounds, scale, opacity } = rendered;
+  const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = bounds;
+  const cx = xPx + w / 2;
+  const cy = yPx + h / 2;
+  const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
+  return {
+    sprite,
+    content,
+    spanId: pose?.spanId ?? '',
+    filmFrame: pose?.filmFrame ?? sprite.filmLoop?.startFrame ?? 0,
+    w,
+    h,
+    opacity,
+    transform,
+    color: svgPaint(rendered.color, ''),
+  };
+}
+
+function* visibleArtwork(
+  source: StudioStageFrameExportSource,
+  casts: ReadonlyMap<string, CastMember> = new Map(
+    source.project.cast.map((member) => [member.id, member]),
+  ),
+) {
   const { project, animation, positionOverrides, opacityOverrides, colorOverrides, physics } =
     source;
-  const casts = new Map(project.cast.map((member) => [member.id, member]));
   const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
   const liveBodies = new Map(physics?.bodies.map((body) => [body.id, body]));
   const behaviorPosition = new Map(positionOverrides?.map((change) => [change.spriteId, change]));
@@ -105,21 +138,7 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
     const { transform: bounds, scale, opacity } = rendered;
     if (opacity <= 0 || !stageSpriteIntersectsFrame(source.frame, bounds, scale)) continue;
 
-    const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = bounds;
-    const cx = xPx + w / 2;
-    const cy = yPx + h / 2;
-    const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
-    const color = svgPaint(rendered.color, '');
-    yield {
-      sprite,
-      content: runtimeSpriteContent(sprite, member.content),
-      spanId: pose?.spanId ?? '',
-      w,
-      h,
-      opacity,
-      transform,
-      color,
-    };
+    yield spriteArtwork(sprite, runtimeSpriteContent(sprite, member.content), rendered, pose);
   }
 }
 
@@ -196,6 +215,7 @@ export function studioStageFrameSVG(
   const { chart, project, theme, transitionOpacity = 1 } = source;
   const { width, height, background } = frameSize(source.frame);
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const casts = new Map(project.cast.map((member) => [member.id, member]));
   const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
   const { nodeTitles } = chart;
   const embedded = new Map<string, string>();
@@ -318,9 +338,20 @@ export function studioStageFrameSVG(
     art.add('</text>');
   };
 
-  for (const { sprite, content, spanId, w, h, opacity, transform, color } of visibleArtwork(
-    source,
-  )) {
+  function drawArtwork(
+    {
+      sprite,
+      content,
+      spanId,
+      filmFrame,
+      w,
+      h,
+      opacity,
+      transform,
+      color,
+    }: ReturnType<typeof spriteArtwork>,
+    local = false,
+  ) {
     let raster: string | undefined;
     let matte: string | undefined;
     const png = runtimeSpritePng(sprite);
@@ -344,10 +375,10 @@ export function studioStageFrameSVG(
         }
       }
     } else if (content.kind === 'media') {
-      if (transitionOpacity <= 0) continue;
+      if (transitionOpacity <= 0) return;
       const asset = mediaAssets.get(content.assetId);
       if (!asset) throw new Error('A visible Stage video is missing.');
-      if (asset.kind === 'audio') continue;
+      if (asset.kind === 'audio') return;
       const png = videoFrames?.get(sprite.id);
       if (!png || !/^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(png))
         throw new Error('A visible Stage video has no decoded frame.');
@@ -362,6 +393,20 @@ export function studioStageFrameSVG(
       art.add(
         `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,
       );
+    } else if (content.kind === 'filmLoop') {
+      const { x, y, scaleX, scaleY, layers } = projectStudioFilmLoop(
+        content,
+        filmFrame,
+        w,
+        h,
+        casts,
+      );
+      art.add(
+        `<g transform="translate(${x} ${y}) scale(${scaleX} ${scaleY})"><svg ${attrs({ width: content.bounds.widthPx, height: content.bounds.heightPx, overflow: 'hidden' })}>`,
+      );
+      for (const layer of layers)
+        drawArtwork(spriteArtwork(layer.sprite, layer.member.content, layer.rendered), true);
+      art.add('</svg></g>');
     } else {
       const appearance = stageSpritePaint(content, w, h, color || undefined);
       const button = content.kind === 'button';
@@ -390,6 +435,7 @@ export function studioStageFrameSVG(
         drawText(nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
     }
     art.add('</svg></g>');
+    if (local) return;
     const highlight = highlights.get(sprite.id);
     if (highlight?.spanId === spanId) {
       const stroke = stageSpriteHighlightStrokePx;
@@ -408,6 +454,7 @@ export function studioStageFrameSVG(
       );
     }
   }
+  for (const artwork of visibleArtwork(source, casts)) drawArtwork(artwork);
 
   for (const drawing of source.drawings ?? []) {
     const { tag, geometry, fill, stroke, strokeWidth } = studioDrawingShape(drawing);

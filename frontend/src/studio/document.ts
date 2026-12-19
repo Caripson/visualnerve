@@ -117,7 +117,43 @@ export interface StudioRegistrationPoint {
 
 export const studioRegistrationLimits = { min: -8, max: 9 } as const;
 
+/** A self-contained, frame-zero Score. Only Cast IDs refer to the parent project. */
+export interface StudioFilmLoopSource {
+  scene: Scene;
+  channels: ScoreChannel[];
+  sprites: SpriteInstance[];
+  spans: ScoreSpan[];
+  tracks: StudioTrack[];
+  audioClips: StudioAudioClip[];
+  stageLayerOrder: StudioStageLayerOrder;
+}
+
+export interface StudioFilmLoop {
+  kind: 'filmLoop';
+  source: StudioFilmLoopSource;
+  bounds: { xPx: number; yPx: number; widthPx: number; heightPx: number };
+  loop: boolean;
+  audio: boolean;
+  framing: 'scale' | 'crop' | 'center';
+}
+
+export const studioFilmLoopLimits = {
+  frames: 3600,
+  spans: 256,
+  samples: 20_000,
+  audioClips: 256,
+  placements: 4096,
+} as const;
+
+export function studioFilmLoopCastIds(source: StudioFilmLoopSource): Set<string> {
+  const ids = new Set(source.sprites.map((sprite) => sprite.castId));
+  for (const span of source.spans) for (const key of span.castFrames ?? []) ids.add(key.castId);
+  for (const clip of source.audioClips) ids.add(clip.castId);
+  return ids;
+}
+
 export type CastContent =
+  | StudioFilmLoop
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; assetId: UUID }
   | {
@@ -174,6 +210,7 @@ export interface SpriteInstance {
   editable?: boolean;
   matte?: boolean;
   pivot?: StudioRegistrationPoint;
+  filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
   color?: string;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
@@ -221,6 +258,8 @@ export interface StudioAudioClip {
   name: string;
   firstFrame: number;
   endFrame: number;
+  /** Source audio frames skipped before the start of this clip. */
+  offsetFrames?: number;
   volume: number;
 }
 
@@ -576,8 +615,9 @@ function readCollection<T extends { id: UUID }>(
   key: string,
   validate: Validate<T>,
   fields: FieldCheck,
+  root = projectPath,
 ) {
-  const path = `${projectPath}.${key}`;
+  const path = `${root}.${key}`;
   requireValue(Array.isArray(value), path, 'Expected a Studio collection.');
   const items = new Map<UUID, T>();
   for (const [index, item] of value.entries()) {
@@ -818,6 +858,156 @@ export function validateStudioRegistrationPoint(
   }
 }
 
+export function validateStudioFilmLoopBounds(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioFilmLoop['bounds'] {
+  const keys = ['xPx', 'yPx', 'widthPx', 'heightPx'] as const;
+  const bounds = fields(value, path, keys);
+  for (const key of keys) finite(bounds[key], path + '.' + key);
+  for (const key of ['widthPx', 'heightPx'] as const)
+    requireValue(
+      (bounds[key] as number) > 0,
+      path + '.' + key,
+      'Film Loop dimensions must be positive.',
+    );
+}
+
+export function validateStudioSpriteFilmLoop(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is NonNullable<SpriteInstance['filmLoop']> {
+  const settings = fields(value, path, [], ['startFrame', 'loop', 'audio']);
+  if (Object.hasOwn(settings, 'startFrame')) {
+    integer(settings.startFrame, 0, path + '.startFrame');
+    requireValue(
+      settings.startFrame < studioFilmLoopLimits.frames,
+      path + '.startFrame',
+      'Choose a frame within the Film Loop.',
+    );
+  }
+  for (const key of ['loop', 'audio'] as const)
+    if (Object.hasOwn(settings, key))
+      requireValue(typeof settings[key] === 'boolean', path + '.' + key, 'Choose on or off.');
+}
+
+export function validateStudioFilmLoopSource(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioFilmLoopSource {
+  const source = fields(value, path, [
+    'scene',
+    'channels',
+    'sprites',
+    'spans',
+    'tracks',
+    'audioClips',
+    'stageLayerOrder',
+  ]);
+  requireValue(
+    isStudioStageLayerOrder(source.stageLayerOrder),
+    path + '.stageLayerOrder',
+    'Choose sprite or score layer order.',
+  );
+  scene(source.scene, path + '.scene', fields);
+  const { frames, spans: maxSpans, samples, audioClips: maxAudio } = studioFilmLoopLimits;
+  if (source.scene.frameCount > frames)
+    limit(path + '.scene.frameCount', 'A Film Loop supports up to ' + frames + ' frames.');
+  for (const key of ['channels', 'sprites', 'spans', 'tracks', 'audioClips'] as const) {
+    const rows = source[key];
+    requireValue(Array.isArray(rows), path + '.' + key, 'Expected a Film Loop collection.');
+    if (key !== 'tracks' && key !== 'audioClips')
+      requireValue(rows.length > 0, path + '.' + key, 'Choose at least one visual Score span.');
+    const max =
+      key === 'audioClips'
+        ? maxAudio
+        : key === 'tracks'
+          ? maxSpans * studioTrackProperties.length
+          : maxSpans;
+    if (rows.length > max)
+      limit(path + '.' + key, 'A Film Loop supports up to ' + max + ' ' + key + '.');
+  }
+  const channels = readCollection<ScoreChannel>(source.channels, 'channels', channel, fields, path);
+  const sprites = readCollection<SpriteInstance>(source.sprites, 'sprites', sprite, fields, path);
+  const spans = readCollection<ScoreSpan>(source.spans, 'spans', span, fields, path);
+  const tracks = readCollection<StudioTrack>(source.tracks, 'tracks', track, fields, path);
+  const clips = readCollection<StudioAudioClip>(
+    source.audioClips,
+    'audioClips',
+    validateStudioAudioClip,
+    fields,
+    path,
+  );
+  for (const [index, item] of [...sprites.values()].entries()) {
+    requireValue(
+      item.nodeId === undefined &&
+        item.bodyId === undefined &&
+        item.editable === undefined &&
+        item.filmLoop === undefined,
+      path + '.sprites.' + index,
+      'Film Loop sprites cannot contain Chart links, bodies, fields or nested Film Loops.',
+    );
+  }
+  const usedChannels = new Set<string>();
+  const usedSprites = new Set<string>();
+  let total = 0;
+  for (const [index, item] of [...spans.values()].entries()) {
+    const at = path + '.spans.' + index;
+    total += item.endFrame - item.firstFrame;
+    if (total > samples)
+      limit(at, 'A Film Loop supports up to ' + samples + ' active sprite frames.');
+    requireValue(
+      !item.moveable && item.mediaVolume === undefined,
+      at,
+      'Film Loops cannot contain draggable or video spans.',
+    );
+    requireValue(
+      channels.get(item.channelId)?.sceneId === source.scene.id,
+      at + '.channelId',
+      'Choose a channel in this Film Loop.',
+    );
+    requireValue(
+      sprites.has(item.spriteId),
+      at + '.spriteId',
+      'Choose a sprite in this Film Loop.',
+    );
+    requireValue(
+      item.endFrame <= source.scene.frameCount,
+      at + '.endFrame',
+      'The span must fit within this Film Loop.',
+    );
+    usedChannels.add(item.channelId);
+    usedSprites.add(item.spriteId);
+  }
+  requireValue(
+    channels.size === usedChannels.size,
+    path + '.channels',
+    'Remove unused channels from this Film Loop.',
+  );
+  requireValue(
+    sprites.size === usedSprites.size,
+    path + '.sprites',
+    'Remove unused sprites from this Film Loop.',
+  );
+  validateKeyframeTracks(tracks, spans, new Set(), path);
+  for (const [index, clip] of [...clips.values()].entries()) {
+    const at = path + '.audioClips.' + index;
+    requireValue(
+      clip.sceneId === source.scene.id,
+      at + '.sceneId',
+      'Choose the local Film Loop scene.',
+    );
+    requireValue(
+      clip.endFrame <= source.scene.frameCount,
+      at + '.endFrame',
+      'The audio clip must fit within this Film Loop.',
+    );
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -830,6 +1020,18 @@ export function validateStudioCastContent(
     'Only Cast images can define a registration point.',
   );
   switch (content.kind) {
+    case 'filmLoop':
+      fields(content, path, ['kind', 'source', 'bounds', 'loop', 'audio', 'framing']);
+      validateStudioFilmLoopSource(content.source, path + '.source', fields);
+      validateStudioFilmLoopBounds(content.bounds, path + '.bounds', fields);
+      for (const key of ['loop', 'audio'] as const)
+        requireValue(typeof content[key] === 'boolean', path + '.' + key, 'Choose on or off.');
+      requireValue(
+        content.framing === 'scale' || content.framing === 'crop' || content.framing === 'center',
+        path + '.framing',
+        'Choose scale, crop or center.',
+      );
+      return;
     case 'asset':
       fields(content, path, ['kind', 'assetId'], ['regPoint']);
       identity(content.assetId, `${path}.assetId`);
@@ -910,7 +1112,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'pivot', 'color'],
+    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'pivot', 'color', 'filmLoop'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -938,6 +1140,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
   if (Object.hasOwn(item, 'pivot'))
     validateStudioRegistrationPoint(item.pivot, `${path}.pivot`, fields);
+  if (Object.hasOwn(item, 'filmLoop'))
+    validateStudioSpriteFilmLoop(item.filmLoop, path + '.filmLoop', fields);
   if (Object.hasOwn(item, 'color'))
     requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
   finite(item.opacity, `${path}.opacity`);
@@ -1177,15 +1381,12 @@ export function validateStudioAudioClip(
   path: string,
   fields: FieldCheck = strictStudioFields,
 ): asserts value is StudioAudioClip {
-  const item = fields(value, path, [
-    'id',
-    'sceneId',
-    'castId',
-    'name',
-    'firstFrame',
-    'endFrame',
-    'volume',
-  ]);
+  const item = fields(
+    value,
+    path,
+    ['id', 'sceneId', 'castId', 'name', 'firstFrame', 'endFrame', 'volume'],
+    ['offsetFrames'],
+  );
   identity(item.id, `${path}.id`);
   identity(item.sceneId, `${path}.sceneId`);
   identity(item.castId, `${path}.castId`);
@@ -1198,6 +1399,14 @@ export function validateStudioAudioClip(
     'An audio clip must end after it starts.',
   );
   validateStudioMediaVolume(item.volume, `${path}.volume`);
+  if (Object.hasOwn(item, 'offsetFrames')) {
+    integer(item.offsetFrames, 0, path + '.offsetFrames');
+    requireValue(
+      Number.isSafeInteger(item.offsetFrames + (item.endFrame - item.firstFrame)),
+      path + '.offsetFrames',
+      'Choose a smaller audio offset.',
+    );
+  }
 }
 
 function validateKeyframeValue(
@@ -1389,11 +1598,12 @@ function validateKeyframeTracks(
   tracks: ReadonlyMap<UUID, StudioTrack>,
   spans: ReadonlyMap<UUID, ScoreSpan>,
   physicalSprites: ReadonlySet<UUID>,
+  root = projectPath,
 ) {
   const spanProperties = new Set<string>();
   const keyframeIds = new Set<UUID>();
   for (const [index, item] of [...tracks.values()].entries()) {
-    const path = `${projectPath}.tracks.${index}`;
+    const path = `${root}.tracks.${index}`;
     const span = spans.get(item.spanId);
     requireValue(span, `${path}.spanId`, 'Choose a Score span in this project.');
     requireValue(
@@ -2221,10 +2431,92 @@ function requireDisjoint(groups: Map<string, Interval[]>, message: string) {
   }
 }
 
+interface FilmLoopOriginals {
+  cast: Map<UUID, CastMember>;
+  assets: Map<UUID, StudioAssetV1>;
+  mediaAssets: Map<UUID, StudioMediaAssetV1>;
+}
+
+/** Reuse the Score validator with a local ID scope. Only the already-validated,
+ * referenced originals cross this boundary. In particular, never recurse into
+ * a second Film Loop, nor decode the same source assets again for each loop. */
+function validateFilmLoopReferences(
+  source: StudioFilmLoopSource,
+  path: string,
+  graph: Graph,
+  cast: ReadonlyMap<UUID, CastMember>,
+  assets: ReadonlyMap<UUID, StudioAssetV1>,
+  mediaAssets?: ReadonlyMap<UUID, StudioMediaAssetV1>,
+) {
+  const local: FilmLoopOriginals = { cast: new Map(), assets: new Map(), mediaAssets: new Map() };
+  for (const id of studioFilmLoopCastIds(source)) {
+    const member = cast.get(id);
+    requireValue(
+      member,
+      path,
+      'A Film Loop references a missing Cast member. Restore the original first.',
+    );
+    const { content } = member;
+    if (content.kind === 'asset') {
+      const asset = assets.get(content.assetId);
+      requireValue(asset, path, 'A Film Loop image is missing its original.');
+      local.assets.set(asset.id, asset);
+    } else if (content.kind === 'media') {
+      const original = mediaAssets?.get(content.assetId);
+      requireValue(
+        original?.kind === 'audio',
+        path,
+        'A Film Loop can reference audio, but not video.',
+      );
+      local.mediaAssets.set(original.id, original);
+    } else {
+      requireValue(
+        content.kind === 'shape' || (content.kind === 'text' && content.editable === undefined),
+        path,
+        'Choose shapes, images or static text. Film Loops cannot contain fields, buttons, Charts or other Film Loops.',
+      );
+    }
+    local.cast.set(member.id, member);
+  }
+  const { scene, channels, sprites, spans, tracks, audioClips, stageLayerOrder } = source;
+  try {
+    readStudioProject(
+      {
+        schemaVersion: 1,
+        assets: [],
+        cast: [],
+        scenes: [scene],
+        channels,
+        sprites,
+        spans,
+        tracks,
+        audioClips,
+        stageLayerOrder,
+      },
+      graph,
+      false,
+      local,
+    );
+  } catch (error) {
+    if (!(error instanceof StudioDocumentError)) throw error;
+    const at = error.issues[0].path.replace(projectPath, path).replace('.scenes.0', '.scene');
+    throw new StudioDocumentError(error.status, error.code, at, error.message);
+  }
+}
+
 export function validateStudioProject(
   value: unknown,
   graph: Graph,
   verifyChartNodes = true,
+): StudioProjectV1 | undefined {
+  return readStudioProject(value, graph, verifyChartNodes);
+}
+
+function readStudioProject(
+  value: unknown,
+  graph: Graph,
+  verifyChartNodes: boolean,
+  originals?: FilmLoopOriginals,
 ): StudioProjectV1 | undefined {
   const nodeIds = verifyChartNodes ? new Set(graph.nodes.map(({ id }) => id)) : undefined;
   let recognized = true;
@@ -2245,11 +2537,15 @@ export function validateStudioProject(
       `${projectPath}.stageLayerOrder`,
       'Choose sprite or score layer order.',
     );
-  const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
-  const mediaAssets = Object.hasOwn(project, 'mediaAssets')
-    ? readCollection<StudioMediaAssetV1>(project.mediaAssets, 'mediaAssets', mediaAsset, fields)
-    : undefined;
-  const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
+  const assets =
+    originals?.assets ?? readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
+  const mediaAssets = originals
+    ? originals.mediaAssets
+    : Object.hasOwn(project, 'mediaAssets')
+      ? readCollection<StudioMediaAssetV1>(project.mediaAssets, 'mediaAssets', mediaAsset, fields)
+      : undefined;
+  const cast =
+    originals?.cast ?? readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
   const fieldCastIds = studioFieldCastIds({ cast: cast.values(), sprites: sprites.values() });
   let fieldCount = 0;
@@ -2354,6 +2650,11 @@ export function validateStudioProject(
 
   const mediaByMember = new Map<string, StudioMediaAssetV1>();
   for (const [index, member] of [...cast.values()].entries()) {
+    if (member.content.kind === 'filmLoop') {
+      const path = projectPath + '.cast.' + index + '.content.source';
+      requireValue(!originals, path, 'Film Loops cannot contain other Film Loops.');
+      validateFilmLoopReferences(member.content.source, path, graph, cast, assets, mediaAssets);
+    }
     if (member.content.kind === 'asset')
       requireValue(
         assets.has(member.content.assetId),
@@ -2391,6 +2692,9 @@ export function validateStudioProject(
       'An audio clip must fit within its scene.',
     );
   }
+  const filmSprites = new Set<UUID>();
+  let totalLoopItems = 0,
+    totalLoopAudio = 0;
   for (const [index, item] of [...sprites.values()].entries()) {
     const path = `${projectPath}.sprites.${index}`;
     const member = cast.get(item.castId);
@@ -2407,6 +2711,41 @@ export function validateStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    if (member.content.kind === 'filmLoop') {
+      const { source } = member.content;
+      filmSprites.add(item.id);
+      totalLoopItems += source.sprites.length + source.audioClips.length;
+      totalLoopAudio += source.audioClips.length;
+      if (totalLoopItems > studioFilmLoopLimits.placements)
+        limit(
+          path + '.castId',
+          'Film Loop placements support up to ' +
+            studioFilmLoopLimits.placements +
+            ' inner sprites and audio clips in total.',
+        );
+      if (totalLoopAudio > studioFilmLoopLimits.audioClips)
+        limit(
+          path + '.castId',
+          'Film Loop placements support up to ' +
+            studioFilmLoopLimits.audioClips +
+            ' inner audio clips in total.',
+        );
+      requireValue(
+        item.color === undefined,
+        path + '.color',
+        'Change color on the artwork inside the Film Loop.',
+      );
+      requireValue(
+        (item.filmLoop?.startFrame ?? 0) < source.scene.frameCount,
+        path + '.filmLoop.startFrame',
+        'Choose a start frame within this Film Loop.',
+      );
+    } else
+      requireValue(
+        item.filmLoop === undefined,
+        path + '.filmLoop',
+        'Only Film Loop sprites have playback settings.',
+      );
     if (item.matte !== undefined) {
       const { content } = member;
       const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
@@ -2544,6 +2883,22 @@ export function validateStudioProject(
       spans,
       tracks,
     );
+  if (filmSprites.size) {
+    const tintError = 'Change color on the artwork inside the Film Loop.';
+    for (const [index, item] of [...(tracks?.values() ?? [])].entries())
+      requireValue(
+        item.property !== 'color' || !filmSprites.has(spans.get(item.spanId)!.spriteId),
+        projectPath + '.tracks.' + index + '.property',
+        tintError,
+      );
+    const bindings = (project as unknown as StudioProjectV1).propertyBindings;
+    for (const [index, binding] of (bindings ?? []).entries())
+      requireValue(
+        binding.target.kind !== 'color' || !filmSprites.has(binding.spriteId),
+        projectPath + '.propertyBindings.' + index + '.target',
+        tintError,
+      );
+  }
   return recognized ? (project as unknown as StudioProjectV1) : undefined;
 }
 

@@ -10404,6 +10404,217 @@ test('REST and MCP record synchronized motion and edit outgoing position curves'
   }
 });
 
+test('REST and MCP capture, place and restore a Film Loop with trimmed audio', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId, futureId } = fixture;
+  const project = getStudioProject(graph)!;
+  delete graph.diagram.settings.behaviors;
+  delete project.behaviorInstances;
+  delete project.cues;
+  const original = project.spans[0];
+  original.endFrame = 39;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      property: 'position',
+      spanId: original.id,
+      keyframes: [0, 8].map((frame) => ({
+        id: randomUUID(),
+        frame,
+        value: { xPx: 20 + frame * 10, yPx: 10 },
+      })),
+    },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const validate = commands + '/validate';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.authoringActions).toEqual(
+      expect.arrayContaining([
+        'filmLoop.capture',
+        'filmLoop.update',
+        'filmLoop.restore',
+        'sprite.filmLoop',
+      ]),
+    );
+    const sound = randomUUID();
+    const clip = {
+      id: randomUUID(),
+      sceneId,
+      castId: sound,
+      name: 'Chime',
+      firstFrame: 30,
+      endFrame: 39,
+      offsetFrames: 1,
+      volume: 0.4,
+    };
+    const wav = toneWav();
+    const capture = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.media.import',
+          castId: sound,
+          name: wav.name,
+          mime: 'audio/wav',
+          data: wav.buffer.toString('base64'),
+        },
+        { type: 'audioClip.upsert', clip },
+        {
+          type: 'filmLoop.capture',
+          name: 'Fly by',
+          sceneId,
+          spanIds: [original.id],
+          firstFrame: 32,
+          endFrame: 37,
+          audioClipIds: [clip.id],
+        },
+      ],
+    };
+    await rest(validate, 'POST', capture);
+    expect(await mcp<StudioDocument>(path)).toEqual(initial);
+    const reserve = async () =>
+      (await rest<{ operationId: string }>('/operations', 'POST', {}, 201)).operationId;
+    const receipt = await reserve();
+    const saved = await mcp<AuthoringResult>(commands, 'POST', capture, 200, receipt);
+    expect(await rest(commands, 'POST', capture, 200, receipt)).toEqual(saved);
+    const castId = saved.results[2].id;
+    const captured = (await rest<StudioDocument>(path)).project!;
+    const loop = captured.cast.find((m) => m.id === castId)!.content;
+    if (loop.kind !== 'filmLoop') throw new Error('Film Loop was not captured.');
+    expect(captured.audioClips).toEqual([clip]);
+    expect(captured.spans).toEqual([original]);
+    expect(loop.source.scene.frameCount).toBe(5);
+    expect(loop.source.audioClips).toMatchObject([
+      { castId: sound, firstFrame: 0, endFrame: 5, offsetFrames: 3, volume: 0.4 },
+    ]);
+    const art = captured.sprites.find((s) => s.id === futureId)!.castId;
+    expect(loop.source.sprites[0].castId).toBe(art);
+    expect(loop.bounds).toEqual({ xPx: 40, yPx: 10, widthPx: 132, heightPx: 50 });
+    const place = (xPx: number) => ({
+      type: 'sprite.placeAtPlayhead',
+      spriteId: randomUUID(),
+      spanId: randomUUID(),
+      sceneId,
+      frame: 0,
+      castId,
+      position: { xPx, yPx: 90 },
+      stillDurationFrames: 20,
+    });
+    const first = place(5);
+    const second = place(150);
+    const overrides = {
+      type: 'sprite.filmLoop',
+      spriteId: first.spriteId,
+      settings: { startFrame: 2, audio: false, loop: true },
+    };
+    const batch = {
+      baseVersion: saved.baseVersion,
+      actions: [
+        first,
+        second,
+        overrides,
+        {
+          type: 'filmLoop.update',
+          castId,
+          changes: { name: 'Fly past', framing: 'center', loop: false },
+        },
+      ],
+    };
+    const rejected = {
+      ...batch,
+      actions: [...batch.actions, { ...overrides, settings: { startFrame: 5 } }],
+    };
+    const failure = await rest(validate, 'POST', rejected, 422);
+    expect(await mcp(commands, 'POST', rejected, 422)).toEqual(failure);
+    expect((await rest<StudioDocument>(path)).project).toEqual(captured);
+    const placed = await rest<AuthoringResult>(commands, 'POST', batch);
+    const before = (await mcp<StudioDocument>(path)).project!;
+    expect(before.cast.find((m) => m.id === castId)).toMatchObject({
+      name: 'Fly past',
+      content: { framing: 'center', loop: false },
+    });
+    expect(before.sprites.find((s) => s.id === first.spriteId)?.filmLoop).toEqual(
+      overrides.settings,
+    );
+    expect(before.sprites.find((s) => s.id === second.spriteId)).not.toHaveProperty('filmLoop');
+    for (const [sprite, frame] of [
+      [first, 2],
+      [second, 0],
+    ] as const) {
+      expect(before.spans.find((s) => s.id === sprite.spanId)).toMatchObject({
+        firstFrame: 0,
+        endFrame: 5,
+      });
+      const layer = page.locator(`.studio-stage-viewport [data-sprite-id="${sprite.spriteId}"]`);
+      await expect(layer).toHaveAttribute('data-film-frame', String(frame));
+      await expect(layer.locator('[data-film-layer]')).toHaveCSS('left', frame * 10 + 'px');
+    }
+    const exports = path + '/frame-exports';
+    const { jobId } = await rest<StageFrameExportJobStatus>(
+      exports,
+      'POST',
+      {
+        format: 'svg',
+        source: { kind: 'saved', baseVersion: placed.baseVersion, position: { sceneId, frame: 0 } },
+      },
+      201,
+    );
+    const job = exports + '/' + jobId;
+    await expect
+      .poll(async () => (await mcp<StageFrameExportJobStatus>(job)).state)
+      .toBe('succeeded');
+    const svg = await mcp<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(job + '/result');
+    expect(
+      Buffer.from(svg.data, 'base64')
+        .toString('utf8')
+        .match(/#885533/g),
+    ).toHaveLength(2);
+    const restore = {
+      baseVersion: placed.baseVersion,
+      actions: [{ type: 'filmLoop.restore', castId, sceneId, firstFrame: 80 }],
+    };
+    await mcp(validate, 'POST', restore);
+    const restoreReceipt = await reserve();
+    const result = await rest<AuthoringResult>(commands, 'POST', restore, 200, restoreReceipt);
+    expect(await mcp(commands, 'POST', restore, 200, restoreReceipt)).toEqual(result);
+    const { id, spanIds, audioClipIds } = result.results[0];
+    expect(spanIds).toEqual([id]);
+    expect(id).not.toBe(original.id);
+    expect(audioClipIds).toHaveLength(1);
+    expect(audioClipIds![0]).not.toBe(clip.id);
+    const restored = (await mcp<StudioDocument>(path)).project!;
+    expect(restored.spans.find((s) => s.id === id)).toMatchObject({ firstFrame: 80, endFrame: 85 });
+    expect(restored.audioClips?.find((c) => c.id === audioClipIds![0])).toMatchObject({
+      castId: sound,
+      firstFrame: 80,
+      endFrame: 85,
+      offsetFrames: 3,
+    });
+    const track = restored.tracks!.find((t) => t.spanId === id)!;
+    expect(track.keyframes[0].value).toEqual({ xPx: 40, yPx: 10 });
+    expect(track.keyframes.at(-1)?.value).toEqual({ xPx: 80, yPx: 10 });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await rest<StudioDocument>(path)).project).toEqual(before);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score reversal validates the whole group and retries without reversing it twice', async ({
   page,
   playwright,

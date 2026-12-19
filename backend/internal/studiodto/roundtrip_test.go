@@ -433,6 +433,33 @@ func TestScoreSpaceToTimeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.spaceToTime","id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"}]}`), &StudioCommandResult{})
 }
 
+func TestFilmLoopRoundTrip(t *testing.T) {
+	const sceneID = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const spanID = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const castID = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const spriteID = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const channelID = `"45d7e87a-24fd-4fdb-ba67-cfdc6ca46a60"`
+	const clipID = `"ba909176-e1ef-44c1-8c99-cc7881c410ff"`
+	const transform = `{"xPx":-2.5,"yPx":0,"widthPx":12,"heightPx":6,"rotationRad":0}`
+	const source = `{"scene":{"id":` + sceneID + `,"name":"Loop","frameCount":6},
+		"channels":[{"id":` + channelID + `,"sceneId":` + sceneID + `,"name":"Wing"}],
+		"sprites":[{"id":` + spriteID + `,"castId":"bc8de96f-78e2-40c5-ad78-33940561b506","name":"Wing","transform":` + transform + `,"opacity":1}],
+		"spans":[{"id":` + spanID + `,"channelId":` + channelID + `,"spriteId":` + spriteID + `,"firstFrame":0,"endFrame":6}],
+		"tracks":[],"stageLayerOrder":"score",
+		"audioClips":[{"id":` + clipID + `,"sceneId":` + sceneID + `,"castId":"9e41b120-1832-4414-9a5d-fad0392e844e","name":"Tap","firstFrame":0,"endFrame":4,"offsetFrames":2,"volume":0.5}]}`
+	const settings = `{"startFrame":0,"loop":false,"audio":true}`
+	roundTrip(t, []byte(`{"id":`+castID+`,"name":"Flap","content":{"kind":"filmLoop","source":`+source+`,"bounds":{"xPx":-2.5,"yPx":0,"widthPx":12,"heightPx":6},"framing":"center","loop":true,"audio":false}}`), &StudioCastMember{})
+	roundTrip(t, []byte(`{"id":`+spriteID+`,"castId":`+castID+`,"name":"Flap","transform":`+transform+`,"opacity":1,"filmLoop":`+settings+`}`), &StudioSprite{})
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[
+		{"type":"filmLoop.capture","sceneId":`+sceneID+`,"spanIds":[`+spanID+`],"audioClipIds":[`+clipID+`],"firstFrame":0,"endFrame":6,"name":"Flap","audio":false,"loop":true,"framing":"crop"},
+		{"type":"filmLoop.update","castId":`+castID+`,"changes":{"source":`+source+`,"loop":false}},
+		{"type":"sprite.filmLoop","spriteId":`+spriteID+`,"settings":`+settings+`},
+		{"type":"sprite.filmLoop","spriteId":`+spriteID+`,"settings":null},
+		{"type":"filmLoop.restore","castId":`+castID+`,"sceneId":`+sceneID+`,"firstFrame":5}
+	]}`), &StudioCommandBatch{})
+	roundTrip(t, []byte(`{"diagramId":"bc8de96f-78e2-40c5-ad78-33940561b506","baseVersion":8,"results":[{"type":"filmLoop.restore","id":`+spanID+`,"spanIds":[`+spanID+`],"audioClipIds":[`+clipID+`]}]}`), &StudioCommandResult{})
+}
+
 func TestScoreMotionRoundTrip(t *testing.T) {
 	const trackID = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
 	const spanID = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`

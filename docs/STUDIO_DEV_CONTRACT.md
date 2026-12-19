@@ -34,7 +34,7 @@ Stage shows a layer move or order mode after the encrypted save completes. Inspe
 
 In **Inspector → Stage → Presentation frame**, create, resize or remove the frame for preview and export. The change appears after the encrypted save and adds one Undo step. A failed write keeps the editable draft and leaves Stage and export on the last saved frame. Retry the save or removal. If the saved frame changed, use **Discard Stage frame draft** to see its current values. [Stage frame commands](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-Drawing a shape, creating text or a button, dropping an image file, or dragging visual Cast content onto Stage in Build saves its sprite and Score span in one edit. A new Cast member is saved in that same edit. At the stopped playhead, placement first tries the channel selected in Score if it is free and has not been explicitly hidden. Otherwise it tries a free solo channel, the selected sprite's free visible channel, and then the first free visible channel. It creates a channel when needed. If a placement falls outside the solo channel, Studio ends solo so the new sprite stays visible. Channels marked hidden retain that setting. The span ends where the next span begins on its channel or at the scene end. Video uses up to its source duration. Dropped images retain the scene, channel choice and frame selected when the file was dropped while decoding runs. Initial placement puts the new sprite behind sprites active on higher channels while preserving the existing sprites' relative order. Placing visual Cast content directly in Score centers the new sprite in the saved Stage frame even while Stage is closed. An unframed Stage uses the visible view center when available and the world origin when closed.
+Drawing a shape, creating text or a button, dropping an image file, or dragging visual Cast content onto Stage in Build saves its sprite and Score span in one edit. A new Cast member is saved in that same edit. At the stopped playhead, placement first tries the channel selected in Score if it is free and has not been explicitly hidden. Otherwise it tries a free solo channel, the selected sprite's free visible channel, and then the first free visible channel. It creates a channel when needed. If a placement falls outside the solo channel, Studio ends solo so the new sprite stays visible. Channels marked hidden retain that setting. The span ends where the next span begins on its channel or at the scene end. Video and Film Loop placements use up to their source duration. Dropped images retain the scene, channel choice and frame selected when the file was dropped while decoding runs. Initial placement puts the new sprite behind sprites active on higher channels while preserving the existing sprites' relative order. Placing visual Cast content directly in Score centers the new sprite in the saved Stage frame even while Stage is closed. An unframed Stage uses the visible view center when available and the world origin when closed.
 
 Stage publishes a dropped image's original, Cast member, sprite and Score placement after a single encrypted transaction. One Undo reverses the complete edit. **Retry Stage image import** uses the verified bytes, captured Stage position, scene, frame and channel preferences. It checks channel availability against the saved timeline. Locking or replacing the workspace ends the pending import.
 
@@ -66,7 +66,7 @@ Select one or more spans, move the playhead to their last visible frame and choo
 
 Drag the right grip to preview the last visible frame and duration, or press **Shift+Left** or **Shift+Right** on a focused span to adjust its end by one frame. These gestures move the selected ends by a common offset and stop the group at the first limit. Each span must keep at least one frame and all its keys, stay inside the scene and avoid the next span on its channel or for the same sprite. Keyframes stay in place with or without **Alt/Option**. Press **Escape** to cancel a drag.
 
-**Edit Score → Placement Preferences** saves a personal workspace duration in whole frames for new still artwork placed from Cast, Stage or the Sprite Inspector. A new placement ends at the earlier of the requested duration, the next occupied range on its channel or the scene end. A blank value restores the existing placement rules, including a 30-frame default for direct Score placement and the available interval for Stage and automatic placement. Video and audio use their existing source-duration rules. Saved spans, active runs and exact placement through REST or MCP use their authored values.
+**Edit Score → Placement Preferences** saves a personal workspace duration in whole frames for new still artwork placed from Cast, Stage or the Sprite Inspector. A new placement ends at the earlier of the requested duration, the next occupied range on its channel or the scene end. A blank value restores the existing placement rules, including a 30-frame default for direct Score placement and the available interval for Stage and automatic placement. Video, audio and Film Loops use their source duration. Saved spans, active runs and exact placement through REST or MCP use their authored values.
 
 **Edit Score → Hide Effects Lanes** gives sprite channels more space. Markers stay visible for navigation. Cues, frame code, tempo, transitions and audio stay in the project and run as before. Opening an audio usage from Cast reveals its row. The encrypted workspace saves this view preference separately from the project. The Director tutorial describes hiding effects while editing sprite channels on printed pages 23–24.
 
@@ -186,10 +186,41 @@ interface StudioRegistrationPoint {
 type CastContent =
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; assetId: UUID }
+  | StudioFilmLoop
   | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
   | { kind: 'button'; text: string; action?: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
+
+interface StudioFilmLoop {
+  kind: 'filmLoop';
+  source: StudioFilmLoopSource;
+  bounds: { xPx: number; yPx: number; widthPx: number; heightPx: number };
+  loop: boolean;
+  audio: boolean;
+  framing: 'scale' | 'crop' | 'center';
+}
+
+interface StudioFilmLoopSource {
+  scene: Scene;
+  channels: ScoreChannel[];
+  sprites: SpriteInstance[];
+  spans: ScoreSpan[];
+  tracks: StudioTrack[];
+  audioClips: StudioAudioClip[];
+  stageLayerOrder: 'sprite' | 'score';
+}
+
+interface StudioAudioClip {
+  id: UUID;
+  sceneId: UUID;
+  castId: UUID;
+  name: string;
+  firstFrame: number;
+  endFrame: number;
+  offsetFrames?: number;
+  volume: number;
+}
 
 interface CastMember {
   id: UUID;
@@ -206,6 +237,7 @@ interface SpriteInstance {
   locked?: boolean;
   matte?: boolean;
   pivot?: StudioRegistrationPoint;
+  filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
 }
@@ -278,6 +310,7 @@ interface StudioProjectV1 {
   channels: ScoreChannel[];
   spans: ScoreSpan[];
   tracks?: StudioTrack[];
+  audioClips?: StudioAudioClip[];
   behaviorInstances?: StudioBehaviorInstance[];
 }
 ```
@@ -311,7 +344,7 @@ interface StudioProjectV1 {
 - Score's Tempo and Transitions dialogs publish one Undo edit after the encrypted transaction commits. A failed save or removal keeps the dialog and draft available for retry. The write checks the saved point against the version captured when the dialog opened. If another tab changed or removed that point, reopen the saved Score before editing again.
 - Adding, editing, removing or moving a marker or cue waits for the encrypted write before updating the timeline and **Markers and cues** in Score controls. A failed edit keeps its fields, and **Retry move** retains the intended frame. Removal still checks the saved references. An older draft is rejected if the saved point has changed since it was opened. Existing runs retain their captured markers and cues.
 - Optional `mediaAssets` store verified WAV audio and MP4/WebM video with stable IDs, original base64 bytes, MIME, length, SHA-256 digest and duration in milliseconds. Video also records display dimensions. Each original is limited to 8 MiB and the project can hold 16 MiB of audio and video originals. Media Cast members can share an original. Replacing an original preserves the Cast ID, its placements and their authored settings. Project import, restore and package execution verify the type, length, digest and decoded limits. WebM dimensions match exactly. MP4 display size allows a one-pixel difference on one dimension to account for browser rounding. WAV duration must match exactly. Video duration may differ from the reading browser by up to 50 ms because engines report different endpoints for the same encoded timeline. Transfer preserves the saved metadata and Stage and Score placements.
-- Each `audioClips` entry owns its track name, scene ID, audio Cast ID, inclusive start, exclusive end and volume from 0 to 1. Video has an ordinary Stage sprite and plays over its Score span with optional `mediaVolume` in the same range, defaulting to 1. A new video placement uses the current original's saved dimensions, scaled proportionally to fit within 480 × 480 pixels. Explicit placement dimensions take precedence per axis. Both media types start at source time zero. Score offsets use 30 source frames per second with the current interval's Tempo applied to playback. If a clip extends past the source, audio ends and video keeps its last frame. A video sprite without a span shows its first frame.
+- Each `audioClips` entry owns its track name, scene ID, audio Cast ID, inclusive start, exclusive end and volume from 0 to 1. Video has an ordinary Stage sprite and plays over its Score span with optional `mediaVolume` in the same range, defaulting to 1. A new video placement uses the current original's saved dimensions, scaled proportionally to fit within 480 × 480 pixels. Explicit placement dimensions take precedence per axis. Video starts at source time zero. A WAV clip skips `offsetFrames` source frames, a nonnegative integer that defaults to zero. The offset plus the clip's duration must fit a safe integer. Score offsets use 30 source frames per second with the current interval's Tempo applied to playback. If a clip extends past the source, audio ends and video keeps its last frame. A video sprite without a span shows its first frame.
 - Global Pause, Hold and waits stop media. Read-only seek previews the selected video frame without audio. Jumps use the destination frame, and Reset restores the captured starting position. Media is a browser projection of Score. Decoding, browser autoplay and drift corrections do not change simulation events, the physics clock or input order. Player retains the audio clips and originals reachable from the selected scenes and their dependencies. Stage PNG and SVG use a still from the captured video position.
 - Cast placement at the displayed Score frame creates a sprite and a span in the same authored edit. **Automatic** uses the Stage placement rules for channel, duration and initial layer order. Choosing a specific channel clips the default 30-frame span at the next occupied frame or scene end. An occupied starting frame on that channel is rejected. **Place untimed on Stage** creates a sprite for the whole scene without a Score span.
 - The editor publishes a Cast placement and one Undo entry after the encrypted transaction commits. **Retry Cast placement** keeps the original position, frame and channel choice. It rechecks the saved Cast content and any selected Chart node or explicit channel. **Automatic** still picks an available channel on the requested frame from the saved timeline.
@@ -610,6 +643,22 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 `place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
+
+### Film Loops
+
+A `filmLoop` Cast member stores one editable local Score beginning at frame zero. Its IDs are local to the source except for Cast references. Artwork, Cast changes on spans and audio clips use originals in the parent project. The source keeps its own layer order. Cast collections include these dependencies and remap their references on import. Player includes the artwork and sound needed by a used loop.
+
+- Choose 1–256 distinct visual spans and up to 256 distinct WAV clips in the same scene. Every selection must overlap the capture interval. The local Score has 1–3,600 frames, 1–256 sprites and 1–256 channels. Each sprite and channel must occur in a span. The sum of the captured span lengths cannot exceed 20,000 frames.
+- Use shapes, images and static text. Exclude editable or read-only fields, buttons, video, chart links, physics bodies, moveable spans and nested Film Loops. Capture rejects model bindings and scripts on the selected sprites, spans or referenced Cast members. Apply color to artwork inside the Film Loop. The outer sprite accepts no color override, color track or color binding.
+- Across all Film Loop sprites, the expanded sources may contain up to 4,096 sprites and clips combined, including at most 256 clips. Each sprite using the same loop counts its source again.
+
+`filmLoop.capture` keeps the original scene and saves the interval from `firstFrame` inclusive to `endFrame` exclusive. Omit `audioClipIds` for visuals only. Trimming a clip adds the skipped frames to its existing `offsetFrames`. Trimming a span keeps its active Cast frame at the cut. Tracks retain their curves when all keys fit. Where the cut excludes keys, Studio samples the retained motion at integer Score frames. The calculated bounds enclose the visible poses. A capture requires visible artwork. [Capture and place a Film Loop](STUDIO_DEV_MCP.md#capture-and-place-a-film-loop)
+
+The shared capture defaults are `loop: true`, `audio: true` and `framing: "scale"`. The `scale` option fits the entire source rectangle to the sprite. Both `crop` and `center` keep its original size and clip it to the sprite, aligned at the top left or center respectively. Bounds use finite Stage pixel coordinates and positive finite dimensions.
+
+Use `sprite.filmLoop` to replace one sprite's playback settings. Omitted `loop` and `audio` inherit the Cast values. Omitted `startFrame` defaults to zero. It must be an integer within the local scene. Send `settings: null` to clear all overrides. Playback starts at that local frame when the span begins, or at the scene start for an untimed sprite. Each host frame advances the local Score by one frame. At the end it wraps to frame zero or holds the last image with audio stopped. The stopped main Score shows the starting pose while editing. Use the local Score to inspect individual source frames.
+
+`filmLoop.update` patches the shared member. Replacing the complete source recomputes the bounds unless the same update supplies them. A full `cast.upsert` must include the complete content. `filmLoop.restore` copies the saved local Score onto fresh channels in a destination scene, extending the scene when needed. It allocates fresh IDs for the restored items and retains the shared Cast references. It leaves the original member and its placements intact. [Update or restore a Film Loop](STUDIO_DEV_MCP.md#update-or-restore-a-film-loop)
 
 ### Position curves and recorded motion
 

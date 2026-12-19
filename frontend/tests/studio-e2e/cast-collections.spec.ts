@@ -460,7 +460,9 @@ test('requires a new Cast import review when destination names change during sub
       await expect.poll(() => commit.evaluate((gate) => gate.held())).toBe(true);
       await expect(picker.getByRole('button', { name: 'Importing…', exact: true })).toBeVisible();
       await siblingCast.getByRole('button', { name: 'Save name', exact: true }).press('Enter');
-      await expect(siblingCast.getByRole('button', { name: 'Local workshop card' })).toBeVisible();
+      await expect(
+        siblingCast.getByRole('button', { name: 'Local workshop card', exact: true }),
+      ).toBeVisible();
       await expect(picker).toBeVisible();
       await expect(proposedName).toBeHidden();
     } finally {

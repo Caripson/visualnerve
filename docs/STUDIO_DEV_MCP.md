@@ -823,7 +823,7 @@ Use `transition.upsert` with a `point` containing `id`, `sceneId`, zero-based `f
 
 Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Supported MIME values are `audio/wav`, `video/mp4` and `video/webm`. Send the original as canonical padded standard base64. The browser verifies the declared type and decodes the original before saving. One file can contain up to 8 MiB and one project can hold up to 16 MiB of original audio and video. One batch still fits the 32 MiB transport envelope. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding or unsupported file returns 422. Replacement stays within the media kind and preserves placements and volume. The result gives `{type,id,assetId}`, and `GET /studio` returns the metadata under `project.mediaAssets` without `data`.
 
-Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. These ranges include the first frame and exclude the end frame. They must fit the scene. Both use the same Play, Pause, Hold, jump and reset commands as Score. Read-only seek samples video silently.
+Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. Include an optional nonnegative integer `clip.offsetFrames` to skip that many WAV source frames at 30 frames per second. The default is zero. Retain the saved offset when editing an existing clip to preserve its start in the recording. These ranges include the first frame and exclude the end frame. They must fit the scene. Both use the same Play, Pause, Hold, jump and reset commands as Score. Read-only seek samples video silently.
 
 Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing the last key deletes its track.
 
@@ -874,6 +874,76 @@ If `cast.upsert` changes which image or media original a Cast member references,
 Use `sprite.group.update` with 2–256 distinct saved `spriteIds` and a `changes` object containing `opacity` from 0 to 1, `locked` as a boolean, or both. The saved sprite's base opacity can change when geometry is locked. If any selected sprite has a saved opacity binding or a Score opacity track, an opacity change returns `422 STUDIO_INVALID_ACTION` and names the sprite. A lock-only edit remains available. The action returns the diagram UUID. It applies the same edit as the group Inspector, preserves all geometry and attachments, and participates in the usual undoable batch. An unchanged value leaves the revision unchanged. Existing runs retain their captured values. Discover support in `capabilities.authoringActions`.
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
+### Capture and place a Film Loop
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.authoringActions` for `filmLoop.capture`, `filmLoop.update`, `sprite.filmLoop` and `filmLoop.restore`. Use the saved `baseVersion` for each batch. Validate at `POST /diagrams/{diagramId}/studio/commands/validate` before committing at `POST /diagrams/{diagramId}/studio/commands` with **Read + write** and a reserved operation ID.
+
+Suppose a sprite and a WAV clip run from scene frame 30 through 38. Add this action to a batch with the saved IDs. It captures frames 32 through 36, keeping the original scene intact.
+
+```json
+{
+  "type": "filmLoop.capture",
+  "name": "Fly by",
+  "sceneId": "00000000-0000-4000-8000-000000000001",
+  "spanIds": ["00000000-0000-4000-8000-000000000002"],
+  "firstFrame": 32,
+  "endFrame": 37,
+  "audioClipIds": ["00000000-0000-4000-8000-000000000003"]
+}
+```
+
+The first captured frame becomes local frame 0. If the clip started with `offsetFrames: 1`, the captured clip starts at source offset 3. Omit `audioClipIds` to capture visuals only. Capture defaults to `loop: true`, `audio: true` and `framing: "scale"`. Muting a loop keeps its captured clips. Select 1–256 visual spans and up to 256 audio clips from the same scene. Every selection must overlap the range. [Supported artwork and limits](STUDIO_DEV_CONTRACT.md#film-loops)
+
+The result `id` is the new Cast member UUID. Use it as `castId` in a new batch with the latest revision. This example places the loop at frame 0, then starts this sprite on local frame 2 with audio muted. Choose fresh sprite and span UUIDs.
+
+```json
+[
+  {
+    "type": "sprite.placeAtPlayhead",
+    "spriteId": "00000000-0000-4000-8000-000000000005",
+    "spanId": "00000000-0000-4000-8000-000000000006",
+    "castId": "00000000-0000-4000-8000-000000000004",
+    "sceneId": "00000000-0000-4000-8000-000000000001",
+    "frame": 0,
+    "position": { "xPx": 5, "yPx": 90 }
+  },
+  {
+    "type": "sprite.filmLoop",
+    "spriteId": "00000000-0000-4000-8000-000000000005",
+    "settings": { "startFrame": 2, "audio": false }
+  }
+]
+```
+
+The sprite inherits the Cast loop setting. When space allows, the new span lasts five frames. The sprite plays local frames 2, 3, 4, 0 and 1. Extend the span with `span.upsert` to repeat the animation. A second sprite can play the same member with different settings. Each `sprite.filmLoop` action replaces the complete settings for that sprite. Send `settings: null` to return to the shared defaults and opening frame. The result `id` is the sprite UUID.
+
+### Update or restore a Film Loop
+
+Use `filmLoop.update` with the Cast member's ID. The following action changes how all placements frame the animation and turns off repetition wherever a sprite inherits that setting.
+
+```json
+{
+  "type": "filmLoop.update",
+  "castId": "00000000-0000-4000-8000-000000000004",
+  "changes": { "framing": "center", "loop": false }
+}
+```
+
+Supply one or more of `name`, `loop`, `audio`, `framing`, `bounds` and `source`. Supply complete objects for `source` and `bounds`. Replacing the source recomputes the bounds unless the same action specifies them. The result `id` is the Cast member UUID. To copy a full Film Loop through `cast.upsert`, use the complete saved `content`, including its local Score. Every referenced Cast original must exist in the destination project.
+
+Restore the five source frames at scene frames 80–84 with the next action. This creates editable spans on new channels and keeps the Film Loop and its placements.
+
+```json
+{
+  "type": "filmLoop.restore",
+  "castId": "00000000-0000-4000-8000-000000000004",
+  "sceneId": "00000000-0000-4000-8000-000000000001",
+  "firstFrame": 80
+}
+```
+
+Studio extends the destination scene if needed. The result includes the first new span as `id`, all new `spanIds` and the restored `audioClipIds`. Read the updated project for generated sprite, channel, track and keyframe IDs. Reuse the same operation ID and identical batch when retrying to avoid duplicate copies.
 
 ### Record sprite motion
 
@@ -993,7 +1063,7 @@ Supply up to 256 strictly increasing whole offsets in the span. With a Matte set
 
 Use `sprite.placeAtPlayhead` with fresh `spriteId` and `spanId`, an existing `castId`, a Stage `position`, and the saved `sceneId` and zero-based `frame` where the sprite should start. An earlier action in the same batch can create the Cast member or scene. `position` takes `xPx`, `yPx` and optional `widthPx` and `heightPx`. `name` and `nodeId` are optional sprite fields.
 
-Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video uses its source duration. Audio stays on the named audio track through `audioClip.upsert`.
+Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video and Film Loop placements use their source duration. Audio stays on the named audio track through `audioClip.upsert`.
 
 The new sprite fits behind higher active Score channels in the saved back-to-front order, keeping the relative order of existing sprites. The result `id` is the sprite UUID and includes `spanId` and the actual `channelId`. A fresh ID conflict returns `409 STUDIO_ID_CONFLICT`. The command, any new channel and other actions in the batch save as one undoable edit. Preflight uses the same placement rules. Discover support in `capabilities.authoringActions`.
 
