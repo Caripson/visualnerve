@@ -452,6 +452,11 @@
   max-width: 42rem;
 }
 
+.studio-frame-code .studio-queue-controls :is(label, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .studio-behavior-trace ol,
 .studio-frame-code ol {
   max-height: 15rem;

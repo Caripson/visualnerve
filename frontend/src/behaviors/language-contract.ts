@@ -42,7 +42,7 @@ const contexts = ['editor', 'simulation'] as const;
 const parameterTypes = ['text', 'number', 'boolean', 'node', 'resource'] as const;
 const comparisons = ['==', '!=', '<', '<=', '>', '>='] as const;
 
-export const studioBehaviorScopes = ['sprite', 'frame', 'movie', 'scene'] as const;
+export const studioBehaviorScopes = ['sprite', 'frame', 'movie', 'scene', 'cast'] as const;
 export type BehaviorStudioScope = (typeof studioBehaviorScopes)[number];
 export function isStudioBehaviorScope(value: unknown): value is BehaviorStudioScope {
   return studioBehaviorScopes.some((scope) => scope === value);
@@ -70,11 +70,16 @@ export function isStudioPositionEvent(
 ): kind is StudioPositionEventKind {
   return positionEvents.some((event) => event === kind);
 }
+const messageEvents = ['spriteMessage', 'castMessage', 'frameMessage', 'movieMessage'] as const;
+export type StudioMessageEventKind = (typeof messageEvents)[number];
+export function isStudioMessageEvent(kind: string | undefined): kind is StudioMessageEventKind {
+  return messageEvents.some((event) => event === kind);
+}
 export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
   | 'spriteActivated'
-  | 'spriteMessage'
+  | StudioMessageEventKind
   | 'spriteContact'
   | 'spriteContactBegin'
   | 'spriteContactImpact'
@@ -374,6 +379,19 @@ const spriteEventFields = {
   'event.spanId': 'text',
   'event.bodyId': 'text',
 } as const;
+const messageFields = {
+  ...spriteEventFields,
+  'event.message': 'text',
+  'event.senderSpriteId': 'text',
+  'event.senderBindingId': 'text',
+  'event.payloadType': 'text',
+  'event.numberValue': 'number',
+  'event.decimalValue': 'decimal',
+  'event.textValue': 'text',
+  'event.booleanValue': 'boolean',
+  'event.argumentCount': 'number',
+} as const;
+const forwardedFields = { ...messageFields, 'event.castId': 'text' } as const;
 const spriteContactFields = {
   ...spriteEventFields,
   'event.colliderId': 'text',
@@ -388,7 +406,7 @@ const studioSpriteEvents = [
   'spriteStep',
   'spriteExited',
   'spriteActivated',
-  'spriteMessage',
+  ...messageEvents,
   'spriteContact',
   'spriteContactBegin',
   'spriteContactImpact',
@@ -425,18 +443,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     spriteMessage: {
       context: 'studio-sprite',
       syntax: 'on spriteMessage',
-      fields: {
-        ...spriteEventFields,
-        'event.message': 'text',
-        'event.senderSpriteId': 'text',
-        'event.senderBindingId': 'text',
-        'event.payloadType': 'text',
-        'event.numberValue': 'number',
-        'event.decimalValue': 'decimal',
-        'event.textValue': 'text',
-        'event.booleanValue': 'boolean',
-        'event.argumentCount': 'number',
-      },
+      fields: messageFields,
     },
     spriteContact: {
       context: 'studio-sprite',
@@ -479,6 +486,9 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     },
     sceneEntered: { context: 'studio-scene', syntax: 'on sceneEntered', fields: scoreEventFields },
     sceneExited: { context: 'studio-scene', syntax: 'on sceneExited', fields: scoreEventFields },
+    castMessage: { context: 'studio-cast', syntax: 'on castMessage', fields: forwardedFields },
+    frameMessage: { context: 'studio-frame', syntax: 'on frameMessage', fields: forwardedFields },
+    movieMessage: { context: 'studio-movie', syntax: 'on movieMessage', fields: forwardedFields },
   },
   actions: {
     spriteSend: {
@@ -565,7 +575,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   delayedSpriteSendTicks: 259_200_000,
   properties: {
     context: 'studio-sprite',
-    additionalContexts: ['studio-frame', 'studio-movie', 'studio-scene'],
+    additionalContexts: ['studio-frame', 'studio-movie', 'studio-scene', 'studio-cast'],
     types: ['text', 'number', 'boolean'],
     limit: 16,
   },

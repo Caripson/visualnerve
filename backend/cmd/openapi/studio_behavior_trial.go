@@ -37,12 +37,12 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialEvent"] = withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
-		"spriteId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
+		"spriteId": explicitID, "castId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
 		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	}))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts a typed payload or an ordered args array. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -94,6 +94,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
+		"propagation":       behaviorChoice("pass", "stopEvent"),
 		"initialGlobals":    ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
 	})

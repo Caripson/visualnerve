@@ -4072,6 +4072,140 @@ test('broadcasts multiple typed arguments to a waiting offline Player and verifi
   await checkOfflineMessage(browser, page, true);
 });
 
+test('routes a broadcast through Cast, frame and movie handlers in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const span = project.spans.find(({ spriteId }) => spriteId === fixture.futureId)!;
+  span.firstFrame = 0;
+  const { castId } = project.sprites.find(({ id }) => id === fixture.futureId)!;
+  project.sprites.find(({ id }) => id === fixture.decorativeId)!.castId = castId;
+  const script = (name: string, source: string) => ({
+    id: crypto.randomUUID(),
+    name,
+    version: 4,
+    source,
+  });
+  const sender = script(
+    'Send artwork update',
+    `on spriteActivated
+  send "update" to all sprites with 20, "reveal"
+end`,
+  );
+  const sprite = script(
+    'Timed placement',
+    `global progress as number = 0
+on spriteMessage
+  set progress to 1
+end`,
+  );
+  const member = script(
+    'Count Cast placements',
+    `global progress as number = 0
+property visits as number = 0
+on castMessage
+  set visits to visits + 1
+  set progress to progress + (visits * 10)
+  pass
+end`,
+  );
+  const frame = script(
+    'Forward from opening frame',
+    `global progress as number = 0
+on frameMessage
+  set progress to progress + 2
+  pass
+end`,
+  );
+  const movie = script(
+    'Reveal each placement',
+    `global progress as number = 0
+on movieMessage
+  if textArgument(2) == "reveal" then
+    set opacity of sprite to numberArgument(1) + progress
+  end if
+  set progress to 0
+end`,
+  );
+  const definitions = [sender, sprite, frame, movie, member];
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
+  const bind = ({ id }: typeof sender) => ({
+    id: crypto.randomUUID(),
+    definitionId: id,
+    enabled: true,
+    parameters: {},
+  });
+  project.behaviorInstances = [
+    { ...bind(sender), spriteId: fixture.spriteId },
+    { ...bind(sprite), spriteId: fixture.futureId, spanId: span.id },
+  ];
+  project.castBehaviors = [{ ...bind(member), castId }];
+  project.frameBehaviors = [{ ...bind(frame), sceneId: fixture.sceneId, frame: 0 }];
+  project.movieBehaviors = [bind(movie)];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [fixture.sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  expect(getStudioProject(content.graph)?.castBehaviors).toEqual(project.castBehaviors);
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'cast-messages.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    const activate = playerButton(stage, `Activate ${actor}`);
+    // Review the Cast source last. Each included script must be approved independently.
+    for (const definition of definitions) {
+      await expect(activate).toBeDisabled();
+      await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+      await expect(
+        sources.getByLabel(`Source for ${definition.name}`, { exact: true }),
+      ).toHaveJSProperty('textContent', definition.source);
+      await playerButton(sources, `Allow ${definition.name}`).click();
+    }
+    const timed = stage.locator(`[data-sprite-id="${fixture.futureId}"]`);
+    const untimed = stage.locator(`[data-sprite-id="${fixture.decorativeId}"]`);
+    await expect(timed).toHaveCSS('opacity', '1');
+    await expect(untimed).toHaveCSS('opacity', '1');
+    await activate.click();
+    // The timed placement runs a sprite handler first. The untimed one starts at
+    // the same Cast binding, which now records its second visit.
+    await expect(timed).toHaveCSS('opacity', '0.33');
+    await expect(untimed).toHaveCSS('opacity', '0.42');
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await playerButton(player, 'Pause').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Paused');
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const time = (await clock.textContent())!.slice('Simulation '.length);
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(`Replay verified at ${time}`, { exact: true })).toBeVisible();
+    await playerButton(player, 'Reset').click();
+    await expect(timed).toHaveCSS('opacity', '1');
+    await expect(untimed).toHaveCSS('opacity', '1');
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 async function checkOfflineMessage(browser: Browser, page: Page, broadcast: boolean) {
   const fixture = scriptedStageFixture();
   const { graph } = fixture.envelope;

@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { blankGraph } from '../src/model/types';
 import { removeStudioSprite, withStudioProject } from '../src/studio/authoring';
+import { deleteStudioCastMember } from '../src/studio/cast-authoring';
 import {
   createStudioIdMap,
   emptyStudioProject,
   getStudioProject,
   studioBehaviorInstances,
   validateStudioGraph,
+  type StudioCastBehaviorInstance,
   type StudioMovieBehaviorInstance,
   type StudioProjectV1,
 } from '../src/studio/document';
@@ -22,7 +24,7 @@ import {
   validateStudioPlayerContent,
 } from '../src/studio/player/document';
 import { removeStudioScene, reviewStudioSceneRemoval } from '../src/studio/score-authoring';
-import { copyStudioScoreSprites } from '../src/studio/score-clipboard';
+import { copyStudioScoreSprites, pasteStudioScoreSprites } from '../src/studio/score-clipboard';
 
 const id = () => crypto.randomUUID();
 
@@ -106,6 +108,187 @@ end`,
   });
   return { graph: withStudioProject(library, project), project, scene, movie, scenes, sprites };
 }
+
+describe('Cast member script documents', () => {
+  function memberFixture() {
+    const { graph, project, sprites, scenes } = fixture();
+    const [member] = project.cast;
+    const spare = { ...member, id: id(), name: 'Spare' };
+    const binding = {
+      id: id(),
+      definitionId: 'cast',
+      enabled: true,
+      castId: member.id,
+      parameters: { expected: member.id, recipient: sprites[1].id, obsolete: 'private' },
+    };
+    const source = `parameter recipient as text
+parameter expected as text
+on castMessage
+  if event.castId == expected then
+    send "ready" to sprite recipient
+  end if
+end`;
+    const receiver = `on spriteMessage
+  if event.senderBindingId == "${binding.id}" then
+    signal score "received"
+  end if
+end`;
+    const library = setBehaviorLibrary(graph, {
+      bindings: [],
+      definitions: [
+        {
+          id: 'cast',
+          version: 4,
+          name: 'Relay',
+          source,
+          draftSource: source.replace('== expected', `== "${member.id}"`),
+        },
+        { id: 'receive', version: 4, name: 'Receiver', source: receiver },
+        { id: 'hidden', version: 4, name: 'Private', source: 'on castMessage\nend' },
+      ],
+    });
+    const saved: StudioProjectV1 = {
+      ...project,
+      cast: [member, spare],
+      movieBehaviors: [],
+      sceneBehaviors: [],
+      frameBehaviors: [],
+      castBehaviors: [
+        binding,
+        { id: id(), definitionId: 'hidden', castId: spare.id, enabled: true, parameters: {} },
+        { id: id(), definitionId: 'hidden', castId: member.id, enabled: false, parameters: {} },
+      ],
+    };
+    return {
+      graph: withStudioProject(library, saved),
+      project: saved,
+      member,
+      spare,
+      sprites,
+      scenes,
+      binding,
+    };
+  }
+
+  it('remaps the shared member, its attachment, draft and sender comparisons once per project copy', () => {
+    const { graph, project, member, binding } = memberFixture();
+    const saved = JSON.parse(JSON.stringify(graph));
+    expect(getStudioProject(saved)).toEqual(project);
+    const idMap = createStudioIdMap();
+    const copied = remapStudioGraph(saved, new Map(), { clone: true, idMap });
+    const next = getStudioProject(copied)!;
+    const newId = idMap.cast.get(member.id)!;
+    expect(newId).not.toBe(member.id);
+    expect(next.sprites.every(({ castId }) => castId === newId)).toBe(true);
+    expect(next.castBehaviors![0]).toMatchObject({
+      id: idMap.castBehaviors.get(binding.id),
+      castId: newId,
+      parameters: { expected: newId, recipient: next.sprites[1].id },
+    });
+    const [relay, receiver] = getBehaviorLibrary(copied).definitions;
+    expect(relay.draftSource).toContain(newId);
+    expect(receiver.source).toContain(next.castBehaviors![0].id);
+    expect(receiver.source).not.toContain(binding.id);
+    expect(getStudioProject(saved)).toEqual(project);
+  });
+
+  it('keeps the existing shared attachment on Score paste and detects a missing sender', () => {
+    const { graph, project, binding, scenes } = memberFixture();
+    const clipboard = copyStudioScoreSprites(graph, [project.spans[1].id]);
+    expect(clipboard.dependencies).toContainEqual({ kind: 'sender attachment', id: binding.id });
+    const channelId = id();
+    const destination = {
+      ...project,
+      channels: [...project.channels, { id: channelId, sceneId: scenes[0].id, name: 'Copy' }],
+    };
+    const target = { sceneId: scenes[0].id, channelId, frame: 0 };
+    const pasted = pasteStudioScoreSprites(
+      withStudioProject(graph, destination),
+      clipboard,
+      target,
+    );
+    const result = getStudioProject(pasted.graph)!;
+    expect(result.castBehaviors).toEqual(project.castBehaviors);
+    expect(result.sprites.at(-1)?.castId).toBe(binding.castId);
+    const detached = withStudioProject(graph, { ...destination, castBehaviors: [] });
+    expect(() => pasteStudioScoreSprites(detached, clipboard, target)).toThrow(/sender attachment/);
+  });
+
+  it('guards global attachment IDs, member ownership, recipient removal and disabled references', () => {
+    const { graph, project, binding, spare } = memberFixture();
+    const replace = (change: Partial<StudioCastBehaviorInstance>) =>
+      withStudioProject(graph, { ...project, castBehaviors: [{ ...binding, ...change }] });
+    expect(() => replace({ id: project.behaviorInstances![0].id })).toThrow(/unique/);
+    expect(() => replace({ castId: id() })).toThrow(/Cast member/);
+    expect(() => replace({ definitionId: 'missing' })).toThrow(/definition/);
+    expect(() => replace({ parameters: { ...binding.parameters, recipient: id() } })).toThrow(
+      /recipient/,
+    );
+    expect(() => deleteStudioCastMember(graph, spare.id)).toThrow(/Detach/);
+    const disabled = replace({
+      enabled: false,
+      parameters: { ...binding.parameters, expected: spare.id },
+    });
+    expect(() => deleteStudioCastMember(disabled, spare.id)).toThrow(
+      /event comparison.*Cast member “Ball”/,
+    );
+    expect(() => removeStudioSprite(disabled, binding.parameters.recipient)).toThrow(
+      /Relay.*sends messages/,
+    );
+  });
+
+  it('protects body commands on matching member placements and forwarded messages', () => {
+    const graph = createStudioPhysicsExample('impulse');
+    const project = getStudioProject(graph)!;
+    const [light, heavy] = project.sprites.filter(({ bodyId }) => bodyId !== undefined);
+    const bind = { id: id(), definitionId: 'kick', enabled: false, parameters: {} };
+    const setup = (event: string, attachments: Partial<StudioProjectV1>) => {
+      const source = `on ${event}\n  apply impulse 1 0 to body event.bodyId\nend`;
+      return withStudioProject(
+        setBehaviorLibrary(graph, {
+          definitions: [{ id: 'kick', name: 'Kick', version: 4, source }],
+          bindings: [],
+        }),
+        { ...project, behaviorInstances: [], ...attachments },
+      );
+    };
+    const shared = setup('castMessage', { castBehaviors: [{ ...bind, castId: light.castId }] });
+    expect(() => removeStudioPhysicsBody(shared, light.bodyId!)).toThrow(/Kick/);
+    expect(() => removeStudioPhysicsBody(shared, heavy.bodyId!)).not.toThrow();
+    const forwarded = setup('movieMessage', { movieBehaviors: [bind] });
+    expect(() => removeStudioPhysicsBody(forwarded, heavy.bodyId!)).toThrow(/Kick/);
+  });
+
+  it('publishes the shared source and explicit recipients without including every scene or unattached member', () => {
+    const { graph, project, binding, member, scenes } = memberFixture();
+    const { content, dependencies } = projectStudioPlayer(
+      graph,
+      { sceneIds: [scenes[1].id], explainStepIds: [], controlIds: [] },
+      { seed: 1, durationSeconds: 5 },
+    );
+    expect(dependencies.sceneIds).toEqual([scenes[1].id, scenes[2].id]);
+    expect(dependencies.behaviorDefinitionIds).toEqual(['cast', 'receive']);
+    const reopened = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+    const capture = createStudioPlayerCapture(reopened, id());
+    expect(capture.project.cast).toEqual([member]);
+    expect(capture.project.castBehaviors).toEqual([
+      {
+        ...binding,
+        parameters: { expected: member.id, recipient: project.sprites[1].id },
+      },
+    ]);
+    expect(capture.behaviorSources?.map(({ id }) => id)).toEqual(['cast', 'receive']);
+    expect(binding.parameters).toHaveProperty('obsolete');
+    const published = getStudioProject(content.graph)!;
+    const [attachment] = published.castBehaviors!;
+    published.castBehaviors = [{ ...attachment, enabled: false }];
+    expect(() => validateStudioPlayerContent(content)).toThrow(/must be enabled/);
+    published.castBehaviors = [binding];
+    expect(() => validateStudioPlayerContent(content)).toThrow(/unused parameters/);
+    published.castBehaviors = [{ ...attachment, definitionId: 'receive' }];
+    expect(() => validateStudioPlayerContent(content)).toThrow(/Cast member/);
+  });
+});
 
 describe('movie and scene script documents', () => {
   it('round-trips the four collections and remaps scene, recipient and sender IDs together', () => {

@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Check,
   Circle,
+  CodeXml,
   FilePlus2,
   FolderOpen,
   Image,
@@ -49,7 +50,11 @@ import {
   type StudioBehaviorTarget,
   type StudioBehaviorRemovalReview,
 } from './behavior-authoring';
-import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
+import {
+  studioCastBehaviors,
+  studioCastScriptTargets,
+  type StudioCastBehaviorTarget,
+} from './cast-behaviors';
 import {
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
@@ -91,6 +96,7 @@ const appearances = {
 const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
   library: 'Open in Behavior library',
   model: 'Review in Score',
+  cast: 'Open in Code',
   sprite: 'Open in Inspector',
   span: 'Open in Span Behaviors',
   frame: 'Open in Code',
@@ -191,6 +197,7 @@ interface StudioCastPanelProps {
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
+  onOpenMemberScripts?: (id: string) => void;
   onDelete?: (member: CastMember) => Promise<void>;
   onRevealUsage?: (target: StudioCastUsageTarget) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
@@ -261,6 +268,7 @@ export function StudioCastPanel({
   scorePlacement,
   onRename,
   onEditContent,
+  onOpenMemberScripts,
   onDelete,
   onRevealUsage,
   onOpenBehavior,
@@ -347,6 +355,10 @@ export function StudioCastPanel({
   const placementDisabled = busy || (needsChartNode && !selectedChartNode);
   const selectedClips = project?.audioClips?.filter(({ castId }) => castId === selected?.id);
   const hasSelectedUses = !!(selectedUses?.length || selectedClips?.length);
+  const scriptCounts = new Map<string, number>();
+  for (const { castId } of project?.castBehaviors ?? [])
+    scriptCounts.set(castId, (scriptCounts.get(castId) ?? 0) + 1);
+  const hasSelectedScripts = !!selected && scriptCounts.has(selected.id);
   const projectScenes = project?.scenes;
   const projectChannels = project?.channels;
   const projectSpans = project?.spans;
@@ -372,6 +384,7 @@ export function StudioCastPanel({
     usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
   const usageId = `${heading}-usage`;
   const usageHelp = `${usageId}-help`;
+  const scriptHelp = `${usageId}-scripts`;
   const search = query.trim().toLocaleLowerCase();
   const matchesName = (name: string) => name.toLocaleLowerCase().includes(search);
   const showMembers = castType !== 'behaviors';
@@ -665,6 +678,7 @@ export function StudioCastPanel({
                 ? { icon: Video, type: 'Video' }
                 : appearances[content.kind === 'shape' ? content.shape : content.kind];
             const count = usageCounts.get(member.id) ?? 0;
+            const scriptCount = scriptCounts.get(member.id) ?? 0;
             const descriptionId = `${heading}-${member.id}`;
             return (
               <li key={member.id}>
@@ -737,6 +751,8 @@ export function StudioCastPanel({
                     <strong title={member.name}>{member.name}</strong>
                     <small id={descriptionId}>
                       {asset?.mime ?? type} · {count} {count === 1 ? 'use' : 'uses'}
+                      {scriptCount > 0 &&
+                        ` · ${scriptCount} ${scriptCount === 1 ? 'Behavior' : 'Behaviors'}`}
                       {needsNode && ' · Choose a Chart node to place'}
                     </small>
                   </span>
@@ -836,6 +852,11 @@ export function StudioCastPanel({
             <p id={usageHelp}>Remove these clips in Score before deleting this Cast member.</p>
           )}
         </details>
+      )}
+      {showMembers && onDelete && hasSelectedScripts && (
+        <small id={scriptHelp}>
+          Detach the Behaviors in Code before deleting this Cast member.
+        </small>
       )}
       {showMembers && selectedMedia && (
         <details
@@ -957,6 +978,23 @@ export function StudioCastPanel({
       )}
       {showMembers && members.length > 0 && (
         <footer className="studio-cast-actions">
+          {onOpenMemberScripts &&
+            selected &&
+            (selected.content.kind !== 'media' || selectedMedia?.kind === 'video') && (
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label={`Open Cast scripts · ${selected.name}`}
+                title="Open Cast scripts in Code"
+                disabled={busy}
+                onClick={() => {
+                  setRename(undefined);
+                  onOpenMemberScripts(selected.id);
+                }}
+              >
+                <CodeXml size={16} aria-hidden="true" />
+              </button>
+            )}
           {onEditContent && selected && isEditableStudioCastContent(selected.content) && (
             <button
               type="button"
@@ -1034,10 +1072,14 @@ export function StudioCastPanel({
               className="studio-action-icon"
               aria-label="Delete"
               title="Delete"
-              disabled={busy || !selected || hasSelectedUses}
-              aria-describedby={hasSelectedUses ? `${usageId} ${usageHelp}` : undefined}
+              disabled={busy || !selected || hasSelectedUses || hasSelectedScripts}
+              aria-describedby={
+                [hasSelectedUses && `${usageId} ${usageHelp}`, hasSelectedScripts && scriptHelp]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onClick={async () => {
-                if (!selected || hasSelectedUses) return;
+                if (!selected || hasSelectedUses || hasSelectedScripts) return;
                 const deleted = await writeMember(
                   () => onDelete(selected),
                   (message) => setDeleteError({ documentSession, message }),
@@ -1468,6 +1510,7 @@ function CastBehaviors({
 const attachmentKinds = [
   { kind: 'sprite', scope: 'sprite', label: 'Stage sprite' },
   { kind: 'span', scope: 'sprite', label: 'Score span' },
+  { kind: 'cast', scope: 'cast', label: 'Cast member' },
   { kind: 'frame', scope: 'frame', label: 'Score frame' },
   { kind: 'scene', scope: 'scene', label: 'Scene' },
   { kind: 'movie', scope: 'movie', label: 'Movie' },
@@ -1478,6 +1521,7 @@ export function StudioCastBehaviorAttachment({
   project,
   name,
   scopes,
+  selectedCastId,
   selectedSpriteId,
   selectedSpanId,
   position,
@@ -1488,6 +1532,7 @@ export function StudioCastBehaviorAttachment({
   project: StudioProjectV1;
   name: string;
   scopes: readonly BehaviorStudioScope[];
+  selectedCastId?: string;
   selectedSpriteId?: string;
   selectedSpanId?: string;
   position?: { sceneId: string; frame: number };
@@ -1496,6 +1541,7 @@ export function StudioCastBehaviorAttachment({
   close: () => void;
 }) {
   const targets = {
+    cast: studioCastScriptTargets(project),
     sprite: project.sprites,
     span: project.spans,
     frame: project.scenes,
@@ -1512,6 +1558,11 @@ export function StudioCastBehaviorAttachment({
     );
   });
   const [spriteId, setSpriteId] = useState(selectedSpriteId ?? '');
+  const [castId, setCastId] = useState(
+    () =>
+      targets.cast.find(({ id }) => id === selectedCastId)?.id ??
+      (targets.cast.length === 1 ? targets.cast[0].id : ''),
+  );
   const [spanId, setSpanId] = useState(selectedSpanId ?? '');
   const [sceneId, setSceneId] = useState(position?.sceneId ?? project.scenes[0]?.id ?? '');
   const [frame, setFrame] = useState(String(position?.frame ?? 0));
@@ -1525,6 +1576,7 @@ export function StudioCastBehaviorAttachment({
   const scene = scenes.get(sceneId);
   const frameNumber = Number(frame);
   function selectedTarget(): StudioBehaviorTarget | undefined {
+    if (kind === 'cast' && targets.cast.some(({ id }) => id === castId)) return { castId };
     if (kind === 'movie') return { movie: true };
     if (kind === 'scene' && scene) return { sceneId };
     if (kind === 'sprite' && sprites.has(spriteId)) return { spriteId };
@@ -1584,6 +1636,23 @@ export function StudioCastBehaviorAttachment({
         </label>
         {!kinds.some(({ kind }) => targets[kind].length > 0) && (
           <p>There are no compatible saved targets in this project.</p>
+        )}
+        {kind === 'cast' && (
+          <label>
+            Cast member for attachment
+            <select
+              value={castId}
+              disabled={saving}
+              onChange={(event) => setCastId(event.currentTarget.value)}
+            >
+              <option value="">Choose a Cast member</option>
+              {targets.cast.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         {kind === 'sprite' && (
           <label>

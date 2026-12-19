@@ -20,6 +20,7 @@ import type { StudioProjectV1 } from './document';
 export type StudioCastBehaviorTarget =
   | { kind: 'library' }
   | { kind: 'model' }
+  | { kind: 'cast'; castId: string; bindingId?: string }
   | { kind: 'movie'; bindingId?: string }
   | { kind: 'scene'; sceneId: string; bindingId?: string }
   | { kind: 'sprite'; spriteId: string; bindingId?: string }
@@ -41,10 +42,12 @@ const contextNames: Record<BehaviorContext, string> = {
   'studio-scene': 'Scene',
   'studio-frame': 'Frame',
   'studio-sprite': 'Sprite',
+  'studio-cast': 'Cast',
 };
 
 export const studioScopeLabels = {
   sprite: 'Sprite',
+  cast: 'Cast',
   frame: 'Frame',
   scene: 'Scene',
   movie: 'Movie',
@@ -55,6 +58,23 @@ export const studioScriptLabels = {
   module: 'Shared module',
   parent: 'Parent script',
 };
+
+/** Unplaced visual members can receive scripts before they have a Stage sprite. */
+export function studioCastScriptTargets(project?: StudioProjectV1) {
+  const videos = new Set(
+    project?.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),
+  );
+  const members =
+    project?.cast.filter(
+      ({ content }) => content.kind !== 'media' || videos.has(content.assetId),
+    ) ?? [];
+  const counts = new Map<string, number>();
+  for (const { name } of members) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return members.map(({ id, name }) => ({
+    id,
+    label: counts.get(name)! > 1 ? `${name} · ${id}` : name,
+  }));
+}
 
 function scopeFromContexts(contexts: readonly BehaviorContext[]) {
   return contexts.length === 1
@@ -94,6 +114,12 @@ export function studioCastBindingTargets(project?: StudioProjectV1) {
       target: spanId
         ? { kind: 'span', spriteId, spanId, bindingId: id }
         : { kind: 'sprite', spriteId, bindingId: id },
+    });
+  for (const { id, definitionId, parameters, castId } of project?.castBehaviors ?? [])
+    targets.set(id, {
+      definitionId,
+      parameters,
+      target: { kind: 'cast', castId, bindingId: id },
     });
   for (const { id, definitionId, parameters, sceneId, frame } of project?.frameBehaviors ?? [])
     targets.set(id, {
@@ -157,6 +183,8 @@ function describeSource(
 export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | undefined) {
   const { definitions, bindings } = getBehaviorLibrary(graph);
   const usages = new Map<string, Usage[]>();
+  const members = studioCastScriptTargets(project);
+  const castNames = new Map(members.map(({ id, label }) => [id, label]));
   const sprites = new Map(project?.sprites.map((sprite) => [sprite.id, sprite]));
   const scenes = new Map(project?.scenes.map((scene) => [scene.id, scene]));
   const spans = new Map(project?.spans.map((span) => [span.id, span]));
@@ -187,6 +215,15 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
           ? { kind: 'span', spriteId, spanId: span.id, bindingId: id }
           : { kind: 'sprite', spriteId, bindingId: id }
         : undefined,
+    });
+  }
+  for (const { id, definitionId, castId, enabled } of project?.castBehaviors ?? []) {
+    const name = castNames.get(castId);
+    addUsage(definitionId, {
+      id: `cast:${id}`,
+      enabled,
+      label: name ? `Cast · ${name}` : 'Missing Cast member',
+      target: name ? { kind: 'cast', castId, bindingId: id } : undefined,
     });
   }
   for (const { id, definitionId, sceneId, frame, enabled } of project?.frameBehaviors ?? []) {
@@ -251,6 +288,8 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
       target = uses.find(({ target }) => target && target.kind !== 'library')?.target;
       if (!target && uses.length === 0 && sprite && contexts.includes('studio-sprite'))
         target = { kind: 'sprite', spriteId: sprite.id };
+      if (!target && uses.length === 0 && members[0] && contexts.includes('studio-cast'))
+        target = { kind: 'cast', castId: members[0].id };
       if (!target && uses.length === 0 && scene && contexts.includes('studio-frame'))
         target = { kind: 'frame', sceneId: scene.id, frame: 0 };
       if (!target && uses.length === 0 && scene && contexts.includes('studio-scene'))

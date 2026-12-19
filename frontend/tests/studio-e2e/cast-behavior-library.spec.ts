@@ -342,6 +342,76 @@ for (const surface of ['Cast', 'Behavior library'] as const) {
   });
 }
 
+test('Cast binds an unplaced member in Code and reuses the script on a placed member', async ({
+  page,
+}) => {
+  const input = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  authored(input).cast.push({
+    id: randomUUID(),
+    name: 'Unplaced bell',
+    content: { kind: 'text', text: 'Bell' },
+  });
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'cast-member-scripts.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(input)),
+  });
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByRole('button', { name: 'Unplaced bell', exact: true }).click();
+  const open = cast.getByRole('button', { name: 'Open Cast scripts · Unplaced bell', exact: true });
+  await expect(open.locator('svg')).toBeVisible();
+  await open.press('Enter');
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  await expect(code.getByRole('combobox', { name: 'Code scope' })).toHaveValue('cast');
+  const member = code.getByRole('combobox', { name: 'Cast member for code' });
+  await expect(member.locator('option:checked')).toHaveText('Unplaced bell');
+  const editor = code.getByRole('region', {
+    name: 'Cast Behaviors for Unplaced bell',
+    exact: true,
+  });
+  await editor.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Bell handler');
+  const source = editor.getByRole('textbox', { name: /Visual Nerve Script/ });
+  await expect(source).toHaveValue('on castMessage\nend');
+  await source.fill('on castMessage\n  signal score event.message\nend');
+  await editor.getByRole('button', { name: 'Save and attach', exact: true }).click();
+  const enabled = editor.getByRole('checkbox', { name: 'Enabled', exact: true });
+  await expect(enabled).toBeDisabled();
+  await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  await enabled.click();
+  await expect(enabled).toBeChecked();
+  await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  await cast.getByRole('button', { name: 'Attach Behavior · Bell handler', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Attach Behavior', exact: true });
+  await expect(dialog.getByRole('combobox', { name: 'Attach target' })).toHaveValue('cast');
+  await dialog
+    .getByRole('combobox', { name: 'Cast member for attachment' })
+    .selectOption({ label: 'Intake card' });
+  await dialog.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  await expect(member.locator('option:checked')).toHaveText('Intake card');
+  const placed = code.getByRole('region', { name: 'Cast Behaviors for Intake card', exact: true });
+  await expect(placed.getByRole('checkbox', { name: 'Enabled' })).not.toBeChecked();
+  const result = await exportStudio(page);
+  const project = authored(result);
+  const definitionId = result.graph.diagram.settings.behaviors!.definitions.find(
+    ({ name }) => name === 'Bell handler',
+  )!.id;
+  const unplacedId = project.cast.find(({ name }) => name === 'Unplaced bell')!.id;
+  const placedId = project.cast.find(({ name }) => name === 'Intake card')!.id;
+  expect(project.sprites.some(({ castId }) => castId === unplacedId)).toBe(false);
+  expect(project.behaviorInstances?.some((binding) => binding.definitionId === definitionId)).toBe(
+    false,
+  );
+  expect(project.castBehaviors).toMatchObject([
+    { castId: unplacedId, enabled: true, definitionId },
+    { castId: placedId, enabled: false, definitionId },
+  ]);
+});
+
 test('Cast creates and edits reusable Studio source with no scene or sprite', async ({ page }) => {
   await openWorkspace(page);
   await page

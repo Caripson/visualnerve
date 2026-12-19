@@ -27,6 +27,7 @@ import {
   getStudioProject,
   StudioDocumentError,
   type StudioBehaviorInstance,
+  type StudioCastBehaviorInstance,
   type StudioFrameBehaviorInstance,
   type StudioMovieBehaviorInstance,
   type StudioSceneBehaviorInstance,
@@ -39,24 +40,28 @@ export type StudioScriptScope = BehaviorStudioScope | StudioScriptKind;
 type SpriteTarget = { spriteId: string } | { spanId: string };
 export type StudioBehaviorTarget =
   | SpriteTarget
+  | { castId: string }
   | StudioScorePosition
   | { sceneId: string }
   | { movie: true };
 
 type SavedBinding =
   | StudioBehaviorInstance
+  | StudioCastBehaviorInstance
   | StudioFrameBehaviorInstance
   | StudioSceneBehaviorInstance
   | StudioMovieBehaviorInstance;
 
 const bindingCollections = {
   sprite: 'behaviorInstances',
+  cast: 'castBehaviors',
   frame: 'frameBehaviors',
   scene: 'sceneBehaviors',
   movie: 'movieBehaviors',
 } as const satisfies Record<BehaviorStudioScope, keyof StudioProjectV1>;
 
 export function studioBehaviorTargetScope(target: StudioBehaviorTarget): BehaviorStudioScope {
+  if ('castId' in target) return 'cast';
   if ('movie' in target) return 'movie';
   if ('frame' in target) return 'frame';
   if ('sceneId' in target) return 'scene';
@@ -99,7 +104,9 @@ function boundToSpriteTarget(instance: StudioBehaviorInstance, target: SpriteTar
 }
 
 function boundToTarget(instance: SavedBinding, target: StudioBehaviorTarget): boolean {
-  if ('movie' in target) return !('spriteId' in instance || 'sceneId' in instance);
+  if ('castId' in target) return 'castId' in instance && target.castId === instance.castId;
+  if ('movie' in target)
+    return !('spriteId' in instance || 'sceneId' in instance || 'castId' in instance);
   if ('sceneId' in target) {
     if (!('sceneId' in instance) || target.sceneId !== instance.sceneId) return false;
     return 'frame' in target
@@ -206,6 +213,8 @@ export function reviewStudioBehaviorRemoval(graph: Graph, definitionId: string) 
     definition,
     unsupportedProject: graph.diagram.settings.studio !== undefined && !project,
     diagramBindings: library.bindings.filter((item) => item.definitionId === definitionId),
+    castBindings:
+      project?.castBehaviors?.filter((item) => item.definitionId === definitionId) ?? [],
     spriteBindings:
       project?.behaviorInstances?.filter((item) => item.definitionId === definitionId) ?? [],
     frameBindings:
@@ -327,6 +336,14 @@ export function setStudioBehaviorBinding(
     });
   }
   checkTarget();
+  if ('castId' in target)
+    return withStudioProject(graph, {
+      ...project,
+      castBehaviors: upsert(project.castBehaviors ?? [], {
+        ...configuration,
+        castId: target.castId,
+      }),
+    });
   if ('movie' in target)
     return withStudioProject(graph, {
       ...project,

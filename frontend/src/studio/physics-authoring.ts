@@ -512,9 +512,9 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioP
   const { id: bodyId, collider } = body;
   const library = getBehaviorLibrary(graph);
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
-  const linkedSprites = new Set(
-    project.sprites.filter((sprite) => sprite.bodyId === bodyId).map(({ id }) => id),
-  );
+  const linked = project.sprites.filter((sprite) => sprite.bodyId === bodyId);
+  const linkedSprites = new Set(linked.map(({ id }) => id));
+  const linkedMembers = new Set(linked.map(({ castId }) => castId));
   for (const [scope, key] of studioBehaviorBindingGroups) {
     const attachments = project[key];
     if (!attachments?.length) continue;
@@ -546,9 +546,22 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioP
       }
       const source = compiled.get(definitionId);
       if (!source) continue;
-      const self =
-        'spriteId' in attachment && linkedSprites.has(attachment.spriteId) ? bodyId : undefined;
-      if (studioBehaviorTargetsBody(source.program, parameters, bodyId, self))
+      // Forwarded messages expose the receiving sprite's body on the member,
+      // frame and movie. The latter two can receive from different members.
+      const receivesBody =
+        'spriteId' in attachment
+          ? linkedSprites.has(attachment.spriteId)
+          : 'castId' in attachment
+            ? linkedMembers.has(attachment.castId)
+            : linked.length > 0;
+      if (
+        studioBehaviorTargetsBody(
+          source.program,
+          parameters,
+          bodyId,
+          receivesBody ? bodyId : undefined,
+        )
+      )
         return `“${definition.name}” targets this body. Retarget the command or remove the Behavior attachment first.`;
       if (source.hasFilter(parameters))
         return `“${definition.name}” compares an event identity with this body or its collider. Retarget the comparison or remove the Behavior attachment first.`;

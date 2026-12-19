@@ -7,6 +7,7 @@ export function StudioBehaviorRemovalImpact({ review }: { review: StudioBehavior
   const { spriteBindings, frameBindings, sceneBindings, movieBindings, diagramBindings } = review;
   const spanCount = spriteBindings.filter(({ spanId }) => spanId !== undefined).length;
   const counts = [
+    { label: 'Cast members', count: review.castBindings.length },
     { label: 'Stage sprites', count: spriteBindings.length - spanCount },
     { label: 'Score spans', count: spanCount },
     { label: 'Score frames', count: frameBindings.length },

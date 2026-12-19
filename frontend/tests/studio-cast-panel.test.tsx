@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, it, vi } from 'vitest';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { blankGraph, newNode } from '../src/model/types';
-import { StudioCastPanel, studioCastDragType } from '../src/studio/StudioCastPanel';
+import {
+  StudioCastBehaviorAttachment,
+  StudioCastPanel,
+  studioCastDragType,
+} from '../src/studio/StudioCastPanel';
 import { emptyStudioProject, type StudioAssetV1 } from '../src/studio/document';
 
 const asset: StudioAssetV1 = {
@@ -86,6 +90,105 @@ it('shows Cast member identity, media, use counts and independent keyboard-acces
   expect(props.onPlace).toHaveBeenCalledWith(imageId);
   expect(props.onImport).not.toHaveBeenCalled();
   expect(props.onReplace).not.toHaveBeenCalled();
+});
+
+it('opens scripts for an unplaced Cast member and protects its bindings from accidental removal', () => {
+  const props = panelProps();
+  props.project.sprites = [];
+  const definition = { id: 'bell', name: 'Ring', version: 4, source: 'on castMessage\nend' };
+  const graph = setBehaviorLibrary(blankGraph('Cast script'), {
+    definitions: [definition],
+    bindings: [],
+  });
+  const onOpenMemberScripts = vi.fn();
+  const onOpenBehavior = vi.fn();
+  const onDelete = vi.fn();
+  const handlers = { onOpenMemberScripts, onOpenBehavior, onDelete };
+  const view = render(
+    <StudioCastPanel {...props} graph={graph} selectedCastId={shapeId} {...handlers} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open Cast scripts · Circle' }));
+  expect(onOpenMemberScripts).toHaveBeenCalledWith(shapeId);
+  const binding = {
+    id: 'cast-binding',
+    castId: shapeId,
+    enabled: false,
+    definitionId: definition.id,
+    parameters: {},
+  };
+  const project = { ...props.project, castBehaviors: [binding] };
+  view.rerender(
+    <StudioCastPanel
+      {...props}
+      graph={graph}
+      project={project}
+      selectedCastId={shapeId}
+      {...handlers}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Circle' })).toHaveAccessibleDescription(/1 Behavior/);
+  const remove = screen.getByRole('button', { name: 'Delete' });
+  expect(remove).toBeDisabled();
+  expect(remove).toHaveAccessibleDescription(/Detach the Behaviors in Code/);
+  fireEvent.click(screen.getByText('Behaviors (1)'));
+  expect(screen.getByText('v4 · Cast')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Open in Code · Ring' }));
+  expect(onOpenBehavior).toHaveBeenCalledWith(definition.id, {
+    kind: 'cast',
+    castId: shapeId,
+    bindingId: binding.id,
+  });
+});
+
+it('targets video and unplaced members by ID, disambiguates names and excludes Score audio', async () => {
+  const props = panelProps();
+  const { project } = props;
+  project.sprites = [];
+  const audio = {
+    id: 'sound',
+    formatVersion: 1 as const,
+    encoding: 'base64' as const,
+    data: 'AA==',
+    byteLength: 1,
+    sha256: '0'.repeat(64),
+    durationMs: 2000,
+    kind: 'audio' as const,
+    mime: 'audio/wav' as const,
+  };
+  project.mediaAssets = [
+    audio,
+    { ...audio, id: 'clip', kind: 'video', mime: 'video/webm', widthPx: 40, heightPx: 30 },
+  ];
+  project.cast.push(
+    { id: 'audio', name: 'Tune', content: { kind: 'media', assetId: 'sound' } },
+    { id: 'video', name: 'Circle', content: { kind: 'media', assetId: 'clip' } },
+  );
+  const view = render(
+    <StudioCastPanel {...props} selectedCastId="audio" onOpenMemberScripts={vi.fn()} />,
+  );
+  expect(screen.queryByRole('button', { name: /Open Cast scripts/ })).toBeNull();
+  view.unmount();
+  const onAttach = vi.fn().mockResolvedValue(undefined);
+  render(
+    <StudioCastBehaviorAttachment
+      project={project}
+      selectedCastId={shapeId}
+      scopes={['cast']}
+      name="Handler"
+      onAttach={onAttach}
+      onAttached={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  const picker = screen.getByRole('combobox', { name: 'Cast member for attachment' });
+  expect(picker).toHaveValue(shapeId);
+  expect(within(picker).queryByRole('option', { name: 'Tune' })).toBeNull();
+  expect(within(picker).getAllByRole('option', { name: /Circle ·/ })).toHaveLength(2);
+  fireEvent.change(picker, { target: { value: 'video' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Attach Behavior' }));
+  await waitFor(() =>
+    expect(onAttach).toHaveBeenCalledWith({ castId: 'video' }, expect.any(String)),
+  );
 });
 
 it('places the selected member at the displayed Score frame using a valid channel', () => {

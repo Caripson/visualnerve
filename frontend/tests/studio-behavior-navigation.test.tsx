@@ -132,6 +132,9 @@ it('selects and focuses the requested saved Behavior and allows later manual sel
 it.each([
   ['sprite', 'spriteActivated'],
   ['frame', 'frameEntered'],
+  ['cast', 'castMessage'],
+  ['frame', 'frameMessage'],
+  ['movie', 'movieMessage'],
 ] as const)(
   'binds a direct message recipient by saved sprite ID in %s Behaviors',
   (scope, event) => {

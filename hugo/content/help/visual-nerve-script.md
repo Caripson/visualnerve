@@ -15,7 +15,7 @@ For Charts and Process Simulator, start with the [Behaviors guide](/help/behavio
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
-| 4 | Movie, scene, frame and sprite events, Stage activation, Score signals and marker jumps, sprite paint, physics commands, live Explore inputs, shared modules, parent scripts and globals | Studio and compatible Player packages. |
+| 4 | Movie, scene, frame, Cast and sprite events, Stage activation, Score signals and marker jumps, sprite paint, physics commands, live Explore inputs, shared modules, parent scripts and globals | Studio and compatible Player packages. |
 
 The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, open [Studio](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
 
@@ -201,6 +201,9 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on scenePrepared` | Scene | Before entry on each change to this scene | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
 | `on sceneEntered` | Scene | Before preparing the first visited frame of the scene | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
 | `on sceneExited` | Scene | When leaving this scene or finishing the run | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on castMessage` | Cast member | After sprite scripts for any placement of this member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
+| `on frameMessage` | Score frame | When a message reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
+| `on movieMessage` | Movie | When a message reaches the movie | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 
 `event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
 
@@ -219,9 +222,9 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
 | `send "message name" to sprite target [with value, ...] [after delay ticks] [into heard]` | All Studio handlers | Queue a message for one sprite, a group with `to sprites [left, right]` or active listeners with `to all sprites`. |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
-| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
-| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -346,15 +349,38 @@ on spriteMessage
 end
 ```
 
-Use positions 1–16 inside `on spriteMessage`. Check `event.argumentCount` and `argumentType(i)` before reading. An unused position within that range has type `"none"`. Read the matching type with `numberArgument(i)`, `decimalArgument(i)`, `textArgument(i)` or `booleanArgument(i)`. A missing value or a type mismatch stops the handler and identifies the failing read. In this example, `numberArgument(2)` would fail because the second argument is text. A decimal such as `2.0` also requires the decimal reader, even when its value is a whole number.
+Use positions 1–16 inside any of the four message handlers. Check `event.argumentCount` and `argumentType(i)` before reading. An unused position within that range has type `"none"`. Read the matching type with `numberArgument(i)`, `decimalArgument(i)`, `textArgument(i)` or `booleanArgument(i)`. A missing value or a type mismatch stops the handler and identifies the failing read. In this example, `numberArgument(2)` would fail because the second argument is text. A decimal such as `2.0` also requires the decimal reader, even when its value is a whole number.
 
 ### Which sprites receive the message?
 
-Studio takes a snapshot of active listeners when the sender runs. An enabled `on spriteMessage` handler on the sprite or its current span makes it a listener. A broadcast queues one delivery per listening sprite, first in Score channel order and then in project order for sprites without spans. A sprite with multiple matching attachments appears once. A broadcast uses one action and a message slot for each recipient. Studio stops the handler if more than 128 sprites qualify.
+Studio takes a snapshot of active listeners when the sender runs. An enabled `on spriteMessage` handler on the sprite or its current span makes it a listener. So does an enabled `on castMessage` handler on its Cast member. Frame and movie handlers alone do not add recipients. A broadcast queues one delivery per listening sprite, first in Score channel order and then in project order for sprites without spans. A sprite with multiple matching attachments appears once. A broadcast uses one action and a message slot for each recipient. Studio stops the handler if more than 128 sprites qualify.
 
 For any send, `with`, `after` and `into` are independently optional in that order. Declare the variable after `into` as a boolean local, property or global. Studio sets it to `true` if at least one intended recipient has an active listener when the message is sent. Otherwise it sets it to `false`. A handler can still ignore the message name.
 
-Delivery is deferred until the next tick or the requested delay. A named recipient can become active before delivery even if `heard` was false. A broadcast keeps its original recipients. If a recipient goes inactive, the trace records that outcome. Use **Trace** to check delivery. Studio currently routes messages to sprites and matching spans only. Automatic forwarding to Cast members, frames and the movie is still pending.
+Delivery is deferred until the next tick or the requested delay. A named recipient can become active before delivery even if `heard` was false. A broadcast keeps its original recipients. If a recipient goes inactive, the trace records that outcome. Use **Trace** to check delivery.
+
+### Share a message handler across placements
+
+Select a member in **Cast** and choose **Open Cast scripts**. In **Code**, create a Behavior for the member, then save, attach and review the source. Place that member twice on Stage. Send `"hide"` to one sprite. Only the addressed placement disappears. Any properties declared in this member script are shared across both placements for the current run.
+
+<!-- vn-script: member-forward v4 -->
+```text
+on castMessage
+  if event.message != "hide" then
+    pass
+  end if
+  stopEvent
+  set opacity of sprite to 0
+end
+```
+
+For a second test, send `"flash"`. The `pass` line exits the handler immediately, so the opacity stays unchanged. Add `on frameMessage` on the frame where the message arrives, or `on movieMessage` on the movie. Use **Window → Behavior diagnostics → Trace** to follow the same recipient, sender, arguments and sequence across handlers.
+
+1. Studio runs each matching sprite or span Behavior. A `pass` leaves that handler immediately. Other scripts on the sprite still get the custom message.
+2. Delivery continues to the Cast member, the current Score frame and finally the movie. A missing handler lets the message through. Cast and frame handlers consume it by default. Use `pass` to forward it.
+3. `stopEvent` lets the current handler finish, including the opacity change above. It skips all remaining handlers for this delivery. Other recipients and the next message start independently.
+
+These rules apply to named messages sent with `send`. A trial runs just the chosen handler and reports any explicit `pass` or `stopEvent`.
 
 ### Try the sender without changing playback
 

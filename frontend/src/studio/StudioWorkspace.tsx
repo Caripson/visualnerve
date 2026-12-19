@@ -187,7 +187,12 @@ import {
   type StudioBehaviorTarget,
   type StudioScriptScope,
 } from './behavior-authoring';
-import { studioCastBindingTargets, studioScriptScope, studioScopeLabels } from './cast-behaviors';
+import {
+  studioCastBindingTargets,
+  studioCastScriptTargets,
+  studioScriptScope,
+  studioScopeLabels,
+} from './cast-behaviors';
 import { claimStudioBehaviorDrag } from './behavior-drag';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import {
@@ -800,6 +805,7 @@ function StudioWorkspaceView({
   const [codeScope, setCodeScope] = useState<Exclude<BehaviorStudioScope, 'sprite'>>('frame');
   const [codeFrame, setCodeFrame] = useState('0');
   const [codeSceneId, setCodeSceneId] = useState<string>();
+  const [codeCastId, setCodeCastId] = useState<string>();
   const keyframeEditor =
     keyframeEditorRequest?.documentSession === documentSession ? keyframeEditorRequest : undefined;
   useEffect(() => {
@@ -1160,6 +1166,9 @@ function StudioWorkspaceView({
     scoreSceneId.current = scene?.id;
   }, [scene?.id]);
   const codeScene = project?.scenes.find(({ id }) => id === codeSceneId) ?? scene;
+  const codeUsesScene = codeScope === 'frame' || codeScope === 'scene';
+  const codeMembers = useMemo(() => studioCastScriptTargets(project), [project]);
+  const codeMember = codeMembers.find(({ id }) => id === codeCastId) ?? codeMembers[0];
   const sceneChannels = project?.channels.filter(({ sceneId }) => sceneId === scene?.id) ?? [];
   const sceneChannelView = scene && channelViews.get(scene.id);
   const scorePlacementFrame =
@@ -1353,23 +1362,29 @@ function StudioWorkspaceView({
       ? { sceneId: codeScene.id, frame: Number(codeFrame) }
       : undefined;
   const codeTarget =
-    codeScope === 'movie'
-      ? ({ movie: true } as const)
-      : codeScope === 'scene'
-        ? codeScene && { sceneId: codeScene.id }
-        : frameTarget;
+    codeScope === 'cast'
+      ? codeMember && { castId: codeMember.id }
+      : codeScope === 'movie'
+        ? ({ movie: true } as const)
+        : codeScope === 'scene'
+          ? codeScene && { sceneId: codeScene.id }
+          : frameTarget;
   const codeTargetKey =
-    codeScope === 'movie'
-      ? 'movie'
-      : codeScope === 'scene'
-        ? `scene:${codeScene?.id}`
-        : `frame:${codeScene?.id}:${frameTarget?.frame}`;
+    codeScope === 'cast'
+      ? `cast:${codeMember?.id}`
+      : codeScope === 'movie'
+        ? 'movie'
+        : codeScope === 'scene'
+          ? `scene:${codeScene?.id}`
+          : `frame:${codeScene?.id}:${frameTarget?.frame}`;
   const codeTargetLabel =
-    codeScope === 'movie'
-      ? 'Movie'
-      : codeScope === 'scene'
-        ? codeScene?.name
-        : `${codeScene?.name} · Frame ${frameTarget?.frame}`;
+    codeScope === 'cast'
+      ? codeMember?.label
+      : codeScope === 'movie'
+        ? 'Movie'
+        : codeScope === 'scene'
+          ? codeScene?.name
+          : `${codeScene?.name} · Frame ${frameTarget?.frame}`;
   const openingSceneId = stageAudience ? capture?.scenes[0]?.id : undefined;
   const renderedStagePosition = useMemo(
     () => livePosition ?? (openingSceneId ? { sceneId: openingSceneId, frame: 0 } : undefined),
@@ -3054,10 +3069,15 @@ function StudioWorkspaceView({
         revealPanel('inspector');
         break;
       }
+      case 'cast':
       case 'movie':
       case 'scene':
       case 'frame':
         setCodeScope(target.kind);
+        if (target.kind === 'cast') {
+          setCodeCastId(target.castId);
+          setCastId(target.castId);
+        }
         if ('sceneId' in target) setCodeSceneId(target.sceneId);
         if (target.kind === 'frame') setCodeFrame(String(target.frame));
         revealPanel('code');
@@ -3066,6 +3086,19 @@ function StudioWorkspaceView({
         revealPanel('score');
         break;
     }
+  }
+
+  function openMemberScripts(id: string) {
+    const binding = project?.castBehaviors?.find(({ castId }) => castId === id);
+    if (binding) {
+      openCastBehavior(binding.definitionId, { kind: 'cast', castId: id, bindingId: binding.id });
+      return;
+    }
+    setBehaviorRequest(undefined);
+    setSpriteScriptRequest(undefined);
+    setCodeCastId(id);
+    setCodeScope('cast');
+    revealPanel('code');
   }
 
   function openAttachedBehavior(bindingId: string) {
@@ -4408,6 +4441,7 @@ function StudioWorkspaceView({
           : undefined
       }
       onEditContent={editable && !run ? editCastContent : undefined}
+      onOpenMemberScripts={editable ? openMemberScripts : undefined}
       onOpenBehavior={openCastBehavior}
       onEditScript={editable ? openCastScript : undefined}
       onRemoveBehavior={
@@ -5376,17 +5410,37 @@ function StudioWorkspaceView({
             value={codeScope}
             onChange={(event) => {
               setBehaviorRequest(undefined);
+              if (event.currentTarget.value === 'cast') setCodeCastId(castId);
               setCodeScope(event.currentTarget.value as typeof codeScope);
             }}
           >
-            {(['frame', 'scene', 'movie'] as const).map((value) => (
+            {(['frame', 'scene', 'movie', 'cast'] as const).map((value) => (
               <option key={value} value={value}>
                 {studioScopeLabels[value]}
               </option>
             ))}
           </select>
         </label>
-        {codeScope !== 'movie' && codeScene && project.scenes.length > 1 && (
+        {codeScope === 'cast' && codeMember && (
+          <label>
+            Cast member for code
+            <select
+              value={codeMember.id}
+              onChange={(event) => {
+                setBehaviorRequest(undefined);
+                setCodeCastId(event.currentTarget.value);
+                setCastId(event.currentTarget.value);
+              }}
+            >
+              {codeMembers.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {codeUsesScene && codeScene && project.scenes.length > 1 && (
           <label>
             Scene for code
             <select
@@ -5416,7 +5470,7 @@ function StudioWorkspaceView({
             />
           </label>
         )}
-        {livePosition && codeScope !== 'movie' && (
+        {livePosition && codeUsesScene && (
           <button
             type="button"
             className="studio-action-icon"
@@ -5431,7 +5485,10 @@ function StudioWorkspaceView({
           </button>
         )}
       </div>
-      {codeScope !== 'movie' && !codeScene && (
+      {codeScope === 'cast' && !codeMember && (
+        <p className="studio-empty-panel">Add a visual member to Cast to write a Cast Behavior.</p>
+      )}
+      {codeUsesScene && !codeScene && (
         <p className="studio-empty-panel">Create a scene in Score to write {codeScope} code.</p>
       )}
       {codeTarget && codeTargetLabel && (
@@ -5443,6 +5500,7 @@ function StudioWorkspaceView({
           retainedDraft={{ drafts: codeDrafts, key: codeTargetKey }}
           selectionRequest={
             behaviorRequest?.kind === codeScope &&
+            (!('castId' in behaviorRequest) || behaviorRequest.castId === codeMember?.id) &&
             (!('sceneId' in behaviorRequest) || behaviorRequest.sceneId === codeScene?.id) &&
             (!('frame' in behaviorRequest) || behaviorRequest.frame === frameTarget?.frame)
               ? behaviorRequest
@@ -6008,6 +6066,7 @@ function StudioWorkspaceView({
           project={project}
           name={behaviorAttachment.definition.name}
           scopes={behaviorAttachment.scopes}
+          selectedCastId={castId}
           selectedSpriteId={selected?.id}
           selectedSpanId={selection.spanId}
           position={livePosition ?? (scene && { sceneId: scene.id, frame: 0 })}

@@ -140,6 +140,15 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 
+func TestStudioCastMessageRoundTrip(t *testing.T) {
+	const member = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const binding = `"ff8b9123-fcc4-461c-9a5d-e36540c5a723"`
+	const event = `{"kind":"castMessage","sceneId":` + member + `,"spriteId":` + binding + `,"castId":` + member + `,"spanId":"","message":"update","senderSpriteId":"","senderBindingId":` + binding + `,"frame":0,"tick":42,"arrivalOrdinal":1,"payload":{"type":"number","value":2}}`
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"behavior.binding.upsert","target":{"castId":`+member+`},"binding":{"id":`+binding+`,"definitionId":"test-source","enabled":true,"parameters":{}}}]}`), &StudioCommandBatch{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[],"handler":{"line":1,"column":1},"propagation":"pass"}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[{"instanceId":`+binding+`,"definitionId":"test-source","name":"Catch","event":`+event+`,"line":1,"column":1,"outcome":"handled","propagation":"stopEvent"}]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioBroadcastTrialRoundTrip(t *testing.T) {
 	const args = `[{"type":"number","value":-2},{"type":"text","value":""},{"type":"decimal","value":1},{"type":"boolean","value":false}]`
 	const event = `{"kind":"spriteMessage","sceneId":"test","spriteId":"test-sprite","spanId":"","bodyId":"","message":"update","senderSpriteId":"","senderBindingId":"sender","frame":0,"tick":42,"arrivalOrdinal":1,"args":` + args + `}`

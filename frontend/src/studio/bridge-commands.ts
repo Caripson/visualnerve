@@ -251,6 +251,7 @@ export interface StudioBridgeProjection {
     studioMessageGroups?: boolean;
     studioMessageArguments?: boolean;
     studioMessageBroadcast?: boolean;
+    studioMessagePropagation?: boolean;
     studioFunctions?: boolean;
     studioLifecycle?: boolean;
     studioSharedScripts?: boolean;
@@ -355,6 +356,8 @@ function savedScorePosition(
 
 function behaviorTarget(value: unknown, path: string): StudioBehaviorTarget {
   const raw = object(value, path);
+  if (Object.hasOwn(raw, 'castId'))
+    return { castId: stableId(fields(raw, path, ['castId']).castId, `${path}.castId`) };
   if (Object.hasOwn(raw, 'spriteId'))
     return { spriteId: stableId(fields(raw, path, ['spriteId']).spriteId, `${path}.spriteId`) };
   if (Object.hasOwn(raw, 'spanId'))
@@ -422,6 +425,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMessageGroups: true,
       studioMessageArguments: true,
       studioMessageBroadcast: true,
+      studioMessagePropagation: true,
       studioFunctions: true,
       studioLifecycle: true,
       studioSharedScripts: true,
@@ -1042,7 +1046,7 @@ function applyAction(
     case 'behavior.definition.upsert': {
       const scope = input.scope;
       if (!isStudioBehaviorScope(scope) && scope !== 'module' && scope !== 'parent')
-        invalid(`${path}.scope`, 'Choose sprite, frame, movie, scene, module or parent.');
+        invalid(`${path}.scope`, 'Choose sprite, cast, frame, movie, scene, module or parent.');
       const definition = fields(input.definition, `${path}.definition`, [
         'id',
         'name',

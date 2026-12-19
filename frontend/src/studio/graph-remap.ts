@@ -256,6 +256,8 @@ export function remapStudioGraph(
   }
   for (const instance of [...(studio.frameBehaviors ?? []), ...(studio.sceneBehaviors ?? [])])
     instance.sceneId = remap('scenes', instance.sceneId);
+  for (const instance of studio.castBehaviors ?? [])
+    instance.castId = remap('cast', instance.castId);
   const referenceMap = (...keys: (keyof StudioIdMap)[]) =>
     new Map(keys.flatMap((key) => [...(idMap?.[key] ?? []), ...maps[key]]));
   const updated = remapStudioBehaviors(
@@ -267,6 +269,7 @@ export function remapStudioGraph(
       exploreControls: referenceMap('exploreControls'),
       colliders: referenceMap('colliders'),
       markers: referenceMap('markers'),
+      cast: referenceMap('cast'),
       sprites: referenceMap('sprites'),
       scenes: referenceMap('scenes'),
       spans: referenceMap('spans'),
@@ -274,6 +277,7 @@ export function remapStudioGraph(
       frameBehaviors: referenceMap('frameBehaviors'),
       movieBehaviors: referenceMap('movieBehaviors'),
       sceneBehaviors: referenceMap('sceneBehaviors'),
+      castBehaviors: referenceMap('castBehaviors'),
     },
     // A clone enumerates every authored identity, including those from a supplied history map.
     clone,

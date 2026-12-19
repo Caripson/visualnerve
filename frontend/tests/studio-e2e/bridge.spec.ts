@@ -337,6 +337,136 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('REST and MCP share Cast membership, message delivery and captured propagation trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const { spriteId } = fixture;
+  const { castId } = project.sprites.find(({ id }) => id === spriteId)!;
+  fixture.definition.source = `parameter recipient as text
+on spriteActivated
+  send "skip" to sprite recipient
+  send "show" to sprite recipient with 47, "ok" after 10 ticks
+end
+on spriteMessage
+  if event.message == "skip" then
+    stopEvent
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { recipient: spriteId } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioMessagePropagation).toBe(true);
+    const definition = {
+      id: randomUUID(),
+      name: 'Member receiver',
+      version: 4,
+      source: `on castMessage
+  if textArgument(2) == "ok" then
+    set opacity of sprite to numberArgument(1)
+    pass
+  end if
+  set opacity of sprite to 1
+end`,
+    };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: {},
+    };
+    await mcp(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'cast', definition },
+        { type: 'behavior.binding.upsert', target: { castId }, binding },
+      ],
+    });
+    const doc = await rest<StudioDocument>(path);
+    expect(doc.project?.castBehaviors).toEqual([{ ...binding, castId }]);
+    await approveScriptedStageSource(page, fixture);
+    const window = page.getByRole('button', { name: 'Window', exact: true });
+    await window.click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('cast');
+    await code.getByRole('combobox', { name: 'Cast member for code' }).selectOption(castId);
+    const editor = code.getByRole('region', { name: /Cast Behaviors for/ });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(definition.id);
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: doc.baseVersion, durationSeconds: 20 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    await rest(run + '/controls', 'POST', { kind: 'play' });
+    await expect.poll(async () => (await rest<Run>(run)).state?.score.started).toBe(true);
+    await mcp(run + '/controls', 'POST', { kind: 'sprite-activate', spriteId });
+    await expect(page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`)).toHaveCSS(
+      'opacity',
+      '0.47',
+    );
+    await rest(run + '/controls', 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const trace = paused.state!.behaviors!.trace;
+    expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject([
+      { event: { kind: 'spriteMessage', message: 'skip' }, propagation: 'stopEvent' },
+      { event: { kind: 'spriteMessage', message: 'show' } },
+      { event: { kind: 'castMessage', message: 'show', castId, spriteId }, propagation: 'pass' },
+    ]);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: trace.findIndex(
+        (row) => row.event.kind === 'castMessage' && row.message?.outcome === 'handled',
+      ),
+    };
+    const trial = await rest(path + '/behavior-trials', 'POST', { source });
+    expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    expect(trial).toMatchObject({
+      source: { scope: 'cast' },
+      result: {
+        ok: true,
+        propagation: 'pass',
+        event: { castId, spriteId },
+        effects: [{ kind: 'setSpriteOpacity', percent: 47 }],
+      },
+    });
+    await window.click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    const row = panel.locator('[data-event="castMessage"][data-message-outcome="handled"]');
+    await expect(row).toContainText('Propagation · pass');
+    await row.getByRole('button', { name: 'Use event in trial' }).click();
+    await expect(panel.getByRole('textbox', { name: 'Cast member ID' })).toHaveValue(castId);
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('region', { name: 'Trial result', exact: true })).toContainText(
+      'Propagation · pass',
+    );
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('broadcasts typed arguments to active Score listeners and reproduces the audience in trials', async ({
   page,
   playwright,

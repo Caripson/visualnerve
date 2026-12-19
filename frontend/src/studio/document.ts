@@ -221,6 +221,10 @@ export interface StudioBehaviorInstance extends StudioMovieBehaviorInstance {
   spanId?: UUID;
 }
 
+export interface StudioCastBehaviorInstance extends StudioMovieBehaviorInstance {
+  castId: UUID;
+}
+
 export interface StudioSceneBehaviorInstance extends StudioMovieBehaviorInstance {
   sceneId: UUID;
 }
@@ -312,6 +316,7 @@ export interface StudioProjectV1 {
   frameBehaviors?: StudioFrameBehaviorInstance[];
   movieBehaviors?: StudioMovieBehaviorInstance[];
   sceneBehaviors?: StudioSceneBehaviorInstance[];
+  castBehaviors?: StudioCastBehaviorInstance[];
   physics?: StudioPhysicsSettings;
   bodies?: StudioPhysicsBody[];
   physicsScenarios?: StudioPhysicsScenario[];
@@ -323,6 +328,7 @@ export function studioBehaviorInstances(project: StudioBehaviorCollections) {
     ...(project.frameBehaviors ?? []),
     ...(project.movieBehaviors ?? []),
     ...(project.sceneBehaviors ?? []),
+    ...(project.castBehaviors ?? []),
   ];
 }
 
@@ -1787,6 +1793,16 @@ function sceneBehaviorInstance(
   validateBehaviorConfiguration(item, path);
 }
 
+function castBehaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioCastBehaviorInstance {
+  const item = fields(value, path, [...behaviorConfigurationFields, 'castId']);
+  identity(item.castId, `${path}.castId`);
+  validateBehaviorConfiguration(item, path);
+}
+
 function behaviorInstance(
   value: unknown,
   path: string,
@@ -1811,6 +1827,8 @@ function frameBehaviorInstance(
 
 function validateBehaviorInstances(
   project: Record<string, unknown>,
+  cast: ReadonlyMap<UUID, CastMember>,
+  mediaAssets: ReadonlyMap<UUID, StudioMediaAssetV1> | undefined,
   sprites: ReadonlyMap<UUID, SpriteInstance>,
   spans: ReadonlyMap<UUID, ScoreSpan>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -1831,11 +1849,15 @@ function validateBehaviorInstances(
   const sceneInstances = Object.hasOwn(project, 'sceneBehaviors')
     ? readCollection(project.sceneBehaviors, 'sceneBehaviors', sceneBehaviorInstance, fields)
     : undefined;
+  const castInstances = Object.hasOwn(project, 'castBehaviors')
+    ? readCollection(project.castBehaviors, 'castBehaviors', castBehaviorInstance, fields)
+    : undefined;
   if (
     !spriteInstances?.size &&
     !frameInstances?.size &&
     !movieInstances?.size &&
-    !sceneInstances?.size
+    !sceneInstances?.size &&
+    !castInstances?.size
   )
     return;
   const instanceIds = new Set<UUID>();
@@ -1939,6 +1961,16 @@ function validateBehaviorInstances(
     );
     validateDefinition(instance, path, 'scene');
   }
+  for (const [index, instance] of [...(castInstances?.values() ?? [])].entries()) {
+    const path = `${projectPath}.castBehaviors.${index}`;
+    const content = cast.get(instance.castId)?.content;
+    requireValue(
+      content && (content.kind !== 'media' || mediaAssets?.get(content.assetId)?.kind === 'video'),
+      `${path}.castId`,
+      'Choose a Cast member that can be placed on Stage.',
+    );
+    validateDefinition(instance, path, 'cast');
+  }
 }
 
 type Interval = { span: ScoreSpan; path: string };
@@ -2005,7 +2037,18 @@ export function validateStudioProject(
   validateTempoPoints(project, scenes, fields);
   validateTransitionPoints(project, scenes, fields);
   const exploreControls = validateExploreControls(project, fields);
-  validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
+  validateBehaviorInstances(
+    project,
+    cast,
+    mediaAssets,
+    sprites,
+    spans,
+    scenes,
+    markers,
+    graph,
+    fields,
+    nodeIds,
+  );
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
   const opaqueBodies = hasBodies && !hasPhysics;
@@ -2338,6 +2381,7 @@ export function createStudioIdMap(): StudioIdMap {
     frameBehaviors: new Map(),
     movieBehaviors: new Map(),
     sceneBehaviors: new Map(),
+    castBehaviors: new Map(),
     markers: new Map(),
     cues: new Map(),
     tempoPoints: new Map(),

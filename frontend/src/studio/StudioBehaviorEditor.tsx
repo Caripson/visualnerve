@@ -202,6 +202,7 @@ export type StudioBehaviorDraft = {
 };
 
 function studioBehaviorStarterSource(scope: StudioScriptScope) {
+  if (scope === 'cast') return 'on castMessage\nend';
   if (scope === 'module')
     return `module
 
@@ -810,6 +811,11 @@ export function StudioBehaviorEditor({
               ))}
             </select>
           </label>
+          {scope === 'cast' && (
+            <p>
+              Attach this script to a Cast member to handle messages for all its Stage placements.
+            </p>
+          )}
           {scope === 'module' && (
             <p>
               Share functions between scripts. Choose this module under Shared script in another
@@ -859,6 +865,7 @@ export function StudioBehaviorEditor({
       aria-label={scope === 'movie' ? editorLabel : `${editorLabel} for ${targetLabel}`}
     >
       <h3>{editorLabel}</h3>
+      {scope === 'cast' && <p>Handles messages for every Stage placement of this Cast member.</p>}
       <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
         Studio events and actions
       </a>

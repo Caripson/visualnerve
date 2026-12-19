@@ -528,6 +528,8 @@ export function projectStudioPlayer(
     enabledSpriteBehaviors.filter(({ spanId }) => spanId !== undefined),
     ({ spanId }) => spanId!,
   );
+  const castBehaviors = original.castBehaviors?.filter(({ enabled }) => enabled);
+  const behaviorsByMember = group(castBehaviors ?? [], ({ castId }) => castId);
   const movieBehaviors = original.movieBehaviors?.filter(({ enabled }) => enabled);
   const behaviorsByScene = group(
     [...(original.frameBehaviors ?? []), ...(original.sceneBehaviors ?? [])].filter(
@@ -536,6 +538,7 @@ export function projectStudioPlayer(
     ({ sceneId }) => sceneId,
   );
   const spritePrograms = studioSpritePrograms(original, library.definitions);
+  const castPrograms = studioScopedPrograms(castBehaviors, library.definitions, 'cast');
   const framePrograms = studioScopedPrograms(original.frameBehaviors, library.definitions, 'frame');
   const moviePrograms = studioScopedPrograms(movieBehaviors, library.definitions, 'movie');
   const scenePrograms = studioScopedPrograms(original.sceneBehaviors, library.definitions, 'scene');
@@ -545,7 +548,7 @@ export function projectStudioPlayer(
   // Only explicit recipients extend the scene selection. A broadcast discovers
   // handlers on active spans and untimed sprites within the published project.
   const directMessageParameters = new Map(
-    [...spritePrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
+    [...spritePrograms, ...castPrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
       ([id, program]) => [id, studioMessageTargetParameters(program)],
     ),
   );
@@ -658,9 +661,13 @@ export function projectStudioPlayer(
     const sprite = sprites.get(id)!;
     includedSprites.add(id);
     if (sprite.nodeId !== undefined) add('node', sprite.nodeId);
-    includedCast.add(sprite.castId);
-    const { content } = cast.get(sprite.castId)!;
-    if (content.kind === 'button' && content.action) addMarker(content.action.markerId);
+    // A member's scripts and state are shared across its included placements.
+    if (!includedCast.has(sprite.castId)) {
+      includedCast.add(sprite.castId);
+      const { content } = cast.get(sprite.castId)!;
+      if (content.kind === 'button' && content.action) addMarker(content.action.markerId);
+      addBehaviorDependencies(behaviorsByMember.get(sprite.castId));
+    }
     addBehaviorDependencies(behaviorsBySprite.get(id));
   };
   for (const id of requestedScenes) add('scene', id);
@@ -778,6 +785,9 @@ export function projectStudioPlayer(
         }
       : {}),
     ...(movieBehaviors ? { movieBehaviors } : {}),
+    ...(castBehaviors
+      ? { castBehaviors: castBehaviors.filter(({ castId }) => includedCast.has(castId)) }
+      : {}),
     ...(original.sceneBehaviors
       ? {
           sceneBehaviors: original.sceneBehaviors.filter(
@@ -799,6 +809,10 @@ export function projectStudioPlayer(
     );
   if (project.movieBehaviors)
     project.movieBehaviors = project.movieBehaviors.map((binding) =>
+      portableParameters(binding, studioSources.declaredParameters),
+    );
+  if (project.castBehaviors)
+    project.castBehaviors = project.castBehaviors.map((binding) =>
       portableParameters(binding, studioSources.declaredParameters),
     );
   if (project.sceneBehaviors)

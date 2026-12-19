@@ -23,10 +23,16 @@ import { StudioCastBehaviorAttachment } from '../src/studio/StudioCastPanel';
 
 const intro = { id: crypto.randomUUID(), name: 'Intro', frameCount: 20 };
 const outro = { ...intro, id: crypto.randomUUID(), name: 'Outro' };
-const project = { ...emptyStudioProject(), scenes: [intro, outro] };
+const member = {
+  id: crypto.randomUUID(),
+  name: 'Bell',
+  content: { kind: 'text' as const, text: 'Bell' },
+};
+const project = { ...emptyStudioProject(), scenes: [intro, outro], cast: [member] };
 const scripts = [
   { scope: 'movie', event: 'movieStarted', target: { movie: true } },
   { scope: 'scene', event: 'sceneEntered', target: { sceneId: outro.id } },
+  { scope: 'cast', event: 'castMessage', target: { castId: member.id } },
 ] as const;
 
 it.each(scripts)(
@@ -53,6 +59,7 @@ it.each(scripts)(
       kind: scope,
       bindingId,
       ...(scope === 'scene' ? { sceneId: outro.id } : {}),
+      ...(scope === 'cast' ? { castId: member.id } : {}),
     });
     expect(matchingStudioCastTargets(authored, authored).get(bindingId)?.target).toEqual(
       entry.target,
@@ -60,6 +67,15 @@ it.each(scripts)(
     const reassigned = { ...project, sceneBehaviors: [{ ...binding, sceneId: intro.id }] };
     expect(matchingStudioCastTargets(reassigned, authored).has(bindingId)).toBe(false);
     expect(canRunBehavior(graph.diagram.id, definition)).toBe(false);
+    if (scope === 'cast') {
+      expect(studioBehaviorBindingsForTarget(authored, { movie: true })).toEqual([]);
+      expect(() => attachStudioBehavior(graph, { movie: true }, definition.id, bindingId)).toThrow(
+        /changed/,
+      );
+      expect(() =>
+        attachStudioBehavior(saved, { castId: crypto.randomUUID() }, definition.id),
+      ).toThrow(/Cast member/);
+    }
     expect(() =>
       attachStudioBehavior(graph, { sceneId: intro.id }, definition.id, bindingId),
     ).toThrow(/changed/);
@@ -121,6 +137,8 @@ it.each(scripts)(
       />,
     );
     expect(screen.getByLabelText('Attach target')).toHaveValue(scope);
+    if (scope === 'cast')
+      expect(screen.getByLabelText('Cast member for attachment')).toHaveValue(member.id);
     expect(screen.queryByLabelText('Frame for attachment')).toBeNull();
     if (scope === 'scene')
       fireEvent.change(screen.getByLabelText('Scene for attachment'), {

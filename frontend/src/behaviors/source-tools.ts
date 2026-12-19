@@ -3,6 +3,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioMessageReaders,
+  isStudioMessageEvent,
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
@@ -111,6 +112,8 @@ export function highlightBehaviorSource(source: string, version: number) {
           'clearGlobals',
           'call',
           'callAncestor',
+          'pass',
+          'stopEvent',
         ].includes(head.text)
       )
         commandWords.add(head);
@@ -426,7 +429,7 @@ function typeChoices(
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
-  if (scope.event === 'spriteMessage' && Object.hasOwn(studioMessageReaders, name))
+  if (isStudioMessageEvent(scope.event) && Object.hasOwn(studioMessageReaders, name))
     return [
       {
         args: ['number' as const],
@@ -766,7 +769,7 @@ function candidateList(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
-  if (event === 'spriteMessage') calls.push(...Object.keys(studioMessageReaders));
+  if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
     ...fields
       .filter(([, value]) => !type || value === type)
@@ -803,6 +806,12 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
+      ...(studio && !fn && isStudioMessageEvent(event)
+        ? [
+            choice('pass', 'Leave this handler immediately and forward the message'),
+            choice('stopEvent', 'Finish this handler and stop further delivery of this message'),
+          ]
+        : []),
       ...(studio && (currentEvent || helper === 'parent')
         ? [choice('clearGlobals', 'Reset all globals to their initial values')]
         : []),

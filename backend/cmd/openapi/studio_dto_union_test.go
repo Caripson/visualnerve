@@ -37,11 +37,12 @@ func TestStudioDTOUnionDispatchForms(t *testing.T) {
 		t.Fatalf("only the ordinary presentation variant may omit its discriminator, got %q with %#v", key, open)
 	}
 	target := branches("StudioBehaviorTarget", schemas["StudioBehaviorTarget"].OneOf)
-	if key := studioDTOUnionDiscriminator(target); key != "" || len(target) != 5 ||
+	if key := studioDTOUnionDiscriminator(target); key != "" || len(target) != 6 ||
 		!slices.Equal(target[1].resolved.Required, []string{"spanId"}) ||
 		!slices.Equal(target[2].resolved.Required, []string{"sceneId", "frame"}) ||
 		!slices.Equal(target[3].resolved.Required, []string{"movie"}) ||
-		!slices.Equal(target[4].resolved.Required, []string{"sceneId"}) {
+		!slices.Equal(target[4].resolved.Required, []string{"sceneId"}) ||
+		!slices.Equal(target[5].resolved.Required, []string{"castId"}) {
 		t.Fatalf("binding selectors need required fields, got %q with %#v", key, target)
 	}
 	reflectValue := branches("StudioExploreValue", schemas["StudioExploreValue"].OneOf)

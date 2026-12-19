@@ -23,6 +23,7 @@ export const studioBehaviorBindingGroups = [
   ['frame', 'frameBehaviors'],
   ['movie', 'movieBehaviors'],
   ['scene', 'sceneBehaviors'],
+  ['cast', 'castBehaviors'],
 ] as const;
 
 export type StudioBehaviorCollections = Pick<

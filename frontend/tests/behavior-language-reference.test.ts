@@ -43,6 +43,7 @@ const exampleVersions = {
   'receive-group': 4,
   'broadcast-highlight': 4,
   'receive-highlight': 4,
+  'member-forward': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -68,13 +69,15 @@ function compileExample(id: keyof typeof exampleVersions) {
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
   const scope =
-    id === 'points-id'
-      ? 'module'
-      : id === 'counter-id' || id === 'tracked-id'
-        ? 'parent'
-        : id === 'movie-id' || id === 'count-calls-id'
-          ? 'movie'
-          : 'sprite';
+    id === 'member-forward'
+      ? 'cast'
+      : id === 'points-id'
+        ? 'module'
+        : id === 'counter-id' || id === 'tracked-id'
+          ? 'parent'
+          : id === 'movie-id' || id === 'count-calls-id'
+            ? 'movie'
+            : 'sprite';
   return version === 4
     ? compileStudioBehavior(source, version, scope, examples)
     : compileBehavior(source, version);
@@ -368,6 +371,29 @@ describe('published Visual Nerve Script reference', () => {
     ).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { code: 'type', line: 4 } });
   });
 
+  it('tries the documented Cast handler with both forwarding and local consumption', () => {
+    const run = (message: string) =>
+      execute(
+        'member-forward',
+        {},
+        {
+          ...defaultStudioBehaviorTrialEvent('castMessage'),
+          kind: 'castMessage',
+          castId: 'member',
+          spriteId: 'recipient',
+          spanId: '',
+          message,
+          senderBindingId: 'source',
+          senderSpriteId: '',
+        },
+      );
+    expect(run('flash')).toMatchObject({ propagation: 'pass', actions: [] });
+    expect(run('hide')).toMatchObject({
+      propagation: 'stopEvent',
+      actions: [{ kind: 'setSpriteOpacity', spriteId: 'recipient', percent: 0 }],
+    });
+  });
+
   it('executes the Studio highlight example with its documented color and duration', () => {
     const spriteId = 'result-artwork';
     const activation: BehaviorStudioEvent = {
@@ -447,13 +473,15 @@ describe('published Visual Nerve Script reference', () => {
     ).toEqual(
       events.map(({ syntax, context, fields }) => [
         inlineCode(syntax),
-        context === 'studio-sprite'
-          ? 'Sprite or Score span'
-          : context === 'studio-movie'
-            ? 'Movie'
-            : context === 'studio-scene'
-              ? 'Scene'
-              : 'Score frame',
+        context === 'studio-cast'
+          ? 'Cast member'
+          : context === 'studio-sprite'
+            ? 'Sprite or Score span'
+            : context === 'studio-movie'
+              ? 'Movie'
+              : context === 'studio-scene'
+                ? 'Scene'
+                : 'Score frame',
         Object.entries(fields)
           .map(([field, type]) => `${inlineCode(field)} (${type})`)
           .join(', '),

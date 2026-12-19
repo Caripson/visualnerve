@@ -35,6 +35,7 @@ function reviewBindings(graph: Graph, project: StudioProjectV1) {
   const grouped = new Map<string, BindingReview[]>();
   const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
   const sprites = new Map(project.sprites.map(({ id, name }) => [id, name]));
+  const members = new Map(project.cast.map(({ id, name }) => [id, name]));
   const spans = new Map(project.spans.map((span) => [span.id, span]));
   const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
   const nodes = new Map(graph.nodes.map(({ id, title }) => [id, title]));
@@ -74,6 +75,14 @@ function reviewBindings(graph: Graph, project: StudioProjectV1) {
         : {}),
     });
   }
+  for (const { id, definitionId, castId, enabled, parameters } of project.castBehaviors ?? [])
+    add(definitionId, {
+      id,
+      host: `Cast · ${members.get(castId) ?? castId}`,
+      context: 'studio-cast',
+      enabled,
+      parameters,
+    });
   for (const { id, definitionId, sceneId, frame, enabled, parameters } of project.frameBehaviors ??
     []) {
     add(definitionId, {

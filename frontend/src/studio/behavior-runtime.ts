@@ -16,6 +16,7 @@ import {
   type BehaviorProperty,
   type BehaviorStudioEvent,
   type StudioMessagePayload,
+  type StudioMessagePropagation,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
 import {
@@ -35,6 +36,7 @@ import {
   studioBehaviorInstances,
   type ScoreSpan,
   type StudioBehaviorInstance,
+  type StudioCastBehaviorInstance,
   type StudioFrameBehaviorInstance,
   type StudioMovieBehaviorInstance,
   type StudioProjectV1,
@@ -89,6 +91,7 @@ export function captureStudioBehaviorSources(
 
 type StudioBehaviorAdmissionTarget =
   | ({ scope: 'sprite' } & Pick<StudioBehaviorInstance, 'spriteId' | 'spanId'>)
+  | ({ scope: 'cast' } & Pick<StudioCastBehaviorInstance, 'castId'>)
   | ({ scope: 'frame' } & Pick<StudioFrameBehaviorInstance, 'sceneId' | 'frame'>)
   | { scope: 'movie' }
   | ({ scope: 'scene' } & Pick<StudioSceneBehaviorInstance, 'sceneId'>);
@@ -103,6 +106,7 @@ interface CompiledStudioBehavior {
 export type CompiledStudioBehaviorBinding = CompiledStudioBehavior &
   (
     | { scope: 'sprite'; binding: StudioBehaviorInstance }
+    | { scope: 'cast'; binding: StudioCastBehaviorInstance }
     | { scope: 'frame'; binding: StudioFrameBehaviorInstance }
     | { scope: 'movie'; binding: StudioMovieBehaviorInstance }
     | { scope: 'scene'; binding: StudioSceneBehaviorInstance }
@@ -141,7 +145,9 @@ export class StudioBehaviorAdmissionError extends StorageError {
           ? `scene ${target.sceneId}`
           : target.scope === 'frame'
             ? `scene ${target.sceneId}, frame ${target.frame}`
-            : `sprite ${target.spriteId}${target.spanId ? `, span ${target.spanId}` : ''}`;
+            : target.scope === 'cast'
+              ? `Cast member ${target.castId}`
+              : `sprite ${target.spriteId}${target.spanId ? `, span ${target.spanId}` : ''}`;
     const detail = diagnostic
       ? `Source ${diagnostic.line}:${diagnostic.column}. ${diagnostic.message}`
       : `Studio allows up to ${studioBehaviorBindingLimit} enabled Behavior bindings per run.`;
@@ -166,6 +172,7 @@ export class StudioBehaviorAdmissionError extends StorageError {
 type StudioBehaviorProject = Pick<
   StudioProjectV1,
   | 'behaviorInstances'
+  | 'castBehaviors'
   | 'frameBehaviors'
   | 'movieBehaviors'
   | 'sceneBehaviors'
@@ -314,6 +321,10 @@ function compileStudioBehaviorPlan(
     const result = compileBinding(binding, { scope: 'scene', sceneId: binding.sceneId }, index);
     if (result) compiled.push({ scope: 'scene', binding, ...result });
   }
+  for (const [index, binding] of (project.castBehaviors ?? []).entries()) {
+    const result = compileBinding(binding, { scope: 'cast', castId: binding.castId }, index);
+    if (result) compiled.push({ scope: 'cast', binding, ...result });
+  }
   return {
     bindings: compiled,
     globals: Array.from(globals.values(), ({ declaration }) => declaration),
@@ -369,6 +380,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
   listenerSpriteIds?: readonly string[];
+  propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
 }
 
@@ -384,6 +396,12 @@ interface StudioSpriteMessage {
   dueTick: number;
 }
 
+interface MessageDelivery {
+  message: StudioSpriteMessage;
+  handled: boolean;
+  propagation?: StudioMessagePropagation;
+}
+
 export interface StudioSpriteMessageTrace extends StudioSpriteMessage {
   outcome: 'queued' | 'beyond-horizon' | 'inactive' | 'unhandled' | 'handled' | 'faulted';
 }
@@ -397,7 +415,7 @@ export interface StudioSpriteMessageProposal {
   delayTicks: number;
   depth: number;
   contactCause?: StudioPhysicsContactCause;
-  source: Omit<StudioBehaviorTrace, 'outcome' | 'detail' | 'message'>;
+  source: Omit<StudioBehaviorTrace, 'outcome' | 'detail' | 'message' | 'propagation'>;
 }
 
 export interface PendingStudioSpriteMessage {
@@ -448,6 +466,10 @@ export class StudioBehaviorRuntime {
   private readonly steps = new Map<string, ActiveBinding[]>();
   private readonly untimedSteps: string[] = [];
   private readonly listeners = new Map<string, ActiveBinding[]>();
+  private readonly castBySprite = new Map<string, string>();
+  private readonly castListeners = new Map<string, ActiveBinding[]>();
+  private readonly frameListeners = new Map<string, ActiveBinding[]>();
+  private readonly movieListeners: ActiveBinding[] = [];
   private readonly untimedListeners: string[] = [];
   private readonly movie: ActiveBinding[] = [];
   private readonly scenes = new Map<string, ActiveBinding[]>();
@@ -486,7 +508,8 @@ export class StudioBehaviorRuntime {
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
-    for (const { id, bodyId } of project.sprites) {
+    for (const { id, castId, bodyId } of project.sprites) {
+      this.castBySprite.set(id, castId);
       if (!bodyId) continue;
       this.bodyBySprite.set(id, bodyId);
       register(this.spritesByBody, bodyId, id);
@@ -529,6 +552,9 @@ export class StudioBehaviorRuntime {
           register(this.steps, spriteId, active);
         if (program.handlers.some(({ kind }) => kind === 'spriteMessage'))
           register(this.listeners, spriteId, active);
+      } else if (entry.scope === 'cast') {
+        if (program.handlers.some(({ kind }) => kind === 'castMessage'))
+          register(this.castListeners, entry.binding.castId, active);
       } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
         const key = frameKey(sceneId, frame);
@@ -536,16 +562,22 @@ export class StudioBehaviorRuntime {
           if (kind === 'framePrepared') register(this.framePreparations, key, active);
           if (kind === 'frameEntered') register(this.frames, key, active);
           if (kind === 'frameExited') register(this.frameExits, key, active);
+          if (kind === 'frameMessage') register(this.frameListeners, key, active);
         }
       } else if (entry.scope === 'scene') register(this.scenes, entry.binding.sceneId, active);
-      else this.movie.push(active);
+      else {
+        this.movie.push(active);
+        if (program.handlers.some(({ kind }) => kind === 'movieMessage'))
+          this.movieListeners.push(active);
+      }
       if (program.properties?.length) this.propertyBindings.push(active);
     }
-    if (this.steps.size || this.listeners.size) {
-      for (const { id } of project.sprites) {
+    if (this.steps.size || this.listeners.size || this.castListeners.size) {
+      for (const { id, castId } of project.sprites) {
         if (this.scheduledSprites.has(id)) continue;
         if (this.steps.has(id)) this.untimedSteps.push(id);
-        if (this.listeners.has(id)) this.untimedListeners.push(id);
+        if (this.listeners.has(id) || this.castListeners.has(castId))
+          this.untimedListeners.push(id);
       }
     }
   }
@@ -556,12 +588,20 @@ export class StudioBehaviorRuntime {
     const include = (spriteId: string, spanId?: string) => {
       if (
         !this.spriteBodyAbsent(spriteId) &&
-        this.listeners.get(spriteId)?.some((entry) => matchesSpan(entry, spanId))
+        (this.listeners.get(spriteId)?.some((entry) => matchesSpan(entry, spanId)) ||
+          this.castListeners.has(this.castBySprite.get(spriteId)!))
       )
         ids.add(spriteId);
     };
-    for (const id of activeSpanIds) include(this.spans.get(id)!.spriteId, id);
-    for (const id of this.untimedListeners) include(id);
+    // Keep the first excess ID so the evaluator can reject an oversized listener snapshot.
+    for (const id of activeSpanIds) {
+      include(this.spans.get(id)!.spriteId, id);
+      if (ids.size > BEHAVIOR_LIMITS.spriteMessageListeners) return [...ids];
+    }
+    for (const id of this.untimedListeners) {
+      include(id);
+      if (ids.size > BEHAVIOR_LIMITS.spriteMessageListeners) break;
+    }
     return [...ids];
   }
 
@@ -869,18 +909,44 @@ export class StudioBehaviorRuntime {
       senderSpriteId,
       senderBindingId,
     };
+    const castId = this.castBySprite.get(spriteId);
     const inactive =
+      castId === undefined ||
       this.spriteBodyAbsent(spriteId) ||
       (spanId === undefined && this.scheduledSprites.has(spriteId));
     this.startTick(tick);
     const before = this.handlersAtTick;
     const signals: string[] = [];
-    const fault = inactive
-      ? undefined
-      : this.dispatch(this.listeners.get(spriteId), event, depth, signals, score.activeSpanIds, {
+    let fault: StudioBehaviorFault | undefined;
+    if (!inactive) {
+      const { sceneId, frame } = score.position;
+      const chain: [ActiveBinding[] | undefined, BehaviorStudioEvent][] = [
+        [this.listeners.get(spriteId), event],
+        [this.castListeners.get(castId), { ...event, kind: 'castMessage', castId }],
+        [
+          this.frameListeners.get(frameKey(sceneId, frame)),
+          { ...event, kind: 'frameMessage', castId },
+        ],
+        [this.movieListeners, { ...event, kind: 'movieMessage', castId }],
+      ];
+      for (const [bindings, received] of chain) {
+        if (!bindings?.length) continue;
+        const delivery: MessageDelivery = { message, handled: false };
+        fault = this.dispatch(bindings, received, depth, signals, score.activeSpanIds, {
           contactCause,
-          message,
+          delivery,
         });
+        if (fault || delivery.propagation === 'stopEvent') break;
+        // Custom messages continue automatically after sprite peers. At subsequent
+        // locations a handler consumes the event unless it explicitly passes it.
+        if (
+          received.kind !== 'spriteMessage' &&
+          delivery.handled &&
+          delivery.propagation !== 'pass'
+        )
+          break;
+      }
+    }
     if (this.handlersAtTick === before) {
       const outcome = inactive ? 'inactive' : 'unhandled';
       this.trace.push({
@@ -911,11 +977,11 @@ export class StudioBehaviorRuntime {
     {
       activationIntents,
       contactCause,
-      message: deliveredMessage,
+      delivery,
     }: {
       activationIntents?: StudioSpriteActivationScoreIntent[];
       contactCause?: StudioPhysicsContactCause;
-      message?: StudioSpriteMessage;
+      delivery?: MessageDelivery;
     } = {},
   ): StudioBehaviorFault | undefined {
     for (const entry of bindings ?? []) {
@@ -958,7 +1024,7 @@ export class StudioBehaviorRuntime {
           'error',
           { line, column },
           detail,
-          deliveredMessage && { ...deliveredMessage, outcome: 'faulted' },
+          delivery && { ...delivery.message, outcome: 'faulted' },
         );
         return { ...identity, event: { ...event }, line, column, message };
       };
@@ -1111,7 +1177,17 @@ export class StudioBehaviorRuntime {
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
       // The handler row stays before its effects. Delivery succeeds once its host actions finish.
-      if (deliveredMessage) evaluated.message = { ...deliveredMessage, outcome: 'handled' };
+      if (delivery) {
+        delivery.handled = true;
+        evaluated.message = { ...delivery.message, outcome: 'handled' };
+        if (evaluation.propagation) {
+          evaluated.propagation = evaluation.propagation;
+          if (evaluation.propagation === 'stopEvent' || event.kind !== 'spriteMessage') {
+            delivery.propagation = evaluation.propagation;
+            return;
+          }
+        }
+      }
     }
   }
 }

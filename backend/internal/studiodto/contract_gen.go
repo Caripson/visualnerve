@@ -1163,6 +1163,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessageBroadcast          *bool    `json:"studioMessageBroadcast,omitempty"`
 	StudioMessageGroups             *bool    `json:"studioMessageGroups,omitempty"`
 	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
+	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
@@ -1173,6 +1174,7 @@ type StudioBehaviorEvent struct {
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
+	CastID               *string                      `json:"castId,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
@@ -1363,7 +1365,7 @@ func (value StudioBehaviorScalar) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTarget. Select one sprite, saved Score span, absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
+// StudioBehaviorTarget. Select one sprite, saved Score span, non-audio Cast member (castId), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
 type StudioBehaviorTarget struct{ Value StudioBehaviorTargetVariant }
 
 type StudioBehaviorTargetVariant interface{ isStudioBehaviorTargetVariant() }
@@ -1373,6 +1375,7 @@ func (*StudioBehaviorTargetSpanID) isStudioBehaviorTargetVariant()   {}
 func (*StudioBehaviorTargetPosition) isStudioBehaviorTargetVariant() {}
 func (*StudioBehaviorTargetMovie) isStudioBehaviorTargetVariant()    {}
 func (*StudioBehaviorTargetSceneID) isStudioBehaviorTargetVariant()  {}
+func (*StudioBehaviorTargetCastID) isStudioBehaviorTargetVariant()   {}
 
 var rulesForStudioBehaviorTarget = []variantRule{
 	{token: objectToken, required: []string{"spriteId"}, exactFields: true},
@@ -1380,6 +1383,7 @@ var rulesForStudioBehaviorTarget = []variantRule{
 	{token: objectToken, required: []string{"sceneId", "frame"}, exactFields: true},
 	{token: objectToken, required: []string{"movie"}, exactFields: true},
 	{token: objectToken, required: []string{"sceneId"}, exactFields: true},
+	{token: objectToken, required: []string{"castId"}, exactFields: true},
 }
 
 func (value *StudioBehaviorTarget) UnmarshalJSON(data []byte) error {
@@ -1399,6 +1403,8 @@ func (value *StudioBehaviorTarget) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTargetMovie)
 	case 4:
 		decoded = new(StudioBehaviorTargetSceneID)
+	case 5:
+		decoded = new(StudioBehaviorTargetCastID)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTarget: %w", err)
@@ -1420,6 +1426,8 @@ func (value StudioBehaviorTarget) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioBehaviorTargetSceneID:
 		expected = 4
+	case *StudioBehaviorTargetCastID:
+		expected = 5
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTarget needs a variant")
 	}
@@ -1571,11 +1579,12 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts a typed payload or an ordered args array. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
 type StudioBehaviorTrialEvent struct {
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
+	CastID               *string                      `json:"castId,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
@@ -1705,6 +1714,7 @@ type StudioBehaviorTrialSuccess struct {
 	ListenerSpriteIDs *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	Ok                bool                                                 `json:"ok"`
 	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
+	Propagation       *string                                              `json:"propagation,omitempty"`
 	Properties        StudioBehaviorProperties                             `json:"properties"`
 }
 
@@ -1732,6 +1742,14 @@ type StudioBodyVelocity struct {
 	AngularRadps float64 `json:"angularRadps"`
 	XMps         float64 `json:"xMps"`
 	YMps         float64 `json:"yMps"`
+}
+
+type StudioCastBinding struct {
+	CastID       string                                      `json:"castId"`
+	DefinitionID string                                      `json:"definitionId"`
+	Enabled      bool                                        `json:"enabled"`
+	ID           string                                      `json:"id"`
+	Parameters   map[string]StudioCastBindingParametersValue `json:"parameters"`
 }
 
 type StudioCastCollectionBehavior struct {
@@ -2605,6 +2623,7 @@ type StudioProjectRecord struct {
 	BehaviorInstances *[]StudioSpriteBinding      `json:"behaviorInstances,omitempty"`
 	Bodies            *[]StudioPhysicsBody        `json:"bodies,omitempty"`
 	Cast              []StudioCastMember          `json:"cast"`
+	CastBehaviors     *[]StudioCastBinding        `json:"castBehaviors,omitempty"`
 	Channels          []StudioChannel             `json:"channels"`
 	ChartBindings     *[]StudioChartBinding       `json:"chartBindings,omitempty"`
 	Cues              *[]StudioCue                `json:"cues,omitempty"`
@@ -3510,7 +3529,7 @@ type StudioActionBehaviorDefinitionUpsert struct {
 	Type       string                `json:"type"`
 }
 
-// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
+// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, Cast member, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
 type StudioActionBehaviorDefinitionRemove struct {
 	DefinitionID string `json:"definitionId"`
 	Type         string `json:"type"`
@@ -3522,7 +3541,7 @@ type StudioActionBehaviorBindingUpsert struct {
 	Type    string               `json:"type"`
 }
 
-// StudioActionBehaviorBindingRemove. Detach the requested Studio Behavior from its saved sprite, span, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.
+// StudioActionBehaviorBindingRemove. Detach the requested Studio Behavior from its saved sprite, span, Cast member, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.
 type StudioActionBehaviorBindingRemove struct {
 	BindingID string               `json:"bindingId"`
 	Target    StudioBehaviorTarget `json:"target"`
@@ -3660,6 +3679,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Message           *StudioBehaviorMessageTrace `json:"message,omitempty"`
 	Name              string                      `json:"name"`
 	Outcome           string                      `json:"outcome"`
+	Propagation       *string                     `json:"propagation,omitempty"`
 }
 
 type StudioBehaviorScalarString string
@@ -3684,6 +3704,10 @@ type StudioBehaviorTargetMovie struct {
 
 type StudioBehaviorTargetSceneID struct {
 	SceneID string `json:"sceneId"`
+}
+
+type StudioBehaviorTargetCastID struct {
+	CastID string `json:"castId"`
 }
 
 type StudioBehaviorTrialResult struct {
@@ -4144,6 +4168,69 @@ func (value StudioBindingInputParametersValue) MarshalJSON() ([]byte, error) {
 	}
 	if index != expected {
 		return nil, fmt.Errorf("StudioBindingInputParametersValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+type StudioCastBindingParametersValue struct {
+	Value StudioCastBindingParametersValueVariant
+}
+
+type StudioCastBindingParametersValueVariant interface{ isStudioCastBindingParametersValueVariant() }
+
+func (*StudioCastBindingParametersValueString) isStudioCastBindingParametersValueVariant()  {}
+func (*StudioCastBindingParametersValueNumber) isStudioCastBindingParametersValueVariant()  {}
+func (*StudioCastBindingParametersValueBoolean) isStudioCastBindingParametersValueVariant() {}
+
+var rulesForStudioCastBindingParametersValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioCastBindingParametersValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioCastBindingParametersValue)
+	if err != nil {
+		return fmt.Errorf("StudioCastBindingParametersValue: %w", err)
+	}
+	var decoded StudioCastBindingParametersValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioCastBindingParametersValueString)
+	case 1:
+		decoded = new(StudioCastBindingParametersValueNumber)
+	case 2:
+		decoded = new(StudioCastBindingParametersValueBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioCastBindingParametersValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioCastBindingParametersValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioCastBindingParametersValueString:
+		expected = 0
+	case *StudioCastBindingParametersValueNumber:
+		expected = 1
+	case *StudioCastBindingParametersValueBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioCastBindingParametersValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioCastBindingParametersValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioCastBindingParametersValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioCastBindingParametersValue variant does not match its JSON discriminator")
 	}
 	return data, nil
 }
@@ -5211,6 +5298,12 @@ type StudioBindingInputParametersValueString string
 type StudioBindingInputParametersValueNumber float64
 
 type StudioBindingInputParametersValueBoolean bool
+
+type StudioCastBindingParametersValueString string
+
+type StudioCastBindingParametersValueNumber float64
+
+type StudioCastBindingParametersValueBoolean bool
 
 type StudioCastMemberContentAsset struct {
 	AssetID string `json:"assetId"`

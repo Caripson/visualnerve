@@ -26,6 +26,7 @@ type IdentityCollection =
   | 'bodies'
   | 'exploreControls'
   | 'colliders'
+  | 'cast'
   | 'sprites'
   | 'scenes'
   | 'spans'
@@ -48,6 +49,7 @@ const eventTargets: ReadonlyMap<string, StudioBehaviorEventTarget> = new Map([
   ['event.otherBodyId', 'bodies'],
   ['event.colliderId', 'colliders'],
   ['event.otherColliderId', 'colliders'],
+  ['event.castId', 'cast'],
   ['event.spriteId', 'sprites'],
   ['event.senderSpriteId', 'sprites'],
   ['event.sceneId', 'scenes'],
@@ -71,7 +73,7 @@ export class StudioBehaviorReferenceRemapError extends Error implements Behavior
   }
 }
 
-type LiteralOrigin = BehaviorLocation & { value: string; propertyInitializer?: true };
+type LiteralOrigin = BehaviorLocation & { value: string; declarationInitializer?: true };
 type ValueOrigins = {
   literals: Set<LiteralOrigin>;
   parameters: Set<string>;
@@ -145,7 +147,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         line: property.line,
         column: property.column,
         value: property.initialValue,
-        propertyInitializer: true,
+        declarationInitializer: true,
       });
     }
   }
@@ -570,9 +572,9 @@ function applySourceEdits(source: string, edits: readonly SourceEdit[]) {
       ({ kind }) => kind !== 'space',
     );
     const index = tokens.findIndex(({ column }) => column === edit.column);
-    // The compiler records a property declaration at the name, followed by `as text = value`.
+    // The compiler records a property or parameter at the name, followed by `as text = value`.
     const token =
-      index < 0 ? undefined : tokens[index + (edit.literal?.propertyInitializer ? 4 : 0)];
+      index < 0 ? undefined : tokens[index + (edit.literal?.declarationInitializer ? 4 : 0)];
     const matches = edit.literal
       ? token?.kind === 'string' && JSON.parse(token.text) === edit.literal.value
       : token?.kind === 'word';
@@ -598,6 +600,7 @@ function remapSource(
   maps: ReferenceMaps,
   completeEventMaps: boolean,
   definitions: readonly StudioScriptSource[],
+  parameters: 'bindings' | 'defaults',
 ) {
   const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, undefined, definitions);
   if (!compiled.ok) return source;
@@ -617,6 +620,25 @@ function remapSource(
   }
   for (const [target, location] of computedComparisons) checkComputed(target, location);
   const edits: SourceEdit[] = [];
+  // Cast collections copy definitions without bindings. An ID in a text parameter
+  // default therefore has to move in the declaration itself.
+  if (
+    parameters === 'defaults' &&
+    compiled.program.parameters.some((p) => typeof p.defaultValue === 'string')
+  ) {
+    for (const use of studioBehaviorParameterUses(compiled.program).values()) {
+      const { defaultValue, line, column } = use.parameter;
+      if (typeof defaultValue !== 'string') continue;
+      const replacement = remapStudioBehaviorParameter(undefined, use, undefined, maps);
+      if (replacement !== undefined)
+        edits.push({
+          line,
+          column,
+          replacement,
+          literal: { line, column, value: defaultValue, declarationInitializer: true },
+        });
+    }
+  }
   const indirect = new Map<LiteralOrigin, { value: string; location: BehaviorLocation }[]>();
   for (const [operand, target] of targets) {
     const { literals, parameters, fields, computed } = origins(operand);
@@ -682,20 +704,21 @@ export function remapStudioBehaviorDefinitionReferences(
   maps: ReferenceMaps,
   completeEventMaps = false,
   definitions: readonly StudioScriptSource[] = [],
+  parameters: 'bindings' | 'defaults' = 'bindings',
 ): BehaviorDefinition {
   if (
     definition.version !== BEHAVIOR_STUDIO_VERSION ||
     !Object.values(maps).some((map) => map.size)
   )
     return definition;
-  const source = remapSource(definition.source, maps, completeEventMaps, definitions);
+  const source = remapSource(definition.source, maps, completeEventMaps, definitions, parameters);
   let draftSource = definition.draftSource;
   if (draftSource !== undefined) {
     try {
       draftSource =
         draftSource === definition.source
           ? source
-          : remapSource(draftSource, maps, completeEventMaps, definitions);
+          : remapSource(draftSource, maps, completeEventMaps, definitions, parameters);
     } catch (error) {
       if (error instanceof StudioBehaviorReferenceRemapError)
         throw new StudioBehaviorReferenceRemapError(error, error.message, 'draftSource');

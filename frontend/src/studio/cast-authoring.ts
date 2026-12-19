@@ -1,6 +1,7 @@
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { placeStudioMember, withStudioProject } from './authoring';
+import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -193,7 +194,11 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
       'Remove the Score clips that use this Cast member before deleting it.',
     );
 
+  if (project.castBehaviors?.some(({ castId }) => castId === id))
+    throw new StorageError(422, 'Detach the Behaviors on this Cast member before deleting it.');
   const cast = project.cast.filter((item) => item !== member);
+  const blocker = studioEventComparisonRemovalMessage(graph, project, { ...project, cast });
+  if (blocker) throw new StorageError(422, blocker);
   const assets =
     member.content.kind === 'asset'
       ? removeUnusedStudioAsset(project.assets, cast, member.content.assetId)

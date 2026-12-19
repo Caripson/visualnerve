@@ -55,6 +55,7 @@ const rowsPerPage = 80;
 const traceLabels: Record<string, string> = {
   sceneId: 'Scene ID',
   spriteId: 'Sprite ID',
+  castId: 'Cast member ID',
   spanId: 'Span ID',
   bodyId: 'Body ID',
   colliderId: 'Collider ID',
@@ -77,11 +78,17 @@ const contactOptions = ['begin', 'impact', 'end'];
 function traceTarget(
   event: BehaviorStudioEvent,
   sprites: ReadonlyMap<string, string>,
+  members: ReadonlyMap<string, string>,
   scenes: ReadonlyMap<string, string>,
   spans: ReadonlyMap<string, { firstFrame: number; endFrame: number }>,
 ): TraceTarget {
   const scene = scenes.get(event.sceneId) ?? event.sceneId;
-  if ('spriteId' in event) {
+  if (event.kind === 'castMessage')
+    return {
+      id: `cast:${event.castId}`,
+      label: `Cast · ${members.get(event.castId) ?? event.castId}`,
+    };
+  if ('spriteId' in event && !('castId' in event)) {
     const sprite = sprites.get(event.spriteId) ?? event.spriteId;
     const span = spans.get(event.spanId);
     return {
@@ -369,6 +376,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
       <p role="status">
         Handler completed at line {result.handler.line}, column {result.handler.column}.
       </p>
+      {result.propagation && <p>Propagation · {result.propagation}</p>}
       {result.effects.length > 0 ? (
         <ol aria-label="Proposed effects">
           {result.effects.map(({ kind, ...effect }, index) => (
@@ -484,7 +492,7 @@ function HandlerTrial({
       type: typeof value === 'number' ? ('number' as const) : ('text' as const),
       value: eventEdits[name] ?? String(value ?? ''),
     }));
-  const message = initialEvent?.kind === 'spriteMessage' ? initialEvent : undefined;
+  const message = initialEvent && 'message' in initialEvent ? initialEvent : undefined;
   const initialArgs = message?.args ?? (message?.payload ? [message.payload] : []);
   const argumentValues =
     argumentEdits ?? initialArgs.map(({ type, value }) => ({ type, value: String(value) }));
@@ -748,6 +756,7 @@ export function StudioBehaviorDiagnostics({
   const rows = useMemo(() => {
     if (!open || !runProject) return [];
     const sprites = new Map(runProject.sprites.map(({ id, name }) => [id, name]));
+    const members = new Map(runProject.cast.map(({ id, name }) => [id, name]));
     const scenes = new Map(runProject.scenes.map(({ id, name }) => [id, name]));
     const spans = new Map(runProject.spans.map((span) => [span.id, span]));
     const bindings = studioCastBindingTargets(runProject);
@@ -770,7 +779,7 @@ export function StudioBehaviorDiagnostics({
         return {
           key: `${identity}:${occurrence}`,
           row,
-          target: traceTarget(event, sprites, scenes, spans),
+          target: traceTarget(event, sprites, members, scenes, spans),
           recipient: row.message
             ? (sprites.get(row.message.recipientSpriteId) ?? row.message.recipientSpriteId)
             : undefined,
@@ -916,7 +925,7 @@ export function StudioBehaviorDiagnostics({
                 {matching.slice(0, limit).map((entry) => {
                   const { key, row, target, scene, source, parameters, recipient } = entry;
                   const { event } = row;
-                  const incoming = event.kind === 'spriteMessage' ? event : undefined;
+                  const incoming = 'message' in event ? event : undefined;
                   const sending =
                     row.message?.outcome === 'queued' || row.message?.outcome === 'beyond-horizon';
                   const message = row.message ?? incoming;
@@ -966,9 +975,8 @@ export function StudioBehaviorDiagnostics({
                       {row.listenerSpriteIds && (
                         <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
-                      {event.kind === 'spriteMessage' && (
-                        <small>Sender binding {event.senderBindingId}</small>
-                      )}
+                      {row.propagation && <small>Propagation · {row.propagation}</small>}
+                      {'message' in event && <small>Sender binding {event.senderBindingId}</small>}
                       {'contactKind' in event && (
                         <small>
                           Contact {event.contactKind} · {event.bodyId} / {event.otherBodyId}

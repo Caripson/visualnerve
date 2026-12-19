@@ -90,6 +90,7 @@ function dependencyLookup(collections: ReturnType<typeof dependencyCollections>)
 const eventDependencies: Record<StudioBehaviorEventTarget, DependencyKind> = {
   bodies: 'physics body',
   colliders: 'physics collider',
+  cast: 'Cast member',
   sprites: 'referenced sprite',
   scenes: 'referenced scene',
   spans: 'referenced span',
@@ -482,6 +483,7 @@ export function pasteStudioScoreSprites(
     frameBehaviors: otherSenders(studio.frameBehaviors),
     movieBehaviors: otherSenders(studio.movieBehaviors),
     sceneBehaviors: otherSenders(studio.sceneBehaviors),
+    castBehaviors: otherSenders(studio.castBehaviors),
   });
   const tracks = source.tracks.map((track) => ({
     ...track,

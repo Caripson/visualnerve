@@ -308,11 +308,13 @@ end`;
       'framePrepared',
       'frameEntered',
       'frameExited',
+      'frameMessage',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
       'moviePrepared',
       'movieStarted',
       'movieStopped',
+      'movieMessage',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

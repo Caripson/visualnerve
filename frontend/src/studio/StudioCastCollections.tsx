@@ -223,6 +223,7 @@ const referenceNames: Record<string, string> = {
   collider: 'Physics collider',
   control: 'Explore control',
   sprite: 'Stage sprite',
+  cast: 'Cast member',
   scene: 'Score scene',
   span: 'Score span',
   attachment: 'Behavior attachment',

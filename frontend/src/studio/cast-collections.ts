@@ -17,6 +17,8 @@ import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
 import {
   copyStudioDefinitions,
+  remapStudioBehaviorDefinitionReferences,
+  StudioBehaviorReferenceRemapError,
   studioBehaviorEventReferences,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
@@ -64,6 +66,7 @@ export interface StudioCastCollectionBehaviorReference {
     | 'body'
     | 'collider'
     | 'control'
+    | 'cast'
     | 'sprite'
     | 'scene'
     | 'span'
@@ -324,6 +327,7 @@ type ReferenceKind = Exclude<StudioCastCollectionBehaviorReference['kind'], 'unk
 const eventReferenceKinds = {
   bodies: 'body',
   colliders: 'collider',
+  cast: 'cast',
   sprites: 'sprite',
   scenes: 'scene',
   spans: 'span',
@@ -472,6 +476,7 @@ export function previewStudioCastCollectionImport(
     bodies: new Set(project.bodies?.map(({ id }) => id)),
     exploreControls: new Set(project.exploreControls?.map(({ id }) => id)),
     colliders: new Set(project.bodies?.map(({ collider }) => collider.id)),
+    cast: new Set([...project.cast.map(({ id }) => id), ...selection.memberIds]),
     sprites: new Set(project.sprites.map(({ id }) => id)),
     scenes: new Set(project.scenes.map(({ id }) => id)),
     spans: new Set(project.spans.map(({ id }) => id)),
@@ -619,8 +624,24 @@ export function importStudioCastCollection(
       content.action.markerId = assignedMarkers.get(source.id)!;
     return { id: nextId(), name, content };
   });
+  const memberIds = new Map(
+    preview.members.map(({ source }, index) => [source.id, cast[index].id]),
+  );
   const definitions = copyStudioDefinitions(
-    preview.behaviors.map(({ source, name }) => ({ ...source, name })),
+    preview.behaviors.map(({ source, name }) => {
+      try {
+        return remapStudioBehaviorDefinitionReferences(
+          { ...source, name },
+          { cast: memberIds },
+          false,
+          collection.behaviors,
+          'defaults',
+        );
+      } catch (issue) {
+        if (!(issue instanceof StudioBehaviorReferenceRemapError)) throw issue;
+        throw new StorageError(409, `“${name}” (${issue.line}:${issue.column}): ${issue.message}`);
+      }
+    }),
     new Map(preview.behaviors.map(({ source }) => [source.id, nextId()])),
   );
   const nextLibrary = { ...library, definitions: [...library.definitions, ...definitions] };

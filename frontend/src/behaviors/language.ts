@@ -14,6 +14,8 @@ import {
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
   type BehaviorStudioScope,
+  isStudioMessageEvent,
+  type StudioMessageEventKind,
   type StudioPositionEventKind,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
@@ -152,13 +154,15 @@ export type BehaviorStudioEvent =
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
   | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
   | (StudioSpritePosition & {
-      kind: 'spriteMessage';
       message: string;
       payload?: StudioMessagePayload;
       args?: StudioMessagePayload[];
       senderSpriteId: string;
       senderBindingId: string;
-    })
+    } & (
+        | { kind: 'spriteMessage' }
+        | { kind: Exclude<StudioMessageEventKind, 'spriteMessage'>; castId: string }
+      ))
   | (StudioContactPosition & {
       kind: 'spriteContact';
       contactId?: string;
@@ -318,6 +322,7 @@ type Statement = BehaviorLocation &
     | { kind: 'writeProperty'; name: string; value: Expression }
     | { kind: 'writeGlobal'; name: string; value: Expression }
     | { kind: 'clearGlobals' }
+    | { kind: 'pass' | 'stopEvent' }
     | {
         kind: 'invoke';
         ancestor: boolean;
@@ -1128,6 +1133,12 @@ class Parser {
     depth: number,
   ): Statement {
     const where = location(start);
+    if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
+      if (this.currentFunction || !isStudioMessageEvent(event))
+        fail('context', start, `${start.text} requires a Studio message handler.`);
+      line.finish();
+      return { ...where, kind: start.text };
+    }
     if (
       this.studio &&
       start.text === 'clearGlobals' &&
@@ -1838,8 +1849,8 @@ class Parser {
     if (definition && definition.args.length !== args.length)
       fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
     if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
-      if (this.currentFunction || event !== 'spriteMessage')
-        fail('context', token, 'Read message arguments only in a spriteMessage handler.');
+      if (this.currentFunction || !isStudioMessageEvent(event))
+        fail('context', token, 'Read message arguments only in a Studio message handler.');
       const name = token.text as keyof typeof studioMessageReaders;
       if (args.length !== 1 || args[0].type !== 'number')
         fail('type', token, `${name} expects one integer argument index.`);
@@ -2187,6 +2198,9 @@ function eventFields(
     case 'spriteExited':
     case 'spriteActivated':
     case 'spriteMessage':
+    case 'castMessage':
+    case 'frameMessage':
+    case 'movieMessage':
     case 'spriteContact':
     case 'spriteContactBegin':
     case 'spriteContactImpact':
@@ -2215,7 +2229,8 @@ function eventFields(
             }
           : {}),
         ...(event.kind === 'spriteActivated' ? { 'event.input': event.input } : {}),
-        ...(event.kind === 'spriteMessage'
+        ...('castId' in event ? { 'event.castId': event.castId } : {}),
+        ...('message' in event
           ? {
               'event.message': event.message,
               'event.senderSpriteId': event.senderSpriteId,
@@ -2297,6 +2312,8 @@ function copyInstanceState(
   return { ok: true, state: Object.fromEntries(entries) };
 }
 
+export type StudioMessagePropagation = 'pass' | 'stopEvent';
+
 export function runBehavior(
   program: BehaviorProgram,
   bindings: BehaviorBindings,
@@ -2307,6 +2324,7 @@ export function runBehavior(
   state?: BehaviorInstanceState;
   globals?: BehaviorInstanceState;
   listenerSpriteIds?: readonly string[];
+  propagation?: StudioMessagePropagation;
 }> {
   const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
@@ -2357,9 +2375,18 @@ export function runBehavior(
   // Capture once, before the host applies any effects from this handler. Trials
   // can reproduce both the recipient order and the result of an "into" clause.
   let listenerSpriteIds: string[] | undefined;
-  function listeners() {
-    return (listenerSpriteIds ??= Array.from(options.spriteMessageListeners?.() ?? []));
+  function listeners(where: BehaviorLocation) {
+    listenerSpriteIds ??= Array.from(options.spriteMessageListeners?.() ?? []);
+    if (listenerSpriteIds.length > limits.spriteMessageListeners)
+      fail(
+        'limit',
+        where,
+        `Cannot capture more than ${limits.spriteMessageListeners} active listeners.`,
+      );
+    return listenerSpriteIds;
   }
+  let propagation: StudioMessagePropagation | undefined;
+  let passed = false;
   function success(actions: BehaviorAction[]) {
     return {
       ok: true as const,
@@ -2367,11 +2394,12 @@ export function runBehavior(
       ...(stagedState ? { state: stagedState } : {}),
       ...(stagedGlobals && { globals: stagedGlobals }),
       ...(listenerSpriteIds && { listenerSpriteIds }),
+      ...(propagation && { propagation }),
     };
   }
   if (!handler) return success([]);
   if (
-    event.kind === 'spriteMessage' &&
+    'message' in event &&
     ((event.payload !== undefined &&
       (!isStudioMessagePayload(event.payload) || event.args !== undefined)) ||
       (event.args !== undefined && !isStudioMessageArguments(event.args)))
@@ -2384,7 +2412,7 @@ export function runBehavior(
   if (!resolved.ok) return resolved;
   const actions: BehaviorAction[] = [];
   const messageArgs =
-    event.kind === 'spriteMessage' ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
+    'message' in event ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
   const fields = eventFields(event, messageArgs);
   let locals = new Map<number, StudioValue>();
   const depth = options.depth ?? 0;
@@ -2564,10 +2592,20 @@ export function runBehavior(
     for (const statement of body) {
       step(statement);
       if (statement.kind === 'return') return evaluate(statement.value);
+      if (statement.kind === 'stopEvent') {
+        propagation = 'stopEvent';
+        continue;
+      }
+      if (statement.kind === 'pass') {
+        // An earlier stopEvent still suppresses delivery, even inside a nested pass.
+        propagation ??= 'pass';
+        passed = true;
+        return;
+      }
       if (statement.kind === 'if') {
         const branch = statement.conditions.every(test) ? statement.body : statement.otherwise;
         const result = branch && execute(branch);
-        if (result !== undefined) return result;
+        if (result !== undefined || passed) return result;
         continue;
       }
       if (statement.kind === 'writeLocal') {
@@ -2618,7 +2656,7 @@ export function runBehavior(
         for (let index = 0; index < count; index += 1) {
           step(statement);
           const result = execute(statement.body);
-          if (result !== undefined) return result;
+          if (result !== undefined || passed) return result;
         }
         continue;
       }
@@ -2800,7 +2838,7 @@ export function runBehavior(
           // Resolve the group once in source order. The payload and delay may
           // call stateful methods and must run only once, even for repeated targets.
           const recipients = statement.broadcast
-            ? listeners()
+            ? listeners(where)
             : statement.targets.map((target) =>
                 studioBindingId(
                   read(target),
@@ -2850,7 +2888,7 @@ export function runBehavior(
           if (result) {
             const heard = statement.broadcast
               ? recipients.length > 0
-              : recipients.some((id) => listeners().includes(id));
+              : recipients.some((id) => listeners(where).includes(id));
             if (result.kind === 'local') locals.set(result.slot, heard);
             else if (result.kind === 'property') stagedState![result.name] = heard;
             else stagedGlobals![result.name] = heard;

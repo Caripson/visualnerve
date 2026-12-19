@@ -18,11 +18,13 @@ import {
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
+  type StudioMessagePropagation,
 } from '../behaviors/language';
 import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
   isStudioPositionEvent,
+  isStudioMessageEvent,
 } from '../behaviors/language-contract';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
@@ -75,6 +77,7 @@ export type StudioBehaviorTrialResult =
       event: BehaviorStudioEvent;
       parameters: BehaviorBindings;
       listenerSpriteIds?: readonly string[];
+      propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
       initialGlobals?: BehaviorInstanceState;
@@ -249,10 +252,10 @@ export function defaultStudioBehaviorTrialEvent(
   if (kind === 'spriteEntered' || kind === 'spriteStep' || kind === 'spriteExited')
     return { ...sprite, kind };
   if (kind === 'spriteActivated') return { ...sprite, kind, input: 'keyboard' };
-  if (kind === 'spriteMessage')
+  if (isStudioMessageEvent(kind))
     return {
       ...sprite,
-      kind,
+      ...(kind === 'spriteMessage' ? { kind } : { kind, castId: 'test-cast' }),
       message: 'test-message',
       senderSpriteId: 'sending-sprite',
       senderBindingId: 'sending-binding',
@@ -282,7 +285,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     throw new TrialInputError('event.kind', `Choose a Studio event for ${scope} scope.`, 'context');
   const shape = defaultStudioBehaviorTrialEvent(kind);
   for (const field of Object.keys(record)) {
-    if (kind === 'spriteMessage' && (field === 'payload' || field === 'args')) continue;
+    if (isStudioMessageEvent(kind) && (field === 'payload' || field === 'args')) continue;
     if (!Object.hasOwn(shape, field))
       throw new TrialInputError(`event.${field}`, `The ${kind} event has no ${field} field.`);
   }
@@ -308,7 +311,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
       throw new TrialInputError('event.input', 'Choose pointer, touch, keyboard or api.');
     return { ...sprite, kind, input: activation };
   }
-  if (kind === 'spriteMessage') {
+  if (isStudioMessageEvent(kind)) {
     if (!isBehaviorMessageName(record.message))
       throw new TrialInputError(
         'event.message',
@@ -316,7 +319,9 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
       );
     return {
       ...sprite,
-      kind,
+      ...(kind === 'spriteMessage'
+        ? { kind }
+        : { kind, castId: eventText(record.castId, 'castId') }),
       message: record.message,
       ...messageArguments(record),
       senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
@@ -449,6 +454,7 @@ export function evaluateStudioBehaviorTrial(
     event,
     parameters: resolved.bindings,
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
+    ...(result.propagation && { propagation: result.propagation }),
     initialProperties,
     properties: result.state ?? initialProperties,
     ...(initialGlobals && { initialGlobals, globals: result.globals ?? initialGlobals }),

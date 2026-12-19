@@ -21,6 +21,7 @@ export function studioEventComparisonRemovalMessage(
   const remaining = studioBehaviorInstances(after);
   if (!remaining.length) return;
   const removed: Partial<Record<StudioBehaviorEventTarget, ReadonlySet<string>>> = {
+    cast: removedIds(before.cast, after.cast),
     scenes: removedIds(before.scenes, after.scenes),
     sprites: removedIds(before.sprites, after.sprites),
     spans: removedIds(before.spans, after.spans),
@@ -30,6 +31,7 @@ export function studioEventComparisonRemovalMessage(
 
   const definitions = getBehaviorLibrary(graph).definitions;
   const names = new Map(definitions.map(({ id, name }) => [id, name]));
+  const cast = new Map(after.cast.map(({ id, name }) => [id, name]));
   const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
   const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
   for (const [scope, key] of studioBehaviorBindingGroups) {
@@ -73,7 +75,9 @@ export function studioEventComparisonRemovalMessage(
           ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
           : 'sceneId' in attachment
             ? `${'frame' in attachment ? `at frame ${attachment.frame} ` : ''}in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`
-            : 'on the movie';
+            : 'castId' in attachment
+              ? `on Cast member “${cast.get(attachment.castId) ?? attachment.castId}”`
+              : 'on the movie';
       references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
     }
   }

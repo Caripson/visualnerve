@@ -97,13 +97,13 @@ func addStudioPropertyBindingSchemas(schemas object) {
 }
 
 func studioBehaviorScope() object {
-	return behaviorChoice("sprite", "frame", "movie", "scene")
+	return behaviorChoice("sprite", "frame", "movie", "scene", "cast")
 }
 
 func studioBehaviorEventKinds() object {
 	return behaviorChoice("moviePrepared", "movieStarted", "movieStopped",
 		"scenePrepared", "sceneEntered", "sceneExited", "framePrepared", "frameEntered", "frameExited",
-		"spriteEntered", "spriteStep", "spriteExited", "spriteActivated", "spriteMessage",
+		"spriteEntered", "spriteStep", "spriteExited", "spriteActivated", "spriteMessage", "castMessage", "frameMessage", "movieMessage",
 		"spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd")
 }
 
@@ -324,6 +324,9 @@ func addStudioSchemas(schemas object) {
 	binding := object{"id": id, "definitionId": behaviorID(), "enabled": boolean, "parameters": parameters}
 	bindingKeys := []string{"id", "definitionId", "enabled", "parameters"}
 	schemas["StudioBindingInput"] = strictObject(bindingKeys, binding)
+	castBinding := clone(binding)
+	castBinding["castId"] = id
+	schemas["StudioCastBinding"] = strictObject(append(append([]string{}, bindingKeys...), "castId"), castBinding)
 	sceneBinding := clone(binding)
 	sceneBinding["sceneId"] = id
 	schemas["StudioSceneBinding"] = strictObject(append(append([]string{}, bindingKeys...), "sceneId"), sceneBinding)
@@ -355,6 +358,7 @@ func addStudioSchemas(schemas object) {
 		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total Chart object and Explore control references."},
 		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
+		"castBehaviors":  behaviorArray(ref("StudioCastBinding")),
 		"movieBehaviors": behaviorArray(ref("StudioMovieBinding")), "sceneBehaviors": behaviorArray(ref("StudioSceneBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
 		"physicsScenarios": object{"type": "array", "maxItems": 64, "items": ref("StudioPhysicsScenario")},
@@ -385,8 +389,9 @@ func addStudioSchemas(schemas object) {
 			ref("StudioPosition"),
 			strictObject([]string{"movie"}, object{"movie": object{"type": "boolean", "enum": []bool{true}}}),
 			strictObject([]string{"sceneId"}, object{"sceneId": id}),
+			strictObject([]string{"castId"}, object{"castId": id}),
 		},
-		"description": "Select one sprite, saved Score span, absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
+		"description": "Select one sprite, saved Score span, non-audio Cast member (castId), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
 	}
 	remove := func(kind, key, cleanup string) object {
 		action := behaviorAction(kind, []string{key}, object{key: id})
@@ -394,9 +399,9 @@ func addStudioSchemas(schemas object) {
 		return action
 	}
 	removeDefinition := behaviorAction("behavior.definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()})
-	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
+	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, Cast member, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
 	removeBinding := behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id})
-	removeBinding["description"] = "Detach the requested Studio Behavior from its saved sprite, span, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op."
+	removeBinding["description"] = "Detach the requested Studio Behavior from its saved sprite, span, Cast member, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op."
 	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
@@ -524,7 +529,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
-		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame", "movie", "scene", "module", "parent"), "definition": ref("StudioDefinitionInput")}),
+		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame", "movie", "scene", "cast", "module", "parent"), "definition": ref("StudioDefinitionInput")}),
 		removeDefinition,
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
 		removeBinding,
@@ -579,6 +584,7 @@ func addStudioSchemas(schemas object) {
 		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
 		"studioMessagePayloads":    object{"type": "boolean", "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces."},
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
+		"studioMessagePropagation": object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
 		"studioMessageBroadcast":   object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
 		"studioMessageGroups":      object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
 		"studioMessages":           object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
@@ -723,7 +729,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	})
 	schemas["StudioBehaviorEvent"] = withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
-		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": spriteReference,
+		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "castId": id, "spanId": spriteReference,
 		"bodyId": spriteReference, "colliderId": id, "otherBodyId": id, "otherColliderId": id, "input": activationInput,
 		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 		"message": signal, "senderSpriteId": spriteReference, "senderBindingId": id,
@@ -759,6 +765,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
 			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"),
+			"propagation": behaviorChoice("pass", "stopEvent"),
 		})),
 	})
 	physicsEventTick := clone(count)
@@ -983,8 +990,8 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 		studioCastCollectionsPath:       "When capabilities.castCollections is true, GET with either read grant lists workspace-local collections and their saved member and Behavior IDs. The catalog response contains metadata. POST with Read + write saves a named selection from the source diagram at baseVersion into the encrypted workspace. Choose at least one entry across memberIds and behaviorIds. A duplicate name returns 409. An identical retry with the retained operation ID returns the original collection.",
 		studioCastCollectionPreviewPath: "Read + write. At the destination baseVersion, report the proposed import names, source markers for linked buttons, available destination markers and known or dynamic Behavior references. Choose at least one entry. Omit the operation ID. The import operation checks the destination revision and validates the selected entries and mappings before saving.",
 		studioCastCollectionImportPath:  "Read + write. Copy a selection at the destination baseVersion with fresh Cast and Behavior IDs, shared original reuse and a destination marker for each linked button. Choose at least one entry. The result identifies the new IDs and saved destination revision. The editor records one Undo entry on the open destination. Copied Behaviors require local source review. Reuse an identical request with the same retained operation ID to recover the result. A missing revision returns 428 VERSION_REQUIRED, a stale revision returns 409 VERSION_CONFLICT, and invalid mappings return 422.",
-		studioPlayerPreparePath:         "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, frames, scenes and movies. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
-		runs:                            "Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span, frame, scene or movie scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. " + ordinaryStart + " " + previewReplacement + " " + readyReplacement + " Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
+		studioPlayerPreparePath:         "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, Cast members, frames, scenes and movies. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+		runs:                            "Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span, Cast member, frame, scene or movie scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. " + ordinaryStart + " " + previewReplacement + " " + readyReplacement + " Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
 		run:                             "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
 		run + "/controls":               "Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. " + playPolicy + " " + pausePolicy + " " + previewPolicy + " " + scorePolicy + " " + activationPolicy + " " + chartActivationPolicy + " " + explorePolicy + " An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
 	} {

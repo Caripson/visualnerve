@@ -642,8 +642,13 @@ func TestStudioGroupedSpanRangeContract(t *testing.T) {
 func TestStudioBehaviorTargetDistinguishesSpanAndSprite(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	targets := schemas["StudioBehaviorTarget"].(map[string]any)["oneOf"].([]any)
-	if len(targets) != 5 {
-		t.Fatal("expected independent sprite, span, frame, movie and scene targets", targets)
+	if len(targets) != 6 {
+		t.Fatal("expected independent sprite, span, frame, movie, scene and Cast targets", targets)
+	}
+	cast := targets[5].(map[string]any)
+	if cast["additionalProperties"] != false || !reflect.DeepEqual(cast["required"], []any{"castId"}) ||
+		!slices.Contains(schemas["StudioCastBinding"].(map[string]any)["required"].([]any), "castId") {
+		t.Fatal("both the Cast target and the persisted binding require castId", cast)
 	}
 	span := targets[1].(map[string]any)
 	fields := span["properties"].(map[string]any)
@@ -686,7 +691,7 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 func TestStudioMessagePayloadSchema(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, flag := range []string{"studioMessagePayloads", "studioMessageGroups", "studioMessageArguments", "studioMessageBroadcast"} {
+	for _, flag := range []string{"studioMessagePayloads", "studioMessageGroups", "studioMessageArguments", "studioMessageBroadcast", "studioMessagePropagation"} {
 		if capabilities["properties"].(object)[flag].(object)["type"] != "boolean" || slices.Contains(capabilities["required"].([]any), any(flag)) {
 			t.Errorf("expected optional %s flag", flag)
 		}
@@ -770,8 +775,8 @@ func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 	for _, value := range schemas["StudioAction"].(object)["oneOf"].([]any) {
 		fields := value.(object)["properties"].(object)
 		if fields["type"].(object)["enum"].([]any)[0] == "behavior.definition.upsert" {
-			if !reflect.DeepEqual(fields["scope"].(object)["enum"], []any{"sprite", "frame", "movie", "scene", "module", "parent"}) ||
-				!reflect.DeepEqual(studioBehaviorScope()["enum"], []string{"sprite", "frame", "movie", "scene"}) {
+			if !reflect.DeepEqual(fields["scope"].(object)["enum"], []any{"sprite", "frame", "movie", "scene", "cast", "module", "parent"}) ||
+				!reflect.DeepEqual(studioBehaviorScope()["enum"], []string{"sprite", "frame", "movie", "scene", "cast"}) {
 				t.Fatal("helpers must be saved independently of handler scopes")
 			}
 			return

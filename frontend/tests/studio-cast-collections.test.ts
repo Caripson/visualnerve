@@ -348,6 +348,69 @@ end`,
   ]);
 });
 
+it('retargets event.castId only for selected members and rejects audio attachments', () => {
+  const { graph, project } = fixture();
+  const [logo, , , , audio] = project.cast;
+  const handler = {
+    id: 'relay',
+    name: 'Relay',
+    version: 4,
+    source: `on castMessage
+  if event.castId == "${logo.id}" then
+    pass
+  end if
+end`,
+    draftSource: `parameter artwork as text = "${logo.id}"
+on castMessage
+  if event.castId == artwork then
+    pass
+  end if
+end`,
+  };
+  const source = setBehaviorLibrary(graph, { definitions: [handler], bindings: [] });
+  const binding = {
+    id: id(),
+    castId: logo.id,
+    definitionId: handler.id,
+    enabled: true,
+    parameters: {},
+  };
+  expect(() =>
+    withStudioProject(source, { ...project, castBehaviors: [{ ...binding, castId: audio.id }] }),
+  ).toThrow(/Cast member.*Stage/);
+  const attached = withStudioProject(source, { ...project, castBehaviors: [binding] });
+  const selection = { memberIds: [logo.id], behaviorIds: [handler.id] };
+  const collection = createStudioCastCollection(attached, 'Relay', selection);
+  const destination = blankGraph('Import');
+  const preview = previewStudioCastCollectionImport(destination, collection, selection);
+  expect(preview.behaviors[0].references).toEqual([
+    { kind: 'cast', name: logo.id, value: logo.id },
+    { kind: 'cast', name: 'artwork', value: logo.id, draft: true },
+  ]);
+  const imported = importStudioCastCollection(destination, collection, selection);
+  expect(getBehaviorLibrary(imported.graph).definitions[0].source).toBe(
+    handler.source.replace(logo.id, imported.memberIds[0]),
+  );
+  expect(getBehaviorLibrary(imported.graph).definitions[0].draftSource).toBe(
+    handler.draftSource.replace(logo.id, imported.memberIds[0]),
+  );
+  expect(getStudioProject(imported.graph)?.castBehaviors).toBeUndefined();
+  const onlyScript = { ...selection, memberIds: [] };
+  const missing = previewStudioCastCollectionImport(destination, collection, onlyScript);
+  expect(missing.behaviors[0].references).toEqual([
+    { kind: 'cast', name: logo.id, value: logo.id, missing: true },
+    { kind: 'cast', name: 'artwork', value: logo.id, draft: true, missing: true },
+  ]);
+  expect(
+    getBehaviorLibrary(importStudioCastCollection(destination, collection, onlyScript).graph)
+      .definitions[0].source,
+  ).toBe(handler.source);
+  collection.behaviors[0].source = handler.source.replace(`"${logo.id}"`, 'textArgument(1)');
+  expect(() => importStudioCastCollection(destination, collection, selection)).toThrow(
+    /computed ID/,
+  );
+});
+
 it('flags computed global references when previewing Cast scripts', () => {
   const caller = {
     id: 'caller',

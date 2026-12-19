@@ -335,6 +335,71 @@ end`;
   expect(player.state().behaviors).toEqual(editor.state().behaviors);
 });
 
+it('shares Cast state across timed and untimed placements through the reopened Player message chain', async () => {
+  const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const [send] = project.behaviorInstances!;
+  const [sender, member, frame] = graph.diagram.settings.behaviors!.definitions;
+  const [scene] = project.scenes;
+  const [untimed, timed] = [project.sprites[2], project.sprites[3]];
+  untimed.castId = timed.castId;
+  const channelId = crypto.randomUUID();
+  project.channels.push({ id: channelId, sceneId: scene.id, name: 'Timed' });
+  project.spans.push({
+    id: crypto.randomUUID(),
+    channelId,
+    spriteId: timed.id,
+    firstFrame: 0,
+    endFrame: 20,
+  });
+  sender.source = 'on spriteActivated\n  send "show" to all sprites with 10, "points"\nend';
+  member.source = `property total as number = 0
+on castMessage
+  if event.castId == "${timed.castId}" and textArgument(2) == "points" then
+    set total to total + numberArgument(1)
+    set opacity of sprite to total
+    pass
+  end if
+end`;
+  frame.source = `property visits as number = 0
+on frameMessage
+  if event.castId == "${timed.castId}" then
+    set visits to visits + 1
+  end if
+end`;
+  const binding = (definitionId: string) => ({
+    id: crypto.randomUUID(),
+    definitionId,
+    enabled: true,
+    parameters: {},
+  });
+  const shared = { ...binding(member.id), castId: timed.castId };
+  const forwarded = { ...binding(frame.id), sceneId: scene.id, frame: 0 };
+  project.behaviorInstances = [{ ...send, parameters: {} }];
+  project.castBehaviors = [shared];
+  project.frameBehaviors = [forwarded];
+  const { editor, player, content } = await comparableRuns(
+    graph,
+    { seed: 1, durationSeconds: 1 },
+    scene.id,
+  );
+  expect(getStudioProject(content.graph)?.castBehaviors).toEqual([shared]);
+  for (const run of [editor, player]) {
+    const { history, tick } = activateSender(run, send.spriteId);
+    const delivered = through(run, tick + 1).behaviors!;
+    expect(delivered.spriteOpacity).toMatchObject([
+      { spriteId: timed.id, percent: 10 },
+      { spriteId: untimed.id, percent: 20 },
+    ]);
+    expect(delivered.instanceProperties).toEqual([
+      { instanceId: forwarded.id, values: { visits: 2 } },
+      { instanceId: shared.id, values: { total: 20 } },
+    ]);
+    verifyMessageReplay(history, run);
+  }
+  expect(player.state().behaviors).toEqual(editor.state().behaviors);
+});
+
 function sharedScriptFixture() {
   const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
   const project = getStudioProject(graph)!;

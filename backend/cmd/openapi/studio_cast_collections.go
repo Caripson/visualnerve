@@ -40,7 +40,7 @@ func addStudioCastCollectionSchemas(schemas object) {
 		"id": id, "name": name, "marker": ref("StudioCastCollectionSourceMarker"),
 	})
 	schemas["StudioCastCollectionBehaviorReference"] = strictObject([]string{"kind", "name"}, object{
-		"kind": behaviorChoice("node", "resource", "marker", "body", "collider", "control", "sprite", "scene", "span", "attachment", "unknown"),
+		"kind": behaviorChoice("node", "resource", "marker", "body", "collider", "control", "cast", "sprite", "scene", "span", "attachment", "unknown"),
 		"name": name, "value": object{"type": "string"}, "draft": object{"type": "boolean"}, "missing": object{"type": "boolean", "enum": []bool{true}},
 	})
 	schemas["StudioCastCollectionBehaviorPreview"] = strictObject([]string{"id", "name", "references"}, object{

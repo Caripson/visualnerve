@@ -67,7 +67,7 @@ export function studioBehaviorTrialCommand(
     const revision = count(baseVersion, 'source.baseVersion', 1);
     assertStudioBridgeVersion(graph, revision);
     if (!isStudioBehaviorScope(scope))
-      invalid('source.scope', 'Choose sprite, frame, movie or scene scope.');
+      invalid('source.scope', 'Choose sprite, cast, frame, movie or scene scope.');
     if (typeof definitionId !== 'string' || !definitionId.length || definitionId.length > 200)
       invalid('source.definitionId', 'Choose a saved Studio Behavior ID.');
     const definitions = getBehaviorLibrary(graph).definitions;
