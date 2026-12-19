@@ -157,6 +157,21 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioSpriteHitsRoundTrip(t *testing.T) {
+	const first = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const second = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const place = `"spriteId":` + first + `,"castId":` + second + `,"position":{"xPx":0,"yPx":0},"matte":true`
+	roundTrip(t, []byte(`{"type":"sprite.place",`+place+`}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"sprite.placeAtPlayhead",`+place+`,"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":0}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+first+`,"changes":{"matte":false}}`), &StudioAction{})
+	roundTrip(t, []byte(`{"id":`+first+`,"castId":`+second+`,"name":"Dot","matte":true,"transform":{"xPx":0,"yPx":0,"widthPx":18,"heightPx":18,"rotationRad":0},"opacity":1}`), &StudioSprite{})
+	const hits = `"spriteHits":[{"firstId":` + first + `,"secondId":` + second + `,"intersects":true,"within":true,"matte":true},{"firstId":` + second + `,"secondId":` + first + `,"intersects":true,"within":false,"matte":true}]`
+	const event = `{"kind":"spriteActivated","sceneId":` + second + `,"spriteId":` + first + `,"spanId":"","bodyId":"","frame":0,"tick":0,"arrivalOrdinal":1,"input":"keyboard"}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"test","scope":"sprite"},"event":`+event+`,`+hits+`}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,`+hits+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"instanceId":`+first+`,"definitionId":"test","name":"Dot","event":`+event+`,`+hits+`,"outcome":"handled","line":2,"column":1}`), &StudioBehaviorRunProjectionTraceItem{})
+}
+
 func TestStudioGeometryValuesRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const instance = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

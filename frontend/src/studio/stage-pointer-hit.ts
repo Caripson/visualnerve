@@ -1,6 +1,6 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 
-/** Use the rendered rectangle as the hit area, including its transform, z order
+/** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
  * is the capture owner, so callers use elementFromPoint for the underlying hit. */
 export function stagePointerHit(target: Element | null): HTMLElement | undefined {

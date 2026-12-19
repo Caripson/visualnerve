@@ -1176,6 +1176,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
+	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -1844,6 +1845,7 @@ type StudioBehaviorTrialInput struct {
 	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
 	Source            StudioBehaviorTrialInputSource                      `json:"source"`
 	SpriteGeometry    *StudioSpriteGeometrySamples                        `json:"spriteGeometry,omitempty"`
+	SpriteHits        *StudioSpriteHits                                   `json:"spriteHits,omitempty"`
 }
 
 type StudioBehaviorTrialLocation struct {
@@ -1946,6 +1948,7 @@ type StudioBehaviorTrialSuccess struct {
 	Propagation       *string                                              `json:"propagation,omitempty"`
 	Properties        StudioBehaviorProperties                             `json:"properties"`
 	SpriteGeometry    *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
+	SpriteHits        *StudioSpriteHits                                    `json:"spriteHits,omitempty"`
 }
 
 type StudioBindingInput struct {
@@ -3491,6 +3494,7 @@ type StudioSprite struct {
 	Editable  *bool                 `json:"editable,omitempty"`
 	ID        string                `json:"id"`
 	Locked    *bool                 `json:"locked,omitempty"`
+	Matte     *bool                 `json:"matte,omitempty"`
 	Name      string                `json:"name"`
 	NodeID    *string               `json:"nodeId,omitempty"`
 	Opacity   float64               `json:"opacity"`
@@ -3513,6 +3517,7 @@ type StudioSpriteChanges struct {
 	Color     Nullable[string]              `json:"color,omitzero"`
 	Editable  Nullable[bool]                `json:"editable,omitzero"`
 	Locked    *bool                         `json:"locked,omitempty"`
+	Matte     *bool                         `json:"matte,omitempty"`
 	Name      *string                       `json:"name,omitempty"`
 	NodeID    Nullable[string]              `json:"nodeId,omitzero"`
 	Opacity   *float64                      `json:"opacity,omitempty"`
@@ -3547,6 +3552,17 @@ type StudioSpriteHighlight struct {
 	SpriteID   string `json:"spriteId"`
 	UntilTick  int64  `json:"untilTick"`
 }
+
+type StudioSpriteHit struct {
+	FirstID    string `json:"firstId"`
+	Intersects bool   `json:"intersects"`
+	Matte      bool   `json:"matte"`
+	SecondID   string `json:"secondId"`
+	Within     bool   `json:"within"`
+}
+
+// StudioSpriteHits. One observation per distinct ordered (firstId, secondId) pair. Reversing the IDs is a separate pair. A sprite can be compared with itself. Trials use captured or supplied observations independently of spriteGeometry.
+type StudioSpriteHits []StudioSpriteHit
 
 // StudioStageFrame. Authored Stage frame in world pixels with its top-left corner at (0, 0).
 type StudioStageFrame struct {
@@ -3759,6 +3775,7 @@ type StudioActionCastMediaReplace struct {
 
 type StudioActionSpritePlace struct {
 	CastID   string          `json:"castId"`
+	Matte    *bool           `json:"matte,omitempty"`
 	Name     *string         `json:"name,omitempty"`
 	NodeID   *string         `json:"nodeId,omitempty"`
 	Position StudioPlacement `json:"position"`
@@ -3770,6 +3787,7 @@ type StudioActionSpritePlace struct {
 type StudioActionSpritePlaceAtPlayhead struct {
 	CastID              string          `json:"castId"`
 	Frame               int64           `json:"frame"`
+	Matte               *bool           `json:"matte,omitempty"`
 	Moveable            *bool           `json:"moveable,omitempty"`
 	Name                *string         `json:"name,omitempty"`
 	NewChannelID        *string         `json:"newChannelId,omitempty"`
@@ -4174,6 +4192,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Outcome           string                       `json:"outcome"`
 	Propagation       *string                      `json:"propagation,omitempty"`
 	SpriteGeometry    *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
+	SpriteHits        *StudioSpriteHits            `json:"spriteHits,omitempty"`
 	TimerOutcome      *string                      `json:"timerOutcome,omitempty"`
 }
 

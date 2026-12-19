@@ -43,6 +43,19 @@
   box-shadow: inset 0 0 0 2px white;
 }
 
+.studio-stage-sprite[data-stage-matte]
+  > :is(img, .studio-stage-asset-tint, .studio-stage-sprite-control, .studio-stage-impulse) {
+  clip-path: var(--studio-matte-clip, none);
+}
+
+.studio-stage-sprite[data-stage-matte] > img {
+  image-rendering: pixelated;
+}
+
+.studio-stage-sprite[data-stage-matte] > .studio-stage-shape.studio-stage-rectangle {
+  border-radius: 0;
+}
+
 .studio-stage-sprite > .studio-stage-sprite-control {
   cursor: grab;
   touch-action: none;

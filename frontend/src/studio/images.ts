@@ -2,6 +2,7 @@ import { rasterDimensions } from '../collaboration/model/avatar';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { base64url } from '../security/vault-codec';
+import { studioImageOrientation } from './image-orientation';
 import {
   getStudioProject,
   studioAssetLimits,
@@ -66,62 +67,6 @@ function rasterType(bytes: Uint8Array) {
   throw new StorageError(422, 'Choose a local PNG, JPEG or WebP image.');
 }
 
-function cameraMetadata(bytes: Uint8Array, format: ReturnType<typeof rasterType>) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (format === 'jpeg') {
-    let offset = 2;
-    while (offset + 3 < bytes.length && bytes[offset++] === 255) {
-      while (bytes[offset] === 255) offset++;
-      const marker = bytes[offset++];
-      if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) break;
-      if (marker === 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-      const length = view.getUint16(offset);
-      if (length < 2 || offset + length > bytes.length) break;
-      if (marker === 0xe1 && length >= 8 && view.getUint32(offset + 2) === 0x45786966)
-        return bytes.subarray(offset + 2, offset + length);
-      offset += length;
-    }
-    return;
-  }
-
-  const png = format === 'png';
-  const exifTag = png ? 0x65584966 : 0x45584946; // PNG eXIf or WebP EXIF
-  for (let offset = png ? 8 : 12; offset + (png ? 12 : 8) <= bytes.length; ) {
-    const length = view.getUint32(offset + (png ? 0 : 4), !png);
-    const end = offset + 8 + length;
-    const next = end + (png ? 4 : length % 2);
-    if (next > bytes.length) break;
-    if (view.getUint32(offset + (png ? 4 : 0)) === exifTag) return bytes.subarray(offset + 8, end);
-    offset = next;
-  }
-}
-
-function swapsAxes(bytes: Uint8Array, format: ReturnType<typeof rasterType>): boolean {
-  const data = cameraMetadata(bytes, format);
-  if (!data || data.length < 8) return false;
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  // JPEG includes Exif\0\0 before TIFF. PNG eXIf starts at the TIFF header.
-  const start = view.getUint32(0) === 0x45786966 && view.getUint16(4) === 0 ? 6 : 0;
-  if (start + 8 > data.length) return false;
-  const byteOrder = view.getUint16(start);
-  if (byteOrder !== 0x4949 && byteOrder !== 0x4d4d) return false;
-  const little = byteOrder === 0x4949;
-  if (view.getUint16(start + 2, little) !== 42) return false;
-  const directory = start + view.getUint32(start + 4, little);
-  if (directory < start + 8 || directory + 2 > data.length) return false;
-  const entries = view.getUint16(directory, little);
-  if (directory + 2 + entries * 12 > data.length) return false;
-  for (let index = 0; index < entries; index++) {
-    const entry = directory + 2 + index * 12;
-    if (view.getUint16(entry, little) !== 0x0112) continue;
-    if (view.getUint16(entry + 2, little) !== 3 || view.getUint32(entry + 4, little) !== 1)
-      return false;
-    const orientation = view.getUint16(entry + 8, little);
-    return orientation >= 5 && orientation <= 8;
-  }
-  return false;
-}
-
 function verifyDimensions(
   bytes: Uint8Array,
   format: ReturnType<typeof rasterType>,
@@ -143,7 +88,7 @@ function verifyDimensions(
       413,
       'Studio images support at most 4096 pixels per side and 16 million pixels.',
     );
-  return swapsAxes(bytes, format) ? [height, width] : dimensions;
+  return studioImageOrientation(bytes, format) >= 5 ? [height, width] : dimensions;
 }
 
 async function inspectImage(buffer: ArrayBuffer, signal?: AbortSignal) {
@@ -305,13 +250,14 @@ function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
   position: StudioImagePosition,
-  { id = crypto.randomUUID(), name = cast.name, nodeId }: StudioImagePlacement = {},
+  { id = crypto.randomUUID(), name = cast.name, nodeId, matte }: StudioImagePlacement = {},
 ): SpriteInstance {
   return {
     id,
     castId: cast.id,
     name,
     ...(nodeId === undefined ? {} : { nodeId }),
+    ...(matte === undefined ? {} : { matte }),
     opacity: 1,
     transform: studioPlacementTransform(
       position,
@@ -353,7 +299,7 @@ export function importStudioImage(
   };
 }
 
-type StudioImagePlacement = Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId'>>;
+type StudioImagePlacement = Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte'>>;
 
 export function placeStudioImage(
   graph: Graph,
@@ -372,6 +318,14 @@ export function placeStudioImage(
     graph: withProject(graph, { ...studio, sprites: [...studio.sprites, sprite] }),
     spriteId: sprite.id,
   };
+}
+
+export function removeStudioCastMatte(sprites: SpriteInstance[], castId: string) {
+  return sprites.map((sprite) => {
+    if (sprite.castId !== castId || sprite.matte === undefined) return sprite;
+    const { matte, ...rest } = sprite;
+    return rest;
+  });
 }
 
 export function replaceStudioCastImage(
@@ -394,6 +348,8 @@ export function replaceStudioCastImage(
     graph: withProject(graph, {
       ...studio,
       cast: members,
+      sprites:
+        asset.mime === 'image/png' ? studio.sprites : removeStudioCastMatte(studio.sprites, castId),
       assets: removeUnusedStudioAsset(assets, members, previous),
     }),
     assetId: asset.id,

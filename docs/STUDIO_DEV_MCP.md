@@ -84,6 +84,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-moveable` | [Try Parcel sorting](#try-parcel-sorting). Drag one parcel freely and keep another within a scripted boundary. |
 | `studio-minimap` | [Try Map explorer](#try-map-explorer). Map points and rectangles between views. |
+| `studio-matte` | [Try Matte lab](#try-matte-lab). Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -311,6 +312,20 @@ end
 
 In the full example, `spriteLoc(dot) + point(12, 12)` gives the center of the small marker. Mapping that point positions the two ticks. [Geometry values and size limits](STUDIO_DEV_CONTRACT.md#points-and-rectangles)
 
+### Try Matte lab
+
+Create a freeform **Matte lab** copy with `POST /diagrams` and `{"name":"Fit test","template":"studio-matte"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteHits`. Find **Probe** and **Tile** in `project.sprites`. Both have `matte: true`. Review and allow **Check fit** on **Probe** and [start playback](#start-a-studio-run).
+
+The 40 × 40 disc starts in a notch in the tile. [Send primary pointer observations](#inspect-a-stage-pointer-event) to **Probe** in this order on the 640 × 360 Stage. Read the run after each accepted tick.
+
+| Phase | Stage point | Disc | `intersects` | `within` |
+| --- | --- | --- | --- | --- |
+| `down` | (360, 180) | Blue, clear of the tile | false | false |
+| `drag` | (410, 180) | Orange, touching the tile | true | false |
+| `drag`, then `up` | (470, 180) | Green, fully inside the tile | true | true |
+
+Use the arrow keys to nudge the disc. A left press moves it 10 pixels. Pause and find a handled `spriteMessage` row for `"check"` in `state.behaviors.trace`. In its `spriteHits` entry, `firstId` identifies **Probe** and `secondId` identifies **Tile**. The blue position lies inside the tile's bounding box but outside its PNG mask. Disable Matte on **Tile** and start a fresh run to see the same starting position turn green. [Try a sprite hit test](#try-a-sprite-hit-test)
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across movies, scenes, frames, sprites and spans. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -383,6 +398,42 @@ To test the receiver, add `"payload":{"type":"number","value":2}` to a saved `sp
 Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or remove the sender attachment first, including disabled attachments with saved recipients. Copies remap the recipient ID.
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
+
+### Try a sprite hit test
+
+Check `capabilities.studioSpriteHits`. Place a 60 × 60 ellipse and a 6 × 6 rectangle at the same top-left position. Enable **Matte** on both with `sprite.update` and `changes.matte: true`. Attach this Studio v4 script to the rectangle and set `parameters.target` to the ellipse's sprite UUID.
+
+```text
+parameter target as text
+property touches as boolean = false
+property fits as boolean = false
+on spriteActivated
+  set touches to intersects(event.spriteId, target)
+  set fits to within(event.spriteId, target)
+end
+```
+
+1. Review the saved source, [start playback](#start-a-studio-run) and [activate the rectangle](#activate-a-stage-sprite). Pause and read its handled `spriteActivated` row in `state.behaviors.trace`. Both reads share one `spriteHits` entry. The rectangle sits in the empty corner of the ellipse's box, so `intersects` and `within` are both false.
+2. To simulate a box comparison, POST the following to `/diagrams/{diagramId}/studio/behavior-trials`. Supply the run ID, paused snapshot ID and trace index. Replace the first UUID with the rectangle's ID and the second with the ellipse's ID.
+
+```json
+{
+  "source": {"kind":"captured","runId":"RUN_ID","snapshotId":1,"traceIndex":0},
+  "spriteHits": [
+    {
+      "firstId": "00000000-0000-4000-8000-000000000001",
+      "secondId": "00000000-0000-4000-8000-000000000002",
+      "intersects": true,
+      "within": true,
+      "matte": false
+    }
+  ]
+}
+```
+
+3. Expect `result.properties` to contain `{"touches":true,"fits":true}`. The run remains unchanged. Omit `spriteHits` to repeat the original observation. To make the box comparison live, disable Matte on either sprite and start a fresh run.
+
+A saved-source trial requires the observed pairs used by its handler. Both trial types take up to 32 distinct ordered pairs. Provide all five fields per entry. A reversed pair requires its own row. The trial reads the booleans directly. Supplying `spriteGeometry` alone cannot reproduce a hit test. [Mask rules and validation](STUDIO_DEV_CONTRACT.md#sprite-hit-tests)
 
 ### Try a constrained drag
 
@@ -581,6 +632,8 @@ For saved source, send `source: {kind: "saved", baseVersion, definitionId, scope
 
 For captured source, pause the run and read `GET /studio/runs/{runId}`. Use `source: {kind: "captured", runId, snapshotId, traceIndex}` where `traceIndex` is the zero-based index in that response's `state.behaviors.trace`. Omit `event` and `parameters` to use the captured event and attachment overrides. A supplied object replaces its captured counterpart. Delivery rows marked `inactive` or `unhandled` identify the sender and are unavailable as handler trials.
 
+For [sprite hit tests](#try-a-sprite-hit-test), use UUIDs for sprite IDs in the event and its parameters. In each `spriteHits` entry, match `firstId` and `secondId` to the corresponding arguments in the handler. A captured trial uses the original observations when `spriteHits` is omitted.
+
 The response contains the selected source and a `result`. Each trial starts from the source's initial properties under the normal evaluator budgets. A successful result contains the event, resolved parameters, initial and resulting properties, handler position and ordered proposed effects. A language failure returns `ok: false`, a stage and a diagnostic with line and column. The live host applies effects only during an approved run.
 
 A stale saved revision returns `409 VERSION_CONFLICT`. A stale snapshot returns `409 STUDIO_TRIAL_SNAPSHOT_CONFLICT`. Read the current revision or snapshot before choosing a new source selector. A missing saved revision returns `428 VERSION_REQUIRED`. A stopped run or missing definition returns 404. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
@@ -646,6 +699,8 @@ Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSIO
 Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
 
 Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx` and `rotationRad`. Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
+
+For a shape or PNG sprite, set `changes.matte` to `true` for the outline or `false` for the box. Omit the field to retain its current value on compatible artwork. A change to an unsupported Cast type clears the flag. New placements accept `matte` directly on `sprite.place` and `sprite.placeAtPlayhead`. The default is off. Leave the field out for other Cast types. [Try a sprite hit test](#try-a-sprite-hit-test)
 
 For a text sprite, use `changes.editable` to allow typing (`true`), prevent typing (`false`) or inherit from Cast (`null`). The saved override appears in `project.sprites[].editable`. Omit the change to retain it. Choosing a different Cast member clears the override unless the same patch supplies a new boolean. Changing the shared member's `editable` setting through `cast.upsert` clears every placement's override. Setting the flag on any one sprite makes all placements of that text member count toward the [64-field limit](STUDIO_DEV_CONTRACT.md#editable-stage-fields). Geometry locking stays independent.
 

@@ -29,6 +29,7 @@ import {
   type StudioPointerData,
   type StudioSpriteActivationInput,
   type StudioSpriteGeometry,
+  type StudioSpriteHit,
 } from '../behaviors/language';
 import {
   BEHAVIOR_LIMITS,
@@ -74,6 +75,7 @@ import type {
   StudioScoreSnapshot,
   StudioScoreProjection,
 } from './score-runtime';
+import { createSpriteHitTest } from './sprite-hits';
 import { ScorePuppets, type StudioPuppetChannel } from './score-puppets';
 import {
   isStudioTimerAction,
@@ -428,6 +430,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
+  spriteHits?: StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
   propagation?: StudioMessagePropagation;
@@ -603,6 +606,7 @@ export class StudioBehaviorRuntime {
     yPx: number;
     before?: StudioSpritePositionOverride;
   };
+  private readonly spriteHit: ReturnType<typeof createSpriteHitTest>;
   private readonly bitmapCasts = new Set<string>();
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private liveFrame = 0;
@@ -632,6 +636,7 @@ export class StudioBehaviorRuntime {
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.fields = new StudioFields(project);
+    this.spriteHit = createSpriteHitTest(project);
     this.runtimeSprites = new RuntimeSprites(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     this.puppets = new ScorePuppets(project, this.spans);
@@ -983,6 +988,16 @@ export class StudioBehaviorRuntime {
     }
     const current = measureStudioSprite(layout, bitmap, position);
     if (current) return { current, layout, bitmap };
+  }
+
+  private hitLayout(spriteId: string): StudioSpriteLayout | undefined {
+    const source = this.measureSprite(spriteId);
+    if (!source) return;
+    const { layout, current } = source;
+    return {
+      scale: layout.scale,
+      transform: { ...layout.transform, xPx: current.xPx, yPx: current.yPx },
+    };
   }
 
   private setLivePoint(
@@ -1939,6 +1954,7 @@ export class StudioBehaviorRuntime {
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
+      let spriteHits: StudioBehaviorTrace['spriteHits'];
       const keyboard =
         entry.program.keyboardReaderEvents?.includes(event.kind) || isStudioKeyEvent(event.kind)
           ? this.keyboard
@@ -1958,6 +1974,7 @@ export class StudioBehaviorRuntime {
           ...identity,
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(spriteGeometry && { spriteGeometry }),
+          ...(spriteHits && { spriteHits }),
           ...(keyboard && { keyboard }),
           ...(fields && { fields }),
           event,
@@ -1998,6 +2015,14 @@ export class StudioBehaviorRuntime {
         onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
         spriteMessageListeners: () =>
           (listenerSpriteIds ??= this.messageListeners(this.liveSpanIds ?? activeSpanIds)),
+        spriteHit: (firstId, secondId) => {
+          const first = this.hitLayout(firstId),
+            second = this.hitLayout(secondId);
+          if (!first || !second) return;
+          const hit = this.spriteHit(firstId, first, secondId, second);
+          (spriteHits ??= []).push(hit);
+          return hit;
+        },
         spriteGeometry: (spriteId) => {
           // Pure reads share the handler's entry state. Effects are applied below.
           const measured = this.measureSprite(spriteId)?.current.geometry;

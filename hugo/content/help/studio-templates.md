@@ -102,6 +102,10 @@ Select a linked sprite and choose **Locate node** in Inspector to open Charts at
 
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.
 
+**Click through a cutout.** Place a PNG over a button, select the image on Stage and turn on **Inspector → Sprite appearance → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
+
+On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, enable Matte on both. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
+
 Stage shows your changes to a sprite's appearance after the encrypted save completes. If the save fails, Inspector shows the attempted value. Use the retry icon to save it again, or the X icon to discard it. If another tab saves the same property while you edit it, discard the older draft and edit the latest value.
 
 A custom text color gets a contrasting background when the sprite uses its default fill. This keeps the caption readable in light and dark themes, in Player and in Stage exports.
@@ -231,6 +235,14 @@ Pause and choose **Verify replay**. **Reset** returns the handle to the middle. 
 In Inspector, review **Digits only** on **Postal code** and choose **Allow saved source**. Select **Preview Stage → Play**. Type `12A3` in Postal code, press Tab or Enter and enter a city. Postal code keeps `123`. Shift+Tab goes back. Each field keeps its own value until Reset. Pause and choose **Verify replay** to check your edits.
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
+
+### Matte lab
+
+Choose **Probe** and allow **Check fit**. Start **Preview Stage → Play**. Move the blue disc to the right by dragging it or pressing the arrow keys. It turns orange when it touches the tile and green when the tile contains the entire disc. The upper half of the notch is white in the PNG. The lower half has zero alpha. Matte treats both as empty.
+
+Stop playback, select **Tile** and clear **Matte** under **Sprite appearance**. Play again. The disc starts green because the full rectangle now counts, including the notch. Rotate the tile to see the test follow its edges.
+
+To inspect a result, pause and open **Window → Behavior diagnostics**. Expand **Sprite hits** on a handled **spriteMessage**, choose **Use event in trial**, change **Within** and select **Run isolated trial**. **Use saved positions** recomputes the pair from the original placements at their saved rotation and size. Animation, physics and script changes apply during playback.
 
 ### Map explorer
 

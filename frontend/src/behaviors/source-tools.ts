@@ -4,6 +4,7 @@ import {
   studioBehaviorLanguageContract,
   isStartMovieAlias,
   studioGeometryReaders,
+  isStudioSpriteHitReader,
   studioStateReaders,
   studioFieldReaders,
   studioKeyPhasesFor,
@@ -630,7 +631,10 @@ function argumentTypes(
       types,
       builtin,
       oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
-      spriteTarget: builtin && !previous.length && Object.hasOwn(studioGeometryReaders, name),
+      spriteTarget:
+        builtin &&
+        Object.hasOwn(studioGeometryReaders, name) &&
+        (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
       keyCode: builtin && !previous.length && name === 'keyPressed',
       selectionAttribute: builtin && previous.length === 1 && name === 'selectionStyle',
       fieldId:

@@ -16,6 +16,8 @@ import {
   type StudioKeyboardState,
   isStudioPointerData,
   isStudioSpriteGeometry,
+  isStudioSpriteHit,
+  type StudioSpriteHit,
   isStudioSpriteId,
   runBehavior,
   validateBehaviorBindings,
@@ -56,6 +58,7 @@ export interface StudioBehaviorTrialInput {
   parameters?: unknown;
   listenerSpriteIds?: unknown;
   spriteGeometry?: unknown;
+  spriteHits?: unknown;
   keyboard?: unknown;
   fields?: unknown;
 }
@@ -69,6 +72,7 @@ export interface StudioBehaviorTrialSeed {
   parameters: BehaviorBindings;
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: readonly TrialSpriteGeometry[];
+  spriteHits?: readonly StudioSpriteHit[];
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
 }
@@ -97,6 +101,7 @@ export function studioBehaviorTraceTrialSeed(
     parameters,
     ...(row.listenerSpriteIds && { listenerSpriteIds: row.listenerSpriteIds }),
     ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
+    ...(row.spriteHits && { spriteHits: row.spriteHits }),
     ...(row.keyboard && { keyboard: row.keyboard }),
     ...(row.fields && { fields: row.fields }),
   };
@@ -109,6 +114,7 @@ export type StudioBehaviorTrialResult =
       parameters: BehaviorBindings;
       listenerSpriteIds?: readonly string[];
       spriteGeometry?: readonly TrialSpriteGeometry[];
+      spriteHits?: readonly StudioSpriteHit[];
       keyboard?: StudioKeyboardState;
       fields?: StudioFieldState;
       propagation?: StudioMessagePropagation;
@@ -357,6 +363,24 @@ function listenerList(input: unknown) {
   if (!isStudioMessageListenerList(listeners))
     throw new TrialInputError('listenerSpriteIds', 'Enter one unique sprite UUID per listener.');
   return listeners;
+}
+
+function readSpriteHits(input: unknown) {
+  const entries = new Map<string, StudioSpriteHit>();
+  if (input === undefined) return entries;
+  const rows = readList(input, 'spriteHits', BEHAVIOR_LIMITS.spriteHitPairs);
+  for (const [index, row] of rows.entries()) {
+    if (!isStudioSpriteHit(row))
+      throw new TrialInputError(
+        `spriteHits.${index}`,
+        'Use two sprite UUIDs and boolean intersects, within and matte values.',
+      );
+    const key = row.firstId + ':' + row.secondId;
+    if (entries.has(key))
+      throw new TrialInputError(`spriteHits.${index}`, 'Enter each ordered sprite pair once.');
+    entries.set(key, row);
+  }
+  return entries;
 }
 
 function readSpriteGeometry(input: unknown) {
@@ -732,12 +756,14 @@ export function evaluateStudioBehaviorTrial(
   let parameters: BehaviorBindings;
   let listeners: string[];
   let geometry: Map<string, TrialSpriteGeometry>;
+  let hits: Map<string, StudioSpriteHit>;
   let keyboard: StudioKeyboardState | undefined;
   let fields: StudioFieldState | undefined;
   try {
     parameters = readParameters(input.parameters);
     listeners = listenerList(input.listenerSpriteIds);
     geometry = readSpriteGeometry(input.spriteGeometry);
+    hits = readSpriteHits(input.spriteHits);
     if (input.fields !== undefined) {
       if (!isStudioFieldState(input.fields))
         throw new TrialInputError(
@@ -765,6 +791,7 @@ export function evaluateStudioBehaviorTrial(
     ? createBehaviorGlobalState(program.globals)
     : undefined;
   const observedGeometry = new Map<string, TrialSpriteGeometry>();
+  const observedHits: StudioSpriteHit[] = [];
   const result = runBehavior(program, resolved.bindings, event, {
     state: initialProperties,
     globals: initialGlobals,
@@ -772,6 +799,11 @@ export function evaluateStudioBehaviorTrial(
     spriteMessageListeners: () => listeners,
     keyboard,
     fields,
+    spriteHit: (a, b) => {
+      const hit = hits.get(a + ':' + b);
+      if (hit) observedHits.push(hit);
+      return hit;
+    },
     spriteGeometry: (spriteId) => {
       const entry = geometry.get(spriteId);
       if (entry) observedGeometry.set(spriteId, entry);
@@ -788,6 +820,7 @@ export function evaluateStudioBehaviorTrial(
     ...(keyboard && { keyboard }),
     ...(fields && { fields }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
+    ...(observedHits.length > 0 && { spriteHits: observedHits }),
     ...(result.propagation && { propagation: result.propagation }),
     initialProperties,
     properties: result.state ?? initialProperties,

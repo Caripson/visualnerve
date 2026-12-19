@@ -9,6 +9,7 @@ import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent } from './runtime-sprites';
+import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import {
   studioStageFrameMaxPixels,
@@ -198,6 +199,7 @@ export function studioStageFrameSVG(
   const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
   const { nodeTitles } = chart;
   const embedded = new Map<string, string>();
+  const mattes = new Map<string, string>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
   const art = new SvgWriter();
@@ -320,10 +322,22 @@ export function studioStageFrameSVG(
     source,
   )) {
     let raster: string | undefined;
+    let matte: string | undefined;
     if (content.kind === 'asset') {
       const asset = assets.get(content.assetId);
       if (!asset) throw new Error('A visible Stage image is missing.');
       raster = assetReference(asset.id, () => embeddedAsset(asset));
+      if (sprite.matte) {
+        const key = `${raster}/${w}/${h}`;
+        matte = mattes.get(key);
+        if (!matte) {
+          matte = `matte-${mattes.size}`;
+          mattes.set(key, matte);
+          defs.add(
+            `<clipPath id="${matte}"><path ${attrs({ d: studioMattePath(asset, w, h) })}/></clipPath>`,
+          );
+        }
+      }
     } else if (content.kind === 'media') {
       if (transitionOpacity <= 0) continue;
       const asset = mediaAssets.get(content.assetId);
@@ -336,11 +350,13 @@ export function studioStageFrameSVG(
     }
 
     art.add(
-      `<g ${attrs({ transform, opacity })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
+      `<g ${attrs({ transform, opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
     );
     if (raster) {
       const filter = color ? `url(#${tintReference(color)})` : undefined;
-      art.add(`<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter })}/>`);
+      art.add(
+        `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': matte && 'pixelated' })}/>`,
+      );
     } else {
       const appearance = stageSpritePaint(content, w, h, color || undefined);
       const button = content.kind === 'button';
@@ -354,7 +370,7 @@ export function studioStageFrameSVG(
       art.add(
         content.kind === 'shape' && content.shape === 'ellipse'
           ? `<ellipse ${attrs({ ...paint, cx: w / 2, cy: h / 2, rx: Math.max(0, w / 2 - inset), ry: Math.max(0, h / 2 - inset) })}/>`
-          : `<rect ${attrs({ ...paint, x: inset, y: inset, width: Math.max(0, w - strokeWidth), height: Math.max(0, h - strokeWidth), rx: 5 })}/>`,
+          : `<rect ${attrs({ ...paint, x: inset, y: inset, width: Math.max(0, w - strokeWidth), height: Math.max(0, h - strokeWidth), rx: sprite.matte ? 0 : 5 })}/>`,
       );
       if (content.kind === 'text' || button)
         drawText(

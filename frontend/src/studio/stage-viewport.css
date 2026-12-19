@@ -73,7 +73,7 @@
 }
 
 /* Preserve the browser's stacking, transform and frame clipping for hit tests.
-   The whole sprite rectangle is interactive, including transparent pixels. */
+   The whole sprite rectangle is interactive unless Matte clips it to the artwork. */
 .studio-stage-sprite[data-stage-pointer-sprite],
 [data-stage-pointer-background] .studio-stage-frame {
   pointer-events: auto;

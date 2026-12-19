@@ -129,6 +129,12 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
+		if name == "sprite.place" || name == "sprite.placeAtPlayhead" {
+			saved := schemas["StudioSprite"].(object)["properties"].(object)["matte"]
+			if !reflect.DeepEqual(props["matte"], saved) || slices.Contains(action["required"].([]any), any("matte")) {
+				t.Errorf("%s must accept the same optional matte flag as a saved sprite", name)
+			}
+		}
 		if name == "sprite.placeAtPlayhead" || name == "sprite.scheduleAtPlayhead" {
 			saved := schemas["StudioSpan"].(object)["properties"].(object)["moveable"]
 			if !reflect.DeepEqual(props["moveable"], saved) {
@@ -141,7 +147,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 13 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 14 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -339,7 +345,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 8 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 9 || len(transformChanges["properties"].(map[string]any)) != 5 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -752,6 +758,49 @@ func TestStudioPointerContract(t *testing.T) {
 	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPointerEvents"].(object)["type"] != "boolean" ||
 		!slices.Contains(schemas["StudioPointerPhase"].(object)["enum"].([]any), any("upOutside")) {
 		t.Error("Stage pointer support and phases must be discoverable")
+	}
+}
+
+func TestStudioSpriteHitContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteHits"].(object)["type"] != "boolean" {
+		t.Fatal("Missing sprite hit capability")
+	}
+	saved := properties("StudioSprite")["matte"].(object)
+	patch := properties("StudioSpriteChanges")["matte"].(object)
+	if saved["type"] != "boolean" || saved["default"] != false || saved["nullable"] == true ||
+		slices.Contains(schemas["StudioSprite"].(object)["required"].([]any), any("matte")) ||
+		patch["type"] != "boolean" || patch["default"] != nil || patch["nullable"] == true {
+		t.Fatal("New sprites default to box tests. Updates must preserve an omitted matte setting.")
+	}
+	hit := schemas["StudioSpriteHit"].(object)
+	fields := properties("StudioSpriteHit")
+	required := []any{"firstId", "secondId", "intersects", "within", "matte"}
+	if hit["additionalProperties"] != false || !reflect.DeepEqual(hit["required"], required) || len(fields) != len(required) {
+		t.Fatal("Expected a complete, strict hit sample", hit)
+	}
+	for _, key := range []string{"firstId", "secondId"} {
+		if fields[key].(object)["format"] != "uuid" {
+			t.Errorf("%s must be a sprite UUID", key)
+		}
+	}
+	for _, key := range []string{"intersects", "within", "matte"} {
+		if fields[key].(object)["type"] != "boolean" {
+			t.Errorf("%s must be a boolean", key)
+		}
+	}
+	hits := schemas["StudioSpriteHits"].(object)
+	if hits["type"] != "array" || hits["maxItems"] != float64(32) || hits["uniqueItems"] != true ||
+		hits["items"].(object)["$ref"] != "#/components/schemas/StudioSpriteHit" {
+		t.Fatal("Sprite hit samples must be bounded and unique")
+	}
+	trace := properties("StudioBehaviorRunProjection")["trace"].(object)["items"].(object)
+	for _, row := range []object{trace, schemas["StudioBehaviorTrialInput"].(object), schemas["StudioBehaviorTrialSuccess"].(object)} {
+		if row["properties"].(object)["spriteHits"].(object)["$ref"] != "#/components/schemas/StudioSpriteHits" ||
+			slices.Contains(row["required"].([]any), any("spriteHits")) {
+			t.Error("Trace, trial input and trial result should share optional ordered hit samples")
+		}
 	}
 }
 

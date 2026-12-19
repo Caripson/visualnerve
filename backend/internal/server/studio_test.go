@@ -195,6 +195,17 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 	})
 }
 
+func TestStudioSpriteHitsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioSpriteHits", "studio-matte (Matte lab)", "changes.matte", "intersects(event.spriteId, target)", "within(event.spriteId, target)",
+		"spriteHits", "32 distinct ordered pairs", "firstId", "secondId", "rotated boxes", "spriteGeometry",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing sprite hit guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioGeometryValuesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioGeometryValues", "studio-minimap (Map explorer)", "point(x, y)", "rect(left, top, right, bottom)",

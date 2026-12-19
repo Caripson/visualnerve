@@ -46,6 +46,7 @@ export function studioBehaviorTrialCommand(
     parameters,
     listenerSpriteIds,
     spriteGeometry,
+    spriteHits,
     keyboard,
     fields,
   } = record(input, 'body', [
@@ -54,6 +55,7 @@ export function studioBehaviorTrialCommand(
     'parameters',
     'listenerSpriteIds',
     'spriteGeometry',
+    'spriteHits',
     'keyboard',
     'fields',
   ]);
@@ -98,6 +100,7 @@ export function studioBehaviorTrialCommand(
         parameters,
         listenerSpriteIds,
         spriteGeometry,
+        spriteHits,
         keyboard,
         fields,
       }),
@@ -169,6 +172,7 @@ export function studioBehaviorTrialCommand(
       listenerSpriteIds:
         listenerSpriteIds === undefined ? seed.listenerSpriteIds : listenerSpriteIds,
       spriteGeometry: spriteGeometry === undefined ? seed.spriteGeometry : spriteGeometry,
+      spriteHits: spriteHits === undefined ? seed.spriteHits : spriteHits,
       keyboard: keyboard === undefined ? seed.keyboard : keyboard,
       fields: fields === undefined ? seed.fields : fields,
     }),

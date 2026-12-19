@@ -46,6 +46,7 @@ const exampleVersions = {
   'hold-card': 4,
   'release-card': 4,
   'moveable-card': 4,
+  'check-tray': 4,
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
@@ -159,6 +160,35 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('distinguishes a miss, an edge contact and full containment in the drop example', () => {
+    const pointer = defaultStudioBehaviorTrialEvent('spritePointer');
+    if (pointer.kind !== 'spritePointer') throw Error('Expected pointer');
+    const spriteId = crypto.randomUUID();
+    const tray = crypto.randomUUID();
+    for (const [intersects, within, color] of [
+      [false, false, '#bf4431'],
+      [true, false, '#df8025'],
+      [true, true, '#198361'],
+    ] as const) {
+      expect(
+        execute(
+          'check-tray',
+          { tray },
+          { ...pointer, spriteId, phase: intersects ? 'up' : 'upOutside' },
+          {
+            spriteHit: (firstId, secondId) => ({
+              firstId,
+              secondId,
+              intersects,
+              within,
+              matte: false,
+            }),
+          },
+        ).actions,
+      ).toMatchObject([{ kind: 'setSpriteColor', color }]);
+    }
+  });
+
   it('moves and resizes the clicked sprite using points and rectangles', () => {
     const pointer = defaultStudioBehaviorTrialEvent('spritePointer');
     if (pointer.kind !== 'spritePointer') throw Error('Expected pointer');
@@ -780,6 +810,7 @@ describe('published Visual Nerve Script reference', () => {
       'Arguments per Studio message': integer(limits.spriteMessageArguments),
       'Combined text per Studio message': `${integer(limits.sourceLength)} UTF-16 code units`,
       'Recipients per Studio broadcast': integer(limits.messagesPerTime),
+      'Distinct ordered sprite pairs per Studio handler': integer(limits.spriteHitPairs),
       'Active named Studio timers': integer(limits.studioTimers),
       'Timer firings per Studio run': integer(limits.studioTimerFirings),
       'Studio timer period in milliseconds': `1–${integer(limits.studioTimerPeriodMs)}`,

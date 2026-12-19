@@ -60,6 +60,16 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-matte' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#eef4f3" />
+            <path d="M37 9H107Q114 9 114 16V50Q114 57 107 57H37V43H72V23H37Z" fill="#284456" />
+            {['#2764d7', '#f38a27', '#11a673'].map((fill, i) => (
+              <circle key={fill} cx={15 + i * 8} cy={33} r={5} fill={fill} stroke="#fff" />
+            ))}
+            <circle cx="54" cy="33" r="7" fill="#2764d7" stroke="#fff" strokeWidth="2" />
+          </svg>
+        )}
         {template.key === 'studio-minimap' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#f8f6ed" />

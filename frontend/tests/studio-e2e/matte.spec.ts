@@ -1,0 +1,269 @@
+import { randomUUID } from 'node:crypto';
+import { interactiveExample } from '../../src/studio/interactive-example';
+import type { StudioEnvelope } from '../../src/studio/document';
+import { stageMouse } from './stage-mouse';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
+import { authored, exportFrame, exportStudio, openWorkspace } from './fixtures';
+import { button, openExport, review, servePackage } from './player-preview-fixtures';
+import { approveScriptedStageSource } from './scripted-stage';
+
+function fixture() {
+  const { graph, studio, add } = interactiveExample('Matte artwork', 'Cutout', {
+    widthPx: 480,
+    heightPx: 300,
+    background: '#fff8dd',
+  });
+  const buttonId = add('Behind', { kind: 'button', text: 'Under' }, 100, 10, 280, 280);
+  // Keep the underlying color distinct from the white pixel sample in every theme.
+  studio.sprites[0].opacity = 0.6;
+  const assetId = randomUUID();
+  // Original 8×8 orange square with a pure white 3×3 notch and a transparent 2×2 opening.
+  studio.assets.push({
+    id: assetId,
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAH0lEQVR4nGP4jwTuuChgYAbKFaAJMEAx+QoIWkG6AgDN1ptqymFnJAAAAABJRU5ErkJggg==',
+    byteLength: 88,
+    widthPx: 8,
+    heightPx: 8,
+    sha256: '6fa18b26c520421190d4704d41f718fefbcc5833b0b8064c6be8a5359cd687c4',
+  });
+  const front = add('Cutout', { kind: 'asset', assetId }, 160, 70, 160, 160);
+  studio.sprites[1].transform.rotationRad = Math.PI / 4;
+  const oval = add(
+    'Oval',
+    { kind: 'shape', shape: 'ellipse', style: { fill: '#2b7882' } },
+    284,
+    16,
+    88,
+    68,
+  );
+  studio.sprites[2].matte = true;
+  const phases = ['enter', 'within', 'leave', 'down', 'upOutside', 'up'];
+  const definitions = [
+    {
+      id: randomUUID(),
+      version: 4,
+      name: 'Track pointer',
+      source: [
+        'on spritePointer',
+        ...phases.map(
+          (phase, i) => `  if event.phase == "${phase}" then
+    draw rectangle "${phase}" at 8, ${i * 20 + 8} size 12, 12 color "#266539"
+  end if`,
+        ),
+        'end',
+        'on spriteActivated',
+        '  draw rectangle "Filled" at 8, 184 size 12, 12 color "#2b7882"',
+        'end',
+      ].join('\n'),
+    },
+    {
+      id: randomUUID(),
+      version: 4,
+      name: 'Count clicks',
+      source: `property hits as number = 0
+
+on spriteActivated
+  set hits to hits + 1
+  draw rectangle "Through" at 8, 152 size hits * 10, 12 color "#276f88"
+end`,
+    },
+  ] as const;
+  graph.diagram.settings.behaviors = { definitions: [...definitions], bindings: [] };
+  studio.behaviorInstances = [front, buttonId, oval].map((spriteId) => ({
+    id: randomUUID(),
+    definitionId: definitions[spriteId === buttonId ? 1 : 0].id,
+    spriteId,
+    enabled: true,
+    parameters: {},
+  }));
+  graph.diagram.settings.studio = studio;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  return { envelope, front, buttonId, definitions };
+}
+
+async function checkExport(page: Page) {
+  const svg = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(svg).toContain('<clipPath id="matte-0"><path');
+  expect(svg).toContain('clip-path="url(#matte-0)"');
+  const png = await exportFrame(page, 'png');
+  const [ink, notch, hole, under] = await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 480;
+    canvas.height = 300;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixel = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
+    return [pixel(170, 150), pixel(240, 79), pixel(240, 166), pixel(120, 79)];
+  }, png.toString('base64'));
+  expect(ink).toEqual([220, 68, 32, 255]);
+  expect(under).not.toEqual([255, 255, 255, 255]);
+  expect(notch).toEqual(under);
+  expect(hole).toEqual(under);
+}
+
+async function tryMatte(page: Page, stage: Locator, controls: Locator, capture = false) {
+  const cutout = stage.locator('[data-stage-matte]').filter({ has: page.locator('img') });
+  const oval = stage
+    .locator('[data-stage-matte]')
+    .filter({ has: page.locator('.studio-stage-ellipse') });
+  const draw = (name: string) => stage.locator(`[data-drawing="${name}"]`);
+  await button(controls, 'Play').click();
+  await expect(cutout).toHaveAttribute('data-stage-pointer-sprite', 'true');
+  await cutout.scrollIntoViewIfNeeded();
+  await expect(cutout).toHaveCSS('clip-path', /^path\(/);
+  await expect(oval).toHaveCSS('clip-path', /^ellipse\(/);
+  const move = await stageMouse(page, stage, 480, 300);
+  // A 45-degree rotation puts the white notch on the upper tip of the diamond.
+  await move(170, 150);
+  await expect(draw('enter')).toBeVisible();
+  await expect(draw('within')).toBeVisible();
+  await page.mouse.down();
+  await expect(draw('down')).toBeVisible();
+  await move(240, 79);
+  await expect(draw('leave')).toBeVisible();
+  await page.mouse.up();
+  await expect(draw('upOutside')).toBeVisible();
+  await expect(draw('Through')).toHaveCount(0);
+  await expect(draw('Filled')).toHaveCount(0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(draw('Through')).toHaveAttribute('width', '10');
+  await move(240, 150);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(draw('Through')).toHaveAttribute('width', '20');
+  // Both presentation cameras auto-fit. Enlarge the panel or viewport and
+  // verify that Stage zoom actually changed before taking another sample.
+  const zoom = () =>
+    stage.locator('[data-stage-frame]').evaluate((el) => el.getBoundingClientRect().width / 480);
+  const initialZoom = await zoom();
+  if (capture) await button(stage, 'Maximize Stage panel').click();
+  else await page.setViewportSize({ width: 1550, height: 1200 });
+  await expect.poll(zoom).toBeGreaterThan(initialZoom + 0.1);
+  await cutout.scrollIntoViewIfNeeded();
+  const magnified = await stageMouse(page, stage, 480, 300);
+  await magnified(240, 79);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(draw('Through')).toHaveAttribute('width', '30');
+  await magnified(290, 22);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(draw('Through')).toHaveAttribute('width', '40');
+  await expect(draw('Filled')).toHaveCount(0);
+  await magnified(328, 50);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(draw('Filled')).toBeVisible();
+  await expect(draw('up')).toBeVisible();
+  if (capture) await button(stage, 'Restore Stage panel').click();
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(draw('Through')).toHaveAttribute('width', '40');
+  await expect(draw('upOutside')).toBeVisible();
+  if (capture) await checkExport(page);
+  await button(controls, 'Reset').click();
+  await expect(draw('Through')).toHaveCount(0);
+}
+
+test('rotated PNG Matte passes clicks through white and transparent pixels in Studio, frame exports and the offline Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110_000);
+  const { envelope, front, buttonId, definitions } = fixture();
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'matte.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  const width = () =>
+    stage.locator('[data-stage-frame]').evaluate((el) => el.getBoundingClientRect().width);
+  const before = await width();
+  await button(stage, 'Zoom In').click();
+  await expect.poll(width).toBeGreaterThan(before * 1.15);
+  const pickAtCenter = async () => {
+    const move = await stageMouse(page, stage, 480, 300);
+    await move(240, 150);
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  await picker.selectOption(buttonId);
+  await pickAtCenter();
+  await expect(picker).toHaveValue(front);
+  const matte = page.getByRole('checkbox', { name: 'Matte', exact: true });
+  await expect(matte).not.toBeChecked();
+  await matte.press('Space');
+  await expect(matte).toBeChecked();
+  await pickAtCenter();
+  await expect(picker).toHaveValue(buttonId);
+  const project = authored(await exportStudio(page));
+  expect(project.sprites.map((s) => s.matte)).toEqual([undefined, true, true]);
+  await approveScriptedStageSource(page, { spriteId: front, definition: definitions[0] }, 'Cutout');
+  await approveScriptedStageSource(
+    page,
+    { spriteId: buttonId, definition: definitions[1] },
+    'Behind',
+  );
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await tryMatte(page, stage, controls, true);
+  await button(controls, 'Stop run').click();
+
+  const publish = await openExport(page);
+  await expect(button(publish, 'Review package')).toBeVisible();
+  await review(publish);
+  const download = page.waitForEvent('download');
+  await button(publish, 'Download Player package').click();
+  const archive = await download;
+  const buffer = await readFile(await archive.path());
+  const hosting = await servePackage(unzipSync(buffer), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const offline = await viewer.newPage();
+    await offline.goto(hosting.url);
+    const open = offline.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests: string[] = [];
+    await viewer.route(/^https?:/, (route) => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    await open.setInputFiles({
+      name: archive.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer,
+    });
+    const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version, source } of definitions) {
+      await expect(button(player, 'Play')).toBeDisabled();
+      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+      await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
+        'textContent',
+        source,
+      );
+      await button(sources, `Allow ${name}`).click();
+    }
+    await tryMatte(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
+    expect(requests).toEqual([]);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});

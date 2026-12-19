@@ -1147,6 +1147,8 @@ function StudioWorkspaceView({
     project?.sprites.findIndex(({ id }) => id === selection.spriteId) ?? -1;
   const selected = project?.sprites[selectedSpriteIndex];
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
+  const selectedAssetId =
+    selectedMember?.content.kind === 'asset' ? selectedMember.content.assetId : undefined;
   const selectedCastMember = project?.cast.find((member) => member.id === castId);
   const savedBodies = project?.bodies;
   const savedSprites = project?.sprites;
@@ -2570,9 +2572,11 @@ function StudioWorkspaceView({
         member:
           selectedMember?.content.kind === 'text' ? selectedMember.content.editable : undefined,
         sprite: sprite.editable,
+        matte: sprite.matte,
+        assetId: selectedAssetId,
       },
     );
-    await (property === 'nodeId' || property === 'editable'
+    await (property === 'nodeId' || property === 'editable' || property === 'matte'
       ? trackPlaybackAuthoringWrite(write)
       : write);
     if (property === 'castId' && typeof value === 'string') {
@@ -4628,6 +4632,9 @@ function StudioWorkspaceView({
           key={`${documentSession}:${selected.id}`}
           sprite={selected}
           member={selectedMember}
+          imageAsset={
+            selectedAssetId ? project.assets.find(({ id }) => id === selectedAssetId) : undefined
+          }
           alternateCastMembers={alternateCastMembers}
           disabled={!editable}
           spanPlayback={

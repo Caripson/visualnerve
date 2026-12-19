@@ -251,6 +251,12 @@ The saved span supplies the initial drag permission. A primary press preserves t
 
 `moveableSprite(event.spriteId)` returns the effective boolean permission. `spriteConstraint(event.spriteId)` returns the constraining sprite UUID as text or `""`. Both accept a required text parameter bound to a saved sprite and read the same entry snapshot as `spriteX`. Unavailable geometry fails the read. Manual and captured trials accept optional `moveable` (boolean, defaults to false) and `constraintId` (sprite UUID, omitted when unconstrained) on each measured sprite. [Drag and lock a card](../hugo/content/help/visual-nerve-script.md#drag-a-card-and-lock-it-on-release)
 
+### Sprite hit tests
+
+Following Director MX’s *Lingo Dictionary* (p. 619), `intersects(a, b)` tests for contact or overlap and `within(a, b)` tests whether the first sprite lies entirely inside the second, including its boundary. Both return booleans. Each target is `event.spriteId` or a required text parameter bound to a Stage sprite. Both arguments participate in binding, copying and Player dependencies. Use these readers in Studio v4 event handlers. Existing user functions with the same names keep their meaning.
+
+The host tests the two rotated boxes unless both sprites use Matte. A Matte pair uses the shape outlines or nonwhite PNG pixels with nonzero alpha. Each handler captures at most 32 distinct ordered pairs at entry. The first read of a pair requests `firstId`, `secondId`, `intersects`, `within` and `matte` from the host. A later read in the same order shares that snapshot. Reversing the arguments requests a separate result. Each call consumes a function call. Missing results, mismatched IDs or invalid flags fail the handler at the source. Isolated trials use the captured pair results independently of the single-sprite geometry rows. [Drop example](../hugo/content/help/visual-nerve-script.md#check-whether-a-card-fits-in-a-tray)
+
 ### Highlight the event sprite
 
 `highlight sprite with COLOR for DURATION ticks` accepts a six-digit hex color and an integer duration of 1 through 180,000 Studio ticks. Both operands can use typed expressions. The interpreter validates literals when compiling and validates evaluated operands when the handler runs. The resulting proposal identifies the event sprite and the source line and column.

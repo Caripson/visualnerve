@@ -1884,7 +1884,7 @@ export class Workspace {
     value: StudioSpritePropertyValues[Property],
     expected: StudioSpritePropertyValues[Property],
     expectedCastId: string,
-    expectedEditing: { member?: boolean; sprite?: boolean },
+    expectedEditing: { member?: boolean; sprite?: boolean; matte?: boolean; assetId?: string },
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { updateStudioSpriteWithBody } = await import('../studio/physics-authoring');
@@ -1907,7 +1907,7 @@ export class Workspace {
         const project = getStudioProject(graph);
         const sprite = project?.sprites.find(({ id }) => id === spriteId);
         if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
-        const { transform, color, locked, nodeId, editable, ...fields } = sprite;
+        const { transform, color, locked, nodeId, editable, matte, ...fields } = sprite;
         const values = {
           ...fields,
           ...transform,
@@ -1915,16 +1915,24 @@ export class Workspace {
           locked: !!locked,
           nodeId: nodeId ?? null,
           editable: editable ?? null,
+          matte: !!matte,
         };
         const content =
-          property === 'editable'
+          property === 'editable' || property === 'matte'
             ? project?.cast.find(({ id }) => id === sprite.castId)?.content
             : undefined;
         if (
           values[property] !== expected ||
-          ((property === 'color' || property === 'nodeId' || property === 'editable') &&
+          ((property === 'color' ||
+            property === 'nodeId' ||
+            property === 'editable' ||
+            property === 'matte') &&
             sprite.castId !== expectedCastId) ||
-          (property === 'castId' && editable !== expectedEditing.sprite) ||
+          (property === 'castId' &&
+            (editable !== expectedEditing.sprite || matte !== expectedEditing.matte)) ||
+          (property === 'matte' &&
+            (content?.kind === 'asset' ? content.assetId : undefined) !==
+              expectedEditing.assetId) ||
           (property === 'editable' &&
             (content?.kind !== 'text' || content.editable !== expectedEditing.member))
         )

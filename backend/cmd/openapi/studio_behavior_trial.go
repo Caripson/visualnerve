@@ -119,6 +119,16 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"constraintId": object{"type": "string", "format": "uuid", "description": "Target sprite UUID returned by spriteConstraint(id). Omit when unconstrained. The reader then returns an empty string."},
 	})
 	schemas["StudioSpriteGeometrySamples"] = object{"type": "array", "maxItems": 17, "items": ref("StudioSpriteGeometry"), "description": "One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. The same sample supplies spriteLoc, spriteRect and the individual coordinates. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample."}
+	schemas["StudioSpriteHit"] = strictObject([]string{"firstId", "secondId", "intersects", "within", "matte"}, object{
+		"firstId": id, "secondId": id,
+		"intersects": object{"type": "boolean", "description": "The two sprites overlap or touch."},
+		"within":     object{"type": "boolean", "description": "The first sprite lies entirely inside the second, including its boundary."},
+		"matte":      object{"type": "boolean", "description": "True when both sprites enable masks. Otherwise the test uses rotated boxes."},
+	})
+	schemas["StudioSpriteHits"] = object{
+		"type": "array", "maxItems": 32, "uniqueItems": true, "items": ref("StudioSpriteHit"),
+		"description": "One observation per distinct ordered (firstId, secondId) pair. Reversing the IDs is a separate pair. A sprite can be compared with itself. Trials use captured or supplied observations independently of spriteGeometry.",
+	}
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
@@ -164,7 +174,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
 		"fields": ref("StudioFieldState"),
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
 
@@ -287,7 +297,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
 		"fields":            ref("StudioFieldState"),
-		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
+		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "spriteHits": ref("StudioSpriteHits"), "keyboard": ref("StudioKeyboardState"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),
 		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,

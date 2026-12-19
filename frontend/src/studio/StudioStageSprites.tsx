@@ -18,6 +18,7 @@ import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent } from './runtime-sprites';
+import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import {
   scriptMenuAnchor,
@@ -895,6 +896,13 @@ export function StudioStageSprites({
           const { transform, color, opacity, scale } = rendered;
           const { xPx, yPx } = dragging ? preview.position : transform;
           const { widthPx, heightPx } = (dragging && preview.size) || transform;
+          const matteClip = !sprite.matte
+            ? undefined
+            : asset
+              ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
+              : content.kind === 'shape' && content.shape === 'ellipse'
+                ? 'ellipse(50% 50% at 50% 50%)'
+                : undefined;
           const { rotationRad } = transform;
           const field =
             !interactive && content.kind === 'text' && fields?.values.has(sprite.id)
@@ -990,6 +998,7 @@ export function StudioStageSprites({
               role={focusArtwork ? 'group' : undefined}
               aria-label={focusArtwork ? `Keyboard input for ${sprite.name}` : undefined}
               data-stage-pointer-sprite={pointerTarget || undefined}
+              data-stage-matte={sprite.matte || undefined}
               data-stage-moveable={(pointerTarget && moveableSprites?.has(sprite.id)) || undefined}
               data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
               data-stage-pointer-angle={
@@ -1036,7 +1045,15 @@ export function StudioStageSprites({
                     }
                   : undefined
               }
-              style={{ ...geometry, opacity, zIndex: orderedFields?.layers.get(sprite.id) }}
+              style={{
+                ...geometry,
+                opacity,
+                zIndex: orderedFields?.layers.get(sprite.id),
+                // In Build, leave resize handles and the selection outline outside the clip.
+                ...(interactive && matteClip
+                  ? { '--studio-matte-clip': matteClip }
+                  : { clipPath: matteClip }),
+              }}
             >
               <StageSpriteArtwork
                 member={member.content === content ? member : { ...member, content }}

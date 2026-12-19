@@ -11733,6 +11733,7 @@
                         "studio-handoff",
                         "studio-moveable",
                         "studio-minimap",
+                        "studio-matte",
                         "studio-redundancy",
                         "studio-bouncing-ball",
                         "studio-mass-and-impulse"
@@ -11824,7 +11825,8 @@
                       "studio-pinwheels",
                       "studio-handoff",
                       "studio-moveable",
-                      "studio-minimap"
+                      "studio-minimap",
+                      "studio-matte"
                     ],
                     "type": "string"
                   },
@@ -11973,7 +11975,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -12016,6 +12018,7 @@
               "studio-handoff",
               "studio-moveable",
               "studio-minimap",
+              "studio-matte",
               "studio-redundancy",
               "studio-bouncing-ball",
               "studio-mass-and-impulse"
@@ -39062,6 +39065,11 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "matte": {
+                "default": false,
+                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+                "type": "boolean"
+              },
               "name": {
                 "minLength": 1,
                 "type": "string"
@@ -39106,6 +39114,11 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "matte": {
+                "default": false,
+                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+                "type": "boolean"
               },
               "moveable": {
                 "default": false,
@@ -40900,6 +40913,10 @@
             "description": "Override a text member's editable setting with sprite.update changes.editable. In Studio v4 read fieldEditable(id). In sprite events use set editable of sprite to enabled for the current span or set editable of member to enabled for all fields sharing the Cast member during this run.",
             "type": "boolean"
           },
+          "studioSpriteHits": {
+            "description": "Studio v4 supports intersects(a, b) and within(a, b) for pairs of sprite UUIDs. Use event.spriteId or bound parameters. Trace and trial spriteHits record the observed pairs.",
+            "type": "boolean"
+          },
           "studioSpriteMotion": {
             "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials.",
             "type": "boolean"
@@ -41772,6 +41789,9 @@
                 },
                 "spriteGeometry": {
                   "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
+                },
+                "spriteHits": {
+                  "$ref": "#/components/schemas/StudioSpriteHits"
                 },
                 "timerOutcome": {
                   "enum": [
@@ -43742,6 +43762,9 @@
           },
           "spriteGeometry": {
             "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
+          },
+          "spriteHits": {
+            "$ref": "#/components/schemas/StudioSpriteHits"
           }
         },
         "required": [
@@ -44012,6 +44035,9 @@
           },
           "spriteGeometry": {
             "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
+          },
+          "spriteHits": {
+            "$ref": "#/components/schemas/StudioSpriteHits"
           }
         },
         "required": [
@@ -50667,6 +50693,11 @@
           "locked": {
             "type": "boolean"
           },
+          "matte": {
+            "default": false,
+            "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+            "type": "boolean"
+          },
           "name": {
             "minLength": 1,
             "type": "string"
@@ -50808,6 +50839,10 @@
             "type": "boolean"
           },
           "locked": {
+            "type": "boolean"
+          },
+          "matte": {
+            "description": "Enable or disable the mask on a shape or PNG placement. Omission preserves the setting unless the new Cast member does not support masks.",
             "type": "boolean"
           },
           "name": {
@@ -50985,6 +51020,48 @@
           "untilTick"
         ],
         "type": "object"
+      },
+      "StudioSpriteHit": {
+        "additionalProperties": false,
+        "properties": {
+          "firstId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "intersects": {
+            "description": "The two sprites overlap or touch.",
+            "type": "boolean"
+          },
+          "matte": {
+            "description": "True when both sprites enable masks. Otherwise the test uses rotated boxes.",
+            "type": "boolean"
+          },
+          "secondId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "within": {
+            "description": "The first sprite lies entirely inside the second, including its boundary.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "firstId",
+          "secondId",
+          "intersects",
+          "within",
+          "matte"
+        ],
+        "type": "object"
+      },
+      "StudioSpriteHits": {
+        "description": "One observation per distinct ordered (firstId, secondId) pair. Reversing the IDs is a separate pair. A sprite can be compared with itself. Trials use captured or supplied observations independently of spriteGeometry.",
+        "items": {
+          "$ref": "#/components/schemas/StudioSpriteHit"
+        },
+        "maxItems": 32,
+        "type": "array",
+        "uniqueItems": true
       },
       "StudioStageFrame": {
         "additionalProperties": false,
@@ -54095,7 +54172,7 @@
         "summary": "List diagrams"
       },
       "post": {
-        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
+        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
         "operationId": "post_diagrams",
         "parameters": [
           {
@@ -92216,7 +92293,7 @@
     },
     "/templates": {
       "get": {
-        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Source review is local to the new diagram.",
+        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {
@@ -92354,7 +92431,7 @@
     },
     "/templates/{templateId}": {
       "get": {
-        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Source review is local to the new diagram.",
+        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Source review is local to the new diagram.",
         "operationId": "get_templates_templateId",
         "parameters": [
           {

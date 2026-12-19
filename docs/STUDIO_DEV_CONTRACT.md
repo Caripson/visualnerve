@@ -563,6 +563,27 @@ A primary [Stage pointer](#stage-pointer-input) `down` preserves the offset from
 
 At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibility and `spriteConstraint(event.spriteId)` reads the target sprite UUID or an empty string. Trace and trial `spriteGeometry` samples supply the optional `moveable` and `constraintId` fields for those reads. Omission means false and no constraint respectively.
 
+### Sprite hit tests
+
+With `capabilities.studioSpriteHits`, a Studio v4 handler can ask whether two active sprites overlap or touch using `intersects(a, b)`. The call `within(a, b)` checks whether the entire first sprite fits inside the second. Contact with the boundary counts. Either argument can be `event.spriteId` or a required text parameter bound to a Stage sprite UUID. Each test uses the pose at handler entry. A later handler can observe a move made during this one. [Try Matte lab](STUDIO_DEV_MCP.md#try-matte-lab) · [Isolated trial](STUDIO_DEV_MCP.md#try-a-sprite-hit-test)
+
+The default comparison uses each sprite’s rotated box at its current scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
+
+Matte accepts shapes and static PNGs. Omit `matte` for other Cast types. A PNG must fit within 2 MiB, 4,096 pixels per side and 16 million pixels in total. The mask can contain up to 8,192 merged rectangles including holes. A single pair comparison stops with an error after 400,000 visits to nodes in the mask tree. Simplify the outline if enabling Matte or comparing two complex masks fails. An empty mask returns false for both tests.
+
+An individual placement's mask also affects browser pointer targeting. A press through a cutout can reach artwork behind it. Stage SVG and PNG exports preserve the cutouts. A [bridge pointer observation](#stage-pointer-input) already carries the target ID selected by the caller.
+
+| Field in `spriteHits[]` | Meaning |
+| --- | --- |
+| `firstId`, `secondId` | Sprite UUIDs in argument order. A sprite can be compared with itself. |
+| `intersects` | Boolean result for contact or overlap. |
+| `within` | Boolean result for containment of the first sprite by the second. |
+| `matte` | True when the comparison used masks for both sprites. |
+
+The first read of a pair records all five fields. Repeated reads in that order share one observation. Reversing the arguments uses a separate entry. Each handler can read up to 32 distinct ordered pairs. The handled trace row and a successful trial report only the pairs read by the handler. A captured trial can reuse the recorded pairs. Explicit `spriteHits` replaces the complete set. The separate `spriteGeometry` samples omit masks and rotation, so they cannot supply missing pairs.
+
+Invalid UUIDs, repeated pairs, missing fields, invalid flag types or an oversized array cause a trial failure at `stage: "parameters"`. Reading an unavailable pair fails at `stage: "evaluate"` with a binding diagnostic. [Language rules](BEHAVIOR_LANGUAGE_CONTRACT.md#sprite-hit-tests)
+
 ### Points and rectangles
 
 With `capabilities.studioGeometryValues`, Studio v4 properties and globals can hold points and rectangles. The run and isolated trials use the existing numeric map representation. Each coordinate is a safe integer from −9,007,199,254,740,991 to 9,007,199,254,740,991. [Try Map explorer](STUDIO_DEV_MCP.md#try-map-explorer)

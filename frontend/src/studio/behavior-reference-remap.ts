@@ -7,7 +7,7 @@ import {
   type BehaviorProgram,
   type BehaviorValue,
 } from '../behaviors/language';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { BEHAVIOR_STUDIO_VERSION, isStudioSpriteHitReader } from '../behaviors/language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
 import {
   rewriteStudioScriptReferences,
@@ -164,7 +164,10 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       if (!value || typeof value !== 'object') return;
       const expression = value as Expression;
       if (expression.kind === 'call') {
-        if (expression.spriteGeometry) targets.set(expression.args[0], 'sprites');
+        if (expression.spriteGeometry) {
+          targets.set(expression.args[0], 'sprites');
+          if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
+        }
         if (expression.field && expression.args[0]) {
           fieldTarget(expression.args[0], 'read');
           if (active) activeFieldTargets.add(expression.args[0]);

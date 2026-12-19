@@ -26,6 +26,7 @@ const keys = [
   'studio-handoff',
   'studio-moveable',
   'studio-minimap',
+  'studio-matte',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

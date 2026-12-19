@@ -37,7 +37,12 @@ export const studioFieldReaders = {
 export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
 const spriteNumber = { args: ['text'], result: 'number' } as const;
 const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
-/** Each geometry reader takes a saved sprite binding or event.spriteId. */
+const spriteHit = { args: ['text', 'text'], result: 'boolean' } as const;
+const spriteHitReaders = { intersects: spriteHit, within: spriteHit } as const;
+export function isStudioSpriteHitReader(name: string): name is keyof typeof spriteHitReaders {
+  return Object.hasOwn(spriteHitReaders, name);
+}
+/** Each sprite argument takes a saved sprite binding or event.spriteId. */
 export const studioGeometryReaders = {
   spriteChannel: spriteNumber,
   spriteX: spriteNumber,
@@ -48,6 +53,7 @@ export const studioGeometryReaders = {
   spriteBottom: spriteNumber,
   spriteLoc: { args: ['text'], result: 'point' },
   spriteRect: { args: ['text'], result: 'rect' },
+  ...spriteHitReaders,
   constrainH: constrainedNumber,
   constrainV: constrainedNumber,
   moveableSprite: { args: ['text'], result: 'boolean' },
@@ -72,6 +78,7 @@ export const BEHAVIOR_LIMITS = {
   spriteMessageTargets: 16,
   spriteMessageArguments: 16,
   spriteMessageListeners: BEHAVIOR_BINDING_LIMIT,
+  spriteHitPairs: 32,
   sourceLength: 16_384,
   lines: 256,
   parameters: 16,

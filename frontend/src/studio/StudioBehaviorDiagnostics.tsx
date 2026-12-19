@@ -14,6 +14,7 @@ import {
   type BehaviorStudioScope,
   type StudioMessagePayload,
   type StudioFieldState,
+  type StudioSpriteHit,
 } from '../behaviors/language';
 import {
   BEHAVIOR_LIMITS,
@@ -40,6 +41,7 @@ import type { StudioBehaviorTrace } from './behavior-runtime';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import {
   GeometryTraceDetails,
+  SpriteHitDetails,
   FieldTraceDetails,
   StageInputDetails,
   KeyboardTraceDetails,
@@ -52,6 +54,7 @@ import {
   type StudioCastBehaviorTarget,
 } from './cast-behaviors';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
+import { StudioHitTrial } from './StudioHitTrial';
 import './behavior-diagnostics.css';
 
 type Inspection = {
@@ -599,6 +602,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               parameters: result.parameters,
               listenerSpriteIds: result.listenerSpriteIds,
               spriteGeometry: result.spriteGeometry,
+              spriteHits: result.spriteHits,
               keyboard: result.keyboard,
               fields: result.fields,
             },
@@ -653,6 +657,7 @@ function HandlerTrial({
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
+  const [hitEdits, setHitEdits] = useState<StudioSpriteHit[]>();
   const [geometryEdits, setGeometryEdits] = useState<Record<string, GeometryDraft>>({});
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
   const fromCapture = sourceId === 'captured' ? seed : undefined;
@@ -717,6 +722,8 @@ function HandlerTrial({
           lastCode: keyboardEdits.lastCode ?? keyboard?.lastCode ?? code,
         }
       : undefined;
+  const hits =
+    hitEdits ?? (fromCapture?.event.kind === kind ? fromCapture?.spriteHits : undefined) ?? [];
   const geometryParameters = program?.spriteGeometryParameters ?? [];
   // Two parameters can refer to one sprite. Keep edits with its ID across binding changes.
   const geometryRows = new Map<string, { name: string; values: GeometryDraft }>();
@@ -768,6 +775,7 @@ function HandlerTrial({
     setParameterEdits({});
     setArgumentEdits(undefined);
     setListenerEdits(undefined);
+    setHitEdits(undefined);
     setGeometryEdits({});
     setKeyboardEdits({});
     setFieldEdits(undefined);
@@ -817,6 +825,7 @@ function HandlerTrial({
               ...keyboardFields,
               heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
             },
+            spriteHits: hits,
             spriteGeometry: [...geometryRows].flatMap(([spriteId, { values }]) =>
               Object.values(values).some(Boolean)
                 ? [
@@ -1168,6 +1177,17 @@ function HandlerTrial({
           ))}
         </fieldset>
       )}
+      {kind && program?.usesSpriteHits && (
+        <StudioHitTrial
+          project={project}
+          targets={geometryRows}
+          values={hits}
+          onChange={(next) => {
+            setHitEdits(next);
+            setResult(undefined);
+          }}
+        />
+      )}
       {kind && (
         <details>
           <summary>Simulated listeners</summary>
@@ -1505,6 +1525,7 @@ export function StudioBehaviorDiagnostics({
                       {row.listenerSpriteIds && (
                         <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
+                      {!!row.spriteHits?.length && <SpriteHitDetails hits={row.spriteHits} />}
                       {!!row.spriteGeometry?.length && (
                         <GeometryTraceDetails entries={row.spriteGeometry} />
                       )}

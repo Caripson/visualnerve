@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rasterDimensions } from '../src/collaboration/model/avatar';
 import { crc32 } from '../src/model/crc32';
 import { blankGraph } from '../src/model/types';
+import { updateStudioSprite } from '../src/studio/authoring';
 import { deleteStudioCastMember, renameStudioCastMember } from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, studioAssetLimits } from '../src/studio/document';
 import {
@@ -304,6 +305,29 @@ describe('Studio image import', () => {
     expect(replaceStudioCastImage(changed.graph, first.castId, replacement).graph).toBe(
       changed.graph,
     );
+  });
+
+  it('keeps Matte on the selected PNG placement and clears it on a JPEG replacement', async () => {
+    const image = await prepareStudioImage(file(png, 'Whiteboard.png').file);
+    const first = importStudioImage(studioGraph(), image, { position: { xPx: 15, yPx: 30 } });
+    const second = placeStudioImage(
+      first.graph,
+      first.castId,
+      { xPx: 75, yPx: 30 },
+      { matte: true },
+    );
+    const before = getStudioProject(second.graph)!;
+    expect(before.sprites.map((sprite) => sprite.matte)).toEqual([undefined, true]);
+    const modified = updateStudioSprite(second.graph, first.spriteId!, { matte: false });
+    const replacement = await prepareStudioImage(file(jpeg, 'Photo.jpg').file);
+    const after = replaceStudioCastImage(modified, first.castId, replacement);
+    for (const sprite of getStudioProject(after.graph)!.sprites) {
+      expect(sprite).not.toHaveProperty('matte');
+      expect(() => updateStudioSprite(after.graph, sprite.id, { matte: true })).toThrow(
+        'Matte requires a shape or PNG',
+      );
+    }
+    expect(before.sprites[1].matte).toBe(true);
   });
 
   it('renames one Cast member while keeping the original and its existing instances', async () => {

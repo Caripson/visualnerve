@@ -10,6 +10,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioGeometryReaders,
+  isStudioSpriteHitReader,
   studioStateReaders,
   studioFieldReaders,
   isStudioFieldText,
@@ -202,6 +203,33 @@ export interface StudioPointerData {
   charIndex?: number;
   wordIndex?: number;
   lineIndex?: number;
+}
+
+/** Ordered because within(first, second) tests the first sprite against the second. */
+export type StudioSpriteHit = {
+  firstId: string;
+  secondId: string;
+  intersects: boolean;
+  within: boolean;
+  matte: boolean;
+};
+
+const spriteHitFields = ['firstId', 'secondId', 'intersects', 'within', 'matte'] as const;
+export function isStudioSpriteHit(value: unknown): value is StudioSpriteHit {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Reflect.ownKeys(value).length !== spriteHitFields.length
+  )
+    return false;
+  return spriteHitFields.every((name) => {
+    const field = Object.getOwnPropertyDescriptor(value, name);
+    if (!field?.enumerable) return false;
+    return name === 'firstId' || name === 'secondId'
+      ? isStudioSpriteId(field.value)
+      : typeof field.value === 'boolean';
+  });
 }
 
 export interface StudioSpriteGeometry {
@@ -616,6 +644,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   globalDeclarations?: readonly BehaviorProperty[];
   spriteMessageListeners?: () => readonly string[];
   spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
+  spriteHit?: (firstId: string, secondId: string) => StudioSpriteHit | undefined;
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
   onReadField?: (spriteId: string) => void;
@@ -870,6 +899,7 @@ export interface BehaviorProgram {
   readonly eventSpriteChannel?: true;
   readonly usesMoveableSprite?: true;
   readonly usesSpriteConstraint?: true;
+  readonly usesSpriteHits?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1229,6 +1259,7 @@ class Parser {
   private eventSpriteChannel = false;
   private usesMoveableSprite = false;
   private usesSpriteConstraint = false;
+  private usesSpriteHits = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1371,6 +1402,7 @@ class Parser {
       ...(this.eventSpriteChannel && { eventSpriteChannel: true as const }),
       ...(this.usesMoveableSprite && { usesMoveableSprite: true as const }),
       ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
+      ...(this.usesSpriteHits && { usesSpriteHits: true as const }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -2926,10 +2958,15 @@ class Parser {
         fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
       if (name === 'moveableSprite') this.usesMoveableSprite = true;
       if (name === 'spriteConstraint') this.usesSpriteConstraint = true;
-      if (args[0].kind === 'field' && args[0].name === 'event.spriteId') {
-        this.eventSpriteGeometry = true;
-        if (name === 'spriteChannel') this.eventSpriteChannel = true;
-      } else args[0] = this.geometryTarget(args[0], 'Stage sprite');
+      const pair = isStudioSpriteHitReader(name);
+      if (pair) this.usesSpriteHits = true;
+      for (let i = 0; i < (pair ? 2 : 1); i++) {
+        const target = args[i];
+        if (target.kind === 'field' && target.name === 'event.spriteId') {
+          this.eventSpriteGeometry = true;
+          if (name === 'spriteChannel') this.eventSpriteChannel = true;
+        } else args[i] = this.geometryTarget(target, 'Stage sprite');
+      }
       return { ...location(token), kind: 'call', spriteGeometry: true, type: result, name, args };
     }
     if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
@@ -3616,8 +3653,55 @@ export function runBehavior(
   // Effects are applied after the handler returns. Keep every read of the same
   // placement on its entry snapshot, including reads through different parameters.
   let geometryById: Map<string, StudioSpriteGeometry | null> | undefined;
+  let hitsByPair: Map<string, StudioSpriteHit> | undefined;
+  function spriteHit(
+    first: Expression,
+    second: Expression,
+    where: BehaviorLocation,
+  ): StudioSpriteHit {
+    const firstId = studioBindingId(
+      read(first),
+      first,
+      'Choose a Stage sprite UUID for the first target.',
+    );
+    const secondId = studioBindingId(
+      read(second),
+      second,
+      'Choose a Stage sprite UUID for the second target.',
+    );
+    const key = firstId + ':' + secondId;
+    hitsByPair ??= new Map();
+    const earlier = hitsByPair.get(key);
+    if (earlier) return earlier;
+    if (hitsByPair.size >= limits.spriteHitPairs)
+      fail(
+        'limit',
+        where,
+        `Cannot test more than ${limits.spriteHitPairs} sprite pairs in a handler.`,
+      );
+    let hit: StudioSpriteHit | undefined;
+    try {
+      hit = options.spriteHit?.(firstId, secondId);
+    } catch (error) {
+      fail(
+        'binding',
+        where,
+        (error instanceof Error && error.message) || 'The sprite hit test failed.',
+      );
+    }
+    if (hit === undefined)
+      fail('binding', where, 'The sprite hit test is unavailable for this ordered pair.');
+    if (!isStudioSpriteHit(hit) || hit.firstId !== firstId || hit.secondId !== secondId)
+      fail('binding', where, 'Invalid sprite hit result for this ordered pair.');
+    const snapshot = { ...hit };
+    hitsByPair.set(key, snapshot);
+    return snapshot;
+  }
+
   function geometryCall(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     const [target, value] = expression.args;
+    const name = expression.name as keyof typeof studioGeometryReaders;
+    if (isStudioSpriteHitReader(name)) return spriteHit(target, value, expression)[name];
     const raw = read(target);
     const eventTarget = target.kind === 'field' && target.name === 'event.spriteId';
     const id =
@@ -3641,7 +3725,7 @@ export function runBehavior(
       if (eventTarget && expression.name === 'spriteChannel') return 0;
       fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
     }
-    switch (expression.name as keyof typeof studioGeometryReaders) {
+    switch (name) {
       case 'spriteLoc':
         return { x: geometry.x, y: geometry.y };
       case 'spriteRect':

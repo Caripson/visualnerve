@@ -7,6 +7,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   isStudioSpriteColorEditable,
+  supportsStudioMatte,
   StudioDocumentError,
   validateStudioMediaVolume,
   type ScoreSpan,
@@ -95,12 +96,13 @@ export function addStudioChannel(
 }
 
 export type StudioSpriteChanges = Partial<
-  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity'>
+  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte'>
 > & { color?: string | null; nodeId?: string | null; editable?: boolean | null };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
   SpriteInstance['transform'] & {
     locked: boolean;
+    matte: boolean;
     color: string | null;
     nodeId: string | null;
     editable: boolean | null;
@@ -138,6 +140,18 @@ export function applyStudioSpriteChanges(
   if (current.locked && changes.transform && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (
+    updated.castId !== current.castId &&
+    current.matte !== undefined &&
+    changes.matte === undefined
+  ) {
+    const content = project.cast.find(({ id }) => id === updated.castId)?.content;
+    const asset =
+      content?.kind === 'asset'
+        ? project.assets.find(({ id }) => id === content.assetId)
+        : undefined;
+    if (!content || !supportsStudioMatte(content, asset)) delete updated.matte;
+  }
   if (updated.castId !== current.castId || editable === null) delete updated.editable;
   if (editable !== undefined && editable !== null) {
     if (project.cast.find(({ id }) => id === updated.castId)?.content.kind !== 'text')
@@ -346,7 +360,7 @@ export function placeStudioMember(
   graph: Graph,
   castId: string,
   position: StudioImagePosition,
-  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId'>> = {},
+  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte'>> = {},
 ) {
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
@@ -370,6 +384,7 @@ export function placeStudioMember(
     id: placement.id ?? crypto.randomUUID(),
     castId,
     name: placement.name ?? cast.name,
+    ...(placement.matte === undefined ? {} : { matte: placement.matte }),
     ...(nodeId === undefined ? {} : { nodeId }),
     transform: studioPlacementTransform(
       position,

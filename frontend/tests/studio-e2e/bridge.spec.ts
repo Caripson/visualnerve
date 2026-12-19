@@ -530,6 +530,193 @@ end`;
   }
 });
 
+test('REST and MCP compare matte sprite hits and replay ordered pair trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId: patch, offstageId: plain, sceneId } = fixture;
+  const project = getStudioProject(graph)!;
+  const circle = project.sprites.find((s) => s.id === spriteId)!;
+  const corner = project.sprites.find((s) => s.id === patch)!;
+  const copy = project.sprites.find((s) => s.id === plain)!;
+  project.cast.find((c) => c.id === circle.castId)!.content = {
+    kind: 'shape',
+    shape: 'ellipse',
+    style: { fill: '#224499' },
+  };
+  circle.transform = { xPx: 105, yPx: 105, widthPx: 60, heightPx: 60, rotationRad: 0 };
+  // Two copies share a Cast rectangle in the empty corner of the circle's bounding box.
+  copy.castId = corner.castId;
+  const position = { xPx: 105, yPx: 105, widthPx: 6, heightPx: 6 };
+  corner.transform = { ...position, rotationRad: 0 };
+  copy.transform = { ...corner.transform };
+  fixture.definition.name = 'Check a corner';
+  fixture.definition.source = `parameter patch as text
+parameter plain as text
+property overlap as boolean = false
+property largeInside as boolean = false
+property smallInside as boolean = false
+property boxed as boolean = false
+on spriteActivated
+  set overlap to intersects(event.spriteId, patch)
+  set largeInside to within(event.spriteId, patch)
+  set smallInside to within(patch, event.spriteId)
+  set boxed to within(plain, event.spriteId)
+  if overlap == false then
+    set loc of sprite to point(78, 78)
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { patch, plain } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioSpriteHits).toBe(true);
+    const place = { castId: corner.castId, position, matte: true };
+    await mcp(path + '/commands/validate', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'sprite.place', ...place, spriteId: randomUUID() },
+        {
+          type: 'sprite.placeAtPlayhead',
+          ...place,
+          spriteId: randomUUID(),
+          spanId: randomUUID(),
+          sceneId,
+          frame: 0,
+        },
+      ],
+    });
+    await rest(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [spriteId, patch].map((id) => ({
+        type: 'sprite.update',
+        spriteId: id,
+        changes: { matte: true },
+      })),
+    });
+    const saved = await mcp<StudioDocument>(path);
+    expect(saved.capabilities.studioSpriteHits).toBe(true);
+    expect(saved.project?.sprites.filter((s) => s.matte).map((s) => s.id)).toEqual([
+      spriteId,
+      patch,
+    ]);
+    await approveScriptedStageSource(page, fixture);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const activate = { kind: 'sprite-activate', spriteId };
+    const values = (inside: boolean) => ({
+      overlap: inside,
+      largeInside: false,
+      smallInside: inside,
+      boxed: true,
+    });
+    const hits = (inside: boolean) => [
+      { firstId: spriteId, secondId: patch, intersects: inside, within: false, matte: true },
+      { firstId: patch, secondId: spriteId, intersects: inside, within: inside, matte: true },
+      { firstId: plain, secondId: spriteId, intersects: true, within: true, matte: false },
+    ];
+    const read = async () => (await rest<Run>(run)).state!.behaviors!;
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', activate);
+    await expect
+      .poll(async () => (await read()).instanceProperties[0].values)
+      .toEqual(values(false));
+    await rest(controls, 'POST', activate);
+    await expect
+      .poll(async () => (await read()).instanceProperties[0].values)
+      .toEqual(values(true));
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!;
+    const behaviors = state.behaviors!;
+    const events = behaviors.trace.filter(
+      ({ event, outcome }) => event.kind === 'spriteActivated' && outcome === 'handled',
+    );
+    expect(events).toHaveLength(2);
+    const trials = path + '/behavior-trials';
+    const move = { kind: 'setSpritePosition', spriteId, x: 78, y: 78 };
+    for (const [index, row] of events.entries()) {
+      const inside = index === 1;
+      const spriteHits = hits(inside);
+      expect(row.spriteHits).toEqual(spriteHits);
+      expect(row.spriteGeometry).toBeUndefined();
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: behaviors.trace.indexOf(row),
+      };
+      const trial = await rest(trials, 'POST', { source });
+      expect(trial).toMatchObject({
+        result: { ok: true, spriteHits, properties: values(inside), effects: inside ? [] : [move] },
+      });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      if (inside) {
+        const savedTrial = {
+          source: {
+            kind: 'saved',
+            definitionId: fixture.definition.id,
+            scope: 'sprite',
+            baseVersion: saved.baseVersion,
+          },
+          event: row.event,
+          parameters: { patch, plain },
+          spriteHits,
+        };
+        expect(await rest(trials, 'POST', savedTrial)).toMatchObject({
+          result: { ok: true, properties: values(true), spriteHits },
+        });
+        expect(await mcp(trials, 'POST', { source, spriteHits: hits(false) })).toMatchObject({
+          result: { ok: true, properties: values(false), effects: [move] },
+        });
+        const duplicate = [...spriteHits, { ...spriteHits[0], intersects: false }];
+        expect(await rest(trials, 'POST', { source, spriteHits: duplicate })).toMatchObject({
+          result: { ok: false, stage: 'parameters', path: 'spriteHits.3' },
+        });
+        const excessive = Array.from({ length: 33 }, () => ({
+          ...spriteHits[0],
+          firstId: randomUUID(),
+        }));
+        expect(await mcp(trials, 'POST', { source, spriteHits: excessive })).toMatchObject({
+          result: { ok: false, stage: 'parameters', path: 'spriteHits' },
+        });
+        const spriteGeometry = [
+          { spriteId, x: 78, y: 78, left: 78, top: 78, right: 138, bottom: 138 },
+        ];
+        expect(
+          await rest(trials, 'POST', { source, spriteHits: [], spriteGeometry }),
+        ).toMatchObject({
+          result: { ok: false, stage: 'evaluate', diagnostic: { code: 'binding' } },
+        });
+      }
+    }
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: 2 });
+    expect(replay.state?.behaviors).toEqual(behaviors);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    expect((await read()).spritePosition).toBeUndefined();
+    expect((await rest<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP resize with geometry values and replay captured sprite bounds', async ({
   page,
   playwright,
@@ -15936,6 +16123,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-handoff',
       'studio-headline',
       'studio-mass-and-impulse',
+      'studio-matte',
       'studio-minimap',
       'studio-moveable',
       'studio-pinwheels',
@@ -16026,6 +16214,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-handoff', 'freeform'],
       ['studio-moveable', 'freeform'],
       ['studio-minimap', 'freeform'],
+      ['studio-matte', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

@@ -17,10 +17,11 @@ import type { StudioSpriteGroupChanges, StudioSpritePropertyValues } from './aut
 import type {
   CastMember,
   SpriteInstance,
+  StudioAssetV1,
   StudioBehaviorInstance,
   StudioTrackProperty,
 } from './document';
-import { isHexColor, isStudioSpriteColorEditable } from './document';
+import { isHexColor, isStudioSpriteColorEditable, supportsStudioMatte } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
 import './sprite-inspector.css';
@@ -28,6 +29,7 @@ import './sprite-inspector.css';
 export interface StudioSpriteInspectorProps {
   sprite: SpriteInstance;
   member: CastMember;
+  imageAsset?: Pick<StudioAssetV1, 'mime'>;
   alternateCastMembers?: readonly CastMember[];
   node?: GraphNode;
   chartNodes?: readonly GraphNode[];
@@ -509,6 +511,7 @@ export function StudioSpriteGroupInspector({
 export function StudioSpriteInspector({
   sprite,
   member,
+  imageAsset,
   alternateCastMembers,
   node,
   chartNodes,
@@ -529,6 +532,7 @@ export function StudioSpriteInspector({
   const { t } = useI18n();
   const heading = useId();
   const playbackHint = useId();
+  const matteHint = useId();
   const locked = sprite.locked === true;
   const { isSaving, saveProperty, propertySaveError } = useSpritePropertySaves(disabled);
   const linkedId = sprite.nodeId;
@@ -653,6 +657,29 @@ export function StudioSpriteInspector({
           </dl>
         )}
         {propertySaveError('castId')}
+        {supportsStudioMatte(member.content, imageAsset) && (
+          <>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                aria-describedby={matteHint}
+                checked={!!sprite.matte}
+                disabled={disabled || isSaving('matte') || isSaving('castId')}
+                onChange={(event) => {
+                  const { checked } = event.currentTarget;
+                  changeProperty('matte', 'Matte', checked, !!sprite.matte, checked ? 'On' : 'Off');
+                }}
+              />
+              Matte
+            </label>
+            <p id={matteHint}>
+              {member.content.kind === 'asset'
+                ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
+                : 'Use the shape outline for clicks and overlap tests.'}
+            </p>
+            {propertySaveError('matte')}
+          </>
+        )}
         {member.content.kind === 'text' && (
           <>
             <Field title="Playback editing">

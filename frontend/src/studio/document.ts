@@ -36,6 +36,7 @@ import {
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import { studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
+import { studioMatteError } from './sprite-matte';
 import {
   studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
@@ -139,6 +140,10 @@ export function isStudioSpriteColorEditable(content: CastContent): boolean {
   return content.kind === 'shape' || content.kind === 'asset' || content.kind === 'media';
 }
 
+export function supportsStudioMatte(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
+  return content.kind === 'shape' || (content.kind === 'asset' && asset?.mime === 'image/png');
+}
+
 export interface CastMember {
   id: UUID;
   name: string;
@@ -153,6 +158,7 @@ export interface SpriteInstance {
   bodyId?: UUID;
   locked?: boolean;
   editable?: boolean;
+  matte?: boolean;
   color?: string;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
@@ -815,7 +821,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'editable', 'color'],
+    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'color'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -839,6 +845,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${path}.editable`,
       'Sprite playback editing must be a boolean.',
     );
+  if (Object.hasOwn(item, 'matte'))
+    requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
   if (Object.hasOwn(item, 'color'))
     requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
   finite(item.opacity, `${path}.opacity`);
@@ -2243,6 +2251,19 @@ export function validateStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    if (item.matte !== undefined) {
+      const { content } = member;
+      const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+      requireValue(
+        supportsStudioMatte(content, asset),
+        `${path}.matte`,
+        'Matte requires a shape or PNG image.',
+      );
+      if (item.matte && asset) {
+        const error = studioMatteError(asset);
+        if (error) requireValue(false, `${path}.matte`, error);
+      }
+    }
     if (item.editable !== undefined) {
       requireValue(
         member.content.kind === 'text',

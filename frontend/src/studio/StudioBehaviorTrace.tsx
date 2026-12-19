@@ -1,6 +1,20 @@
 import type { StudioBehaviorTrace as TraceRow } from './behavior-runtime';
 import type { StudioProjectV1 } from './document';
 
+export function SpriteHitDetails({ hits }: { hits: NonNullable<TraceRow['spriteHits']> }) {
+  return (
+    <details>
+      <summary>Sprite hits ({hits.length})</summary>
+      {hits.map(({ firstId, secondId, matte, intersects, within }) => (
+        <small key={firstId + ':' + secondId}>
+          {firstId} → {secondId} · {matte ? 'Matte' : 'Rotated bounds'} · Intersects{' '}
+          {String(intersects)} · Within {String(within)}
+        </small>
+      ))}
+    </details>
+  );
+}
+
 export function GeometryTraceDetails({
   entries,
 }: {
@@ -129,6 +143,7 @@ export function StudioBehaviorTrace({
                 message,
                 propagation,
                 spriteGeometry,
+                spriteHits,
                 keyboard,
                 fields,
               },
@@ -155,6 +170,7 @@ export function StudioBehaviorTrace({
                 {'phase' in event && <StageInputDetails event={event} />}
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
                 {fields && <FieldTraceDetails fields={fields} />}
+                {!!spriteHits?.length && <SpriteHitDetails hits={spriteHits} />}
                 {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}
                 {propagation && <small>Propagation · {propagation}</small>}
                 {message && (

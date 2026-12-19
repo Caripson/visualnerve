@@ -58,6 +58,39 @@ function fixture() {
 
 afterEach(() => useEditor.getState().setGraph(null));
 
+it('keeps Matte local to a placement and clears it when the new artwork no longer supports it', () => {
+  const first = addStudioStageMember(fixture().graph, {
+    name: 'Marker',
+    content: { kind: 'shape', shape: 'ellipse' },
+    position,
+  });
+  const second = placeStudioMember(first.graph, first.castId, position, { matte: true });
+  const before = getStudioProject(second.graph)!;
+  expect(before.sprites.map(({ matte }) => matte)).toEqual([undefined, true]);
+  const changed = updateStudioCastContent(second.graph, first.castId, {
+    kind: 'shape',
+    shape: 'rectangle',
+  });
+  expect(getStudioProject(changed)?.sprites).toEqual(before.sprites);
+  const caption = addStudioStageMember(changed, {
+    name: 'Caption',
+    content: { kind: 'text', text: 'Start' },
+    position,
+  });
+  const reassigned = updateStudioSprite(caption.graph, second.spriteId, { castId: caption.castId });
+  expect(getStudioProject(reassigned)!.sprites[1]).not.toHaveProperty('matte');
+  for (const matte of [true, false])
+    expect(() => updateStudioSprite(reassigned, second.spriteId, { matte })).toThrow(
+      'Matte requires a shape or PNG',
+    );
+  expect(() =>
+    updateStudioSprite(changed, second.spriteId, { matte: 'false' as unknown as boolean }),
+  ).toThrow('Matte must be a boolean');
+  const replaced = updateStudioCastContent(changed, first.castId, { kind: 'text', text: 'Note' });
+  expect(getStudioProject(replaced)?.sprites[1]).not.toHaveProperty('matte');
+  expect(before.sprites[1]).toHaveProperty('matte', true);
+});
+
 it('creates a Stage member and its first sprite together and edits shared content through undo and transfer', () => {
   const legacy = blankGraph('Blank Stage');
   const shape = addStudioStageMember(legacy, {

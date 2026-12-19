@@ -211,8 +211,8 @@ const timedPlacementFields = [
 ];
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
-  'sprite.place': ['name', 'nodeId'],
-  'sprite.placeAtPlayhead': ['name', 'nodeId', ...timedPlacementFields],
+  'sprite.place': ['name', 'nodeId', 'matte'],
+  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'physics.enable': ['bodyId'],
@@ -267,6 +267,7 @@ export interface StudioBridgeProjection {
     studioScorePuppets?: boolean;
     studioMoveableSprites?: boolean;
     studioGeometryValues?: boolean;
+    studioSpriteHits?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -453,6 +454,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioScorePuppets: true,
       studioMoveableSprites: true,
       studioGeometryValues: true,
+      studioSpriteHits: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -602,6 +604,8 @@ function applyAction(
           ['xPx', 'yPx'],
           ['widthPx', 'heightPx'],
         );
+        if (Object.hasOwn(input, 'matte') && typeof input.matte !== 'boolean')
+          invalid(`${path}.matte`, 'Choose on or off.');
         const next = placeStudioMember(
           graph,
           stableId(input.castId, `${path}.castId`),
@@ -618,6 +622,7 @@ function applyAction(
           {
             id,
             ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
+            ...(typeof input.matte === 'boolean' && { matte: input.matte }),
             ...(Object.hasOwn(input, 'nodeId')
               ? { nodeId: identifier(input.nodeId, `${path}.nodeId`) }
               : {}),
@@ -697,7 +702,17 @@ function applyAction(
         input.changes,
         changesPath,
         [],
-        ['castId', 'name', 'locked', 'editable', 'opacity', 'color', 'nodeId', 'transform'],
+        [
+          'castId',
+          'name',
+          'locked',
+          'editable',
+          'matte',
+          'opacity',
+          'color',
+          'nodeId',
+          'transform',
+        ],
       );
       if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
       const changes: StudioSpriteChanges = {};
@@ -721,6 +736,10 @@ function applyAction(
       if (Object.hasOwn(raw, 'locked')) {
         if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
         changes.locked = raw.locked;
+      }
+      if (Object.hasOwn(raw, 'matte')) {
+        if (typeof raw.matte !== 'boolean') invalid(`${changesPath}.matte`, 'Choose on or off.');
+        changes.matte = raw.matte;
       }
       if (Object.hasOwn(raw, 'editable')) {
         if (typeof raw.editable !== 'boolean' && raw.editable !== null)

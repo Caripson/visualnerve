@@ -5,13 +5,14 @@ import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import {
   emptyStudioProject,
   getStudioProject,
+  supportsStudioMatte,
   validateStudioCastContent,
   type CastContent,
   type CastMember,
   type SpriteInstance,
   type StudioProjectV1,
 } from './document';
-import { removeUnusedStudioAsset } from './images';
+import { removeStudioCastMatte, removeUnusedStudioAsset } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
 
 type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
@@ -76,6 +77,15 @@ function saveCastMember(
   else cast[index] = structuredClone(member);
   const next = { ...project, cast };
   const original = previous?.content;
+  if (original?.kind === 'asset' || original?.kind === 'shape') {
+    const content = member.content;
+    const asset =
+      content.kind === 'asset'
+        ? project.assets.find(({ id }) => id === content.assetId)
+        : undefined;
+    if (!supportsStudioMatte(content, asset))
+      next.sprites = removeStudioCastMatte(project.sprites, member.id);
+  }
   if (
     original?.kind === 'text' &&
     (member.content.kind !== 'text' || member.content.editable !== original.editable)

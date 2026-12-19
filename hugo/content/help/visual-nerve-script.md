@@ -154,6 +154,7 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Arguments per Studio message | 16 |
 | Combined text per Studio message | 16,384 UTF-16 code units |
 | Recipients per Studio broadcast | 128 |
+| Distinct ordered sprite pairs per Studio handler | 32 |
 | Active named Studio timers | 128 |
 | Timer firings per Studio run | 10,000 |
 | Studio timer period in milliseconds | 1–86,400,000 |
@@ -418,6 +419,41 @@ Press **Play** and drag the card. It keeps the offset from where you pressed. Th
 **Check the current state.** `moveableSprite(event.spriteId)` tells you whether a viewer can drag the sprite. Physics, a position binding or editable text takes priority. A span with position keyframes also needs [script control](#hold-a-sprite-while-the-score-advances) before it can move freely. `spriteConstraint(event.spriteId)` returns the limiting sprite’s UUID or `""` when unconstrained. Both functions can also read a saved sprite selected through a required text parameter. They see the state at the start of the handler.
 
 **Try a captured drag.** In **Behavior diagnostics → Trace**, choose **Use event in trial**. Under **Simulated sprite geometry**, change **Moveable** or **Constraint ID** and run the trial. A blank permission means locked and a blank ID means unconstrained.
+
+### Check whether a card fits in a tray
+
+Draw a tray and a smaller card on separate Score channels. Put the card in front, enable **Moveable** on its span and attach this script to the card. Bind `tray` to the larger sprite. Press **Play**, drag the card and release it over the tray. A fully enclosed card turns green. If the card touches the tray and part of it sticks out, it turns orange. A miss turns red.
+
+<!-- vn-script: check-tray v4 -->
+```text
+parameter tray as text
+on spritePointer
+  local released as boolean = false
+  if event.phase == "up" then
+    set released to true
+  end if
+  if event.phase == "upOutside" then
+    set released to true
+  end if
+  if released and event.button == "primary" then
+    if within(event.spriteId, tray) then
+      set color of sprite to "#198361"
+    else
+      if intersects(event.spriteId, tray) then
+        set color of sprite to "#df8025"
+      else
+        set color of sprite to "#bf4431"
+      end if
+    end if
+  end if
+end
+```
+
+`intersects(a, b)` is true when the two sprites touch or overlap. `within(a, b)` checks that all of **a** fits inside **b**, including the boundary. Argument order matters. Each argument can be `event.spriteId` or a required text parameter bound to a Stage sprite.
+
+By default the tests use the sprites’ rotated boxes. Turn on **Matte** for both sprites to use their outlines instead. Shapes follow their artwork. PNGs use pixels with nonzero alpha and exclude pure white. Both tests read the start of the handler. To check a change made by a script, read the pair in a later handler.
+
+**Replay a drop.** In **Behavior diagnostics → Trace**, choose **Use event in trial** on a release. Open **Simulated sprite hits** to change the captured result. For a new trial choose **Add pair**, put the card first and the tray second, then set the test results. A pair uses its own results independently of the coordinates under **Simulated sprite geometry**.
 
 ### Highlight a sprite
 

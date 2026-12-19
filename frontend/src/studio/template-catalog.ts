@@ -25,6 +25,7 @@ export type StudioTemplateKey =
   | 'studio-handoff'
   | 'studio-moveable'
   | 'studio-minimap'
+  | 'studio-matte'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -229,6 +230,22 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The large marker doubles in size. Two red ticks track its center along the map edges.',
     edit: 'Move Large map on Stage and play again. The script reads its new bounds.',
+  },
+  {
+    key: 'studio-matte',
+    name: 'Matte lab',
+    type: 'freeform',
+    nodes: 0,
+    summary:
+      'Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile.',
+    assumptions:
+      'Both sprites have Matte enabled. A white patch and a transparent opening form the notch.',
+    steps: [
+      'Review and allow Check fit on Probe.',
+      'Choose Preview Stage and Play. Drag the disc right or use the arrow keys.',
+    ],
+    result: 'The disc turns orange at the edge and green once it fits on the tile.',
+    edit: 'Turn off Matte on Tile. Play again to compare the rectangular bounds with the notch.',
   },
   {
     key: 'studio-redundancy',
