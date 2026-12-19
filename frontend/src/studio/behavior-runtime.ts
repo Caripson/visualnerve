@@ -66,7 +66,12 @@ import { studioFieldCutKeys, studioFieldInsertKeys } from './field-input';
 import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
-import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
+import type {
+  StudioScoreArrival,
+  StudioScoreSnapshot,
+  StudioScoreProjection,
+} from './score-runtime';
+import { ScorePuppets, type StudioPuppetChannel } from './score-puppets';
 import {
   isStudioTimerAction,
   StudioTimers,
@@ -475,6 +480,7 @@ export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' 
 export interface StudioBehaviorSnapshot {
   drawings?: StudioDrawing[];
   runtimeSprites?: RuntimeSprite[];
+  puppetChannels?: StudioPuppetChannel[];
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
   spritePosition?: StudioSpritePositionOverride[];
@@ -522,6 +528,10 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 export class StudioBehaviorRuntime {
   readonly timers = new StudioTimers();
   readonly runtimeSprites: RuntimeSprites;
+  readonly puppets: ScorePuppets;
+  private authored?: StudioScoreProjection;
+  private liveSpanIds?: readonly string[];
+  private liveOrdinal = 0;
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly activations = new Map<string, ActiveBinding[]>();
   private readonly steps = new Map<string, ActiveBinding[]>();
@@ -606,6 +616,7 @@ export class StudioBehaviorRuntime {
     this.fields = new StudioFields(project);
     this.runtimeSprites = new RuntimeSprites(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
+    this.puppets = new ScorePuppets(project, this.spans);
     for (const { id, content } of project.cast)
       if (content.kind === 'asset') this.bitmapCasts.add(id);
     for (const { id, castId, bodyId, transform } of project.sprites) {
@@ -822,6 +833,7 @@ export class StudioBehaviorRuntime {
       : undefined;
     return {
       ...(this.runtimeSprites.size && { runtimeSprites: this.runtimeSprites.snapshot() }),
+      ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
@@ -894,7 +906,11 @@ export class StudioBehaviorRuntime {
     const saved = this.transforms.get(spriteId);
     const layout = saved
       ? { transform: saved, scale: 1 }
-      : this.projectLayout?.(spriteId, spanId ?? '', this.liveFrame);
+      : this.projectLayout?.(
+          spriteId,
+          spanId ?? '',
+          this.puppets.get(spriteId)?.frame ?? this.liveFrame,
+        );
     if (!layout) return;
     const bitmap = this.bitmapCasts.has(castId);
     const current = measureStudioSprite(layout, bitmap, this.positions.get(spriteId));
@@ -986,7 +1002,7 @@ export class StudioBehaviorRuntime {
   } {
     const bindings = this.activations.get(spriteId);
     if (!bindings || this.spriteBodyAbsent(spriteId)) return { scoreIntents: [], activated: false };
-    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    const spanId = this.currentSpan(spriteId, score);
     if (
       (spanId === undefined && this.scheduledSprites.has(spriteId)) ||
       !bindings.some((entry) => matchesSpan(entry, spanId))
@@ -1013,6 +1029,58 @@ export class StudioBehaviorRuntime {
       { activationIntents: scoreIntents },
     );
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
+  }
+
+  private restoreSpan(spriteId: string) {
+    this.opacity.delete(spriteId);
+    this.color.delete(spriteId);
+    this.positions.delete(spriteId);
+    this.highlights.delete(spriteId);
+    this.fields.restoreSpriteMode(spriteId);
+  }
+
+  private reconcileFocus() {
+    const focus = this.fields.focus;
+    if (this.fields.has(focus) && (!this.fieldActive(focus) || !this.fields.editable(focus)))
+      this.focusField('score');
+  }
+
+  private puppet(
+    effect: Extract<BehaviorStudioAction, { kind: 'puppetSprite' }>,
+    event: BehaviorStudioEvent,
+  ) {
+    if (!this.authored || !this.liveSpanIds)
+      throw new Error('Wait for a live Score frame before taking a channel.');
+    // Frame exits carry the outgoing position. Sprite exits carry the destination
+    // position but their channel still belongs to the outgoing span.
+    if (
+      event.sceneId !== this.liveSceneId ||
+      (event.kind === 'spriteExited' && !this.puppets.spanInScene(event.spanId, event.sceneId))
+    ) {
+      if (effect.enabled) throw new Error('The previous scene has already closed.');
+      return 'Scene closed. Its Score channels have been released.';
+    }
+    const target = 'spanId' in event ? event.spanId : undefined;
+    if (effect.scoreChannel === undefined && !target)
+      throw new Error('Choose an active sprite in a saved Score channel.');
+    const { number, released } = this.puppets.change(
+      this.authored.position,
+      this.liveSpanIds,
+      effect.enabled,
+      effect.scoreChannel,
+      target,
+    );
+    if (released) {
+      this.restoreSpan(released.spriteId);
+      this.liveSpanIds = this.puppets.project(this.authored).activeSpanIds;
+      this.activeKeyPlacements = undefined;
+      this.activeSpans.clear();
+      for (const id of this.liveSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
+      this.reconcileFocus();
+    }
+    return effect.enabled
+      ? `Script controls Score channel ${number}.`
+      : `Returned channel ${number} to the Score.`;
   }
 
   arrive(
@@ -1050,6 +1118,7 @@ export class StudioBehaviorRuntime {
       spriteId: string,
       spanId: string,
     ) => {
+      if (spanId && kind !== 'spriteExited' && this.activeSpans.get(spriteId) !== spanId) return;
       const bindings = (kind === 'spriteStep' ? this.steps : this.sprites).get(spriteId);
       if (!bindings || this.spriteBodyAbsent(spriteId)) return;
       return this.dispatch(
@@ -1064,22 +1133,22 @@ export class StudioBehaviorRuntime {
     // Score has committed the new projection, even if an exit handler now fails.
     this.liveFrame = position.frame;
     this.liveSceneId = position.sceneId;
+    this.liveOrdinal = arrivalOrdinal;
+    if (sceneChanged) this.puppets.clear();
+    this.authored = arrival.authored ?? {
+      position,
+      activeSpanIds: [...activeSpanIds],
+      activeSpriteIds: activeSpanIds.map((id) => this.spans.get(id)!.spriteId),
+    };
+    this.liveSpanIds = activeSpanIds;
     if (enteredSpanIds.length || exitedSpanIds.length) this.activeKeyPlacements = undefined;
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
-      this.opacity.delete(span.spriteId);
-      this.color.delete(span.spriteId);
-      this.positions.delete(span.spriteId);
-      this.highlights.delete(span.spriteId);
+      this.restoreSpan(span.spriteId);
       this.activeSpans.delete(span.spriteId);
-      this.fields.restoreSpriteMode(span.spriteId);
     }
     for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
-    if (
-      this.fields.has(this.fields.focus) &&
-      (!this.fieldActive(this.fields.focus) || !this.fields.editable(this.fields.focus))
-    )
-      this.focusField('score');
+    this.reconcileFocus();
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
     if (outgoing && this.frameExits.size) {
@@ -1116,7 +1185,7 @@ export class StudioBehaviorRuntime {
     }
     if (this.steps.size) {
       // Score provides channel order even when a lower channel enters after a higher one.
-      for (const id of activeSpanIds) {
+      for (const id of this.liveSpanIds) {
         const fault = spriteEvent('spriteStep', this.spans.get(id)!.spriteId, id);
         if (fault) return { signals: [], fault };
       }
@@ -1159,7 +1228,9 @@ export class StudioBehaviorRuntime {
     score: StudioScoreSnapshot,
     membershipDepths?: ReadonlyMap<string, number>,
   ): { signals: StudioPhysicsContactSignal[]; fault?: StudioBehaviorFault } {
-    const active = new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
+    const active = this.liveSpanIds
+      ? this.activeSpans
+      : new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
     const signals: StudioPhysicsContactSignal[] = [];
     for (const contact of contacts) {
       const { tick, bodyAId, bodyBId, colliderAId, colliderBId } = contact;
@@ -1302,8 +1373,14 @@ export class StudioBehaviorRuntime {
     if (this.keyboard?.heldCodes.length) this.keyboard = { ...this.keyboard, heldCodes: [] };
   }
 
+  // A prior input in this same worker boundary may just have released a channel.
+  private currentSpan(spriteId: string, score: StudioScoreSnapshot) {
+    return this.liveSpanIds
+      ? this.activeSpans.get(spriteId)
+      : score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+  }
   private stagePlacement(spriteId: string, tick: number, score: StudioScoreSnapshot) {
-    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    const spanId = this.currentSpan(spriteId, score);
     if (
       this.spriteBodyAbsent(spriteId) ||
       (spanId === undefined && this.scheduledSprites.has(spriteId))
@@ -1495,7 +1572,7 @@ export class StudioBehaviorRuntime {
     score: StudioScoreSnapshot,
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
     const { recipientSpriteId: spriteId, senderSpriteId, senderBindingId, name } = message;
-    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    const spanId = this.currentSpan(spriteId, score);
     const event: BehaviorStudioEvent = {
       ...score.position,
       kind: 'spriteMessage',
@@ -1593,9 +1670,7 @@ export class StudioBehaviorRuntime {
         const { name: timerName, spriteId, ...fields } = timer;
         if (spriteId === undefined) event = { ...context, kind: 'timer', timerName, ...fields };
         else {
-          const spanId = score.activeSpanIds.find(
-            (id) => this.spans.get(id)?.spriteId === spriteId,
-          );
+          const spanId = this.currentSpan(spriteId, score);
           inactive =
             this.spriteBodyAbsent(spriteId) ||
             (spanId === undefined && this.scheduledSprites.has(spriteId));
@@ -1735,7 +1810,8 @@ export class StudioBehaviorRuntime {
         fields: fieldState,
         onReadFieldFocus: captureFields,
         onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
-        spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
+        spriteMessageListeners: () =>
+          (listenerSpriteIds ??= this.messageListeners(this.liveSpanIds ?? activeSpanIds)),
         spriteGeometry: (spriteId) => {
           // Pure reads share the handler's entry state. Effects are applied below.
           const measured = this.measureSprite(spriteId)?.current.geometry;
@@ -1750,11 +1826,28 @@ export class StudioBehaviorRuntime {
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       listenerSpriteIds = evaluation.listenerSpriteIds;
       const evaluated = record('handled', handler);
+      const beforeSpans = this.liveSpanIds;
+      const leftSpan = () =>
+        event.kind === 'spriteExited' ||
+        ('spanId' in event &&
+          !!event.spanId &&
+          !!this.liveSpanIds &&
+          this.activeSpans.get(event.spriteId) !== event.spanId);
       for (const effect of evaluation.actions) {
         if (effect.kind === 'signalScore') {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (effect.kind === 'puppetSprite') {
+          if (effect.scoreChannel === undefined && leftSpan()) {
+            record('conflict', effect, 'The sprite has left its Score span.');
+            continue;
+          }
+          try {
+            record('applied', effect, this.puppet(effect, event));
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if ('channel' in effect) {
           try {
             this.updateRuntimeSprite(effect);
@@ -1790,7 +1883,7 @@ export class StudioBehaviorRuntime {
           record('applied', effect, `Field focus: ${targetId}.`);
         } else if (effect.kind === 'setSpriteEditable' || effect.kind === 'setMemberEditable') {
           const member = effect.kind === 'setMemberEditable';
-          if (!member && event.kind === 'spriteExited') {
+          if (!member && leftSpan()) {
             record('conflict', effect, 'The sprite has left the span.');
             continue;
           }
@@ -1908,7 +2001,7 @@ export class StudioBehaviorRuntime {
             return fail(effect, detail);
           }
         } else if (effect.kind === 'highlightSprite' && 'spanId' in event) {
-          if (event.kind === 'spriteExited' || !this.castBySprite.has(effect.spriteId)) {
+          if (leftSpan() || !this.castBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'The sprite has left the span.');
           } else {
             const { spriteId, color, durationTicks } = effect;
@@ -1943,7 +2036,7 @@ export class StudioBehaviorRuntime {
                 : this.positions
           ).get(effect.spriteId);
           const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${property}`);
-          if (event.kind === 'spriteExited') {
+          if (leftSpan()) {
             record('conflict', effect, 'The sprite has left the span.');
           } else if (!this.castBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'The script removed this sprite.');
@@ -1955,7 +2048,10 @@ export class StudioBehaviorRuntime {
               effect,
               `Property binding ${modelBinding} controls ${property} on this sprite.`,
             );
-          } else if (this.keyframedProperties.get(property)?.has(event.spanId)) {
+          } else if (
+            this.keyframedProperties.get(property)?.has(event.spanId) &&
+            !this.puppets.get(effect.spriteId)
+          ) {
             record('conflict', effect, `A Score keyframe track controls ${property} in this span.`);
           } else if (driver && driver.instanceId !== entry.binding.id) {
             record(
@@ -1988,6 +2084,44 @@ export class StudioBehaviorRuntime {
       // The next handler sees these writes only once the host has accepted all effects.
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
+      // A release can uncover a different placement without a playhead arrival.
+      // Deliver the lifecycle change only after committing this handler's writes.
+      if (beforeSpans && this.liveSpanIds && beforeSpans !== this.liveSpanIds) {
+        const previous = new Set(beforeSpans);
+        const current = new Set(this.liveSpanIds);
+        for (const kind of ['spriteExited', 'spriteEntered'] as const) {
+          const exiting = kind === 'spriteExited';
+          for (const spanId of exiting ? previous : current) {
+            if ((exiting ? current : previous).has(spanId)) continue;
+            const { spriteId } = this.spans.get(spanId)!;
+            const bindings = this.sprites.get(spriteId);
+            if (
+              !bindings ||
+              this.spriteBodyAbsent(spriteId) ||
+              (!exiting && this.activeSpans.get(spriteId) !== spanId)
+            )
+              continue;
+            const fault = this.dispatch(
+              bindings,
+              {
+                kind,
+                sceneId: this.liveSceneId,
+                frame: this.liveFrame,
+                tick: event.tick,
+                arrivalOrdinal: this.liveOrdinal,
+                spriteId,
+                spanId,
+                bodyId: this.bodyBySprite.get(spriteId) ?? '',
+              },
+              depth,
+              signals,
+              this.liveSpanIds,
+              { contactCause, activationIntents },
+            );
+            if (fault) return fault;
+          }
+        }
+      }
       // The handler row stays before its effects. Delivery succeeds once its host actions finish.
       if (delivery) {
         delivery.handled = true;

@@ -195,6 +195,19 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 	})
 }
 
+func TestStudioScorePuppetsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioScorePuppets", "studio-handoff (Score handoff)", "state.behaviors.puppetChannels",
+		"puppetSprite 1, true", "puppetSprite 1, false", "set puppet of sprite to true",
+		"state.score.activeSpanIds", "state.score.activeSpriteIds", "state.preview", "scene exit",
+		"Runtime sprites use a separate channel field", "Only the numbered form includes scoreChannel",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Score puppet guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioRuntimeSpritesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioRuntimeSprites", "studio-pinwheels (Pinwheels)", "state.behaviors.runtimeSprites",
@@ -257,7 +270,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"GET", "/studio/project-exports/{transferId}", "", "200", "StudioProjectDownloadChunk", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
-		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
+		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioPuppetChannel", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
 		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
 		{"POST", studio + "/frame-exports", "StageFrameExportInput", "201", "StageFrameExportJob", []string{"StageFrameExportSource", "StudioPosition"}},
 		{"GET", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},

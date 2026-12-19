@@ -114,6 +114,14 @@ Placing the same member again sets a new position and size, clearing any previou
 
 `spriteChannel(event.spriteId)` reads the channel at handler entry. It returns zero for authored sprites, background events or targets removed before a forwarded event arrives. Geometry trial rows can include an integer `channel` from 0 through 128. Omitting it means zero.
 
+### Script control of a saved Score channel
+
+Any Studio handler can take control with `puppetSprite scoreChannel, enabled`. The first operand is an integer expression from 1 through 1,000,000. It selects a saved Score channel by its one-based order in the current scene. Runtime channels created by `place sprite` have their own numbering. For example, `puppetSprite 1, true` targets the first saved channel even when a runtime sprite also occupies channel 1.
+
+Handlers that can move the event sprite can also use `set puppet of sprite to enabled`. This form targets the saved sprite receiving the event. Both forms take a boolean expression and emit `puppetSprite` with `enabled`, `line` and `column`. Only the numbered form carries `scoreChannel`.
+
+Taking control requires an occupied channel. Studio holds the current sprite and its sampled pose while the Score advances, including across gaps. The script can override animated position, color and opacity. Physics and presentation bindings retain control of the properties they drive. Releasing with `false` restores the current Score frame and the field’s default editability. Text edits remain. Switching scenes and Reset also end control. Completed runs retain their final pose for export and replay. If an event passes to Cast after its sprite has left the span, another implicit write records a conflict. [Timed example](../hugo/content/help/visual-nerve-script.md#hold-a-sprite-while-the-score-advances)
+
 ## Studio version 4 Stage activation
 
 `on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.

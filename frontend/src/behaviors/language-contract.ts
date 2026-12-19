@@ -7,6 +7,7 @@ export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FIELD_LIMIT = 64;
 export const STUDIO_DRAWING_LIMIT = 256;
 export const STUDIO_PLACEMENT_LIMIT = 128;
+export const STUDIO_SCORE_CHANNEL_LIMIT = 1_000_000;
 
 /** Director spelling for the existing Studio movie start event. */
 export function isStartMovieAlias(name?: string) {
@@ -211,6 +212,8 @@ export type BehaviorActionKind =
   | 'setSpriteVisible'
   | 'setSpriteLayer'
   | 'setSpriteText'
+  | 'puppetSprite'
+  | 'setSpritePuppet'
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpritePosition'
@@ -283,6 +286,8 @@ interface ActionArguments {
   setSpriteVisible: 'channel' | 'visible';
   setSpriteLayer: 'channel' | 'layer';
   setSpriteText: 'channel' | 'text';
+  puppetSprite: 'scoreChannel' | 'enabled';
+  setSpritePuppet: 'enabled';
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpritePosition: 'x' | 'y';
@@ -850,6 +855,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { channel: 'number', text: 'text' },
       unavailable: placementUnavailable,
+    },
+    puppetSprite: {
+      syntax: 'puppetSprite scoreChannel, enabled',
+      events: studioEvents,
+      arguments: { scoreChannel: 'number', enabled: 'boolean' },
+      unavailable: 'Score channel control requires a Studio event.',
+    },
+    setSpritePuppet: {
+      syntax: 'set puppet of sprite to enabled',
+      events: studioSpriteEvents,
+      arguments: { enabled: 'boolean' },
+      unavailable: 'Controlling the event sprite requires a sprite event.',
     },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',

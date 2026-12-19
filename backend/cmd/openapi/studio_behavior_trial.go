@@ -241,6 +241,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	removeSprite := effect("removeSprite", []string{"channel"}, object{"channel": channel})
 	removeSprite["description"] = "Release this runtime channel. Removing an empty channel has no effect."
+	puppetSprite := effect("puppetSprite", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
+	puppetSprite["description"] = "Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
@@ -267,6 +269,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteVisible", []string{"channel", "visible"}, object{"channel": channel, "visible": boolean}),
 		effect("setSpriteLayer", []string{"channel", "layer"}, object{"channel": channel, "layer": channel}),
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
+		puppetSprite,
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

@@ -5,6 +5,7 @@ import {
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_PLACEMENT_LIMIT,
+  STUDIO_SCORE_CHANNEL_LIMIT,
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
@@ -539,6 +540,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | StudioTimerAction
     | StudioDrawingAction
     | StudioPlacementAction
+    | { kind: 'puppetSprite'; scoreChannel?: number; enabled: boolean }
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
@@ -728,6 +730,7 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | StudioPlacement<Expression, Expression, Expression>
+    | { kind: 'puppetSprite'; scoreChannel?: Expression; enabled: Expression }
     | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
     | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
     | { kind: 'eraseDrawing'; name: Expression }
@@ -1082,6 +1085,10 @@ function drawingSize(value: BehaviorValue, where: BehaviorLocation) {
 
 function spriteChannel(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite channel', 1);
+}
+
+function scoreChannelIndex(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, STUDIO_SCORE_CHANNEL_LIMIT, where, 'Score channel', 1);
 }
 
 function spriteLayer(value: BehaviorValue, where: BehaviorLocation) {
@@ -1954,6 +1961,15 @@ class Parser {
           command.text === 'force' ? 'applyForce' : 'applyImpulse',
         );
       }
+      case 'puppetSprite': {
+        if (!this.studio) break;
+        const args = this.actionArguments('puppetSprite', event, start);
+        const scoreChannel = this.stageArgument(line, event, args.scoreChannel, scoreChannelIndex);
+        line.expect(',');
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...where, kind: 'puppetSprite', scoreChannel, enabled };
+      }
       case 'place':
         if (!this.studio) break;
         return this.parsePlacement(line, event, start);
@@ -1998,7 +2014,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, place, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, place, puppetSprite, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2286,6 +2302,16 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'puppet' && line.peek(1).text === 'of') {
+        const args = this.actionArguments('setSpritePuppet', event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        line.expect('to');
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...location(start), kind: 'puppetSprite', enabled };
+      }
       if (
         line.peek(1).text === 'of' &&
         (property === 'angle' ||
@@ -3872,6 +3898,22 @@ export function runBehavior(
             targetId: read(statement.target) as string,
           });
           break;
+        case 'puppetSprite': {
+          const target = statement.scoreChannel;
+          if (!target && (!('spriteId' in event) || !event.spriteId))
+            fail('context', where, 'Choose an event sprite or a numbered Score channel.');
+          const scoreChannel = target && scoreChannelIndex(read(target), target);
+          const enabled = read(statement.enabled);
+          if (typeof enabled !== 'boolean')
+            fail('type', statement.enabled, 'Score channel control requires a boolean.');
+          actions.push({
+            ...where,
+            kind: 'puppetSprite',
+            ...(scoreChannel !== undefined && { scoreChannel }),
+            enabled,
+          });
+          break;
+        }
         case 'placeSprite': {
           const channel = spriteChannel(read(statement.channel), statement.channel);
           const x = stageCoordinate(read(statement.x), statement.x);

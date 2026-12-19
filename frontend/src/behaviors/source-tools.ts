@@ -1009,6 +1009,7 @@ function candidateList(
   }
   if (studio && (last === '(' || last === ',')) {
     const args = argumentTypes(tokens, scope, operandType);
+    if (!args && first === 'puppetSprite' && last === ',') return operands('boolean');
     if (!args)
       return operands(
         first === 'draw' ||
@@ -1136,6 +1137,10 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (entry === contract.actions.puppetSprite && !second)
+        return options.map((item) =>
+          item.label === '0' ? choice('1', 'First saved Score channel') : item,
+        );
       if (studio && (last === 'sprite' || (first === 'set' && second === 'layer' && last === 'to')))
         return options.map((item) => (item.label === '0' ? choice('1', 'One-based index') : item));
       if (entry === contract.actions.placeSprite && last === 'size')

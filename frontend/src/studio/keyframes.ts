@@ -6,6 +6,7 @@ import {
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
+import { puppetSamples, type StudioPuppetChannel } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
 
 export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value' | 'easing'>;
@@ -116,6 +117,7 @@ export function projectStudioKeyframes(
   project: StudioProjectV1,
   position: StudioScorePosition,
   enabled = true,
+  puppetChannels?: readonly StudioPuppetChannel[],
 ): ReadonlyMap<string, StudioSpriteKeyframeProjection> {
   const sceneId = position.sceneId;
   const frameCount = project.scenes.find(({ id }) => id === sceneId)?.frameCount;
@@ -140,11 +142,15 @@ export function projectStudioKeyframes(
       else tracksBySpan.set(track.spanId, [track]);
     }
 
+  const sample = puppetSamples(puppetChannels, sceneId);
+  const controlled = sample && new Set(puppetChannels?.map((pin) => pin.spanId));
   for (const span of project.spans) {
+    const frame = sample ? sample(span, position.frame) : position.frame;
     if (
       !channels.has(span.channelId) ||
-      position.frame < span.firstFrame ||
-      position.frame >= span.endFrame
+      frame === undefined ||
+      frame < span.firstFrame ||
+      frame >= span.endFrame
     )
       continue;
     const sprite = sprites.get(span.spriteId);
@@ -161,7 +167,7 @@ export function projectStudioKeyframes(
     };
     for (const track of tracksBySpan.get(span.id) ?? []) {
       if (sprite.bodyId !== undefined && studioBodyOwnsTrack(track.property)) continue;
-      const value = evaluateStudioTrack(track, position.frame - span.firstFrame);
+      const value = evaluateStudioTrack(track, frame - span.firstFrame);
       if (value === undefined) continue;
       switch (track.property) {
         case 'position':
@@ -185,7 +191,9 @@ export function projectStudioKeyframes(
           projection.opacity = value;
           break;
       }
-      projection.drivers[track.property] = track.id;
+      // Pinned keyframes provide a frozen baseline. Behavior effects now own
+      // any values they override until the channel returns to the playhead.
+      if (!controlled?.has(span.id)) projection.drivers[track.property] = track.id;
     }
     result.set(sprite.id, projection);
   }

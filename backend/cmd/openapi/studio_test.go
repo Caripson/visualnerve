@@ -1515,6 +1515,47 @@ func studioTrialEffectsByKind(schemas object) map[string]object {
 	return effects
 }
 
+func TestStudioScorePuppetContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioScorePuppets"].(object)["type"] != "boolean" {
+		t.Fatal("Score channel puppets must be discoverable")
+	}
+	projection := schemas["StudioBehaviorRunProjection"].(object)
+	pins := properties("StudioBehaviorRunProjection")["puppetChannels"].(object)
+	if pins["minItems"] != float64(1) || pins["items"].(object)["$ref"] != "#/components/schemas/StudioPuppetChannel" ||
+		slices.Contains(projection["required"].([]any), any("puppetChannels")) {
+		t.Fatal("Only active pins belong in the optional Score channel list", pins)
+	}
+	if !strings.Contains(pins["description"].(string), "scene exit") {
+		t.Fatal("Score pin lifetime must document scene exit")
+	}
+	schema := schemas["StudioPuppetChannel"].(object)
+	pin := properties("StudioPuppetChannel")
+	required := []any{"scoreChannel", "channelId", "sceneId", "spanId", "spriteId", "frame"}
+	if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], required) || len(pin) != len(required) {
+		t.Fatal("A pinned placement needs a channel, four saved IDs and its sampled frame", schema)
+	}
+	for _, key := range []string{"channelId", "sceneId", "spanId", "spriteId"} {
+		if pin[key].(object)["format"] != "uuid" {
+			t.Errorf("Expected a saved UUID for %s", key)
+		}
+	}
+	number := pin["scoreChannel"].(object)
+	if number["type"] != "integer" || number["minimum"] != float64(1) || number["maximum"] != float64(1000000) ||
+		!reflect.DeepEqual(pin["frame"], properties("StudioPosition")["frame"]) {
+		t.Fatal("Saved channel numbers are one-based and sampled frames are zero-based", pin)
+	}
+	effect := studioTrialEffectsByKind(schemas)["puppetSprite"]
+	if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "enabled"}) {
+		t.Fatal("The event sprite form must omit scoreChannel while preserving enabled and location", effect)
+	}
+	props := effect["properties"].(object)
+	if len(props) != 5 || props["channel"] != nil || props["enabled"].(object)["type"] != "boolean" || !reflect.DeepEqual(props["scoreChannel"], number) {
+		t.Fatal("The numbered effect must accept the same saved channel range as the snapshot", props)
+	}
+}
+
 func TestStudioRuntimeSpriteContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }

@@ -1,5 +1,35 @@
+import { Code2 } from 'lucide-react';
+import { useMemo } from 'react';
+import type { StudioPuppetChannel } from './score-puppets';
 import type { StudioProjectV1 } from './document';
 import type { RuntimeSprite } from './runtime-sprites';
+
+export function PuppetChannels({
+  channels,
+  project,
+}: {
+  channels: readonly StudioPuppetChannel[];
+  project: StudioProjectV1;
+}) {
+  const names = useMemo(
+    () => new Map(project.sprites.map(({ id, name }) => [id, name])),
+    [project.sprites],
+  );
+  return (
+    <div
+      className="studio-puppet-channels"
+      role="group"
+      aria-label="Score channels under script control"
+    >
+      {channels.map(({ channelId, scoreChannel, frame, spriteId }) => (
+        <span key={channelId}>
+          <Code2 size={14} aria-hidden="true" />
+          Channel {scoreChannel} · {names.get(spriteId)} · Script control from frame {frame}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function RuntimeChannels({
   project,

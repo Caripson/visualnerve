@@ -515,6 +515,21 @@ Each command accepts typed expressions. Every proposed effect includes `kind`, `
 
 `state.behaviors.drawings` contains the active draw actions in paint order, including their source locations. An empty layer omits the array. Reusing a name replaces the previous drawing in place. Erasing and then redrawing puts it on top. At 256 active names, a new name faults at its source line. Replacements and erasures remain available. Reset clears the layer. The next live start runs initialization again. Drawings leave Cast and Score unchanged. [SVG and PNG run exports](STUDIO_DEV_MCP.md#export-a-stage-frame) include the published layer.
 
+### Pinned Score channels
+
+With `capabilities.studioScorePuppets`, any Studio v4 handler can pin the active placement and sampled pose of a saved Score channel. Use `puppetSprite 1, true` for the first channel in the current scene and `puppetSprite 1, false` to release it. Pinning requires an occupied channel. Releasing an existing empty channel has no effect. In a sprite event, `set puppet of sprite to true` and `set puppet of sprite to false` use the event sprite's saved placement. [Try Score handoff](STUDIO_DEV_MCP.md#try-score-handoff)
+
+| Field | Numbering | Scope |
+| --- | --- | --- |
+| `scoreChannel` | 1–1,000,000 | One-based position in the current scene's saved Score channel order. |
+| `channel` | 1–128 | Independent [runtime sprite channels](#runtime-sprite-channels) shared by the run. |
+
+Both command forms propose a `puppetSprite` effect with boolean `enabled`, `line` and `column`. The event sprite form omits `scoreChannel`. A live pin always records the resolved `scoreChannel`, `channelId`, `sceneId`, `spanId`, `spriteId` and zero-based sampled `frame`. Read these entries in `state.behaviors.puppetChannels`, sorted by ascending `scoreChannel`. An empty list is omitted.
+
+The playhead can cross gaps and later spans while the pinned placement stays active. The live `state.score.activeSpanIds` and `state.score.activeSpriteIds` include the effective placement. Scrubbing reads the original Score in `state.preview` and leaves the live pin intact. Physics and property bindings retain ownership of the properties they control.
+
+Release restores the current Score frame, including its active placement, keyframe values and default field editability. Text edits survive the release. Switching scenes or resetting the run clears its pins. Returning to the scene starts with the authored placements. A completed run retains its final pose for export and replay.
+
 ### Runtime sprite channels
 
 With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. A placement uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)

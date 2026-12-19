@@ -1170,6 +1170,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
+	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
@@ -1336,6 +1337,7 @@ type StudioBehaviorRunProjection struct {
 	Keyboard           *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
+	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
 	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
@@ -1559,6 +1561,7 @@ func (*StudioBehaviorTrialEffectSetSpriteAngle) isStudioBehaviorTrialEffectVaria
 func (*StudioBehaviorTrialEffectSetSpriteVisible) isStudioBehaviorTrialEffectVariant()    {}
 func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVariant()      {}
 func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()        {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1593,6 +1596,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "visible"}, path: []string{"kind"}, values: []string{"setSpriteVisible"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "layer"}, path: []string{"kind"}, values: []string{"setSpriteLayer"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "text"}, path: []string{"kind"}, values: []string{"setSpriteText"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"puppetSprite"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1666,6 +1670,8 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
 	case 31:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+	case 32:
+		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1741,6 +1747,8 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 30
 	case *StudioBehaviorTrialEffectSetSpriteText:
 		expected = 31
+	case *StudioBehaviorTrialEffectPuppetSprite:
+		expected = 32
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3157,6 +3165,16 @@ func (value StudioPropertyBindingTarget) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioPuppetChannel. The saved placement pinned across Score gaps and replacements. Frame is the zero-based frame within the scene where the pose was sampled. Physics and property bindings retain ownership.
+type StudioPuppetChannel struct {
+	ChannelID    string `json:"channelId"`
+	Frame        int64  `json:"frame"`
+	SceneID      string `json:"sceneId"`
+	ScoreChannel int64  `json:"scoreChannel"`
+	SpanID       string `json:"spanId"`
+	SpriteID     string `json:"spriteId"`
+}
+
 // StudioReadyReplacement. The ID, snapshot and reset generation from one published Ready Score run response. That run supplies the retained execution options.
 type StudioReadyReplacement struct {
 	ResetRevision int64  `json:"resetRevision"`
@@ -3380,12 +3398,14 @@ type StudioScoreFault struct {
 	Message  string               `json:"message"`
 }
 
+// StudioScoreProjection. Scrubbing previews the authored placements at the requested position, independently of live Score channel pins.
 type StudioScoreProjection struct {
 	ActiveSpanIDs   []string       `json:"activeSpanIds"`
 	ActiveSpriteIDs []string       `json:"activeSpriteIds"`
 	Position        StudioPosition `json:"position"`
 }
 
+// StudioScoreState. Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite.
 type StudioScoreState struct {
 	ActiveSpanIDs    []string                    `json:"activeSpanIds"`
 	ActiveSpriteIDs  []string                    `json:"activeSpriteIds"`
@@ -4527,6 +4547,15 @@ type StudioBehaviorTrialEffectSetSpriteText struct {
 	Kind    string `json:"kind"`
 	Line    int64  `json:"line"`
 	Text    string `json:"text"`
+}
+
+// StudioBehaviorTrialEffectPuppetSprite. Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect.
+type StudioBehaviorTrialEffectPuppetSprite struct {
+	Column       int64  `json:"column"`
+	Enabled      bool   `json:"enabled"`
+	Kind         string `json:"kind"`
+	Line         int64  `json:"line"`
+	ScoreChannel *int64 `json:"scoreChannel,omitempty"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {

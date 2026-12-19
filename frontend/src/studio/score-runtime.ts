@@ -1,3 +1,4 @@
+import type { ScorePuppets } from './score-puppets';
 import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type {
@@ -160,6 +161,7 @@ export interface StudioScoreStep {
 export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }> & {
   previousPosition?: StudioScorePosition;
   activeSpanIds: readonly string[];
+  authored?: StudioScoreProjection;
 };
 
 type ScoreBehaviorCause = {
@@ -214,6 +216,7 @@ export class StudioScoreRuntime {
   private readonly initial: StudioScoreProjection;
   private readonly initialMarker?: string;
   private readonly initialHold: boolean;
+  private readonly puppets?: ScorePuppets;
   private readonly onArrival: ArrivalHandler | undefined;
   private readonly onSpriteActivation: ActivationHandler | undefined;
 
@@ -234,10 +237,12 @@ export class StudioScoreRuntime {
     options: {
       start?: StudioScoreStart;
       held?: boolean;
+      puppets?: ScorePuppets;
       onArrival?: ArrivalHandler;
       onSpriteActivation?: ActivationHandler;
     } = {},
   ) {
+    this.puppets = options.puppets;
     this.onArrival = options.onArrival;
     this.onSpriteActivation = options.onSpriteActivation;
     for (const scene of program.scenes) {
@@ -325,10 +330,14 @@ export class StudioScoreRuntime {
     this.automaticBehaviorCause = undefined;
   }
 
+  private liveProjection() {
+    return this.puppets?.project(this.projection) ?? this.projection;
+  }
+
   snapshot(): StudioScoreSnapshot {
     const nextBoundaryTick = this.nextBoundaryTick();
     return {
-      ...structuredClone(this.projection),
+      ...structuredClone(this.liveProjection()),
       tick: this.tick,
       arrivalOrdinal: this.arrivalOrdinal,
       started: this.started,
@@ -348,6 +357,7 @@ export class StudioScoreRuntime {
   }
 
   reset(): StudioScoreSnapshot {
+    this.puppets?.clear();
     this.projection = this.initial;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
@@ -492,12 +502,12 @@ export class StudioScoreRuntime {
     behaviorCause?: ScoreBehaviorCause,
   ) {
     this.clearPendingAutomaticBehaviorCause();
-    const previous = this.arrivalOrdinal > 0 ? this.projection : undefined;
+    const previous = this.arrivalOrdinal > 0 ? this.liveProjection() : undefined;
     const previousSpans = previous?.activeSpanIds ?? [];
     this.projection = this.project(position);
     this.arrivalOrdinal++;
     this.liveWaits = [];
-    const active = this.projection.activeSpanIds;
+    const active = this.liveProjection().activeSpanIds;
     const previousSet = new Set(previousSpans);
     const activeSet = new Set(active);
     const arrival = this.record(boundary, {
@@ -507,7 +517,12 @@ export class StudioScoreRuntime {
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
     const effects = this.onArrival?.(
-      { ...arrival, previousPosition: previous?.position, activeSpanIds: active },
+      {
+        ...arrival,
+        previousPosition: previous?.position,
+        activeSpanIds: active,
+        ...(this.puppets && { authored: this.projection }),
+      },
       depth,
       behaviorCause?.contact,
     );

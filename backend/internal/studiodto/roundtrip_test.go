@@ -157,6 +157,18 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioScorePuppetsRoundTrip(t *testing.T) {
+	for _, effect := range []string{
+		`{"kind":"puppetSprite","scoreChannel":1,"enabled":true,"line":2,"column":3}`,
+		`{"kind":"puppetSprite","scoreChannel":1000000,"enabled":false,"line":3,"column":3}`,
+		`{"kind":"puppetSprite","enabled":false,"line":4,"column":3}`,
+	} {
+		roundTrip(t, []byte(effect), &StudioBehaviorTrialEffect{})
+	}
+	const pin = `{"scoreChannel":1,"channelId":"00000000-0000-4000-8000-000000000001","sceneId":"00000000-0000-4000-8000-000000000002","spanId":"00000000-0000-4000-8000-000000000003","spriteId":"00000000-0000-4000-8000-000000000004","frame":0}`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"puppetChannels":[`+pin+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioRuntimeSpritesRoundTrip(t *testing.T) {
 	const ids = `"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
 	const placement = `"channel":1,"x":40,"y":50,"width":60,"height":60`

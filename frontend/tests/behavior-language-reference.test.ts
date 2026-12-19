@@ -43,6 +43,8 @@ const exampleVersions = {
   'draw-on-start': 4,
   'place-badge': 4,
   'turn-badge': 4,
+  'hold-card': 4,
+  'release-card': 4,
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
@@ -96,6 +98,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'draw-on-start' ||
+              id === 'release-card' ||
               id === 'place-badge'
             ? 'movie'
             : 'sprite';
@@ -154,6 +157,32 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('holds the activated card and returns the first saved channel to the Score after two seconds', () => {
+    expect(
+      execute('hold-card', {}, defaultStudioBehaviorTrialEvent('spriteActivated')).actions,
+    ).toMatchObject([
+      { kind: 'puppetSprite', enabled: true },
+      { kind: 'setSpriteOpacity', percent: 70 },
+      { kind: 'startTimer', name: 'release-card', periodMs: 2000, repeating: false },
+    ]);
+    const timer = defaultStudioBehaviorTrialEvent('timer');
+    if (timer.kind !== 'timer') throw Error('Expected timer');
+    expect(
+      execute(
+        'release-card',
+        {},
+        {
+          ...timer,
+          timerName: 'release-card',
+          periodMs: 2000,
+          tick: 6000,
+          dueTick: 6000,
+          repeating: false,
+        },
+      ).actions,
+    ).toMatchObject([{ kind: 'puppetSprite', scoreChannel: 1, enabled: false }]);
+  });
+
   it('places a badge at startup and turns it on Cast pointer input', () => {
     expect(
       execute('place-badge', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,

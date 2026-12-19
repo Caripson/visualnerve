@@ -171,3 +171,44 @@ it('seeks to preview silently and bounds the terminal frame by its own tempo int
     seekKey: 'live:scene:false:0',
   });
 });
+
+it('samples video on a pinned channel without freezing separate Score audio or a preview', () => {
+  const project = fixture();
+  const read = (frame: number, preview = false) => {
+    const state = clock(frame, 600, 650);
+    state.behaviors = {
+      spriteColor: [],
+      spriteOpacity: [],
+      instanceProperties: [],
+      trace: [],
+      puppetChannels: [
+        {
+          sceneId: 'scene',
+          scoreChannel: 1,
+          channelId: 'channel',
+          spanId: 'span',
+          spriteId: 'scheduled',
+          frame: 6,
+        },
+      ],
+    };
+    return projectStudioMedia(project, { position: state.score.position, state, preview });
+  };
+  const pinned = read(9);
+  expect(pinned.videos.get('scheduled')).toMatchObject({
+    playing: false,
+    timeSeconds: 1 / 30,
+    id: 'span',
+  });
+  expect(pinned.audio[0]).toMatchObject({ playing: true, timeSeconds: 4 / 30 });
+  expect(read(14).videos.get('scheduled')).toMatchObject({
+    playing: false,
+    timeSeconds: 1 / 30,
+    id: 'span',
+  });
+  expect(read(14, true).videos.get('scheduled')).toMatchObject({
+    playing: false,
+    timeSeconds: 0,
+    id: 'scheduled',
+  });
+});

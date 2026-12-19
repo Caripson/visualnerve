@@ -60,6 +60,28 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-handoff' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#182b50" />
+            <path
+              d="M17 33Q62 -9 107 33"
+              stroke="#90acd5"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeDasharray="0 5"
+            />
+            <path fill="#395782" d="M3 37Q37 27 82 40H3Z" />
+            <path fill="#45679a" d="M48 40Q85 24 121 35V42H48Z" />
+            <path fill="#2a456c" d="M9 42Q55 30 113 42Z" />
+            <circle cx="40" cy="18" r="8" fill="#ffda54" stroke="#ffecb6" />
+            <path fill="#0e203c" d="M3 41H121V60Q121 64 117 64H7Q3 64 3 60Z" />
+            <path d="M17 51H107" stroke="#819fcb" strokeWidth="1.5" />
+            {[17, 40, 107].map((x) => (
+              <circle key={x} cx={x} cy="51" r="2" fill="#819fcb" />
+            ))}
+            <circle cx="84" cy="51" r="4" fill="#6de6cf" stroke="#effff7" />
+          </svg>
+        )}
         {template.key === 'studio-pinwheels' && (
           <svg width="124" height="66" viewBox="0 0 124 66" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#fff4db" />

@@ -984,6 +984,7 @@ export class StudioWorkerRun {
         : project;
     return new StudioScoreRuntime(program, {
       start: this.capture.start,
+      puppets: behaviors?.puppets,
       onArrival: (arrival, depth, contactCause) => {
         const sceneId = arrival.position.sceneId;
         if (this.physicsScene !== undefined && this.physicsScene !== sceneId)

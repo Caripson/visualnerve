@@ -70,12 +70,13 @@ export function PlayerStage({
     state?.model,
     physics,
   );
+  const puppetChannels = state?.preview ? undefined : state?.behaviors?.puppetChannels;
   const pose = useMemo(
     () =>
       sceneId !== undefined && frame !== undefined
-        ? projectStudioKeyframes(project, { sceneId, frame }, true)
+        ? projectStudioKeyframes(project, { sceneId, frame }, true, puppetChannels)
         : undefined,
-    [project, sceneId, frame],
+    [project, sceneId, frame, puppetChannels],
   );
   const placements = state?.behaviors?.runtimeSprites;
   const visible = useMemo(

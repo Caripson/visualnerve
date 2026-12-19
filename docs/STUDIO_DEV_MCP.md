@@ -79,6 +79,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
+| `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
@@ -239,6 +240,29 @@ end
 ```
 
 After Play, channel 1 shows **Hi** at 45 degrees on layer 2. [Send a pointer down](#inspect-a-stage-pointer-event) to that `spriteId` at (70, 80). Check that `visible` becomes false while the same ID stays in the list. Pause and [try the captured handler](#try-a-studio-behavior-handler). The `moviePointer` row records `channel: 1` in `spriteGeometry` and the trial proposes `setSpriteVisible`. An authored sprite and the Stage background both return channel zero, also the default when a sample omits it. The stop handler frees channel 1. [Channel limits and placement rules](STUDIO_DEV_CONTRACT.md#runtime-sprite-channels)
+
+### Try Score handoff
+
+Create a freeform **Score handoff** copy with `POST /diagrams` and `{"name":"Sun study","template":"studio-handoff"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioScorePuppets`. The sun has two animated placements on the first saved Score channel. Scrub to frame 60 to see the gap between them. Open **Window → Code**, choose **Movie**, review **Hold the sun**, allow execution and [start playback](#start-a-studio-run).
+
+1. At **Hold** (frame 30), click Stage or [send a primary pointer down](#inspect-a-stage-pointer-event) to the background with an empty `spriteId`. The script pins the sun and advances Score across the gap.
+2. At **Release**, read `GET /diagrams/{diagramId}/studio/runs/{runId}`. The entry for `scoreChannel: 1` in `state.behaviors.puppetChannels` still reports `frame: 30` while `state.score.position.frame` is 90. The pinned `spanId` and `spriteId` appear in `state.score.activeSpanIds` and `state.score.activeSpriteIds`.
+3. Click Stage again. The sun follows the second span's animation to **Again** (frame 120). With no pins left, `state.behaviors` omits `puppetChannels`. Pause and [try the captured handler](#try-a-studio-behavior-handler) to inspect its proposed `puppetSprite` effect.
+
+For your own scene, bind this VNS 4 movie script where saved channel 1 has a placement. Press on Stage to pin it and release the pointer to return control to Score.
+
+```text
+on moviePointer
+  if event.phase == "down" then
+    puppetSprite 1, true
+  end if
+  if event.phase == "up" then
+    puppetSprite 1, false
+  end if
+end
+```
+
+In a sprite event, `set puppet of sprite to true` targets the event sprite's placement. Both forms return `kind: "puppetSprite"`, `enabled`, `line` and `column` in trials. Only the numbered form supplies `scoreChannel`. Runtime sprites use a separate `channel` field. [Pin lifetime, scene changes and scrubbing](STUDIO_DEV_CONTRACT.md#pinned-score-channels)
 
 ## Start a Studio run
 

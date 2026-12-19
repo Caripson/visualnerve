@@ -1,6 +1,7 @@
 import type { StudioRunState } from '../simulation/protocol';
 import type { StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
+import { puppetSamples } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
 import {
   indexStudioTempoPoints,
@@ -11,7 +12,7 @@ import {
 
 type MediaClock = Pick<
   StudioRunState,
-  'status' | 'tick' | 'score' | 'trace' | 'preview' | 'behaviorFault'
+  'status' | 'tick' | 'score' | 'trace' | 'preview' | 'behaviorFault' | 'behaviors'
 >;
 
 export interface StudioMediaPlayback {
@@ -114,13 +115,21 @@ export function projectStudioMedia(
   const channels = new Set(
     project.channels.filter(({ sceneId }) => sceneId === position?.sceneId).map(({ id }) => id),
   );
+  const pins = score ? state?.behaviors?.puppetChannels : undefined;
+  const sample = position && puppetSamples(pins, position.sceneId);
+  const pinnedFrames = pins && new Map(pins.map((pin) => [pin.spanId, pin.frame]));
   const activeSpans = new Map(
     position
       ? project.spans
-          .filter(
-            ({ channelId, firstFrame, endFrame }) =>
-              channels.has(channelId) && firstFrame <= position.frame && position.frame < endFrame,
-          )
+          .filter((span) => {
+            const frame = sample ? sample(span, position.frame) : position.frame;
+            return (
+              frame !== undefined &&
+              channels.has(span.channelId) &&
+              span.firstFrame <= frame &&
+              frame < span.endFrame
+            );
+          })
           .map((span) => [span.spriteId, span])
       : [],
   );
@@ -130,21 +139,26 @@ export function projectStudioMedia(
     asset: StudioMediaAssetV1,
     firstFrame: number | undefined,
     volume: number,
+    pinnedFrame?: number,
   ): StudioMediaPlayback => {
     const duration = asset.durationMs / 1000;
     const offset =
       firstFrame === undefined || !position
         ? 0
-        : (position.frame - firstFrame + fraction) / framesPerSecond;
+        : ((pinnedFrame ?? position.frame) -
+            firstFrame +
+            (pinnedFrame === undefined ? fraction : 0)) /
+          framesPerSecond;
     return {
       id,
       name,
       asset,
       timeSeconds: Math.min(offset, duration),
-      playing: playing && firstFrame !== undefined && offset < duration,
+      playing:
+        pinnedFrame === undefined && playing && firstFrame !== undefined && offset < duration,
       playbackRate,
       volume,
-      seekKey,
+      seekKey: pinnedFrame === undefined ? seekKey : `${seekKey}:pinned:${pinnedFrame}`,
     };
   };
   const videos = new Map<string, StudioMediaPlayback>();
@@ -160,6 +174,7 @@ export function projectStudioMedia(
         entry.asset,
         span?.firstFrame,
         span?.mediaVolume ?? 1,
+        span && pinnedFrames?.get(span.id),
       ),
     );
   }

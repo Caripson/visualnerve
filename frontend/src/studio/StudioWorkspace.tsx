@@ -105,7 +105,7 @@ import {
   type StudioCastUsageTarget,
 } from './StudioCastPanel';
 import { withRuntimeSprites } from './runtime-sprites';
-import { RuntimeChannels } from './RuntimeChannels';
+import { PuppetChannels, RuntimeChannels } from './RuntimeChannels';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
 import { studioKeyWarning, studioPointerWarning } from '../simulation/studio-input-limits';
@@ -1417,12 +1417,18 @@ function StudioWorkspaceView({
   );
   const frame = renderedStagePosition?.frame;
   const frameScene = renderedStagePosition?.sceneId;
+  const puppetChannels = previewPosition ? undefined : live?.behaviors?.puppetChannels;
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
-        ? projectStudioKeyframes(capture, { sceneId: frameScene, frame }, animationsEnabled)
+        ? projectStudioKeyframes(
+            capture,
+            { sceneId: frameScene, frame },
+            animationsEnabled,
+            puppetChannels,
+          )
         : undefined,
-    [capture, frameScene, frame, animationsEnabled],
+    [capture, frameScene, frame, animationsEnabled, puppetChannels],
   );
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
@@ -5137,9 +5143,14 @@ function StudioWorkspaceView({
         key={`controls:${documentSession}`}
         project={scoreControlProject}
         scriptChannels={
-          livePlacements && (
-            <RuntimeChannels sprites={livePlacements} project={capture ?? scoreControlProject} />
-          )
+          <>
+            {!!puppetChannels?.length && (
+              <PuppetChannels channels={puppetChannels} project={capture ?? scoreControlProject} />
+            )}
+            {livePlacements && (
+              <RuntimeChannels sprites={livePlacements} project={capture ?? scoreControlProject} />
+            )}
+          </>
         }
         sceneId={scoreControlScene.id}
         playbackOnly={!scene}

@@ -231,6 +231,16 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+### Score handoff
+
+Choose **Window → Code**, set **Code scope** to **Movie** and select **Hold the sun** under **Saved Behavior**. Choose **Review saved source**, then **Allow saved source**. Select **Preview Stage → Play** and watch the green dot below the hills.
+
+1. At **HOLD** (frame 30), click the sun. The script runs `puppetSprite 1, true` to hold the sun in place. The dot keeps moving on channel 2, even across the gap in the sun's channel.
+2. At **RELEASE** (frame 90), click the sun again. With `puppetSprite 1, false`, the sun jumps to its current position in the second span and follows the rest of the curve.
+3. At **AGAIN**, click once more to repeat. You can also press **Enter** with Stage focused at each stop. The run lasts one minute, including time spent waiting for input. Choose **Reset** and **Play** to start a fresh run.
+
+Try **Pause → Verify replay** before releasing the sun. Export an SVG or PNG to capture the held pose, then choose **Play** to continue. **Reset** clears the hold. To see the original animation, choose **Stop run** and scrub the Score to frame 60. The sun has no span at frames 46–74, so only the orbit dots show its path there.
+
 ### Pinwheels
 
 Choose **Window → Code**, set **Code scope** to **Movie** and choose **Breeze** under **Saved Behavior**. Review the script, choose **Allow saved source**, then **Preview Stage → Play**. The Stage starts empty. A single movie script places 17 sprites from 11 Cast members.

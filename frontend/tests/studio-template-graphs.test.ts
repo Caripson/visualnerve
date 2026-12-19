@@ -8,6 +8,7 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { getStudioProject } from '../src/studio/document';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+import { suggestedStudioScoreDurationSeconds } from '../src/studio/score-tempo';
 import { createStudioTemplateGraph } from '../src/studio/template-graphs';
 
 const keys = [
@@ -22,6 +23,7 @@ const keys = [
   'studio-proof',
   'studio-sunrise',
   'studio-pinwheels',
+  'studio-handoff',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',
@@ -45,6 +47,7 @@ function templateIds(graph: Graph) {
     ...(project.cues ?? []),
     ...(project.exploreControls ?? []),
     ...(project.behaviorInstances ?? []),
+    ...(project.movieBehaviors ?? []),
     ...(project.tracks ?? []),
     ...(project.tracks?.flatMap(({ keyframes }) => keyframes) ?? []),
     ...(project.physics ? [project.physics] : []),
@@ -197,6 +200,72 @@ describe('Studio starter projects', () => {
     expect(project.tracks).toEqual(
       expect.arrayContaining([expect.objectContaining({ property: 'position' })]),
     );
+  });
+
+  it('holds the sun through the gap and hands control back to the second Score span', () => {
+    const graph = createStudioTemplateGraph('studio-handoff', 'Solar arc');
+    const project = getStudioProject(graph)!;
+    const [first, second, cursor] = project.spans;
+    const durationSeconds = suggestedStudioScoreDurationSeconds(
+      project.scenes,
+      project.tempoPoints,
+    );
+    expect(durationSeconds).toBe(60);
+    const run = new StudioWorkerRun({
+      project,
+      model: createEmptySimulationModel(),
+      behaviorSources: getBehaviorLibrary(graph).definitions,
+      options: { durationSeconds, seed: 42, runId: 'handoff-template' },
+    });
+    const initial = run.state();
+    const at = (tick: number) => {
+      const { score, behaviors, behaviorFault } = advance(run, tick);
+      expect(behaviorFault).toBeUndefined();
+      const pose = projectStudioKeyframes(project, score.position, true, behaviors?.puppetChannels);
+      return { score, sun: pose.get(first.spriteId), cursor: pose.get(cursor.spriteId) };
+    };
+    run.play();
+    const start = at(3000);
+    expect(start.score.waits).toMatchObject([{ signal: 'hold' }]);
+    const modifiers = { shift: false, alt: false, meta: false, ctrl: false };
+    run.input({
+      kind: 'stage-pointer',
+      spriteId: first.spriteId,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 200,
+      y: 92,
+      ...modifiers,
+    });
+    const gap = at(6100);
+    expect(projectStudioKeyframes(project, gap.score.position).has(first.spriteId)).toBe(false);
+    expect(gap.score.activeSpanIds).toEqual([first.id, cursor.id]);
+    const held = { spanId: first.id, color: '#ffda54', position: { xPx: 168, yPx: 60 } };
+    expect(gap.sun).toMatchObject(held);
+    const release = at(9500);
+    expect(release.score.waits).toMatchObject([{ signal: 'release' }]);
+    expect(release.cursor?.position.xPx).toBe(429);
+    expect(release.sun).toMatchObject(held);
+    run.input({
+      kind: 'stage-key',
+      spriteId: '',
+      phase: 'down',
+      key: 'Enter',
+      code: 'Enter',
+      repeat: false,
+      ...modifiers,
+    });
+    expect(at(run.tick + 1).sun).toMatchObject({ spanId: second.id, position: { xPx: 408 } });
+    const finish = at(13000);
+    expect(finish.score.waits).toMatchObject([{ signal: 'again' }]);
+    expect(finish.sun).toMatchObject({
+      spanId: second.id,
+      color: '#ff805b',
+      position: { xPx: 528 },
+    });
+    run.reset();
+    expect(run.state()).toEqual(initial);
   });
 
   it('keeps canonical redundancy controls attached to the generated routes', () => {

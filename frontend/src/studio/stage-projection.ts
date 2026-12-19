@@ -273,7 +273,14 @@ export function stageFrameExportAt(
   return captureStudioStageFrameExport(project, {
     frame: project.stageFrame,
     chart: run?.stageChart ?? captureStudioStageChart(graph, project),
-    animation: position && projectStudioKeyframes(project, position, animationsEnabled),
+    animation:
+      position &&
+      projectStudioKeyframes(
+        project,
+        position,
+        animationsEnabled,
+        live?.preview ? undefined : live?.behaviors?.puppetChannels,
+      ),
     effects: projectStudioStageEffects(project, { position, live, preview: !!live?.preview }),
   });
 }

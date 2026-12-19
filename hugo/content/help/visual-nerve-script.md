@@ -255,6 +255,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set visible of sprite channel to visible` | All Studio handlers | Show the sprite with `true` or hide it with `false`. |
 | `set layer of sprite channel to layer` | All Studio handlers | Change which sprites appear in front of one another. |
 | `set text of sprite channel to text` | All Studio handlers | Replace a text sprite’s value for this run. |
+| `puppetSprite scoreChannel, enabled` | All Studio handlers | Take or release control of a saved Score channel in the current scene. |
+| `set puppet of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Take or release control of the saved sprite receiving the event. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
 | `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
 | `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
@@ -351,6 +353,36 @@ end
 **Stack and turn sprites.** Runtime sprites appear above saved sprites and below script drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise about the center. Hidden sprites can receive broadcasts but cannot receive clicks.
 
 **Find the current channel.** `spriteChannel(event.spriteId)` returns zero for a saved sprite, a background event or a sprite removed during event delivery. Check for a positive value before changing the channel. You can also use `spriteX(event.spriteId)`, `spriteY(event.spriteId)` and the bounds readers to measure a sprite at the start of the handler. Reset clears the runtime channels and leaves the saved Score and Cast unchanged.
+
+### Hold a sprite while the Score advances
+
+To keep a moving card on screen for two seconds after a click, put it on the **first saved Score channel** in a scene. Give the card a span that ends before the scene does. Attach this script to the card.
+
+<!-- vn-script: hold-card v4 -->
+```text
+on spriteActivated
+  set puppet of sprite to true
+  set opacity of sprite to 70
+  start timer "release-card" after 2000 ms
+end
+```
+
+Attach this second script to the movie. Review and allow both scripts. Play the scene and click the card shortly before its span ends. The card stays at the position where you clicked it, at 70 percent opacity. Other sprites continue playing.
+
+<!-- vn-script: release-card v4 -->
+```text
+on timer
+  if event.timerName == "release-card" then
+    puppetSprite 1, false
+  end if
+end
+```
+
+When the timer fires, the channel shows whatever belongs at the current frame. The card disappears if the channel is empty there. Switching scenes or resetting the run also ends script control. A completed run keeps its last pose for export and replay.
+
+**Choose a target.** Use `puppetSprite 1, true` from any Studio handler when the first saved channel is occupied. Count saved Score channels from 1 in the current scene. The channel number accepts an integer expression from 1 to 1,000,000. The separate channels created by `place sprite` keep their own numbering. In a saved sprite’s handler, you can use `set puppet of sprite to true` and `set puppet of sprite to false` without counting channels.
+
+**Change the held sprite.** During control, a script can change its position, color and opacity even when the Score normally animates them. Physics and presentation bindings still control their own properties. Releasing a text field restores its default editability and keeps edits to its text.
 
 ### Highlight a sprite
 
@@ -994,7 +1026,7 @@ If you're coming from Director, Lingo could share globals across movies and `cle
 
 ## Studio property ownership
 
-**Inspector → Rendered properties** shows the projected values and their sources. Static values are the authored starting point. Physics owns linked geometry during a run. A saved animation track reserves its property in the active span. A presentation binding reserves its property across the sprite's spans. Painting an exited sprite from `spriteExited` records a conflict in the trace. The project allows one binding per sprite property and rejects a binding on a property already animated or owned by its linked body. Retarget the binding, remove the competing track or change the value at its controlling source. A valid binding maps the live model or body value into a visual range. If the bound value is temporarily unavailable, Studio shows the sprite's authored value. [Bind a sprite to a model value](/help/studio-recipes/#bind-a-sprite-to-a-model-value)
+**Inspector → Rendered properties** shows the projected values and their sources. Static values are the authored starting point. Physics owns linked geometry during a run. A saved animation track reserves its property in the active span unless a [script takes control of the channel](#hold-a-sprite-while-the-score-advances). A presentation binding reserves its property across the sprite's spans. Painting an exited sprite from `spriteExited` records a conflict in the trace. The project allows one binding per sprite property and rejects a binding on a property already animated or owned by its linked body. Retarget the binding, remove the competing track or change the value at its controlling source. A valid binding maps the live model or body value into a visual range. If the bound value is temporarily unavailable, Studio shows the sprite's authored value. [Bind a sprite to a model value](/help/studio-recipes/#bind-a-sprite-to-a-model-value)
 
 ## Studio clocks and replay
 

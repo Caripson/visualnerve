@@ -22,6 +22,7 @@ export type StudioTemplateKey =
   | 'studio-proof'
   | 'studio-sunrise'
   | 'studio-pinwheels'
+  | 'studio-handoff'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -183,6 +184,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'Two copies of the same blades spin independently. Open Script channels in Score to inspect them.',
     edit: 'Edit Breeze in Cast. Change the step in the timer or the size of the first wheel.',
+  },
+  {
+    key: 'studio-handoff',
+    name: 'Score handoff',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Pin the sun while Score advances, then give control back to its keyframes.',
+    assumptions: 'The sun and the clock use separate Score channels. Only the sun has a gap.',
+    steps: [
+      'Open Window → Code, choose Movie and select Hold the sun. Review and allow the saved source.',
+      'Choose Preview Stage and Play. Click the sun at Hold, Release and Again.',
+    ],
+    result: 'The cursor moves while the sun stays put. Release returns the sun to its path.',
+    edit: 'Scrub to frame 60 to see the gap. Edit the position or color keys in the second Sun span.',
   },
   {
     key: 'studio-redundancy',

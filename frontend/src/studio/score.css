@@ -766,3 +766,23 @@ button.studio-score-channel-name[aria-pressed='true'] {
   top: 0;
   background: var(--surface);
 }
+
+.studio-puppet-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--accent);
+  max-height: 5rem;
+  overflow: auto;
+}
+.studio-puppet-channels span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.studio-puppet-channels svg {
+  flex: none;
+}

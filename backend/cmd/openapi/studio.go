@@ -24,6 +24,10 @@ func studioNumber(minimum, maximum float64) object {
 	return object{"type": "number", "minimum": minimum, "maximum": maximum}
 }
 
+func studioScoreChannelNumber() object {
+	return object{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "One-based position among saved Score channels in the current scene. Runtime sprites use a separate channel field numbered from 1 through 128."}
+}
+
 func studioShape(kind string, required []string, fields object) object {
 	fields["kind"] = behaviorChoice(kind)
 	return strictObject(append([]string{"kind"}, required...), fields)
@@ -610,6 +614,7 @@ func addStudioSchemas(schemas object) {
 		"studioLifecycle":          object{"type": "boolean", "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival."},
 		"studioDrawings":           object{"type": "boolean", "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted."},
 		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry."},
+		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
 		"studioFunctions":          object{"type": "boolean", "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar."},
 		"decimalPhysicsVectors":    object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity."},
 		"scheduleAdditionalSpan":   object{"type": "boolean", "description": "The connected browser accepts allowAdditionalSpan on sprite.scheduleAtPlayhead for an existing timed sprite."},
@@ -750,6 +755,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	status := behaviorChoice("paused", "running", "completed", "failed")
 	projection := object{"position": ref("StudioPosition"), "activeSpanIds": behaviorArray(id), "activeSpriteIds": behaviorArray(id)}
 	schemas["StudioScoreProjection"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds"}, projection)
+	schemas["StudioScoreProjection"].(object)["description"] = "Scrubbing previews the authored placements at the requested position, independently of live Score channel pins."
 	schemas["StudioScoreFault"] = strictObject([]string{"code", "message"}, object{
 		"code": behaviorChoice("invalid-marker", "cue-hop-limit", "tick-overflow", "behavior-limit"), "message": text, "markerId": id, "cueId": id,
 		"behavior": ref("StudioBehaviorFault"),
@@ -759,6 +765,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
 	score["nextBoundaryTick"], score["fault"] = count, ref("StudioScoreFault")
 	schemas["StudioScoreState"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds", "tick", "arrivalOrdinal", "started", "held", "waits"}, score)
+	schemas["StudioScoreState"].(object)["description"] = "Live Score position. activeSpanIds and activeSpriteIds reflect the effective placements, including channels pinned by puppetSprite."
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
 		"kind": behaviorChoice("arrival", "cue", "signal", "control", "spriteActivation", "error"),
@@ -797,7 +804,12 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioInactivitySnapshot"] = strictObject([]string{"periodMs", "dueTick", "iteration", "activity"}, object{
 		"periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "activity": ref("StudioTimeoutActivity"),
 	})
+	schemas["StudioPuppetChannel"] = strictObject([]string{"scoreChannel", "channelId", "sceneId", "spanId", "spriteId", "frame"}, object{
+		"scoreChannel": studioScoreChannelNumber(), "channelId": id, "sceneId": id, "spanId": id, "spriteId": id, "frame": count,
+	})
+	schemas["StudioPuppetChannel"].(object)["description"] = "The saved placement pinned across Score gaps and replacements. Frame is the zero-based frame within the scene where the pose was sampled. Physics and property bindings retain ownership."
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
+		"puppetChannels": object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
 		"spritePosition": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "xPx", "yPx"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "xPx": object{"type": "number"}, "yPx": object{"type": "number"}, "constraintId": id,
 		})),

@@ -1699,6 +1699,131 @@ end`;
   }
 });
 
+test('REST and MCP pin a Score placement across a gap, scrub, release and replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, sceneId, futureId } = fixture;
+  const project = getStudioProject(graph)!;
+  const { channelId, id: futureSpan } = project.spans[0];
+  const spanId = randomUUID();
+  project.spans.unshift({ id: spanId, spriteId, channelId, firstFrame: 0, endFrame: 10 });
+  const gap = { sceneId, frame: 16 };
+  project.cues!.push({ id: randomUUID(), ...gap, action: { kind: 'wait', signal: 'cross' } });
+  fixture.definition.name = 'Keep the opening artwork';
+  fixture.definition.source = `on spriteActivated
+  if event.frame == 0 then
+    set puppet of sprite to true
+    signal score "opening"
+  else
+    puppetSprite 1, false
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioScorePuppets).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioScorePuppets).toBe(true);
+    await approveScriptedStageSource(page, fixture);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const activate = { kind: 'sprite-activate', spriteId };
+    const pin = { scoreChannel: 1, sceneId, channelId, spanId, spriteId, frame: 0 };
+    const opening = { activeSpanIds: [spanId], activeSpriteIds: [spriteId] };
+    const replacement = { activeSpanIds: [futureSpan], activeSpriteIds: [futureId] };
+    const read = async () => (await rest<Run>(run)).state!;
+    const frame = async () => (await read()).score.position.frame;
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', activate);
+    await expect.poll(frame).toBe(gap.frame);
+    const held = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    expect(held.state!.score).toMatchObject(opening);
+    expect(held.state!.behaviors!.puppetChannels).toEqual([pin]);
+    const pinnedReplay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(pinnedReplay.lastReplay).toMatchObject({ tick: held.state!.tick });
+    expect(pinnedReplay.state!.score).toMatchObject({ ...opening, position: gap });
+    expect(pinnedReplay.state!.behaviors!.puppetChannels).toEqual([pin]);
+    await mcp(controls, 'POST', { kind: 'preview', position: gap });
+    await expect
+      .poll(async () => (await read()).preview)
+      .toMatchObject({
+        position: gap,
+        activeSpanIds: [],
+        activeSpriteIds: [],
+      });
+    expect((await read()).behaviors!.puppetChannels).toEqual([pin]);
+    await rest(controls, 'POST', { kind: 'leave-preview' });
+    await expect.poll(async () => (await read()).preview).toBeUndefined();
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', { kind: 'signal', signal: 'cross' });
+    await expect.poll(frame).toBe(30);
+    const beforeRelease = (await mcp<Run>(run)).state!;
+    expect(beforeRelease.score).toMatchObject(opening);
+    expect(beforeRelease.behaviors!.puppetChannels).toEqual([pin]);
+    await rest(controls, 'POST', activate);
+    await expect.poll(async () => (await read()).score).toMatchObject(replacement);
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    expect(paused.state!.behaviors!.puppetChannels).toBeUndefined();
+    const trace = paused.state!.behaviors!.trace;
+    const handled = trace.filter(
+      (row) => row.outcome === 'handled' && row.event.kind === 'spriteActivated',
+    );
+    expect(handled.map((row) => row.event.frame)).toEqual([0, 30]);
+    const expected = [
+      { kind: 'puppetSprite', enabled: true, line: 3, column: 5 },
+      { kind: 'puppetSprite', scoreChannel: 1, enabled: false, line: 6, column: 5 },
+    ];
+    for (const [index, row] of handled.entries()) {
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: trace.indexOf(row),
+      };
+      const trial = await rest<{ result: { effects: unknown[] } }>(
+        path + '/behavior-trials',
+        'POST',
+        { source },
+      );
+      expect(trial.result.effects[0]).toEqual(expected[index]);
+      expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    }
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: paused.state!.tick });
+    expect(replay.state!.score).toMatchObject(replacement);
+    expect(replay.state!.behaviors!.puppetChannels).toBeUndefined();
+
+    await mcp(controls, 'POST', { kind: 'reset' });
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', activate);
+    await expect.poll(async () => (await read()).behaviors?.puppetChannels).toEqual([pin]);
+    await rest(controls, 'POST', { kind: 'reset' });
+    const reset = (await mcp<Run>(run)).state!;
+    expect(reset.behaviors?.puppetChannels).toBeUndefined();
+    expect(reset.score.position).toEqual({ sceneId, frame: 0 });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
   page,
   playwright,
@@ -15531,6 +15656,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-bouncing-ball',
       'studio-countdown',
       'studio-fields',
+      'studio-handoff',
       'studio-headline',
       'studio-mass-and-impulse',
       'studio-pinwheels',
@@ -15618,6 +15744,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-proof', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
+      ['studio-handoff', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
