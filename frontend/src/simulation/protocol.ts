@@ -1,4 +1,4 @@
-import type { StudioPointerData } from '../behaviors/language';
+import type { StudioKeyData, StudioPointerData } from '../behaviors/language';
 import type { StudioProjectV1 } from '../studio/document';
 import type {
   StudioBehaviorFault,
@@ -87,8 +87,14 @@ export type StudioStagePointerIntent = StudioPointerData & {
   /** Empty on the Stage background. */
   spriteId: string;
 };
+export type StudioStageKeyIntent = StudioKeyData & {
+  kind: 'stage-key';
+  /** Empty for the Stage itself, including global focus cancellation. */
+  spriteId: string;
+};
 export type StudioActivationIntent =
   | StudioStagePointerIntent
+  | StudioStageKeyIntent
   | { kind: 'chart-activate'; nodeId: string }
   | StudioStageActivityIntent
   | StudioSpriteActivationIntent;

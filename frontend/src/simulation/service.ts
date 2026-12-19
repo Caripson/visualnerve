@@ -1161,6 +1161,7 @@ export class SimulationService {
             command.intent.kind === 'chart-activate' ||
             command.intent.kind === 'stage-activity' ||
             command.intent.kind === 'stage-pointer' ||
+            command.intent.kind === 'stage-key' ||
             command.intent.kind === 'sprite-activate')))
     )
       throw new StorageError(
@@ -1262,6 +1263,7 @@ export class SimulationService {
         case 'sprite-activate':
         case 'chart-activate':
         case 'stage-pointer':
+        case 'stage-key':
         case 'stage-activity':
           return confirmControl(
             'The activation could not be confirmed. It may have been accepted.',

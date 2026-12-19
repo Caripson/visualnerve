@@ -623,6 +623,15 @@ export function App() {
       const modifier = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const target = e.target instanceof Element ? e.target : null;
+      // The focused live Stage handles its own command keys. Other panels and
+      // stopped runs keep the normal diagram shortcuts.
+      if (
+        studioEnabled &&
+        target?.matches(
+          '[data-stage-key-target], [data-stage-key-target=""] [data-stage-activation]',
+        )
+      )
+        return;
       const editing = target?.closest(
         'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-node-scroll]',
       );

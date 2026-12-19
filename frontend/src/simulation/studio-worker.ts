@@ -1,4 +1,4 @@
-import { isStudioPointerData } from '../behaviors/language';
+import { isStudioKeyData, isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import {
@@ -46,11 +46,24 @@ import {
   type StudioRunCapture,
   type StudioRunState,
   type StudioRuntimeIntent,
+  type StudioStageKeyIntent,
 } from './protocol';
-import { studioPointerLimit, studioRunInputLimit } from './studio-input-limits';
+import { studioKeyLimit, studioPointerLimit, studioRunInputLimit } from './studio-input-limits';
 import { BoundedRing } from './ring';
 
 const ticksPerMillisecond = studioScoreTicksPerSecond / 1000;
+const cancelKeys: StudioStageKeyIntent = {
+  kind: 'stage-key',
+  spriteId: '',
+  phase: 'cancel',
+  key: '',
+  code: '',
+  repeat: false,
+  shift: false,
+  ctrl: false,
+  alt: false,
+  meta: false,
+};
 const nativeTick = (seconds: number) => Math.round(seconds * 1000) * ticksPerMillisecond;
 const limits = {
   boundariesPerSlice: 64,
@@ -141,6 +154,8 @@ export class StudioWorkerRun {
   private pausedExploreThrough = -1;
   private deferredQueueSignals: StudioScoreIntent[] = [];
   private pending: QueuedInput[] = [];
+  /** Includes accepted transitions still waiting for a tick. Reserve a release per code. */
+  private projectedKeys = new Map<string, string>();
   private spriteMessages: PendingStudioSpriteMessage[] = [];
   private spriteMessageSequence = 0;
   private inputs: StudioRunState['inputs'] = [];
@@ -236,6 +251,7 @@ export class StudioWorkerRun {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
       pending: this.pending,
+      ...(this.projectedKeys.size > 0 && { projectedKeys: [...this.projectedKeys] }),
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
       timers: this.behaviors?.timers.replayProjection(),
@@ -257,7 +273,8 @@ export class StudioWorkerRun {
 
   state(): StudioRunState {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
-    const behaviors = this.behaviors?.snapshot(this.tick);
+    const score = this.score.snapshot();
+    const behaviors = this.behaviors?.snapshot(this.tick, score.started ? undefined : score);
     if (behaviors?.pointerPhases) {
       const used = this.inputs.length;
       behaviors.pointerPhases = behaviors.pointerPhases.filter(
@@ -269,7 +286,7 @@ export class StudioWorkerRun {
       tick: this.tick,
       horizonTick: this.horizonTick,
       model: this.engine.state(),
-      score: this.score.snapshot(),
+      score,
       trace: this.score.trace(),
       ...(behaviors && { behaviors }),
       ...(this.physics
@@ -326,6 +343,31 @@ export class StudioWorkerRun {
         422,
         'This Chart node has no Score activation binding in the captured run.',
       );
+    if (intent.kind === 'stage-key') {
+      if (
+        !this.running ||
+        this.previewing ||
+        this.pauseRequested ||
+        this.pauseAfterExplore !== undefined
+      )
+        throw new StorageError(409, 'Play the live Stage before sending keyboard input.');
+      if (
+        typeof intent.spriteId !== 'string' ||
+        !isStudioKeyData(intent) ||
+        Object.keys(intent).some((field) => !Object.hasOwn(cancelKeys, field)) ||
+        !this.behaviors?.canReceiveKey(intent.spriteId, intent.phase)
+      )
+        throw new StorageError(422, 'Choose a captured Stage keyboard target and valid key data.');
+      if (
+        intent.phase === 'down' &&
+        !intent.repeat &&
+        !this.behaviors.keyTargetActive(
+          intent.spriteId,
+          this.score.started ? undefined : this.score.snapshot(),
+        )
+      )
+        throw new StorageError(409, 'This Stage keyboard target is no longer active.');
+    }
     if (intent.kind === 'stage-pointer') {
       if (!this.running || this.previewing || this.pauseAfterExplore !== undefined)
         throw new StorageError(409, 'Play the live Stage before sending pointer input.');
@@ -412,7 +454,10 @@ export class StudioWorkerRun {
     // Applying a paused Explore edit can advance the model. Other inputs still wait for Play.
     for (const queued of this.pending) {
       if (queued.intent.kind === 'physics-command') queued.tick += elapsed;
-      else if (queued.intent.kind === 'stage-pointer' && !this.score.started)
+      else if (
+        (queued.intent.kind === 'stage-pointer' || queued.intent.kind === 'stage-key') &&
+        !this.score.started
+      )
         queued.tick = Math.max(queued.tick, through + 2);
       else if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
         queued.tick = through + 1;
@@ -478,8 +523,8 @@ export class StudioWorkerRun {
         intent.kind === 'explore-set' ? 0 : (this.pauseAfterExplore ?? -1) + 1;
       tick = Math.max(tick, last, afterExperiment);
       if (intent.kind !== 'explore-set') tick = Math.max(tick, this.scoreResumeTick);
-      // Pointer callbacks run against the live frame, after its opening lifecycle.
-      if (intent.kind === 'stage-pointer' && !this.score.started)
+      // Stage callbacks run against the live frame, after its opening lifecycle.
+      if ((intent.kind === 'stage-pointer' || intent.kind === 'stage-key') && !this.score.started)
         tick = Math.max(tick, this.scoreResumeTick + 1);
     }
     if (
@@ -509,10 +554,16 @@ export class StudioWorkerRun {
       ...(contactDepth === undefined ? {} : { contactDepth }),
       ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
     };
-    const reserve = this.pendingForceReleases([...pending, entry]);
+    const keys = intent.kind === 'stage-key' ? this.projectKey(intent) : this.projectedKeys;
+    const reserve = this.pendingForceReleases([...pending, entry]) + keys.size;
     if (pending.length + reserve >= limits.pendingInputs)
       throw new StorageError(409, 'Studio input queue is full.');
     const used = this.inputs.length + pending.filter(({ source }) => source === 'user').length;
+    if (intent.kind === 'stage-key' && used >= studioKeyLimit(intent))
+      throw new StorageError(
+        409,
+        'Studio reserved the remaining input slots for other controls. Reset to resume keyboard input.',
+      );
     if (intent.kind === 'stage-pointer' && used >= studioPointerLimit(intent.phase))
       throw new StorageError(
         409,
@@ -523,9 +574,33 @@ export class StudioWorkerRun {
         409,
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
+    this.projectedKeys = keys;
     pending.push(entry);
     this.pending = pending.sort((left, right) => left.tick - right.tick);
     return tick;
+  }
+
+  private projectKey({ phase, code, repeat, spriteId }: StudioStageKeyIntent) {
+    if (phase === 'cancel') {
+      if (!this.projectedKeys.size)
+        throw new StorageError(409, 'The Stage has no held keys to cancel.');
+      return new Map<string, string>();
+    }
+    const keys = new Map(this.projectedKeys);
+    if (phase === 'up' || repeat) {
+      if (keys.get(code) !== spriteId)
+        throw new StorageError(409, 'This key is no longer held on this Stage target.');
+      if (phase === 'up') keys.delete(code);
+    } else {
+      if (keys.has(code)) throw new StorageError(409, 'This key is already held on the Stage.');
+      if (keys.size >= BEHAVIOR_LIMITS.studioHeldKeys)
+        throw new StorageError(
+          409,
+          `Studio permits ${BEHAVIOR_LIMITS.studioHeldKeys} simultaneous held keys.`,
+        );
+      keys.set(code, spriteId);
+    }
+    return keys;
   }
 
   private pendingForceReleases(pending: readonly QueuedInput[]) {
@@ -548,8 +623,25 @@ export class StudioWorkerRun {
   }
 
   private pauseAtBoundary() {
+    // Keep admitted inputs in order. If a pending press would re-latch a key on
+    // resume, put one cancellation behind the pending keys using a reserved slot.
+    if (this.projectedKeys.size) {
+      for (let i = this.pending.length - 1; i >= 0; i--) {
+        const { intent, tick } = this.pending[i];
+        if (intent.kind !== 'stage-key') continue;
+        this.pending.push({ tick, intent: cancelKeys, source: 'user', pauseRelease: true });
+        this.pending.sort((left, right) => left.tick - right.tick);
+        break;
+      }
+    }
+    this.releaseStageKeys();
     this.releasePhysicsForces('pause');
     this.status = 'paused';
+  }
+
+  private releaseStageKeys() {
+    this.projectedKeys.clear();
+    this.behaviors?.clearHeldKeys();
   }
 
   private releasePhysicsForces(reason: 'pause' | 'scene-change') {
@@ -628,6 +720,7 @@ export class StudioWorkerRun {
   /** Intentional stop or end of playback. Disposal of a replay candidate must stay inert. */
   finalize() {
     if (this.terminal || this.behaviorFault) return;
+    this.releaseStageKeys();
     const fault = this.behaviors?.finalize(this.tick, this.score.snapshot());
     this.behaviors?.timers.stop();
     this.engine.stop();
@@ -672,6 +765,7 @@ export class StudioWorkerRun {
   }
 
   dispose() {
+    this.releaseStageKeys();
     this.engine.stop();
     this.physics = undefined;
     this.addedBodyContactDepths.clear();
@@ -1026,6 +1120,12 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
+      if (intent.kind === 'stage-key') {
+        if (intent.phase === 'down' && !intent.repeat)
+          this.behaviors?.timers.activity('keyboard', tick);
+        this.inputs.push(entry);
+        return [];
+      }
       if (intent.kind === 'stage-pointer') {
         if (intent.phase === 'down') this.behaviors?.timers.activity('pointer', tick);
         this.inputs.push(entry);
@@ -1069,7 +1169,10 @@ export class StudioWorkerRun {
     const journalStart = this.inputs.length;
     // A down can already postpone inactivity before any callback runs. Capture the
     // mode now because a callback can change it before a later handler faults.
-    const tracksDowns = this.behaviors?.timers.acceptsActivity('pointer') ?? false;
+    const tracksDowns = {
+      pointer: this.behaviors?.timers.acceptsActivity('pointer') ?? false,
+      keyboard: this.behaviors?.timers.acceptsActivity('keyboard') ?? false,
+    };
     const inputs = this.takeScoreInputs(tick);
     const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
@@ -1163,21 +1266,21 @@ export class StudioWorkerRun {
       behaviorSignals.push(...effects.signals);
     }
 
-    // Pointer input is resolved after same-tick messages and timers, in admission order.
+    // Stage input is resolved after same-tick messages and timers, in admission order.
     // All targets use the live placement before this tick's Score transition.
-    let pointerScore: StudioScoreSnapshot | undefined;
-    let processedPointers = 0;
+    let stageScore: StudioScoreSnapshot | undefined;
+    let processedStageInputs = 0;
     for (let i = journalStart; i < this.inputs.length; i++) {
       const { intent } = this.inputs[i];
-      if (intent.kind !== 'stage-pointer' || !behaviors) continue;
-      processedPointers++;
-      const effects = behaviors.deliverPointer(
-        intent,
-        tick,
-        (pointerScore ??= this.score.snapshot()),
-      );
+      if ((intent.kind !== 'stage-pointer' && intent.kind !== 'stage-key') || !behaviors) continue;
+      processedStageInputs++;
+      stageScore ??= this.score.snapshot();
+      const effects =
+        intent.kind === 'stage-pointer'
+          ? behaviors.deliverPointer(intent, tick, stageScore)
+          : behaviors.deliverKey(intent, tick, stageScore);
       if (effects.fault) {
-        this.keepAppliedInputs(journalStart, 0, tracksDowns, processedPointers);
+        this.keepAppliedInputs(journalStart, 0, tracksDowns, processedStageInputs);
         this.halt(effects.fault.message, effects.fault);
         return;
       }
@@ -1186,7 +1289,7 @@ export class StudioWorkerRun {
 
     const scoreTick = this.score.nextBoundaryTick();
     if (this.deferredQueueSignals.length + signals.length > limits.signalsPerBoundary) {
-      this.keepAppliedInputs(journalStart, 0, tracksDowns, processedPointers);
+      this.keepAppliedInputs(journalStart, 0, tracksDowns, processedStageInputs);
       this.halt(`Studio exceeded ${limits.signalsPerBoundary} queue signals at tick ${tick}.`);
       return;
     }
@@ -1208,7 +1311,7 @@ export class StudioWorkerRun {
             journalStart,
             Math.max(0, (processedIntents ?? 0) - queueSignals.length),
             tracksDowns,
-            processedPointers,
+            processedStageInputs,
           );
           this.halt(snapshot.fault.message, snapshot.fault.behavior);
           return;
@@ -1222,16 +1325,24 @@ export class StudioWorkerRun {
   private keepAppliedInputs(
     start: number,
     processedScoreInputs: number,
-    tracksDowns: boolean,
-    processedPointers = 0,
+    tracksDowns: { keyboard: boolean; pointer: boolean },
+    processedStageInputs = 0,
   ) {
     let scoreInputs = 0;
-    let pointers = 0;
+    let stageInputs = 0;
     const applied = this.inputs
       .slice(start)
       .filter(({ intent }) => {
         if (intent.kind === 'stage-pointer')
-          return ++pointers <= processedPointers || (tracksDowns && intent.phase === 'down');
+          return (
+            ++stageInputs <= processedStageInputs ||
+            (tracksDowns.pointer && intent.phase === 'down')
+          );
+        if (intent.kind === 'stage-key')
+          return (
+            ++stageInputs <= processedStageInputs ||
+            (tracksDowns.keyboard && intent.phase === 'down' && !intent.repeat)
+          );
         if (
           intent.kind === 'explore-set' ||
           intent.kind === 'physics-command' ||
@@ -1250,6 +1361,7 @@ export class StudioWorkerRun {
   }
 
   private halt(message: string, behaviorFault?: StudioBehaviorFault) {
+    this.releaseStageKeys();
     this.behaviorFault = behaviorFault;
     this.status = behaviorFault ? 'paused' : 'failed';
     this.message = message;

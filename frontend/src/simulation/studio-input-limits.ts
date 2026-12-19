@@ -1,5 +1,5 @@
 import type { StudioPointerPhase } from '../behaviors/language-contract';
-import type { StudioRunState } from './protocol';
+import type { StudioRunState, StudioStageKeyIntent } from './protocol';
 
 // The journal is also used for Score commands, activation, Explore and physics.
 // Keep room for deliberate presses and releases after a long drag or idle hover.
@@ -16,6 +16,24 @@ export function studioPointerLimit(phase: StudioPointerPhase) {
   if (isStudioPointerSample(phase)) return samplingLimit;
   if (phase === 'up' || phase === 'upOutside' || phase === 'cancel') return releaseLimit;
   return pressLimit;
+}
+
+export function studioKeyLimit(intent: Pick<StudioStageKeyIntent, 'phase' | 'repeat'>) {
+  if (intent.phase !== 'down') return studioRunInputLimit;
+  return intent.repeat ? samplingLimit : pressLimit;
+}
+
+export function studioKeyWarning(state?: StudioRunState) {
+  if (
+    !state?.behaviors?.keyTargets?.length ||
+    state.status === 'completed' ||
+    state.status === 'failed'
+  )
+    return;
+  if (state.inputs.length >= pressLimit)
+    return 'Keyboard input limit reached. Reset to record new presses.';
+  if (state.inputs.length >= samplingLimit)
+    return 'Key repeats stopped to preserve room for new presses. Reset to resume repeats.';
 }
 
 export function studioPointerWarning(state?: StudioRunState) {

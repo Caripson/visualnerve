@@ -218,7 +218,7 @@ Open **Score answers** on **Result** and change the points awarded by the `point
 
 ### Daylight slider
 
-Select **Handle**, review **Slide along the rail** and choose **Allow saved source**. Do the same for **Raise the sun** on **Sun**. Choose **Preview Stage** and **Play**. Drag the green handle towards **Low** or **High**, or focus it and press **Enter** or **Space**. Watch the sun change color near the horizon. The Score waits on the first frame while the scripts run.
+Select **Handle**, review **Slide along the rail** and choose **Allow saved source**. Do the same for **Raise the sun** on **Sun**. Choose **Preview Stage** and **Play**. Drag the green handle towards **Low** or **High**, or focus it and press **Left** or **Right**. Hold **Shift** for smaller steps. **Enter** and **Space** advance in quarter steps. Watch the sun change color near the horizon. The Score waits on the first frame while the scripts run.
 
 Pause and choose **Verify replay**. **Reset** returns the handle to the middle. To try a shorter journey, stop the run and resize **Rail** on Stage. The next run uses its new bounds. [See the two scripts and try a vertical slider](/help/visual-nerve-script/#move-a-sprite-along-a-rail)
 

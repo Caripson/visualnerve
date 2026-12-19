@@ -310,7 +310,8 @@
   display: none;
 }
 
-.studio-stage-artwork:has([data-stage-activation]:focus-visible) ~ .studio-stage-action-outline {
+.studio-stage-artwork:has(:is([data-stage-activation], [data-stage-key-target]):focus-visible)
+  ~ .studio-stage-action-outline {
   position: absolute;
   z-index: 1;
   display: block;
@@ -320,7 +321,9 @@
   pointer-events: none;
 }
 
-[data-studio-stage-focus-boundary]:has([data-stage-activation]:focus-visible)
+[data-studio-stage-focus-boundary]:has(
+    :is([data-stage-activation], [data-stage-key-target]):focus-visible
+  )
   > .studio-stage-action-name {
   display: block;
   padding: 0.5rem 0.75rem;

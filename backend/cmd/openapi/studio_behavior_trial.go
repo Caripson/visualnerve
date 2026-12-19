@@ -22,11 +22,33 @@ func studioPointerControl() object {
 	return schema
 }
 
+func studioKeyFields() object {
+	flag := object{"type": "boolean"}
+	return object{
+		"key":    object{"type": "string", "maxLength": 32, "description": "Single printable character or recognized key name. Space is a single space. Empty on cancel."},
+		"code":   object{"type": "string", "maxLength": 32, "description": "Physical key code such as KeyA, ArrowRight or NumpadEnter. Empty on cancel."},
+		"repeat": flag, "shift": flag, "ctrl": flag, "alt": flag, "meta": flag,
+	}
+}
+
+func studioKeyControl() object {
+	fields := studioKeyFields()
+	fields["spriteId"] = object{"oneOf": []any{studioUUID(), object{"type": "string", "maxLength": 0}}}
+	fields["phase"] = ref("StudioKeyPhase")
+	control := studioShape("stage-key", []string{"spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, fields)
+	control["description"] = "Use an exact keyTargets entry on a live run. Only down can repeat. A repeated down or an up requires a held physical code. Cancel releases all codes at once with empty spriteId, key and code and all flags false. The journal reserves release capacity and rejects excess inputs with 409."
+	return control
+}
+
 func withStudioEventFields(schema object) object {
 	fields := schema["properties"].(object)
 	for key, field := range studioPointerFields() {
 		fields[key] = field
 	}
+	for key, field := range studioKeyFields() {
+		fields[key] = field
+	}
+	// Key phases are a subset of the shared event phase enumeration.
 	fields["timerName"] = object{"type": "string", "minLength": 1, "maxLength": 80}
 	fields["periodMs"] = ref("StudioTimerPeriod")
 	fields["dueTick"] = behaviorInteger(1)
@@ -76,6 +98,13 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
+	schemas["StudioKeyPhase"] = behaviorChoice("down", "up", "cancel")
+	schemas["StudioKeyboardState"] = strictObject([]string{"heldCodes", "lastKey", "lastCode"}, object{
+		"heldCodes": object{"type": "array", "maxItems": 32, "uniqueItems": true, "items": object{"type": "string", "minLength": 1, "maxLength": 32}},
+		"lastKey":   object{"type": "string", "maxLength": 32},
+		"lastCode":  object{"type": "string", "maxLength": 32},
+	})
+	schemas["StudioKeyboardState"].(object)["description"] = "Physical codes currently held in press order and the latest down key and code. Last values are both empty before a press. Trace and trial snapshots include the current event's change."
 	schemas["StudioPointerPhase"] = behaviorChoice("down", "up", "upOutside", "enter", "leave", "move", "drag", "cancel", "doubleClick", "within")
 	schemas["StudioBehaviorTrialEvent"] = withStudioEventFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
@@ -85,7 +114,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -95,7 +124,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"),
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
 
@@ -148,9 +177,9 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
-		"spriteGeometry":    ref("StudioSpriteGeometrySamples"),
-		"propagation":       behaviorChoice("pass", "stopEvent"),
-		"initialGlobals":    ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
+		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
+		"propagation":    behaviorChoice("pass", "stopEvent"),
+		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
 	})
 	schemas["StudioBehaviorTrialFailure"] = strictObject([]string{"ok", "stage", "diagnostic"}, object{

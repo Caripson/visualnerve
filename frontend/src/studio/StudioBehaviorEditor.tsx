@@ -841,8 +841,8 @@ export function StudioBehaviorEditor({
           </label>
           {scope === 'cast' && (
             <p>
-              Attach this script to a Cast member to handle messages and pointer events for all its
-              Stage placements.
+              Attach this script to a Cast member to handle messages, pointer and keyboard events
+              for all its Stage placements.
             </p>
           )}
           {scope === 'module' && (
@@ -895,7 +895,10 @@ export function StudioBehaviorEditor({
     >
       <h3>{editorLabel}</h3>
       {scope === 'cast' && (
-        <p>Handles messages and pointer events for every Stage placement of this Cast member.</p>
+        <p>
+          Handles messages, pointer and keyboard events for every Stage placement of this Cast
+          member.
+        </p>
       )}
       <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
         Studio events and actions

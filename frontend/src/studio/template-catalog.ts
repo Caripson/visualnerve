@@ -102,7 +102,7 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     assumptions: 'The handle travels along a 300 px rail while Score waits on the opening frame.',
     steps: [
       'Review and allow the scripts on Handle and Sun in Inspector.',
-      'Choose Preview Stage and Play. Drag the handle or focus it and press Enter.',
+      'Choose Preview Stage and Play. Drag the handle or focus it and use the arrow keys.',
     ],
     result: 'The handle stops at either end. The sun turns orange as it sinks below the horizon.',
     edit: 'Change the width of Rail. The handle reads the new limits from the sprite.',

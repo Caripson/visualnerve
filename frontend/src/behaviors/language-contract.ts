@@ -11,6 +11,11 @@ export const studioMessageReaders = {
   textArgument: 'text',
   booleanArgument: 'boolean',
 } as const;
+export const studioKeyboardReaders = {
+  keyPressed: { args: ['text'], result: 'boolean' },
+  lastKey: { args: [], result: 'text' },
+  lastKeyCode: { args: [], result: 'text' },
+} as const;
 /** Each geometry reader returns a number. The first argument is a saved sprite binding. */
 export const studioGeometryReaders = {
   spriteX: ['text'],
@@ -37,6 +42,7 @@ export const BEHAVIOR_LIMITS = {
   studioTimerFirings: 10_000,
   studioTimerPeriodMs: 86_400_000,
   studioPointerCoordinate: 1_000_000,
+  studioHeldKeys: 32,
   spriteMessageTargets: 16,
   spriteMessageArguments: 16,
   spriteMessageListeners: BEHAVIOR_BINDING_LIMIT,
@@ -112,6 +118,23 @@ export type StudioPointerEventKind = (typeof studioPointerEvents)[number];
 export function isStudioPointerEvent(kind: string | undefined): kind is StudioPointerEventKind {
   return studioPointerEvents.some((event) => event === kind);
 }
+const focusedKeyPhases = ['down', 'up'] as const;
+export const studioKeyPhases = [...focusedKeyPhases, 'cancel'] as const;
+
+export function studioKeyPhasesFor(kind: StudioKeyEventKind) {
+  return kind === 'spriteKey' || kind === 'castKey' ? focusedKeyPhases : studioKeyPhases;
+}
+export const studioKeyEvents = [
+  'primaryKey',
+  'spriteKey',
+  'castKey',
+  'frameKey',
+  'movieKey',
+] as const;
+export type StudioKeyEventKind = (typeof studioKeyEvents)[number];
+export function isStudioKeyEvent(kind: string | undefined): kind is StudioKeyEventKind {
+  return studioKeyEvents.some((event) => event === kind);
+}
 const messageEvents = ['spriteMessage', 'castMessage', 'frameMessage', 'movieMessage'] as const;
 export type StudioMessageEventKind = (typeof messageEvents)[number];
 export function isStudioMessageEvent(kind: string | undefined): kind is StudioMessageEventKind {
@@ -123,6 +146,7 @@ export type BehaviorStudioEventKind =
   | 'spriteActivated'
   | StudioMessageEventKind
   | StudioPointerEventKind
+  | StudioKeyEventKind
   | 'timer'
   | 'spriteTimer'
   | 'timeOut'
@@ -461,6 +485,18 @@ const pointerFields = {
   'event.wordIndex': 'number',
   'event.lineIndex': 'number',
 } as const;
+const keyFields = {
+  ...spriteEventFields,
+  'event.castId': 'text',
+  'event.phase': 'text',
+  'event.key': 'text',
+  'event.code': 'text',
+  'event.repeat': 'boolean',
+  'event.shift': 'boolean',
+  'event.ctrl': 'boolean',
+  'event.alt': 'boolean',
+  'event.meta': 'boolean',
+} as const;
 const messageFields = {
   ...spriteEventFields,
   'event.message': 'text',
@@ -509,6 +545,8 @@ const studioSpriteEvents = [
   'spriteTimer',
   'spritePointer',
   'castPointer',
+  'spriteKey',
+  'castKey',
 ] as const;
 const studioEvents = [
   ...studioSpriteEvents,
@@ -518,6 +556,9 @@ const studioEvents = [
   'primaryPointer',
   'framePointer',
   'moviePointer',
+  'primaryKey',
+  'frameKey',
+  'movieKey',
 ] as const;
 const timersUnavailable = 'Timers are only available during a Studio event.';
 const positionUnavailable = 'Sprite position can only be changed during a sprite event.';
@@ -618,6 +659,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     castPointer: { context: 'studio-cast', syntax: 'on castPointer', fields: pointerFields },
     framePointer: { context: 'studio-frame', syntax: 'on framePointer', fields: pointerFields },
     moviePointer: { context: 'studio-movie', syntax: 'on moviePointer', fields: pointerFields },
+    primaryKey: { context: 'studio-movie', syntax: 'on primaryKey', fields: keyFields },
+    spriteKey: { context: 'studio-sprite', syntax: 'on spriteKey', fields: keyFields },
+    castKey: { context: 'studio-cast', syntax: 'on castKey', fields: keyFields },
+    frameKey: { context: 'studio-frame', syntax: 'on frameKey', fields: keyFields },
+    movieKey: { context: 'studio-movie', syntax: 'on movieKey', fields: keyFields },
   },
   actions: {
     spriteSend: {

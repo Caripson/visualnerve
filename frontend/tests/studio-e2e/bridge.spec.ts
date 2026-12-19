@@ -658,6 +658,207 @@ end`;
   }
 });
 
+test('Studio, REST and MCP preserve keyboard holds on Stage across releases, focus changes and trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId } = fixture;
+  const project = getStudioProject(graph)!;
+  fixture.definition.source = `on spriteKey
+  if event.phase == "down" then
+    set opacity of sprite to 60
+    if keyPressed("KeyB") and keyPressed("KeyA") then
+      set opacity of sprite to 50
+    end if
+    if event.repeat then
+      set opacity of sprite to 45
+    end if
+    if event.code == "NumpadEnter" and event.meta then
+      set opacity of sprite to 80
+    end if
+  end if
+  if event.phase == "up" then
+    if keyPressed("KeyB") and lastKeyCode() == "KeyB" then
+      set opacity of sprite to 35
+    else
+      set opacity of sprite to 95
+    end if
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioKeyboardEvents).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const input = {
+      kind: 'stage-key',
+      spriteId,
+      phase: 'down',
+      key: 'Enter',
+      code: 'NumpadEnter',
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: true,
+      repeat: false,
+    };
+    await rest(controls, 'POST', input, 409);
+    await mcp(controls, 'POST', { kind: 'play' });
+    const target = page.locator(`[data-stage-key-target="${spriteId}"]`);
+    await expect(target).toBeVisible();
+    for (const invalid of [
+      { spriteId: fixture.decorativeId },
+      { key: 'word' },
+      { code: 'invalid' },
+      { phase: 'hold' },
+      { phase: 'up', repeat: true },
+      { phase: 'cancel' },
+      { alt: 1 },
+      { x: 1 },
+    ]) {
+      await rest(controls, 'POST', { ...input, ...invalid }, 422);
+    }
+    await mcp(controls, 'POST', { ...input, phase: 'up' }, 409);
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const down = await mcp<Run>(controls, 'POST', input, 200, operationId);
+    expect(down.acceptedActivationTick).toBeGreaterThan(0);
+    await expect(target).toHaveCSS('opacity', '0.8');
+    expect(
+      (await rest<Run>(controls, 'POST', input, 200, operationId)).acceptedActivationTick,
+    ).toBe(down.acceptedActivationTick);
+    await rest(controls, 'POST', input, 409);
+    await rest(controls, 'POST', { ...input, phase: 'up', meta: false });
+    await expect(target).toHaveCSS('opacity', '0.95');
+
+    await target.click();
+    await expect(target).toBeFocused();
+    // Send a workspace shortcut without letting the browser consume its own search command.
+    for (const { key, code, ...flags } of [
+      { key: 'k', code: 'KeyK', ctrlKey: true },
+      { key: 'F8', code: 'F8', altKey: true, shiftKey: true },
+      { key: 'Enter', code: 'Enter' },
+    ]) {
+      await target.dispatchEvent('keydown', { key, code, ...flags });
+      await expect(target).toHaveCSS('opacity', '0.6');
+      await expect(target).toBeFocused();
+      await target.dispatchEvent('keyup', { key, code, ...flags });
+      await expect(target).toHaveCSS('opacity', '0.95');
+    }
+    await page.keyboard.down('a');
+    await expect(target).toHaveCSS('opacity', '0.6');
+    await page.keyboard.down('b');
+    await expect(target).toHaveCSS('opacity', '0.5');
+    await page.keyboard.down('b');
+    await expect(target).toHaveCSS('opacity', '0.45');
+    await page.keyboard.up('a');
+    await expect(target).toHaveCSS('opacity', '0.35');
+    const held = { heldCodes: ['KeyB'], lastKey: 'b', lastCode: 'KeyB' };
+    expect((await mcp<Run>(run)).state?.behaviors?.keyboard).toEqual(held);
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.keyboard.up('b');
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.keyboard)
+      .toEqual({ ...held, heldCodes: [] });
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    await panel.getByRole('combobox', { name: 'Key phase', exact: true }).selectOption('up');
+    await panel
+      .locator('[data-key-phase="up"][data-outcome="handled"]')
+      .filter({ hasText: '(KeyA)' })
+      .getByRole('button', { name: 'Use event in trial' })
+      .click();
+    const codes = panel.getByLabel('Held codes', { exact: true });
+    await expect(codes).toHaveValue('KeyB');
+    await codes.fill('');
+    await codes.pressSequentially('KeyZ');
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('list', { name: 'Proposed effects' })).toContainText(
+      '"percent": 95',
+    );
+    await expect(target).toHaveCSS('opacity', '0.35');
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    expect(state.score.position).toEqual({ sceneId: fixture.sceneId, frame: 0 });
+    const keys = state.inputs.flatMap(({ intent }) =>
+      intent.kind === 'stage-key' ? [intent] : [],
+    );
+    expect(keys[2]).toMatchObject({ code: 'KeyK', ctrl: true });
+    expect(keys[4]).toMatchObject({ code: 'F8', alt: true, shift: true });
+    expect(keys.map((intent) => [intent.phase, intent.code, intent.repeat])).toEqual([
+      ['down', 'NumpadEnter', false],
+      ['up', 'NumpadEnter', false],
+      ['down', 'KeyK', false],
+      ['up', 'KeyK', false],
+      ['down', 'F8', false],
+      ['up', 'F8', false],
+      ['down', 'Enter', false],
+      ['up', 'Enter', false],
+      ['down', 'KeyA', false],
+      ['down', 'KeyB', false],
+      ['down', 'KeyB', true],
+      ['up', 'KeyA', false],
+      ['cancel', '', false],
+    ]);
+    const trace = state.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spriteKey' &&
+        event.code === 'KeyA' &&
+        event.phase === 'up' &&
+        outcome === 'handled',
+    );
+    expect(trace[traceIndex]).toMatchObject({ keyboard: held });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: { ok: true, keyboard: held, effects: [{ kind: 'setSpriteOpacity', percent: 35 }] },
+    });
+    expect(
+      await rest(trials, 'POST', { source, keyboard: { ...held, heldCodes: [] } }),
+    ).toMatchObject({ result: { ok: true, effects: [{ kind: 'setSpriteOpacity', percent: 95 }] } });
+    expect(
+      await mcp(trials, 'POST', { source, keyboard: { ...held, heldCodes: ['KeyA'] } }),
+    ).toMatchObject({ result: { ok: false, stage: 'parameters', path: 'keyboard.heldCodes' } });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: state.inputs.length });
+    expect(replay.state?.behaviors).toEqual(state.behaviors);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await rest<Run>(run)).state?.behaviors?.keyboard).toEqual({
+      heldCodes: [],
+      lastKey: '',
+      lastCode: '',
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Stage background hits use primary and movie handlers with one idle reset in Studio', async ({
   page,
   playwright,

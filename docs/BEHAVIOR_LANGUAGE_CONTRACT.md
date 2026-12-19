@@ -95,6 +95,24 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Stage keyboard handlers
+
+During playback, tab to or click a listening Stage or sprite. V4 supports the following delivery order.
+
+| Handler | Attachment | When it runs |
+| --- | --- | --- |
+| `on primaryKey` | Movie | Before the focused target. |
+| `on spriteKey` | Sprite or Score span | On the focused placement. |
+| `on castKey` | Cast member | After the focused sprite and its span. |
+| `on frameKey` | Score frame | At the current Score position. |
+| `on movieKey` | Movie | After the frame. |
+
+Skip absent locations. A matching location consumes the event by default. Use `pass` to exit the current handler and forward the event. Peer scripts can still run. Use `stopEvent` to stop propagation after the current handler. The Stage background bypasses the sprite and Cast steps. A shape with a key script is focusable without an activation script.
+
+Read `event.phase` (`down` or `up`), `event.key` for the character or key name, `event.code` for a physical code such as `KeyA` or `NumpadEnter`, `event.repeat`, `event.shift`, `event.ctrl`, `event.alt` and `event.meta`. A global `cancel` on focus loss has empty key, code and target IDs and false flags. It clears the held set before dispatch to primary, frame and movie handlers. A sprite receives no synthetic releases.
+
+`keyPressed(code)` reads the held set after this event. `lastKey()` and `lastKeyCode()` return the last press including repeats. Releasing another key leaves those values intact. Before any press both are empty, and testing the empty result of `lastKeyCode()` returns false. Use recognized physical codes for literal arguments. These functions are also available to other Studio handlers and their helpers. [Two-key example](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) · [Admission, limits and replay](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
+
 ### Stage pointer handlers
 
 When creating a Behavior, choose the **Starter event** below the untouched code template or type the handler directly. In **Inspector**, attach this example to a text sprite. A press on a word sends its one-based word number to Score. Presses outside the text and other phases can continue to a Cast, frame or movie handler.

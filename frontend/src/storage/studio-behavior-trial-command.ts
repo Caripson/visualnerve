@@ -46,12 +46,14 @@ export function studioBehaviorTrialCommand(
     parameters,
     listenerSpriteIds,
     spriteGeometry,
+    keyboard,
   } = record(input, 'body', [
     'source',
     'event',
     'parameters',
     'listenerSpriteIds',
     'spriteGeometry',
+    'keyboard',
   ]);
   const { kind } = record(selected, 'source');
   if (kind === 'saved' || event !== undefined) record(event, 'event');
@@ -94,6 +96,7 @@ export function studioBehaviorTrialCommand(
         parameters,
         listenerSpriteIds,
         spriteGeometry,
+        keyboard,
       }),
     };
   }
@@ -163,6 +166,7 @@ export function studioBehaviorTrialCommand(
       listenerSpriteIds:
         listenerSpriteIds === undefined ? seed.listenerSpriteIds : listenerSpriteIds,
       spriteGeometry: spriteGeometry === undefined ? seed.spriteGeometry : spriteGeometry,
+      keyboard: keyboard === undefined ? seed.keyboard : keyboard,
     }),
   };
 }

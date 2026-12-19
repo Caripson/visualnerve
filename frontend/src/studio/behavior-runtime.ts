@@ -17,6 +17,8 @@ import {
   type BehaviorProperty,
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
+  type StudioKeyData,
+  type StudioKeyboardState,
   type StudioMessagePayload,
   type StudioMessagePropagation,
   type StudioPointerData,
@@ -26,6 +28,7 @@ import {
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
+  isStudioKeyEvent,
   type StudioPointerPhase,
   type StudioPositionEventKind,
 } from '../behaviors/language-contract';
@@ -406,6 +409,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
+  keyboard?: StudioKeyboardState;
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
   timerOutcome?: 'inactive' | 'unhandled' | 'limit';
@@ -467,6 +471,9 @@ export interface StudioBehaviorSnapshot {
   /** An empty ID admits the Stage background and every known placement. */
   pointerTargets?: string[];
   pointerPhases?: StudioPointerPhase[];
+  /** Exact focus targets. An empty ID enables the Stage itself. */
+  keyTargets?: string[];
+  keyboard?: StudioKeyboardState;
   trace: StudioBehaviorTrace[];
 }
 
@@ -515,6 +522,21 @@ export class StudioBehaviorRuntime {
   private readonly moviePointers: ActiveBinding[] = [];
   private readonly pointerTargets = new Set<string>();
   private readonly pointerPhases = new Set<StudioPointerPhase>();
+  private readonly primaryKeys: ActiveBinding[] = [];
+  private readonly spriteKeys = new Map<string, ActiveBinding[]>();
+  private readonly castKeys = new Map<string, ActiveBinding[]>();
+  private readonly frameKeys = new Map<string, ActiveBinding[]>();
+  private readonly movieKeys: ActiveBinding[] = [];
+  private readonly keyTargets = new Set<string>();
+  private readonly frameReaders = new Set<string>();
+  private readonly sceneReaders = new Set<string>();
+  private readonly spriteReaders = new Map<string, ActiveBinding[]>();
+  private readonly castReaders = new Set<string>();
+  private readonly keyPlacements: string[] = [];
+  private activeKeyPlacements?: { targets: Set<string>; reader: boolean };
+  private movieReader = false;
+  private liveSceneId = '';
+  private keyboard?: StudioKeyboardState;
   private readonly textCasts = new Set<string>();
   private readonly movie: ActiveBinding[] = [];
   private readonly scenes = new Map<string, ActiveBinding[]>();
@@ -611,11 +633,15 @@ export class StudioBehaviorRuntime {
           register(this.listeners, spriteId, active);
         if (program.handlers.some(({ kind }) => kind === 'spritePointer'))
           register(this.spritePointers, spriteId, active);
+        if (program.handlers.some(({ kind }) => kind === 'spriteKey'))
+          register(this.spriteKeys, spriteId, active);
       } else if (entry.scope === 'cast') {
         if (program.handlers.some(({ kind }) => kind === 'castMessage'))
           register(this.castListeners, entry.binding.castId, active);
         if (program.handlers.some(({ kind }) => kind === 'castPointer'))
           register(this.castPointers, entry.binding.castId, active);
+        if (program.handlers.some(({ kind }) => kind === 'castKey'))
+          register(this.castKeys, entry.binding.castId, active);
       } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
         const key = frameKey(sceneId, frame);
@@ -625,6 +651,7 @@ export class StudioBehaviorRuntime {
           if (kind === 'frameExited') register(this.frameExits, key, active);
           if (kind === 'frameMessage') register(this.frameListeners, key, active);
           if (kind === 'framePointer') register(this.framePointers, key, active);
+          if (kind === 'frameKey') register(this.frameKeys, key, active);
         }
       } else if (entry.scope === 'scene') register(this.scenes, entry.binding.sceneId, active);
       else {
@@ -635,10 +662,51 @@ export class StudioBehaviorRuntime {
           this.primaryPointers.push(active);
         if (program.handlers.some(({ kind }) => kind === 'moviePointer'))
           this.moviePointers.push(active);
+        if (program.handlers.some(({ kind }) => kind === 'primaryKey'))
+          this.primaryKeys.push(active);
+        if (program.handlers.some(({ kind }) => kind === 'movieKey')) this.movieKeys.push(active);
+      }
+      // Reading a key inside a focused key callback must not also turn on
+      // background collection. Other readers only apply in their own scope.
+      if (program.keyboardReaderEvents?.some((kind) => !isStudioKeyEvent(kind))) {
+        this.keyTargets.add('');
+        switch (entry.scope) {
+          case 'movie':
+            this.movieReader = true;
+            break;
+          case 'frame':
+            this.frameReaders.add(frameKey(entry.binding.sceneId, entry.binding.frame));
+            break;
+          case 'scene':
+            this.sceneReaders.add(entry.binding.sceneId);
+            break;
+          case 'sprite':
+            register(this.spriteReaders, entry.binding.spriteId, active);
+            break;
+          case 'cast':
+            this.castReaders.add(entry.binding.castId);
+            break;
+        }
       }
       for (const phase of studioPointerPhasesForProgram(program)) this.pointerPhases.add(phase);
       if (program.properties?.length) this.propertyBindings.push(active);
     }
+    if (this.primaryKeys.length || this.movieKeys.length || this.frameKeys.size)
+      this.keyTargets.add('');
+    if (
+      this.spriteKeys.size ||
+      this.castKeys.size ||
+      this.spriteReaders.size ||
+      this.castReaders.size
+    ) {
+      for (const { id, castId } of project.sprites) {
+        const target = this.spriteKeys.has(id) || this.castKeys.has(castId);
+        if (target) this.keyTargets.add(id);
+        if (target || this.spriteReaders.has(id) || this.castReaders.has(castId))
+          this.keyPlacements.push(id);
+      }
+    }
+    if (this.keyTargets.size) this.keyboard = { heldCodes: [], lastKey: '', lastCode: '' };
     if (this.primaryPointers.length || this.moviePointers.length || this.framePointers.size)
       this.pointerTargets.add('');
     else if (this.spritePointers.size || this.castPointers.size) {
@@ -683,12 +751,16 @@ export class StudioBehaviorRuntime {
     return [...ids];
   }
 
-  snapshot(tick = this.previousTick): StudioBehaviorSnapshot {
+  snapshot(tick = this.previousTick, opening?: StudioScoreSnapshot): StudioBehaviorSnapshot {
     const spriteHighlights = this.highlights.size
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
+      ...(this.keyboard && {
+        keyTargets: this.currentKeyTargets(opening),
+        keyboard: structuredClone(this.keyboard),
+      }),
       ...(this.pointerTargets.size > 0 && {
         pointerTargets: [...this.pointerTargets],
         pointerPhases: [...this.pointerPhases],
@@ -719,6 +791,7 @@ export class StudioBehaviorRuntime {
   }
 
   bodyRemoved(bodyId: string) {
+    this.activeKeyPlacements = undefined;
     this.absentBodies.add(bodyId);
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
       this.opacity.delete(spriteId);
@@ -731,6 +804,7 @@ export class StudioBehaviorRuntime {
   }
 
   bodyAdded(bodyId: string) {
+    this.activeKeyPlacements = undefined;
     this.absentBodies.delete(bodyId);
   }
 
@@ -912,6 +986,8 @@ export class StudioBehaviorRuntime {
     };
     // Score has committed the new projection, even if an exit handler now fails.
     this.liveFrame = position.frame;
+    this.liveSceneId = position.sceneId;
+    if (enteredSpanIds.length || exitedSpanIds.length) this.activeKeyPlacements = undefined;
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
       this.opacity.delete(span.spriteId);
@@ -1057,6 +1133,129 @@ export class StudioBehaviorRuntime {
     return { signals };
   }
 
+  canReceiveKey(spriteId: string, phase: StudioKeyData['phase']) {
+    return phase === 'cancel' ? !!this.keyboard && spriteId === '' : this.keyTargets.has(spriteId);
+  }
+
+  // Only a span or physics membership change can affect focused placements.
+  // Check frame/scene readers separately so normal playback never scans all sprites.
+  private keyFocus(opening?: StudioScoreSnapshot) {
+    if (!this.activeKeyPlacements) {
+      const active =
+        opening && this.keyPlacements.length
+          ? new Map(opening.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]))
+          : this.activeSpans;
+      const targets = new Set<string>();
+      let reader = false;
+      for (const id of this.keyPlacements) {
+        const spanId = active.get(id);
+        if (this.spriteBodyAbsent(id) || (spanId === undefined && this.scheduledSprites.has(id)))
+          continue;
+        const castId = this.castBySprite.get(id)!;
+        if (
+          this.castKeys.has(castId) ||
+          this.spriteKeys.get(id)?.some((entry) => matchesSpan(entry, spanId))
+        )
+          targets.add(id);
+        if (
+          this.castReaders.has(castId) ||
+          this.spriteReaders.get(id)?.some((entry) => matchesSpan(entry, spanId))
+        )
+          reader = true;
+      }
+      this.activeKeyPlacements = { targets, reader };
+    }
+    return this.activeKeyPlacements;
+  }
+
+  keyTargetActive(spriteId: string, opening?: StudioScoreSnapshot) {
+    if (!this.keyboard) return false;
+    if (spriteId) return this.keyFocus(opening).targets.has(spriteId);
+    const sceneId = opening?.position.sceneId ?? this.liveSceneId;
+    const frame = frameKey(sceneId, opening?.position.frame ?? this.liveFrame);
+    return !!(
+      this.primaryKeys.length ||
+      this.movieKeys.length ||
+      this.movieReader ||
+      this.frameKeys.has(frame) ||
+      this.frameReaders.has(frame) ||
+      this.sceneReaders.has(sceneId) ||
+      this.keyFocus(opening).reader
+    );
+  }
+
+  private currentKeyTargets(opening?: StudioScoreSnapshot) {
+    const ids = [...this.keyFocus(opening).targets];
+    if (this.keyTargetActive('', opening)) ids.unshift('');
+    return ids;
+  }
+
+  clearHeldKeys() {
+    if (this.keyboard?.heldCodes.length) this.keyboard = { ...this.keyboard, heldCodes: [] };
+  }
+
+  private stagePlacement(spriteId: string, tick: number, score: StudioScoreSnapshot) {
+    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    if (
+      this.spriteBodyAbsent(spriteId) ||
+      (spanId === undefined && this.scheduledSprites.has(spriteId))
+    )
+      return;
+    return {
+      ...score.position,
+      tick,
+      arrivalOrdinal: score.arrivalOrdinal,
+      spriteId,
+      spanId: spanId ?? '',
+      castId: this.castBySprite.get(spriteId) ?? '',
+      bodyId: this.bodyBySprite.get(spriteId) ?? '',
+    };
+  }
+
+  deliverKey(
+    input: StudioKeyData & { spriteId: string },
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+    const { spriteId, phase, key, code, repeat, shift, ctrl, alt, meta } = input;
+    if (!this.keyboard || !this.canReceiveKey(spriteId, phase)) return { signals: [] };
+    const active = this.keyTargetActive(spriteId);
+    if (!active && phase === 'down') return { signals: [] };
+    // Replace instead of mutating the state held by earlier traces. A release must
+    // still take effect if the focused sprite left the Stage before delivery.
+    const held = new Set(this.keyboard.heldCodes);
+    if (phase === 'down') {
+      held.add(code);
+      this.keyboard = { heldCodes: [...held], lastKey: key, lastCode: code };
+    } else if (phase === 'up') {
+      held.delete(code);
+      this.keyboard = { ...this.keyboard, heldCodes: [...held] };
+    } else this.clearHeldKeys();
+
+    if (!active) return { signals: [] };
+    const placement = this.stagePlacement(spriteId, tick, score);
+    if (!placement) return { signals: [] };
+    const context = { ...placement, phase, key, code, repeat, shift, ctrl, alt, meta };
+    const { sceneId, frame, castId } = placement;
+    this.startTick(tick);
+    const signals: string[] = [];
+    const fault = this.dispatchChain(
+      [
+        [this.primaryKeys, { ...context, kind: 'primaryKey' }],
+        [this.spriteKeys.get(spriteId), { ...context, kind: 'spriteKey' }],
+        [this.castKeys.get(castId), { ...context, kind: 'castKey' }],
+        [this.frameKeys.get(frameKey(sceneId, frame)), { ...context, kind: 'frameKey' }],
+        [this.movieKeys, { ...context, kind: 'movieKey' }],
+      ],
+      score.activeSpanIds,
+      signals,
+      0,
+    );
+    return fault
+      ? { signals: [], fault }
+      : { signals: signals.map((signal) => ({ signal, depth: 1 })) };
+  }
+
   deliverPointer(
     input: StudioPointerData & { spriteId: string },
     tick: number,
@@ -1077,24 +1276,11 @@ export class StudioBehaviorRuntime {
       wordIndex = 0,
       lineIndex = 0,
     } = input;
-    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
-    if (
-      !this.canPointAt(spriteId, charIndex > 0) ||
-      this.spriteBodyAbsent(spriteId) ||
-      (spanId === undefined && this.scheduledSprites.has(spriteId))
-    )
-      return { signals: [] };
-    const castId = this.castBySprite.get(spriteId) ?? '';
-    const { sceneId, frame } = score.position;
+    const placement = this.stagePlacement(spriteId, tick, score);
+    if (!placement || !this.canPointAt(spriteId, charIndex > 0)) return { signals: [] };
+    const { sceneId, frame, castId } = placement;
     const context = {
-      sceneId,
-      frame,
-      tick,
-      arrivalOrdinal: score.arrivalOrdinal,
-      spriteId,
-      spanId: spanId ?? '',
-      castId,
-      bodyId: this.bodyBySprite.get(spriteId) ?? '',
+      ...placement,
       phase,
       pointerType,
       button,
@@ -1314,6 +1500,10 @@ export class StudioBehaviorRuntime {
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
       let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
+      const keyboard =
+        entry.program.keyboardReaderEvents?.includes(event.kind) || isStudioKeyEvent(event.kind)
+          ? this.keyboard
+          : undefined;
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
@@ -1324,6 +1514,7 @@ export class StudioBehaviorRuntime {
           ...identity,
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(spriteGeometry && { spriteGeometry }),
+          ...(keyboard && { keyboard }),
           event,
           outcome,
           line,
@@ -1356,6 +1547,7 @@ export class StudioBehaviorRuntime {
         state: entry.state,
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
+        keyboard,
         spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
         spriteGeometry: (spriteId) => {
           // Pure reads share the handler's entry state. Effects are applied below.
@@ -1545,7 +1737,9 @@ export class StudioBehaviorRuntime {
           delivery.propagation = evaluation.propagation;
           if (
             evaluation.propagation === 'stopEvent' ||
-            (event.kind !== 'spriteMessage' && event.kind !== 'spritePointer')
+            (event.kind !== 'spriteMessage' &&
+              event.kind !== 'spritePointer' &&
+              event.kind !== 'spriteKey')
           ) {
             return;
           }

@@ -9,6 +9,9 @@ import {
   isStudioMessageArguments,
   isStudioMessageListenerList,
   isStudioMessagePayload,
+  isStudioKeyData,
+  isStudioKeyboardState,
+  type StudioKeyboardState,
   isStudioPointerData,
   isStudioSpriteGeometry,
   isStudioSpriteId,
@@ -33,6 +36,7 @@ import {
   studioTimeoutActivities,
   isStudioPositionEvent,
   isStudioMessageEvent,
+  isStudioKeyEvent,
   isStudioPointerEvent,
 } from '../behaviors/language-contract';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
@@ -49,6 +53,7 @@ export interface StudioBehaviorTrialInput {
   parameters?: unknown;
   listenerSpriteIds?: unknown;
   spriteGeometry?: unknown;
+  keyboard?: unknown;
 }
 
 export interface StudioBehaviorTrialSeed {
@@ -60,6 +65,7 @@ export interface StudioBehaviorTrialSeed {
   parameters: BehaviorBindings;
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: readonly TrialSpriteGeometry[];
+  keyboard?: StudioKeyboardState;
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
@@ -86,6 +92,7 @@ export function studioBehaviorTraceTrialSeed(
     parameters,
     ...(row.listenerSpriteIds && { listenerSpriteIds: row.listenerSpriteIds }),
     ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
+    ...(row.keyboard && { keyboard: row.keyboard }),
   };
 }
 
@@ -96,6 +103,7 @@ export type StudioBehaviorTrialResult =
       parameters: BehaviorBindings;
       listenerSpriteIds?: readonly string[];
       spriteGeometry?: readonly TrialSpriteGeometry[];
+      keyboard?: StudioKeyboardState;
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
@@ -177,7 +185,7 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
-function pointerFields(record: Record<string, unknown>, requireSprite: boolean) {
+function stageTargetFields(record: Record<string, unknown>, requireSprite: boolean) {
   const spriteId = eventText(record.spriteId, 'spriteId', !requireSprite);
   const castId = eventText(record.castId, 'castId', !spriteId);
   const spanId = eventText(record.spanId, 'spanId', true);
@@ -190,6 +198,11 @@ function pointerFields(record: Record<string, unknown>, requireSprite: boolean) 
           'Leave all target IDs empty for the Stage background.',
         );
   }
+  return { spriteId, castId, spanId, bodyId };
+}
+
+function pointerFields(record: Record<string, unknown>, requireSprite: boolean) {
+  const { spriteId, castId, spanId, bodyId } = stageTargetFields(record, requireSprite);
   const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
   const indices = {
     charIndex: eventNumber(record.charIndex, 'charIndex'),
@@ -394,6 +407,23 @@ export function defaultStudioBehaviorTrialEvent(
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (isStudioKeyEvent(kind)) {
+    const targeted = kind === 'spriteKey' || kind === 'castKey';
+    return {
+      ...sprite,
+      kind,
+      spriteId: targeted ? sprite.spriteId : '',
+      castId: targeted ? 'test-cast' : '',
+      phase: 'down',
+      key: 'a',
+      code: 'KeyA',
+      repeat: false,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    };
+  }
   if (isStudioPointerEvent(kind)) {
     const targeted = kind === 'spritePointer' || kind === 'castPointer';
     return {
@@ -476,12 +506,25 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
-  if (isStudioPointerEvent(kind))
-    return {
+  if (isStudioKeyEvent(kind)) {
+    const target = stageTargetFields(record, kind === 'spriteKey' || kind === 'castKey');
+    if (!isStudioKeyData(record))
+      throw new TrialInputError(
+        'event',
+        'Use down or up with a key, physical code and modifier flags. Only down can repeat. Cancel requires empty key values and false flags.',
+      );
+    if (record.phase === 'cancel' && target.spriteId)
+      throw new TrialInputError('event.spriteId', 'Only a Stage event can cancel all held keys.');
+    return { ...record, ...position, ...target, kind };
+  }
+  if (isStudioPointerEvent(kind)) {
+    const event: Extract<BehaviorStudioEvent, { pointerType: string }> = {
       ...pointerFields(record, kind === 'spritePointer' || kind === 'castPointer'),
       ...position,
       kind,
     };
+    return event;
+  }
   if (kind === 'timeOut') {
     const activity = studioTimeoutActivities.find((value) => value === record.activity);
     if (!activity)
@@ -578,6 +621,47 @@ export function parseStudioBehaviorTrialEvent(
   }
 }
 
+function trialKeyboard(
+  input: unknown,
+  event: BehaviorStudioEvent,
+  usesKeyboard: boolean,
+): StudioKeyboardState | undefined {
+  if (input === undefined) {
+    if ('code' in event)
+      return {
+        heldCodes: event.phase === 'down' ? [event.code] : [],
+        lastKey: event.key,
+        lastCode: event.code,
+      };
+    if (usesKeyboard) return { heldCodes: [], lastKey: '', lastCode: '' };
+    return;
+  }
+  const state = readObject(input, 'keyboard');
+  if (!isStudioKeyboardState(state))
+    throw new TrialInputError(
+      'keyboard',
+      'Supply up to 32 unique physical codes and a valid last key and code, or leave both last values empty.',
+    );
+  if ('code' in event) {
+    if (
+      event.phase === 'down' &&
+      (state.lastCode !== event.code ||
+        state.lastKey !== event.key ||
+        !state.heldCodes.includes(event.code))
+    )
+      throw new TrialInputError(
+        'keyboard',
+        'A pressed key must be held and match the last key and code.',
+      );
+    if (
+      (event.phase === 'up' && state.heldCodes.includes(event.code)) ||
+      (event.phase === 'cancel' && state.heldCodes.length)
+    )
+      throw new TrialInputError('keyboard.heldCodes', 'Released or cancelled keys cannot be held.');
+  }
+  return state;
+}
+
 function readParameters(input: unknown): BehaviorBindings {
   const parameters = readObject(input === undefined ? {} : input, 'parameters');
   for (const [key, value] of Object.entries(parameters))
@@ -621,10 +705,16 @@ export function evaluateStudioBehaviorTrial(
   let parameters: BehaviorBindings;
   let listeners: string[];
   let geometry: Map<string, TrialSpriteGeometry>;
+  let keyboard: StudioKeyboardState | undefined;
   try {
     parameters = readParameters(input.parameters);
     listeners = listenerList(input.listenerSpriteIds);
     geometry = readSpriteGeometry(input.spriteGeometry);
+    keyboard = trialKeyboard(
+      input.keyboard,
+      event,
+      !!program.keyboardReaderEvents?.includes(event.kind),
+    );
   } catch (error) {
     if (!(error instanceof TrialInputError)) throw error;
     return { ok: false, stage: 'parameters', diagnostic: error.diagnostic, path: error.path };
@@ -642,6 +732,7 @@ export function evaluateStudioBehaviorTrial(
     globals: initialGlobals,
     globalDeclarations: program.globals,
     spriteMessageListeners: () => listeners,
+    keyboard,
     spriteGeometry: (spriteId) => {
       const entry = geometry.get(spriteId);
       if (entry) observedGeometry.set(spriteId, entry);
@@ -655,6 +746,7 @@ export function evaluateStudioBehaviorTrial(
     event,
     parameters: resolved.bindings,
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
+    ...(keyboard && { keyboard }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(result.propagation && { propagation: result.propagation }),
     initialProperties,

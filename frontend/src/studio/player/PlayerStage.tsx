@@ -40,6 +40,7 @@ export function PlayerStage({
   media,
   spriteActivationIndex,
   pointers,
+  keyTargets,
   onActivate,
   enabled,
 }: {
@@ -51,6 +52,7 @@ export function PlayerStage({
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   spriteActivationIndex: StudioSpriteActivationIndex;
   pointers?: StagePointerRoute;
+  keyTargets?: ReadonlySet<string>;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
 }) {
@@ -107,6 +109,7 @@ export function PlayerStage({
           physics={physics}
           spriteActivationIds={spriteActivationIds}
           pointerTargets={pointers?.targets}
+          keyTargets={keyTargets}
           onActivateSprite={onActivate}
           buttonAvailable={() => enabled}
           audienceFrame={project.stageFrame}

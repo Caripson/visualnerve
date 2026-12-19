@@ -49,7 +49,16 @@ async function trySlider(
     'background-color',
     'rgb(255, 206, 98)',
   );
-  await button(stage, 'Activate Handle').press('Enter');
+  const action = button(stage, 'Activate Handle');
+  await action.press('ArrowLeft');
+  await check(369, 37);
+  await action.press('Shift+ArrowLeft');
+  await check(366, 38);
+  await action.press('ArrowRight');
+  await check(381, 33);
+  await action.press('ArrowRight');
+  await check(384, 32);
+  await action.press('Enter');
   await check(84, 132);
   await button(stage, 'Activate Handle').press('Space');
   await check(159, 107);

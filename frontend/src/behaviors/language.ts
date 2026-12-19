@@ -7,6 +7,10 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioGeometryReaders,
+  studioKeyboardReaders,
+  studioKeyPhases,
+  isStudioKeyEvent,
+  type StudioKeyEventKind,
   studioMessageReaders,
   studioTimeoutActivities,
   studioPointerButtons,
@@ -224,6 +228,107 @@ type StudioPointerEvent = Required<StudioPointerData & StudioSpritePosition> & {
   castId: string;
 } & { [K in StudioPointerEventKind]: { kind: K } }[StudioPointerEventKind];
 
+export interface StudioKeyData {
+  phase: (typeof studioKeyPhases)[number];
+  key: string;
+  code: string;
+  repeat: boolean;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+}
+
+export interface StudioKeyboardState {
+  heldCodes: string[];
+  lastKey: string;
+  lastCode: string;
+}
+
+// key follows the layout, code identifies the physical location independently.
+const sharedKeyNames = new Set(
+  `Enter Escape Tab Backspace CapsLock ContextMenu Delete Insert Home End PageUp PageDown
+  ArrowLeft ArrowRight ArrowUp ArrowDown Help PrintScreen ScrollLock Pause NumLock Fn FnLock
+  Convert NonConvert KanaMode Hiragana Katakana
+  AudioVolumeMute AudioVolumeDown AudioVolumeUp MediaPlayPause MediaStop MediaTrackNext MediaTrackPrevious
+  BrowserBack BrowserForward BrowserRefresh BrowserStop BrowserSearch BrowserFavorites BrowserHome
+  LaunchMail Power WakeUp Again Copy Cut Find Open Paste Select Undo`.split(/\s+/),
+);
+const keyCodes = new Set(
+  `Backquote Backslash BracketLeft BracketRight Comma Equal IntlBackslash IntlRo IntlYen
+  Minus Period Quote Semicolon Slash Space AltLeft AltRight ControlLeft ControlRight
+  MetaLeft MetaRight ShiftLeft ShiftRight NumpadAdd NumpadSubtract NumpadMultiply NumpadDivide
+  NumpadEnter NumpadComma NumpadDecimal NumpadEqual NumpadParenLeft NumpadParenRight
+  NumpadBackspace NumpadClear NumpadClearEntry NumpadHash NumpadStar LaunchApp1 LaunchApp2
+  NumpadMemoryAdd NumpadMemoryClear NumpadMemoryRecall NumpadMemoryStore NumpadMemorySubtract Sleep`.split(
+    /\s+/,
+  ),
+);
+const keyValues = new Set(
+  `Alt AltGraph Control Meta Shift Super Hyper Symbol SymbolLock Dead Compose Clear Cancel
+  Accept Execute Redo ZoomIn ZoomOut Eject Standby PowerOff LaunchApplication1 LaunchApplication2
+  HangulMode HanjaMode JunjaMode Eisu Hankaku HiraganaKatakana KanjiMode Romaji Zenkaku ZenkakuHankaku
+  Alphanumeric CodeInput FinalMode GroupFirst GroupLast GroupNext GroupPrevious ModeChange
+  AllCandidates NextCandidate PreviousCandidate SingleCandidate`.split(/\s+/),
+);
+
+function sharedKeyName(value: string) {
+  return sharedKeyNames.has(value) || /^F(?:[1-9]|1\d|2[0-4])$/.test(value);
+}
+export function isStudioKeyCode(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 32 &&
+    (sharedKeyName(value) ||
+      keyCodes.has(value) ||
+      /^(?:Key[A-Z]|Digit\d|Numpad\d|Lang[1-5])$/.test(value))
+  );
+}
+export function isStudioKeyValue(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 32 &&
+    (/^[^\p{C}\p{Zl}\p{Zp}]$/u.test(value) || sharedKeyName(value) || keyValues.has(value))
+  );
+}
+
+export function isStudioKeyData(value: unknown): value is StudioKeyData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  const flags = [data.repeat, data.shift, data.ctrl, data.alt, data.meta];
+  if (data.phase === 'cancel')
+    return data.key === '' && data.code === '' && flags.every((flag) => flag === false);
+  return (
+    (data.phase === 'down' || (data.phase === 'up' && data.repeat === false)) &&
+    flags.every((flag) => typeof flag === 'boolean') &&
+    isStudioKeyValue(data.key) &&
+    isStudioKeyCode(data.code)
+  );
+}
+
+export function isStudioKeyboardState(value: unknown): value is StudioKeyboardState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { heldCodes, lastKey, lastCode } = value as Record<string, unknown>;
+  if (
+    !Array.isArray(heldCodes) ||
+    heldCodes.length > BEHAVIOR_LIMITS.studioHeldKeys ||
+    Object.keys(value).length !== 3 ||
+    !['heldCodes', 'lastKey', 'lastCode'].every((key) => Object.hasOwn(value, key))
+  )
+    return false;
+  for (const code of heldCodes) if (!isStudioKeyCode(code)) return false;
+  return (
+    new Set(heldCodes).size === heldCodes.length &&
+    ((lastKey === '' && lastCode === '') ||
+      (isStudioKeyValue(lastKey) && isStudioKeyCode(lastCode)))
+  );
+}
+
+type StudioKeyEvent = StudioKeyData &
+  Required<StudioSpritePosition> & {
+    castId: string;
+  } & { [K in StudioKeyEventKind]: { kind: K } }[StudioKeyEventKind];
+
 export type StudioTimeoutActivity = (typeof studioTimeoutActivities)[number];
 type StudioClockEvent = StudioEventPosition & {
   periodMs: number;
@@ -240,6 +345,7 @@ type StudioNamedTimerEvent = StudioClockEvent & {
 
 export type BehaviorStudioEvent =
   | StudioPointerEvent
+  | StudioKeyEvent
   | (StudioNamedTimerEvent & { kind: 'timer' })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
   | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
@@ -362,6 +468,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   globalDeclarations?: readonly BehaviorProperty[];
   spriteMessageListeners?: () => readonly string[];
   spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
+  keyboard?: StudioKeyboardState;
   allocateNodeId?: () => string;
 }
 
@@ -401,6 +508,7 @@ type Expression =
       name: string;
       args: Expression[];
       spriteGeometry?: true;
+      keyboard?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
 
@@ -414,7 +522,9 @@ interface StudioFunction {
   args: (LocalVariable & { name: string })[];
   result: StudioValueType;
   body: readonly Statement[];
+  usesKeyboard?: true;
 }
+type KeyboardReader = StudioFunction | BehaviorEvent['kind'];
 
 type Operator = BehaviorComparison;
 
@@ -560,12 +670,37 @@ function resolveMethod(target: StudioImport, name: string) {
     : findMethod(target, name);
 }
 
+// A computed method name can reach any visible method with a matching signature.
+// As in invoke(), an override hides the inherited method unless using callAncestor.
+function invokesKeyboardReader(
+  target: StudioImport | undefined,
+  method: Expression,
+  args: Expression[],
+) {
+  const seen = new Set<string>();
+  for (let owner = target; owner; owner = baseOf(owner.program)) {
+    for (const fn of owner.program.functions ?? []) {
+      if (seen.has(fn.name) || (method.kind === 'literal' && method.value !== fn.name)) continue;
+      seen.add(fn.name);
+      if (
+        fn.usesKeyboard &&
+        fn.args.length === args.length &&
+        fn.args.every((parameter, index) => parameter.type === args[index].type)
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 export interface BehaviorProgram {
   readonly version: number;
   readonly scriptKind?: StudioScriptKind;
   readonly imports?: readonly StudioImport[];
   readonly dependencies?: readonly string[];
   readonly spriteGeometryParameters?: readonly string[];
+  readonly usesKeyboard?: true;
+  readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -826,6 +961,8 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
 class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
+  private readonly keyboardReaders = new Set<KeyboardReader>();
+  private readonly localCallers = new Map<string, Set<KeyboardReader>>();
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
   private readonly globals = new Map<string, BehaviorProperty>();
@@ -852,6 +989,26 @@ class Parser {
 
   private get studio() {
     return this.contract.version === BEHAVIOR_STUDIO_VERSION;
+  }
+
+  private keyboardReaderEvents() {
+    // Resolve local names after the last declaration, including overrides declared
+    // below their caller. Imported functions already carry their own lexical reads.
+    for (const [name, callers] of this.localCallers) {
+      if (this.functions.has(name) || !findMethod(this.base, name)?.definition.usesKeyboard)
+        continue;
+      for (const caller of callers) this.keyboardReaders.add(caller);
+    }
+    // Set iteration visits new callers once, even through recursive functions.
+    for (const reader of this.keyboardReaders) {
+      if (typeof reader === 'string') continue;
+      reader.usesKeyboard = true;
+      for (const caller of this.localCallers.get(reader.name) ?? [])
+        this.keyboardReaders.add(caller);
+    }
+    return this.handlers
+      .map(({ kind }) => kind)
+      .filter((kind): kind is BehaviorStudioEvent['kind'] => this.keyboardReaders.has(kind));
   }
 
   parse(): BehaviorProgram {
@@ -926,10 +1083,15 @@ class Parser {
     const contexts = this.contract.contexts.filter((context) =>
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
+    const keyboardReaderEvents = this.keyboardReaderEvents();
     return {
       version: this.contract.version,
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
       ...(imports.length && { imports, dependencies: [...dependencies] }),
+      ...(keyboardReaderEvents.length && {
+        usesKeyboard: true as const,
+        keyboardReaderEvents,
+      }),
       ...(this.spriteGeometryParameters.size && {
         spriteGeometryParameters: [...this.spriteGeometryParameters],
       }),
@@ -1289,10 +1451,18 @@ class Parser {
       args.push(this.parseExpression(line, event));
     }
     line.finish();
+    const ancestor = start.text === 'callAncestor';
+    for (const alias of receivers) {
+      const receiver = this.imports.get(alias)!;
+      if (invokesKeyboardReader(ancestor ? baseOf(receiver.program) : receiver, method, args)) {
+        this.keyboardReaders.add(event);
+        break;
+      }
+    }
     return {
       ...location(start),
       kind: 'invoke',
-      ancestor: start.text === 'callAncestor',
+      ancestor,
       method,
       receivers,
       args,
@@ -1308,8 +1478,11 @@ class Parser {
   ): Statement {
     const where = location(start);
     if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
-      if (this.currentFunction || (!isStudioMessageEvent(event) && !isStudioPointerEvent(event)))
-        fail('context', start, `${start.text} requires a Studio message or pointer handler.`);
+      if (
+        this.currentFunction ||
+        (!isStudioMessageEvent(event) && !isStudioPointerEvent(event) && !isStudioKeyEvent(event))
+      )
+        fail('context', start, `${start.text} requires a Studio message, pointer or key handler.`);
       line.finish();
       return { ...where, kind: start.text };
     }
@@ -2155,6 +2328,36 @@ class Parser {
     }
     if (definition && definition.args.length !== args.length)
       fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
+    const caller = this.currentFunction ?? event;
+    if (definition) {
+      if (imported) {
+        if (definition.usesKeyboard) this.keyboardReaders.add(caller);
+      } else {
+        const callers = this.localCallers.get(token.text) ?? new Set<KeyboardReader>();
+        callers.add(caller);
+        this.localCallers.set(token.text, callers);
+      }
+    }
+    if (!definition && Object.hasOwn(studioKeyboardReaders, token.text)) {
+      const name = token.text as keyof typeof studioKeyboardReaders;
+      const signature = studioKeyboardReaders[name];
+      if (
+        args.length !== signature.args.length ||
+        signature.args.some((type, i) => type !== args[i].type)
+      )
+        fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
+      if (args[0]?.kind === 'literal' && !isStudioKeyCode(args[0].value))
+        fail('type', args[0], 'Expected a supported physical key code such as "Space" or "KeyA".');
+      this.keyboardReaders.add(caller);
+      return {
+        ...location(token),
+        kind: 'call',
+        keyboard: true,
+        type: signature.result,
+        name,
+        args,
+      };
+    }
     if (!definition && Object.hasOwn(studioGeometryReaders, token.text)) {
       if (this.currentFunction)
         fail('context', token, 'Read Stage sprite geometry only in a Studio event handler.');
@@ -2519,6 +2722,11 @@ function eventFields(
     case 'castPointer':
     case 'framePointer':
     case 'moviePointer':
+    case 'primaryKey':
+    case 'spriteKey':
+    case 'castKey':
+    case 'frameKey':
+    case 'movieKey':
     case 'spriteMessage':
     case 'castMessage':
     case 'frameMessage':
@@ -2557,14 +2765,25 @@ function eventFields(
         ...('phase' in event
           ? {
               'event.phase': event.phase,
-              'event.pointerType': event.pointerType,
-              'event.button': event.button,
-              'event.x': event.x,
-              'event.y': event.y,
               'event.shift': event.shift,
               'event.ctrl': event.ctrl,
               'event.alt': event.alt,
               'event.meta': event.meta,
+            }
+          : {}),
+        ...('key' in event
+          ? {
+              'event.key': event.key,
+              'event.code': event.code,
+              'event.repeat': event.repeat,
+            }
+          : {}),
+        ...('pointerType' in event
+          ? {
+              'event.pointerType': event.pointerType,
+              'event.button': event.button,
+              'event.x': event.x,
+              'event.y': event.y,
               'event.charIndex': event.charIndex,
               'event.wordIndex': event.wordIndex,
               'event.lineIndex': event.lineIndex,
@@ -2755,6 +2974,16 @@ export function runBehavior(
     };
   }
   if (!handler) return success([]);
+  if (isStudioKeyEvent(event.kind) && !isStudioKeyData(event))
+    return {
+      ok: false,
+      error: { ...location(handler), code: 'type', message: 'Invalid Stage keyboard event.' },
+    };
+  if (options.keyboard !== undefined && !isStudioKeyboardState(options.keyboard))
+    return {
+      ok: false,
+      error: { ...location(handler), code: 'type', message: 'Invalid Stage keyboard state.' },
+    };
   if (
     'message' in event &&
     ((event.payload !== undefined &&
@@ -2852,6 +3081,20 @@ export function runBehavior(
 
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.keyboard) {
+      if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';
+      if (expression.name === 'lastKeyCode') return options.keyboard?.lastCode ?? '';
+      const code = evaluate(expression.args[0]);
+      // No previous input, or a cancel event, has no associated physical key.
+      if (code === '') return false;
+      if (!isStudioKeyCode(code))
+        fail(
+          'type',
+          expression.args[0],
+          'Expected a supported physical key code such as "Space" or "KeyA".',
+        );
+      return options.keyboard?.heldCodes.includes(code) ?? false;
+    }
     if (expression.spriteGeometry) return geometryCall(expression);
     const args = expression.args.map(evaluate);
     const separator = expression.name.indexOf('.');

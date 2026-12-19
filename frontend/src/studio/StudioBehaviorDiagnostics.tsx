@@ -15,6 +15,7 @@ import {
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
+  studioKeyPhasesFor,
   studioPointerButtons,
   studioPointerPhases,
   studioPointerTypes,
@@ -34,7 +35,11 @@ import {
 } from './behavior-diagnostics';
 import type { StudioBehaviorTrace } from './behavior-runtime';
 import { measureStudioSprite } from './behavior-sprite-geometry';
-import { GeometryTraceDetails, PointerTraceDetails } from './StudioBehaviorTrace';
+import {
+  GeometryTraceDetails,
+  StageInputDetails,
+  KeyboardTraceDetails,
+} from './StudioBehaviorTrace';
 import {
   matchingStudioCastTargets,
   studioCastBindingTargets,
@@ -91,6 +96,9 @@ const traceLabels: Record<string, string> = {
   persistent: 'Persistent',
   activity: 'Activity',
   phase: 'Phase',
+  key: 'Key',
+  code: 'Physical code',
+  repeat: 'Auto-repeat',
   pointerType: 'Pointer type',
   button: 'Button',
   x: 'Stage X (px)',
@@ -345,6 +353,24 @@ function CaptureStatus({ capture, live, subject }: RunCapture & { subject: strin
   );
 }
 
+function KeyboardCapture({ capture }: { capture: StudioSimulationView }) {
+  const { keyboard, keyTargets } = capture.state?.behaviors ?? {};
+  if (!keyboard || !keyTargets?.length) return null;
+  const names = new Map(capture.project.sprites.map(({ id, name }) => [id, name]));
+  return (
+    <details className="studio-pointer-capture">
+      <summary>Keyboard input</summary>
+      <KeyboardTraceDetails keyboard={keyboard} />
+      <p>Focus a target during playback. Leaving the Stage releases held keys.</p>
+      <ul aria-label="Keyboard targets">
+        {keyTargets.map((id) => (
+          <li key={id}>{id ? (names.get(id) ?? id) : 'Stage background'}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function PointerCapture({ capture }: { capture: StudioSimulationView }) {
   const targets = capture.state?.behaviors?.pointerTargets;
   const phases = capture.state?.behaviors?.pointerPhases;
@@ -562,6 +588,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               parameters: result.parameters,
               listenerSpriteIds: result.listenerSpriteIds,
               spriteGeometry: result.spriteGeometry,
+              keyboard: result.keyboard,
             },
             null,
             2,
@@ -610,6 +637,9 @@ function HandlerTrial({
   const [parameterEdits, setParameterEdits] = useState<Record<string, string>>({});
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
+  const [keyboardEdits, setKeyboardEdits] = useState<
+    Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
+  >({});
   const [geometryEdits, setGeometryEdits] = useState<Record<string, GeometryDraft>>({});
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
   const fromCapture = sourceId === 'captured' ? seed : undefined;
@@ -642,6 +672,21 @@ function HandlerTrial({
     argumentEdits ?? initialArgs.map(({ type, value }) => ({ type, value: String(value) }));
   const listeners = listenerEdits ?? fromCapture?.listenerSpriteIds?.join('\n') ?? '';
   const initialParameters = fromCapture?.parameters ?? {};
+  const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
+  const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
+  const phase = eventEdits.phase ?? keyEvent?.phase;
+  const key = eventEdits.key ?? keyEvent?.key ?? '';
+  const code = eventEdits.code ?? keyEvent?.code ?? '';
+  const keyboardFields =
+    keyEvent || (kind && program?.keyboardReaderEvents?.includes(kind)) || keyboard
+      ? {
+          heldCodes:
+            keyboardEdits.heldCodes ??
+            (keyboard?.heldCodes ?? (phase === 'down' ? [code] : [])).join(' '),
+          lastKey: keyboardEdits.lastKey ?? keyboard?.lastKey ?? key,
+          lastCode: keyboardEdits.lastCode ?? keyboard?.lastCode ?? code,
+        }
+      : undefined;
   const geometryParameters = program?.spriteGeometryParameters ?? [];
   // Two parameters can refer to one sprite. Keep edits with its ID across binding changes.
   const geometryRows = new Map<string, { name: string; values: GeometryDraft }>();
@@ -676,6 +721,7 @@ function HandlerTrial({
     setArgumentEdits(undefined);
     setListenerEdits(undefined);
     setGeometryEdits({});
+    setKeyboardEdits({});
     setResult(undefined);
   };
   return (
@@ -717,6 +763,10 @@ function HandlerTrial({
               ...(args.length > 1 && { args }),
             },
             parameters,
+            keyboard: keyboardFields && {
+              ...keyboardFields,
+              heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
+            },
             spriteGeometry: [...geometryRows].flatMap(([spriteId, { values }]) =>
               Object.values(values).some(Boolean)
                 ? [
@@ -801,6 +851,7 @@ function HandlerTrial({
             disabled={!kinds.length}
             onChange={(event) => {
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
+              setKeyboardEdits({});
               setEventEdits({});
               setArgumentEdits(undefined);
               setResult(undefined);
@@ -823,8 +874,12 @@ function HandlerTrial({
               {scope === 'movie' || scope === 'frame'
                 ? 'Leave all target IDs empty for the Stage background. '
                 : 'Enter both the sprite and Cast member IDs. '}
-              Text hits use one-based character, word and line indices. Set all three to zero for a
-              miss.
+              {keyEvent
+                ? 'Use a key such as a and its physical code KeyA.'
+                : 'Text hits use one-based character, word and line indices. Set all three to zero for a miss.'}
+              {keyEvent &&
+                (scope === 'movie' || scope === 'frame') &&
+                ' Cancel uses empty target IDs, empty key values and all flags off.'}
             </small>
           )}
           <div className="studio-diagnostics-fields">
@@ -834,7 +889,11 @@ function HandlerTrial({
                 label={traceLabels[name] ?? name}
                 type={type}
                 value={value}
-                options={fieldOptions[name]}
+                options={
+                  name === 'phase' && keyEvent
+                    ? studioKeyPhasesFor(keyEvent.kind)
+                    : fieldOptions[name]
+                }
                 onChange={(raw) => {
                   setEventEdits((before) => ({ ...before, [name]: raw }));
                   setResult(undefined);
@@ -867,6 +926,33 @@ function HandlerTrial({
                 }
                 onChange={(raw) => {
                   setParameterEdits((before) => ({ ...before, [name]: raw }));
+                  setResult(undefined);
+                }}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {keyboardFields && (
+        <fieldset>
+          <legend>Keyboard at handler entry</legend>
+          <small>
+            Separate held codes with spaces. Include the current key on down and remove it on up.
+            Releasing a key preserves the last press.
+          </small>
+          <div className="studio-diagnostics-fields">
+            {(['heldCodes', 'lastKey', 'lastCode'] as const).map((field) => (
+              <ValueField
+                key={field}
+                label={
+                  { heldCodes: 'Held codes', lastKey: 'Last key', lastCode: 'Last physical code' }[
+                    field
+                  ]
+                }
+                type="text"
+                value={keyboardFields[field]}
+                onChange={(value) => {
+                  setKeyboardEdits((before) => ({ ...before, [field]: value }));
                   setResult(undefined);
                 }}
               />
@@ -1022,7 +1108,7 @@ export function StudioBehaviorDiagnostics({
           key: `${identity}:${occurrence}`,
           row,
           target: traceTarget(event, sprites, members, scenes, spans),
-          pointerTarget:
+          inputTarget:
             'phase' in event
               ? (sprites.get(event.spriteId) ?? (event.spriteId || 'Stage background'))
               : undefined,
@@ -1043,6 +1129,13 @@ export function StudioBehaviorDiagnostics({
   const sourceFilter = sourceOptions.has(filters.source) ? filters.source : '';
   const targetFilter = targetOptions.has(filters.target) ? filters.target : '';
   const eventFilter = eventOptions.some((kind) => kind === filters.event) ? filters.event : '';
+  const phaseKinds = new Set(
+    rows.flatMap(({ row: { event } }) =>
+      'phase' in event && (!eventFilter || event.kind === eventFilter)
+        ? ['code' in event ? 'Key' : 'Pointer']
+        : [],
+    ),
+  );
   const phaseOptions = [
     ...new Set(
       rows.flatMap(({ row: { event } }) =>
@@ -1114,6 +1207,7 @@ export function StudioBehaviorDiagnostics({
           </p>
         )}
         {capture && <PointerCapture capture={capture} />}
+        {capture && <KeyboardCapture capture={capture} />}
         {inspection && (
           <section className="studio-diagnostics-source" aria-label="Captured Behavior source">
             <h3>{inspection.seed.source.name}</h3>
@@ -1180,7 +1274,11 @@ export function StudioBehaviorDiagnostics({
               </label>
               {phaseOptions.length > 0 && (
                 <label>
-                  Pointer phase
+                  {phaseKinds.size > 1
+                    ? 'Input phase'
+                    : phaseKinds.has('Key')
+                      ? 'Key phase'
+                      : 'Pointer phase'}
                   <select
                     value={phaseFilter}
                     onChange={(event) => changeFilter('phase', event.currentTarget.value)}
@@ -1224,7 +1322,8 @@ export function StudioBehaviorDiagnostics({
                       data-tick={event.tick}
                       data-message-outcome={row.message?.outcome}
                       data-timer-outcome={row.timerOutcome}
-                      data-pointer-phase={'phase' in event ? event.phase : undefined}
+                      data-pointer-phase={'pointerType' in event ? event.phase : undefined}
+                      data-key-phase={'code' in event ? event.phase : undefined}
                     >
                       <strong>
                         {row.name} · {row.outcome}
@@ -1255,8 +1354,9 @@ export function StudioBehaviorDiagnostics({
                       )}
                       {row.propagation && <small>Propagation · {row.propagation}</small>}
                       {'phase' in event && (
-                        <PointerTraceDetails event={event} target={entry.pointerTarget} />
+                        <StageInputDetails event={event} target={entry.inputTarget} />
                       )}
+                      {row.keyboard && <KeyboardTraceDetails keyboard={row.keyboard} />}
                       {'senderBindingId' in event && (
                         <small>Sender binding {event.senderBindingId}</small>
                       )}

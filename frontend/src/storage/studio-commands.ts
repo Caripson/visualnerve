@@ -1,4 +1,4 @@
-import { isStudioPointerData } from '../behaviors/language';
+import { isStudioKeyData, isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -233,6 +233,7 @@ type RuntimeCommand = (
   signalResetRevision?: number;
 };
 
+const keyFields = ['phase', 'key', 'code', 'repeat', 'shift', 'ctrl', 'alt', 'meta'] as const;
 const pointerFields = [
   'phase',
   'button',
@@ -257,6 +258,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'nodeId',
       'spriteId',
       ...pointerFields,
+      ...keyFields,
       'input',
       'signal',
       'arrivalOrdinal',
@@ -315,6 +317,16 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-key': {
+      fields(payload, ['kind', 'spriteId', ...keyFields], 'a Stage keyboard event');
+      const spriteId = input.spriteId === '' ? '' : entityId(input.spriteId, 'spriteId');
+      if (!isStudioKeyData(input) || (input.phase === 'cancel' && spriteId !== ''))
+        throw new StorageError(
+          422,
+          'Provide a key and physical code with phase, repeat and modifier flags. Cancel clears all held keys with empty IDs and key values.',
+        );
+      return { kind: 'studio-input', intent: { ...input, kind: 'stage-key', spriteId } };
     }
     case 'stage-pointer': {
       fields(payload, ['kind', 'spriteId', ...pointerFields], 'a Stage pointer event');

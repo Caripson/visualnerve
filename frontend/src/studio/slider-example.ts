@@ -22,6 +22,29 @@ on spritePointer
   end if
 end
 
+on spriteKey
+  if event.phase == "down" then
+    local stride as number = 5
+    if event.shift then
+      set stride to 1
+    end if
+    local delta as number = 0
+    if event.code == "ArrowLeft" then
+      set delta to 0 - stride
+    end if
+    if event.code == "ArrowRight" then
+      set delta to stride
+    end if
+    if delta != 0 then
+      local length as number = spriteRight(rail) - spriteLeft(rail)
+      local distance as number = spriteX(handle) + 16 - spriteLeft(rail)
+      local level as number = max(0, min(100, round(distance * 100 / max(1, length)) + delta))
+      set x of sprite to spriteLeft(rail) + round(level * length / 100) - 16
+      send "height" to sprite sun with level
+    end if
+  end if
+end
+
 on spriteActivated
   if event.input != "pointer" and event.input != "touch" then
     local length as number = spriteRight(rail) - spriteLeft(rail)

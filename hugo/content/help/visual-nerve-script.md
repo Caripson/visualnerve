@@ -158,6 +158,7 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Timer firings per Studio run | 10,000 |
 | Studio timer period in milliseconds | 1–86,400,000 |
 | Maximum absolute Stage pointer coordinate | 1,000,000 px |
+| Simultaneous held Stage keys | 32 |
 | Repeat count in versions 2 and 3 | 0–32 |
 | Delay in seconds in versions 2 and 3 | 0–86,400 |
 
@@ -216,6 +217,11 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on castPointer` | Cast member | A placement forwards a pointer event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on framePointer` | Score frame | Pointer input reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 | `on moviePointer` | Movie | Pointer input reaches the movie after the frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on primaryKey` | Movie | The movie receives a key event before the focused target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
+| `on spriteKey` | Sprite or Score span | A keyboard-enabled placement has focus | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
+| `on castKey` | Cast member | A focused placement forwards the event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
+| `on frameKey` | Score frame | Keyboard input reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
+| `on movieKey` | Movie | Keyboard input reaches the movie after the frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.key` (text), `event.code` (text), `event.repeat` (boolean), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean) |
 
 `event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
 
@@ -239,14 +245,14 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite opacity to an integer from 0 to 100. |
-| `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Move the event sprite’s registration point to these Stage pixels. |
-| `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Change the horizontal position. |
-| `set y of sprite to y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Change the vertical position. |
-| `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
-| `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Remove the limit and keep the current position. |
-| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite fill or tint with a supported hex color. |
-| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
+| `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
+| `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
+| `set y of sprite to y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the vertical position. |
+| `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
+| `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
+| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -459,7 +465,7 @@ Timers continue across scenes and during **Hold Score**. **Pause** freezes them.
 
 ### Detect an idle Stage
 
-The separate `on timeOut` event repeats until canceled. The example sends the Score signal `"idle"` once. To see it advance the Score, wait for that signal on a frame. Click the Stage or press a key while the Stage has focus to restart the ten-second countdown. Use `using pointer` for pointer presses and touch, or `using keyboard` for key presses. Auto-repeat and edits in form fields do not count. Studio and Player record the input category and tick for replay without saving which key you pressed.
+The separate `on timeOut` event repeats until canceled. The example sends the Score signal `"idle"` once. To see it advance the Score, wait for that signal on a frame. Click the Stage or press a key while the Stage has focus to restart the ten-second countdown. Use `using pointer` for pointer presses and touch, or `using keyboard` for key presses. Auto-repeat and edits in form fields do not count. The inactivity timer alone records just the category and tick. A film with keyboard handlers or keyboard readers also records the keys it receives while Stage has focus. [Check what goes into replay](#use-the-keyboard-on-stage)
 
 ### Respond to a pointer on Stage
 
@@ -503,9 +509,38 @@ Pointer scripts observe live playback, including Score holds. A paused or scrubb
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
 
+### Use the keyboard on Stage
+
+Draw a rectangle and attach this script to its sprite. Review and allow the saved source. Choose **Preview Stage** and **Play**. Click the rectangle or use **Tab** to focus it. Hold **A** and **B**, then release **A**. The rectangle stays at 80% opacity until you release **B**.
+
+<!-- vn-script: held-keys v4 -->
+```text
+on spriteKey
+  if keyPressed("KeyB") then
+    set opacity of sprite to 80
+  else
+    if keyPressed("KeyA") then
+      set opacity of sprite to 40
+    else
+      set opacity of sprite to 100
+    end if
+  end if
+end
+```
+
+**Read the current event.** `event.phase` is `"down"` or `"up"` on the focused sprite. `event.key` gives a character or key name. `event.code` identifies its physical location. Both Enter keys report `"Enter"` as their key, with codes `"Enter"` and `"NumpadEnter"`. A space has key `" "` and code `"Space"`. Use `event.repeat` to distinguish a repeated press, and `event.shift`, `event.ctrl`, `event.alt` and `event.meta` for modifiers. On a Mac, Option sets Alt and Command sets Meta. Some browser and operating system shortcuts never reach the film.
+
+**Read other keys.** `keyPressed("KeyB")` checks whether that physical key is still down. It works in other handlers too. `lastKey()` and `lastKeyCode()` remember the latest press after release. Both start as empty text. A keyboard handler sees the held set after this event. A release removes just one code.
+
+**Control delivery.** The movie sees `primaryKey` first. The focused sprite and its Score span receive `spriteKey`, then its Cast member receives `castKey`. The current frame can handle `frameKey` and finally the movie can handle `movieKey`. The first matching location consumes the event unless you use `pass`. Use `stopEvent` to stop propagation while finishing the handler. With Stage background focus the sprite and Cast steps are skipped.
+
+**Leave Stage.** Tab moves focus and Escape remains available to the workspace. Losing focus with keys down releases the held set. A single `"cancel"` event goes to the Stage chain, with empty IDs and key values and all flags false. This does not synthesize individual `"up"` events. Effects already applied to sprites remain until you change or reset them. A paused film clears held keys. A waiting Score continues to process input.
+
+**Inspect and replay.** While an enabled keyboard script is listening, keys on the focused Stage are part of the run journal, including characters and modifiers. An authorized bridge reader can inspect them. Keep sensitive input out of the film. Typing in editor fields stays outside Stage handlers. Open **Window → Behavior diagnostics → Trace → Keyboard input** to see available targets and held codes. Choose **Use event in trial** to change the held set in isolation. Pause and choose **Verify replay** to check the original sequence.
+
 ### Move a sprite along a rail
 
-Choose **New diagram → Studio examples → Daylight slider**. In **Inspector → Behaviors**, review and allow the saved scripts on **Handle** and **Sun**. Select **Preview Stage** and **Play**. Drag the green handle beyond either end of the rail. The sun rises and falls, turning orange near the horizon. You can also focus the handle and press **Enter** or **Space** to advance in quarter steps.
+Choose **New diagram → Studio examples → Daylight slider**. In **Inspector → Behaviors**, review and allow the saved scripts on **Handle** and **Sun**. Select **Preview Stage** and **Play**. Drag the green handle beyond either end of the rail. The sun rises and falls, turning orange near the horizon. Focus the handle and use **Left** and **Right** to move by five percentage points. Hold **Shift** to move by one point. **Enter** or **Space** advances in quarter steps.
 
 The first script belongs to **Handle**. Choose **Rail**, **Handle** and **Sun** for the three sprite parameters. Each is a required text parameter without a default. Studio saves the selected sprite ID, so renaming it is safe. The handle is 32 pixels wide. Subtracting 16 puts its center under your original grip. Resize **Rail** to change the travel distance.
 
@@ -526,6 +561,29 @@ on spritePointer
     local distance as number = center - spriteLeft(rail)
     local length as number = spriteRight(rail) - spriteLeft(rail)
     send "height" to sprite sun with round(distance * 100 / max(1, length))
+  end if
+end
+
+on spriteKey
+  if event.phase == "down" then
+    local stride as number = 5
+    if event.shift then
+      set stride to 1
+    end if
+    local delta as number = 0
+    if event.code == "ArrowLeft" then
+      set delta to 0 - stride
+    end if
+    if event.code == "ArrowRight" then
+      set delta to stride
+    end if
+    if delta != 0 then
+      local length as number = spriteRight(rail) - spriteLeft(rail)
+      local distance as number = spriteX(handle) + 16 - spriteLeft(rail)
+      local level as number = max(0, min(100, round(distance * 100 / max(1, length)) + delta))
+      set x of sprite to spriteLeft(rail) + round(level * length / 100) - 16
+      send "height" to sprite sun with level
+    end if
   end if
 end
 

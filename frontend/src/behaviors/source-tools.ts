@@ -3,6 +3,9 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioGeometryReaders,
+  studioKeyboardReaders,
+  studioKeyPhasesFor,
+  isStudioKeyEvent,
   studioMessageReaders,
   studioPointerButtons,
   studioPointerPhases,
@@ -478,6 +481,10 @@ function typeChoices(
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (Object.hasOwn(studioKeyboardReaders, name)) {
+    const signature = studioKeyboardReaders[name as keyof typeof studioKeyboardReaders];
+    return [{ args: [...signature.args], result: signature.result }];
+  }
   if (scope.event && Object.hasOwn(studioGeometryReaders, name))
     return [
       {
@@ -528,6 +535,7 @@ function argumentTypes(
       builtin,
       oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
       spriteTarget: builtin && !previous.length && Object.hasOwn(studioGeometryReaders, name),
+      keyCode: builtin && !previous.length && name === 'keyPressed',
     };
   }
 }
@@ -545,6 +553,12 @@ const pointerValues = new Map<string, readonly string[]>([
   ['event.phase', studioPointerPhases],
   ['event.pointerType', studioPointerTypes],
   ['event.button', studioPointerButtons],
+]);
+const navigationKeys = ['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'];
+const keyCodeExamples = ['Space', ...navigationKeys, 'KeyA', 'KeyD', 'KeyS', 'KeyW'];
+const keyValues = new Map<string, readonly string[]>([
+  ['event.key', [' ', ...navigationKeys, 'a', 'd', 's', 'w']],
+  ['event.code', keyCodeExamples],
 ]);
 
 /** Skip a complete term, including nested calls, when matching the next command argument. */
@@ -835,6 +849,8 @@ function candidateList(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
+  if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
+    calls.push(...Object.keys(studioKeyboardReaders).filter((name) => !scope.functions.has(name)));
   if (studio && currentEvent && scope.bindingTargets.length && (studioScope || prefix))
     calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
@@ -874,7 +890,9 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
-      ...(studio && !fn && (isStudioMessageEvent(event) || isStudioPointerEvent(event))
+      ...(studio &&
+      !fn &&
+      (isStudioMessageEvent(event) || isStudioPointerEvent(event) || isStudioKeyEvent(event))
         ? [
             choice('pass', 'Leave this handler immediately and forward the event'),
             choice('stopEvent', 'Finish this handler and stop further delivery of this event'),
@@ -911,6 +929,16 @@ function candidateList(
         first === 'set' && second === 'position' && third === 'of' ? 'number' : undefined,
       );
     if (args.spriteTarget) return scope.bindingTargets.map((name) => choice(name, 'Stage sprite'));
+    if (args.keyCode)
+      return [
+        ...keyCodeExamples.map((code) => choice(JSON.stringify(code), 'Physical key code')),
+        ...operands('text').filter(
+          ({ label }) =>
+            label !== '""' &&
+            (!label.startsWith('event.') || label === 'event.code') &&
+            (label !== 'lastKey()' || scope.functions.has('lastKey')),
+        ),
+      ];
     return args.types
       .flatMap(operands)
       .map((item) => (args.oneBased && item.label === '0' ? choice('1', 'First argument') : item))
@@ -1053,8 +1081,13 @@ function candidateList(
       contract.comparisons.some((operator) => operator === text),
     );
     if (comparison === condition.length - 1) {
-      if (isStudioPointerEvent(event) && comparison === 1) {
-        const values = pointerValues.get(condition[0].text);
+      if (comparison === 1 && (isStudioPointerEvent(event) || isStudioKeyEvent(event))) {
+        const field = condition[0].text;
+        const values = isStudioKeyEvent(event)
+          ? field === 'event.phase'
+            ? studioKeyPhasesFor(event)
+            : keyValues.get(field)
+          : pointerValues.get(field);
         if (values)
           return [
             ...values.map((value) => choice(JSON.stringify(value), condition[0].text)),

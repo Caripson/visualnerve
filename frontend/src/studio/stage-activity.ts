@@ -10,7 +10,11 @@ export function studioStageActivityMode(state?: StudioRunState) {
 function stageTarget({ target, currentTarget }: KeyboardEvent | PointerEvent) {
   if (!(target instanceof Element)) return;
   if (target !== currentTarget && !target.closest('[data-studio-stage-surface]')) return;
-  if (target.closest('input, textarea, select, [contenteditable="true"], .react-flow__controls'))
+  if (
+    target.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .react-flow__controls',
+    )
+  )
     return;
   return target;
 }

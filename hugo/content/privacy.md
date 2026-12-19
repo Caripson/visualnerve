@@ -120,6 +120,12 @@ Video export renders locally and inserts optional audio without screen capture. 
 
 Full walkthrough preloading can retain narration beyond its 32 MiB prepared-clip RAM cache in an encrypted temporary CacheStorage cache, up to a 1 GiB aggregate ciphertext ceiling, including IV/tag overhead, subject to browser quota. Its AES-256-GCM key is held only in RAM, separate from the workspace key; persisted entries use random identifiers and contain no readable narration or key. Closing the presentation, content or voice changes and workspace lock revoke the key and clean up the cache. Reload cannot recover it. A crash may leave unusable ciphertext; Clear app cache removes those owned temporary caches. These clips are not part of IndexedDB, diagram exports or workspace backups.
 
+## Stage input during Studio playback
+
+Approved Studio scripts can respond to input on Stage. A run with pointer scripts can record positions, buttons, modifier flags and text hit indices. A run with keyboard handlers or keyboard readers can record the key, physical code, modifier flags and repeats while a Stage target has focus. These observations let Studio and Player replay the run. The editor’s form fields are separate from Stage input. Avoid entering sensitive information on Stage.
+
+The run journal and Behavior trace are available to authorized readers of a connected Studio run. Exporting a Player package includes the saved scripts and project content. The viewer starts a fresh input history. [Inspect Stage keyboard events](/help/visual-nerve-script/#use-the-keyboard-on-stage)
+
 ## Optional API and MCP access
 
 Integration is **Off** by default. Choose **Read only** or **Read + write** in Settings to grant connected tools access through a separate local bridge process. The browser must remain open.

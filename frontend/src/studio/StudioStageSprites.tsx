@@ -136,6 +136,7 @@ function samePosition(a: StagePosition, b: StagePosition) {
 
 function StageActivationButton({
   castButton,
+  keyTarget,
   label,
   style,
   hidden,
@@ -144,6 +145,7 @@ function StageActivationButton({
   onActivate,
 }: {
   castButton?: boolean;
+  keyTarget?: string;
   label?: string;
   style?: CSSProperties;
   hidden?: boolean;
@@ -194,6 +196,7 @@ function StageActivationButton({
       ref={control}
       type="button"
       data-stage-activation=""
+      data-stage-key-target={keyTarget}
       className={
         castButton
           ? 'studio-stage-shape studio-stage-button nodrag nopan'
@@ -244,6 +247,7 @@ function StageActionOutline({ geometry, scale }: { geometry: CSSProperties; scal
 
 const StageSpriteArtwork = memo(function StageSpriteArtwork({
   member,
+  keyTarget,
   asset,
   video,
   nodeTitle,
@@ -255,6 +259,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   available = true,
 }: {
   member: CastMember;
+  keyTarget?: string;
   asset?: StudioAssetV1;
   video?: StudioMediaPlayback;
   nodeTitle?: string;
@@ -308,6 +313,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
     return (
       <StageActivationButton
         castButton
+        keyTarget={keyTarget}
         style={appearance}
         hidden={hidden}
         available={available}
@@ -364,6 +370,7 @@ export function StudioStageSprites({
   onDropBehavior,
   spriteActivationIds,
   pointerTargets,
+  keyTargets,
   onActivateSprite,
   buttonAvailable,
   audienceFrame,
@@ -405,6 +412,7 @@ export function StudioStageSprites({
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   pointerTargets?: ReadonlySet<string>;
+  keyTargets?: ReadonlySet<string>;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
   audienceFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
@@ -817,7 +825,7 @@ export function StudioStageSprites({
         onFocus={
           showActionFocus
             ? ({ target }) => {
-                if (target.matches('[data-stage-activation]'))
+                if (target.matches('[data-stage-activation], [data-stage-key-target]'))
                   setFocusedActionId(
                     target.closest<HTMLElement>('[data-sprite-id]')?.dataset.spriteId,
                   );
@@ -887,6 +895,11 @@ export function StudioStageSprites({
               : undefined;
           const hiddenArtwork = audienceArtwork && invisible;
           const available = buttonAvailable?.(sprite.id) !== false;
+          const keyTarget =
+            !interactive && !invisible && available && scale > 0 && keyTargets?.has(sprite.id)
+              ? sprite.id
+              : undefined;
+          const focusArtwork = !!keyTarget && !activate;
           const geometry = {
             left: xPx,
             top: yPx,
@@ -897,7 +910,7 @@ export function StudioStageSprites({
           if (
             showActionFocus &&
             focusedActionId === sprite.id &&
-            activate &&
+            (activate || keyTarget) &&
             available &&
             !invisible &&
             scale > 0
@@ -924,7 +937,13 @@ export function StudioStageSprites({
           return (
             <div
               key={sprite.id}
-              className={pointerTarget ? 'studio-stage-sprite nopan' : 'studio-stage-sprite'}
+              className={
+                pointerTarget || keyTarget ? 'studio-stage-sprite nopan' : 'studio-stage-sprite'
+              }
+              data-stage-key-target={focusArtwork ? keyTarget : undefined}
+              tabIndex={focusArtwork ? 0 : undefined}
+              role={focusArtwork ? 'group' : undefined}
+              aria-label={focusArtwork ? `Keyboard input for ${sprite.name}` : undefined}
               data-stage-pointer-sprite={pointerTarget || undefined}
               data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
               data-stage-pointer-angle={
@@ -974,6 +993,7 @@ export function StudioStageSprites({
             >
               <StageSpriteArtwork
                 member={member}
+                keyTarget={keyTarget}
                 asset={asset}
                 video={video}
                 nodeTitle={nodeTitle}
@@ -987,6 +1007,7 @@ export function StudioStageSprites({
               {activate && !button && !invisible && (
                 <StageActivationButton
                   label={`Activate ${sprite.name}`}
+                  keyTarget={keyTarget}
                   available={available}
                   onActivate={(input) => activate(sprite.id, input)}
                 />

@@ -688,6 +688,36 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioKeyboardContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		fields := schemas[key].(object)["properties"].(object)
+		for _, kind := range []string{"primaryKey", "spriteKey", "castKey", "frameKey", "movieKey"} {
+			if !slices.Contains(fields["kind"].(object)["enum"].([]any), any(kind)) {
+				t.Errorf("%s missing %s", key, kind)
+			}
+		}
+		for _, field := range []string{"phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta", "castId"} {
+			if fields[field] == nil {
+				t.Errorf("%s missing %s", key, field)
+			}
+		}
+	}
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioKeyboardEvents"].(object)["type"] != "boolean" ||
+		!reflect.DeepEqual(schemas["StudioKeyPhase"].(object)["enum"], []any{"down", "up", "cancel"}) {
+		t.Fatal("Stage keyboard support must be discoverable")
+	}
+	for _, schema := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess", "StudioBehaviorRunProjection"} {
+		if schemas[schema].(object)["properties"].(object)["keyboard"].(object)["$ref"] != "#/components/schemas/StudioKeyboardState" {
+			t.Errorf("%s missing keyboard snapshot", schema)
+		}
+	}
+	held := schemas["StudioKeyboardState"].(object)["properties"].(object)["heldCodes"].(object)
+	if held["maxItems"] != float64(32) || held["uniqueItems"] != true {
+		t.Error("Held key set must be unique and bounded")
+	}
+}
+
 func TestStudioPointerContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
@@ -1254,6 +1284,13 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	state := properties(schemas["StudioRunState"].(map[string]any))
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
+	key := findActivation(controls, "stage-key")
+	keyIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-key")
+	if !reflect.DeepEqual(key, keyIntent) || key["additionalProperties"] != false ||
+		!reflect.DeepEqual(key["required"], []any{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}) ||
+		properties(key)["phase"].(object)["$ref"] != "#/components/schemas/StudioKeyPhase" {
+		t.Fatal("Key controls and journal must preserve physical identity, repeat and modifiers", key)
+	}
 	pointer := findActivation(controls, "stage-pointer")
 	pointerIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-pointer")
 	if !reflect.DeepEqual(pointer, pointerIntent) || pointer["additionalProperties"] != false ||

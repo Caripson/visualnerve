@@ -74,6 +74,7 @@ import {
   type StudioControlCommand,
   type StudioExploreIntent,
   type StudioStageActivityIntent,
+  type StudioStageKeyIntent,
   type StudioStagePointerIntent,
 } from '../simulation/protocol';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
@@ -104,8 +105,8 @@ import {
 import { StudioCastCollections } from './StudioCastCollections';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
-import { studioPointerWarning } from '../simulation/studio-input-limits';
-import { studioStageActivityEvents } from './stage-activity';
+import { studioKeyWarning, studioPointerWarning } from '../simulation/studio-input-limits';
+import { useStageKeyboard } from './stage-keyboard';
 import { studioStagePointers } from './stage-pointer';
 import { importStudioCastCollection } from './cast-collections';
 import {
@@ -4158,11 +4159,15 @@ function StudioWorkspaceView({
       )}
     </div>
   );
-  const pointerWarning = studioPointerWarning(live);
+  const inputWarning = [studioPointerWarning(live), studioKeyWarning(live)]
+    .filter(Boolean)
+    .join(' ');
   const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
   const stageInput =
     editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
-  function observeStage(intent: StudioStageActivityIntent | StudioStagePointerIntent) {
+  function observeStage(
+    intent: StudioStageActivityIntent | StudioStagePointerIntent | StudioStageKeyIntent,
+  ) {
     if (!run || !isPlaybackDocumentCurrent()) return;
     // Background input never starts or resumes playback, or waits in front of an activation.
     void simulationService
@@ -4178,21 +4183,23 @@ function StudioWorkspaceView({
         setRunError(cause instanceof Error ? cause.message : String(cause));
       });
   }
-  const stageActivity = studioStageActivityEvents(stageInput, observeStage);
-  const stagePointers = studioStagePointers(
-    stageInput,
+  const stageSession = run && `${run.id}/${run.resetRevision}`;
+  const stageKeyboard = useStageKeyboard(
+    replaying ? undefined : stageInput,
     observeStage,
-    run && `${run.id}/${run.resetRevision}`,
+    stageSession,
   );
+  const stagePointers = studioStagePointers(stageInput, observeStage, stageSession);
   const stage = (
     <div
       ref={stageCanvas}
       className="studio-stage"
       data-stage-tools-visible={showStageTools || undefined}
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage || recording || stageActivity?.onKeyDownCapture ? 0 : undefined}
+      tabIndex={canEditStage || recording || stageKeyboard.focusStage ? 0 : undefined}
+      role={stageKeyboard.targets?.has('') ? 'group' : undefined}
       aria-label="Stage canvas"
-      {...stageActivity}
+      {...stageKeyboard.events}
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
@@ -4214,9 +4221,9 @@ function StudioWorkspaceView({
         />
       )}
       <div className="studio-stage-surface" ref={surface} data-studio-stage-surface>
-        {pointerWarning && (
+        {inputWarning && (
           <span className="studio-pointer-warning" role="status">
-            {pointerWarning}
+            {inputWarning}
           </span>
         )}
         <ReactFlowProvider>
@@ -4299,6 +4306,7 @@ function StudioWorkspaceView({
                 }
                 spriteActivationIds={visibleActivationIds}
                 pointerTargets={stagePointers?.targets}
+                keyTargets={stageKeyboard.targets}
                 onActivateSprite={
                   stageAudience && editable
                     ? (spriteId, input) =>

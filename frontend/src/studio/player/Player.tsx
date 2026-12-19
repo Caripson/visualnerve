@@ -12,8 +12,8 @@ import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
-import { studioPointerWarning } from '../../simulation/studio-input-limits';
-import { studioStageActivityEvents } from '../stage-activity';
+import { studioKeyWarning, studioPointerWarning } from '../../simulation/studio-input-limits';
+import { useStageKeyboard } from '../stage-keyboard';
 import { studioStagePointers } from '../stage-pointer';
 import { studioPlayerStartPosition } from './document';
 import type { OpenedStudioPlayerPackage } from './package';
@@ -153,7 +153,8 @@ function PlayerSession({
     project.stageFrame !== undefined ||
     project.sprites.length > 0 ||
     !!live?.behaviors?.inactivity ||
-    !!live?.behaviors?.pointerTargets?.length;
+    !!live?.behaviors?.pointerTargets?.length ||
+    !!live?.behaviors?.keyTargets?.length;
   const score = live?.score;
   const waitSignals = [...new Set(score?.waits.map(({ signal }) => signal))];
   const scoreAdvancing =
@@ -239,6 +240,7 @@ function PlayerSession({
   const explainPaused = explain && player.status === 'paused';
   const ready = live?.status === 'paused' && !live.score.started && !explainPaused;
   const pointerWarning = studioPointerWarning(live);
+  const keyWarning = studioKeyWarning(live);
   const liveStatus = live && (ready ? 'Ready' : statusNames[live.status]);
   const status = state.stopping
     ? 'Stopping…'
@@ -367,9 +369,10 @@ function PlayerSession({
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
-  const stageActivity = studioStageActivityEvents(
+  const stageKeyboard = useStageKeyboard(
     canActivate ? live : undefined,
     (intent) => void act(() => runtime.stageActivity(intent)),
+    state.exploreRevision,
   );
   const stagePointers = studioStagePointers(
     canActivate ? live : undefined,
@@ -643,6 +646,7 @@ function PlayerSession({
       </div>
       <div className="standalone-player-live" aria-label="Playback state">
         {pointerWarning && <span role="status">{pointerWarning}</span>}
+        {keyWarning && <span role="status">{keyWarning}</span>}
         <output aria-label="Playback status">{replaying ? 'Verifying replay…' : status}</output>
         <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
         {graph.simulation && (
@@ -697,8 +701,8 @@ function PlayerSession({
             aria-label="Stage"
             className="standalone-player-pane"
             data-studio-stage-focus-boundary
-            tabIndex={stageActivity?.onKeyDownCapture ? 0 : -1}
-            {...stageActivity}
+            tabIndex={stageKeyboard.focusStage ? 0 : -1}
+            {...stageKeyboard.events}
           >
             <h2>Stage</h2>
             {hasStageCanvas && (
@@ -711,6 +715,7 @@ function PlayerSession({
                 media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 pointers={stagePointers}
+                keyTargets={stageKeyboard.targets}
                 enabled={canActivate}
                 onActivate={(id, input) =>
                   void act(() =>

@@ -48,6 +48,7 @@ const exampleVersions = {
   'movie-clocks': 4,
   'sprite-clock': 4,
   'pointer-release': 4,
+  'held-keys': 4,
   'slide-handle': 4,
   'lift-sun': 4,
   'score-quiz': 4,
@@ -139,6 +140,28 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('replays the documented keyboard chord through both releases', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteKey');
+    if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
+    const on = (heldCodes: string[], phase: 'down' | 'up', code: string) =>
+      execute(
+        'held-keys',
+        {},
+        { ...event, phase, code, key: code.slice(-1).toLowerCase() },
+        {
+          keyboard: {
+            heldCodes,
+            lastCode: phase === 'down' ? code : 'KeyB',
+            lastKey: phase === 'down' ? code.slice(-1).toLowerCase() : 'b',
+          },
+        },
+      ).actions;
+    expect(on(['KeyA'], 'down', 'KeyA')).toMatchObject([{ percent: 40 }]);
+    expect(on(['KeyA', 'KeyB'], 'down', 'KeyB')).toMatchObject([{ percent: 80 }]);
+    expect(on(['KeyB'], 'up', 'KeyA')).toMatchObject([{ percent: 80 }]);
+    expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
+  });
+
   it('publishes both scripts from the Daylight slider', () => {
     expect(examples.find((e) => e.id === 'slide-handle')?.source).toBe(sliderSource);
     expect(examples.find((e) => e.id === 'lift-sun')?.source).toBe(sunSource);
@@ -583,6 +606,7 @@ describe('published Visual Nerve Script reference', () => {
       'Timer firings per Studio run': integer(limits.studioTimerFirings),
       'Studio timer period in milliseconds': `1–${integer(limits.studioTimerPeriodMs)}`,
       'Maximum absolute Stage pointer coordinate': `${integer(limits.studioPointerCoordinate)} px`,
+      'Simultaneous held Stage keys': integer(limits.studioHeldKeys),
       'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
       'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });

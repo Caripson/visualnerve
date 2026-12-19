@@ -285,6 +285,29 @@ To try a shorter rail, add the following field at the top level, replacing the U
 
 A saved-source trial uses the same field together with its complete event and `parameters` mapping each sprite parameter to a UUID. An explicit array replaces the whole captured set. Supply up to 16 unique sprite UUIDs with all six integer coordinates in ±1,000,000 Stage pixels. Left must not exceed right, and top must not exceed bottom. Invalid entries produce a `parameters` trial failure. A missing target fails when read. A successful result returns only geometry the handler actually read. [Position and constraint rules](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion)
 
+### Try simultaneous keys
+
+Check `capabilities.studioKeyboardEvents`. Attach the [two-key script](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) to a rectangle, review it and enable it. Play the run, then read `state.behaviors.keyTargets`. Use an exact sprite ID in that list. An empty string represents the Stage background when it is listening.
+
+Send this observation with `visual_nerve_request` and POST to `/diagrams/{diagramId}/studio/runs/{runId}/controls`. Replace the UUID with the rectangle's ID.
+
+```json
+{
+  "kind": "stage-key", "spriteId": "00000000-0000-4000-8000-000000000033",
+  "phase": "down", "key": "a", "code": "KeyA", "repeat": false,
+  "shift": false, "ctrl": false, "alt": false, "meta": false
+}
+```
+
+1. Check `acceptedActivationTick` and the matching entry in `state.inputs`. Send a second down with key `b` and code `KeyB`. Use a new operation ID for each distinct observation. Set `repeat` to true only for an additional down of a held code.
+2. Release A by sending its original observation with `phase` set to `up`. Read `state.behaviors.keyboard`. Expect `{"heldCodes":["KeyB"],"lastKey":"b","lastCode":"KeyB"}` and 80% opacity. Release B to restore full opacity.
+3. For focus loss during a press, use `phase: "cancel"` with empty strings for `spriteId`, `key` and `code` and false for each flag. Cancel releases every code. Only Stage-level handlers receive this event.
+4. Pause and [try the captured release](#try-a-studio-behavior-handler) for A. The trace row retains its own `keyboard` snapshot. To simulate a B release before A, add `"keyboard": {"heldCodes":[],"lastKey":"b","lastCode":"KeyB"}` at the top level. Expect proposed opacity 100 instead of 80. The live run stays unchanged.
+
+An explicit snapshot describes the state after the event. Give up to 32 unique physical codes and both last values, using empty strings before a press. A down must be held and match the last pair. A released code must be absent. A cancel leaves no held codes. A saved trial without a snapshot infers a standalone press or release from its key event and otherwise starts empty.
+
+Malformed observations and unknown targets return 422. A paused run, a stale active target, a duplicate initial press, an orphan release or repeat, an empty cancellation or insufficient journal capacity returns 409. [Keyboard timing and privacy](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
+
 ### Inspect a Stage pointer event
 
 1. Check `capabilities.studioPointerEvents`. Attach the [pointer release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) to a visible rectangle, review it and enable it.
@@ -318,7 +341,7 @@ For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the fo
 
 1. Check `capabilities.studioTimers`. Attach the [movie and sprite scripts](../hugo/content/help/visual-nerve-script.md#dim-a-sprite-after-a-delay). Set the movie binding's `parameters.artwork` to the captured sprite UUID. Review and enable the scripts in Studio.
 2. Start playback. The script runs during **Hold Score**. Read the movie's `state.behaviors.timers` and `state.behaviors.inactivity`, or choose **Window → Behavior diagnostics → Timers**. The first `pulse` is due at tick 750. It changes its interval to 500 ms. The `dim` callback runs at tick 1500 and sets the recipient's opacity to 35 percent.
-3. Post `{"kind":"stage-activity","input":"keyboard"}` or `{"kind":"stage-activity","input":"pointer"}` to the live run's controls while that input is tracked. For a ten-second timeout, the next idle deadline is `acceptedActivationTick + 30000`. Inspect the journal's `intent` to confirm the observation. No text or coordinates are recorded. Pausing freezes the remaining time. Reset clears all timers.
+3. Post `{"kind":"stage-activity","input":"keyboard"}` or `{"kind":"stage-activity","input":"pointer"}` to the live run's controls while that input is tracked. For a ten-second timeout, the next idle deadline is `acceptedActivationTick + 30000`. Inspect the journal's `intent` to confirm the observation. This activity-only input carries no character or coordinates. Keyboard and pointer observations are separate. Pausing freezes the remaining time. Reset clears all timers.
 4. Select the first handled `timer` row in the trace and try a captured handler trial. Its effect is `setTimerPeriod`. A `timerOutcome` row without a handler points to the scheduler and cannot be used as a receiver trial. For a saved trial use the corresponding source scope, `movie` for `timer` and `timeOut`, or `sprite` for `spriteTimer`.
 
 The following saved movie trial event can be supplied under `event` along with the source selector and the binding parameters.

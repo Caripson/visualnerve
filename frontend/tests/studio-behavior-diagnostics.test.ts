@@ -58,6 +58,71 @@ describe('isolated Studio Behavior diagnostics', () => {
     expect(parameters).toEqual({ marker });
   });
 
+  it('distinguishes an observed release from the last press in keyboard trials', () => {
+    const source = {
+      version: 4,
+      source: `on spriteKey
+  if keyPressed("KeyB") and lastKeyCode() == "KeyB" and lastKey() == "b" then
+    set x of sprite to 88
+  end if
+end`,
+    };
+    const scope = 'sprite' as const;
+    const event = { ...defaultStudioBehaviorTrialEvent('spriteKey'), phase: 'up' };
+    const keyboard = { lastCode: 'KeyB', lastKey: 'b', heldCodes: ['KeyB'] };
+    const request = { source, scope, event, keyboard };
+    expect(evaluateStudioBehaviorTrial(request)).toMatchObject({
+      ok: true,
+      keyboard,
+      effects: [{ kind: 'setSpritePosition', x: 88 }],
+    });
+    expect(evaluateStudioBehaviorTrial({ ...request, keyboard: undefined })).toMatchObject({
+      ok: true,
+      keyboard: { lastKey: 'a', lastCode: 'KeyA', heldCodes: [] },
+      effects: [],
+    });
+    for (const override of [
+      { heldCodes: ['KeyB', 'KeyB'] },
+      { heldCodes: ['KeyA'] },
+      { heldCodes: ['KeyXX'] },
+      { heldCodes: null },
+      { lastKey: 'word' },
+      { lastCode: '' },
+      { extra: 1 },
+    ]) {
+      expect(
+        evaluateStudioBehaviorTrial({ ...request, keyboard: { ...keyboard, ...override } }),
+      ).toMatchObject({ ok: false, stage: 'parameters' });
+    }
+    expect(
+      evaluateStudioBehaviorTrial({ ...request, event: { ...event, phase: 'down' } }),
+    ).toMatchObject({ ok: false, stage: 'parameters' });
+    expect(
+      evaluateStudioBehaviorTrial({ ...request, event: { ...event, repeat: true } }),
+    ).toMatchObject({ ok: false, stage: 'event' });
+    const background = { ...defaultStudioBehaviorTrialEvent('movieKey'), key: ' ', code: 'Space' };
+    expect(parseStudioBehaviorTrialEvent(background, 'movie')).toEqual({
+      ok: true,
+      event: background,
+    });
+    for (const field of [
+      { castId: 'wrong' },
+      { key: '' },
+      { code: 'wrong' },
+      { meta: 1 },
+      { button: 'primary' },
+    ]) {
+      expect(parseStudioBehaviorTrialEvent({ ...background, ...field }, 'movie')).toMatchObject({
+        ok: false,
+      });
+    }
+    const cancel = { ...background, key: '', code: '', phase: 'cancel' };
+    expect(parseStudioBehaviorTrialEvent(cancel, 'movie')).toEqual({ ok: true, event: cancel });
+    expect(
+      parseStudioBehaviorTrialEvent({ ...cancel, spriteId: 'x', castId: 'y' }, 'movie'),
+    ).toMatchObject({ ok: false, path: 'event.spriteId' });
+  });
+
   it('accepts defaults and captured events for every Studio handler kind', () => {
     expect(studioBehaviorTrialEventKinds('frame')).toEqual([
       'framePrepared',
@@ -65,6 +130,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'frameExited',
       'frameMessage',
       'framePointer',
+      'frameKey',
     ]);
     expect(studioBehaviorTrialEventKinds('movie')).toEqual([
       'moviePrepared',
@@ -75,6 +141,8 @@ describe('isolated Studio Behavior diagnostics', () => {
       'timeOut',
       'primaryPointer',
       'moviePointer',
+      'primaryKey',
+      'movieKey',
     ]);
     expect(studioBehaviorTrialEventKinds('scene')).toEqual([
       'scenePrepared',
@@ -93,6 +161,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'spriteContactEnd',
       'spriteTimer',
       'spritePointer',
+      'spriteKey',
     ]);
     for (const scope of ['frame', 'sprite', 'movie', 'scene', 'cast'] as const) {
       for (const kind of studioBehaviorTrialEventKinds(scope)) {

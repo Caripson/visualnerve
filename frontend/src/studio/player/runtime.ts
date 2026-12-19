@@ -15,6 +15,7 @@ import {
   type StudioRunState,
   type StudioStageActivityIntent,
   type StudioStagePointerIntent,
+  type StudioStageKeyIntent,
   type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
@@ -616,11 +617,14 @@ export class StudioPlayerRuntime {
 
   /** An observation belongs only to the current running presentation. It must
    * never start playback or block the queue for a deliberate viewer action. */
-  async stageActivity(intent: StudioStageActivityIntent | StudioStagePointerIntent) {
+  async stageActivity(
+    intent: StudioStageActivityIntent | StudioStagePointerIntent | StudioStageKeyIntent,
+  ) {
     const run = this.run;
     const live = this.view.live;
     const mode = studioStageActivityMode(live);
     const targets = live?.behaviors?.pointerTargets;
+    const keyTargets = live?.behaviors?.keyTargets;
     if (
       !run ||
       run.workerError ||
@@ -631,8 +635,12 @@ export class StudioPlayerRuntime {
         : live?.status !== 'running' ||
           live.preview ||
           live.behaviorFault ||
-          (!targets?.includes('') && !targets?.includes(intent.spriteId)) ||
-          live.behaviors?.pointerPhases?.includes(intent.phase) === false)
+          (intent.kind === 'stage-key'
+            ? // A new frame may hide the target between the press and its release.
+              // Let the worker check repeats and releases against its pending inputs.
+              intent.phase === 'down' && !intent.repeat && !keyTargets?.includes(intent.spriteId)
+            : (!targets?.includes('') && !targets?.includes(intent.spriteId)) ||
+              live.behaviors?.pointerPhases?.includes(intent.phase) === false))
     )
       return;
     const signal = this.interactionSignal(run.lifetime.signal);
@@ -646,7 +654,10 @@ export class StudioPlayerRuntime {
   }
 
   private async activate(
-    intent: Exclude<StudioActivationIntent, StudioStageActivityIntent | StudioStagePointerIntent>,
+    intent: Exclude<
+      StudioActivationIntent,
+      StudioStageActivityIntent | StudioStagePointerIntent | StudioStageKeyIntent
+    >,
     selection: PlayerRunSelection | undefined,
     requestSignal: AbortSignal,
   ) {

@@ -1,0 +1,630 @@
+import { expect, it } from 'vitest';
+import type {
+  StudioRunCapture,
+  StudioRuntimeIntent,
+  StudioStageKeyIntent,
+} from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { studioKeyWarning } from '../src/simulation/studio-input-limits';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+
+const actor = 'bb6b138a-ec74-47bf-9081-bac9490016f3';
+const twin = 'a383661c-1234-4a05-95f5-55e30e4e6d7f';
+const append = (tag: string) => `set route to concat(route, "${tag}")`;
+const pass = (tag: string) => `${append(tag)}\npass\n${append('X')}`;
+
+function fixture({
+  primary = [],
+  sprite = [],
+  cast = [],
+  frame = [],
+  movie = [],
+  script,
+}: {
+  primary?: string[];
+  sprite?: string[];
+  cast?: string[];
+  frame?: string[];
+  movie?: string[];
+  script?: string;
+}) {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'scene', name: 'Keyboard', frameCount: 12 }];
+  project.cast = [{ id: 'label', name: 'Label', content: { kind: 'text', text: 'Press' } }];
+  project.sprites = [actor, twin].map((id) => ({
+    id,
+    name: id,
+    castId: 'label',
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 40, heightPx: 10, rotationRad: 0 },
+  }));
+  const behaviorSources: { id: string; name: string; version: number; source: string }[] = [];
+  function bind(kind: string, index: number, body: string) {
+    const id = `${kind}-${index}`;
+    const source =
+      kind === 'script'
+        ? body
+        : `global route as text = ""
+on ${kind}Key
+  ${body}
+end`;
+    behaviorSources.push({ id, name: id, version: 4, source });
+    return { id, definitionId: id, enabled: true, parameters: {} };
+  }
+  project.behaviorInstances = sprite.map((body, i) => ({
+    ...bind('sprite', i, body),
+    spriteId: actor,
+  }));
+  project.castBehaviors = cast.map((body, i) => ({ ...bind('cast', i, body), castId: 'label' }));
+  project.frameBehaviors = frame.map((body, i) => ({
+    ...bind('frame', i, body),
+    sceneId: 'scene',
+    frame: 0,
+  }));
+  project.movieBehaviors = [
+    ...primary.map((body, i) => bind('primary', i, body)),
+    ...movie.map((body, i) => bind('movie', i, body)),
+  ];
+  if (script) project.movieBehaviors.push(bind('script', 0, script));
+  return {
+    project,
+    behaviorSources,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 3, seed: 1, runId: 'keys' },
+  } satisfies StudioRunCapture;
+}
+
+function key(ch = 'A', overrides: Partial<StudioStageKeyIntent> = {}): StudioStageKeyIntent {
+  return {
+    kind: 'stage-key',
+    spriteId: '',
+    phase: 'down',
+    key: ch.toLowerCase(),
+    code: `${/\d/.test(ch) ? 'Digit' : 'Key'}${ch}`,
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+    repeat: false,
+    ...overrides,
+  };
+}
+const cancel = key('', { phase: 'cancel', code: '' });
+const pointer = {
+  kind: 'stage-pointer',
+  spriteId: '',
+  phase: 'down',
+  button: 'primary',
+  pointerType: 'mouse',
+  x: 3,
+  y: 9,
+  shift: false,
+  ctrl: false,
+  alt: false,
+  meta: false,
+} as const;
+const fresh = { heldCodes: [], lastKey: '', lastCode: '' };
+
+function start(capture: StudioRunCapture) {
+  const run = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+  const history = new StudioReplayHistory();
+  const play = () => history.apply(run, { kind: 'studio-play' });
+  const pause = () => history.apply(run, { kind: 'studio-pause' });
+  const send = (intent: StudioRuntimeIntent) =>
+    history.apply(run, { kind: 'studio-input', intent });
+  const verify = () => {
+    if (run.running) pause();
+    const replay = history.prepare(run);
+    let done = false;
+    for (let i = 0; i < 20000 && !done; i++) done = replay.advance();
+    expect(done).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  };
+  play();
+  return { run, history, play, pause, send, verify };
+}
+
+it('delivers primary, focused sprite peers, Cast, live frame and movie with full key data', () => {
+  const capture = fixture({
+    primary: [pass('P')],
+    sprite: [pass('S'), append('s')],
+    cast: [pass('C')],
+    frame: [pass('F')],
+    movie: [
+      `if event.shift == true and event.meta == false and event.ctrl == false and event.alt == true then
+  set route to concat(route, event.key)
+end if`,
+    ],
+  });
+  capture.project.channels = [{ id: 'labels', sceneId: 'scene', name: 'Labels' }];
+  capture.project.spans = [
+    { id: 'visible', channelId: 'labels', spriteId: actor, firstFrame: 0, endFrame: 1 },
+  ];
+  capture.project.behaviorInstances![0].spanId = 'visible';
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors).toMatchObject({ keyTargets: ['', actor, twin], keyboard: fresh });
+  const hit = key('A', { spriteId: actor, key: 'Å', shift: true, alt: true });
+  expect(send(hit)).toBe(1);
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.behaviors?.globals?.route).toBe('PSsCFÅ');
+  const handlers = state.behaviors!.trace.filter((row) => row.outcome === 'handled');
+  expect(handlers.map((row) => [row.instanceId, row.propagation])).toEqual([
+    ['primary-0', 'pass'],
+    ['sprite-0', 'pass'],
+    ['sprite-1', undefined],
+    ['cast-0', 'pass'],
+    ['frame-0', 'pass'],
+    ['movie-0', undefined],
+  ]);
+  for (const row of handlers) {
+    expect(row.message).toBeUndefined();
+    expect(row.keyboard).toEqual({ heldCodes: ['KeyA'], lastKey: 'Å', lastCode: 'KeyA' });
+    expect(row.event).toEqual({
+      ...hit,
+      kind: row.event.kind,
+      sceneId: 'scene',
+      frame: 0,
+      tick: 1,
+      arrivalOrdinal: 1,
+      castId: 'label',
+      spanId: 'visible',
+      bodyId: '',
+    });
+  }
+  run.advance(100);
+  send(key('A', { phase: 'up', spriteId: actor }));
+  run.advance(101);
+  expect(run.state().behaviors?.globals?.route).toBe('PSsCFÅ');
+  expect(run.state().behaviors?.keyboard).toEqual({
+    heldCodes: [],
+    lastKey: 'Å',
+    lastCode: 'KeyA',
+  });
+  verify();
+});
+
+it.each([
+  { sprite: [append('S'), append('s')], expected: 'Ss' },
+  { sprite: [pass('S'), `stopEvent\n${append('!')}`, append('x')], expected: 'S!' },
+  { sprite: [], expected: 'C' },
+])(
+  'consumes at the first matching tier and keeps stopEvent local to a single key ($expected)',
+  ({ sprite, expected }) => {
+    const { run, send, verify } = start(
+      fixture({ sprite, cast: [append('C')], frame: [append('F')], movie: [append('M')] }),
+    );
+    send(key('A', { spriteId: actor }));
+    send(cancel);
+    run.advance(1);
+    const state = run.state();
+    expect(state.behaviors?.globals?.route).toBe(expected + 'F');
+    expect(state.behaviors?.keyboard).toEqual({ heldCodes: [], lastKey: 'a', lastCode: 'KeyA' });
+    expect(state.behaviors?.trace.at(-1)?.event).toMatchObject({
+      kind: 'frameKey',
+      phase: 'cancel',
+      spriteId: '',
+      key: '',
+      code: '',
+    });
+    verify();
+  },
+);
+
+const chord = `global route as text = ""
+on movieKey
+  if event.phase == "down" then
+    set route to concat(route, lastKey())
+  end if
+end
+on moviePointer
+  if keyPressed("KeyA") and keyPressed("KeyB") then
+    ${append('!')}
+  else
+    set route to concat(route, lastKeyCode())
+  end if
+end`;
+
+it('keeps exact mixed pointer and keyboard ordering during Hold, including simultaneous keys and repeats', () => {
+  const { run, send, verify } = start(fixture({ script: chord }));
+  send({ kind: 'hold' });
+  const ordered = [
+    key(),
+    pointer,
+    key('B'),
+    pointer,
+    key('A', { phase: 'up' }),
+    key('B', { repeat: true }),
+    pointer,
+    cancel,
+    pointer,
+  ];
+  for (const intent of ordered) expect(send(intent)).toBe(1);
+  run.advance(1);
+  const state = run.state();
+  expect(state.score.held).toBe(true);
+  expect(state.inputs.slice(1).map((row) => row.intent)).toEqual(ordered);
+  expect(state.behaviors?.globals?.route).toBe('aKeyAb!bKeyBKeyB');
+  expect(
+    state.behaviors?.trace
+      .filter((row) => row.outcome === 'handled')
+      .map((row) => row.keyboard?.heldCodes),
+  ).toEqual([
+    ['KeyA'],
+    ['KeyA'],
+    ['KeyA', 'KeyB'],
+    ['KeyA', 'KeyB'],
+    ['KeyB'],
+    ['KeyB'],
+    ['KeyB'],
+    [],
+    [],
+  ]);
+  verify();
+});
+
+it('enables keyboard state from a reader alone and never records keys without an enabled use', () => {
+  const reader = `property answer as text = ""
+on moviePointer
+  if keyPressed("KeyA") then
+    set answer to concat(lastKey(),lastKeyCode())
+  end if
+end`;
+  const capture = fixture({ script: reader });
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual(['']);
+  send(key());
+  send(pointer);
+  run.advance(1);
+  expect(run.state().behaviors?.instanceProperties[0].values.answer).toBe('aKeyA');
+  expect(run.state().behaviors?.trace[0].keyboard?.heldCodes).toEqual(['KeyA']);
+  verify();
+
+  capture.project.movieBehaviors![0].enabled = false;
+  const disabled = start(capture);
+  expect(disabled.run.state().behaviors?.keyboard).toBeUndefined();
+  expect(disabled.run.state().behaviors?.keyTargets).toBeUndefined();
+  expect(() => disabled.send(key())).toThrow(expect.objectContaining({ status: 422 }));
+  expect(disabled.run.state().pendingInputs).toBe(0);
+});
+
+it('does not capture Stage keys outside the listening frame, including Hold, opening, and Reset', () => {
+  const capture = fixture({ frame: [append('F')] });
+  capture.project.frameBehaviors![0].frame = 10;
+  const { run, send, verify } = start(capture);
+  const inactive = () => {
+    expect(run.state().behaviors?.keyTargets).toEqual([]);
+    expect(() => send(key('C'))).toThrow(expect.objectContaining({ status: 409 }));
+  };
+  inactive();
+  send({ kind: 'hold' });
+  run.advance(1000);
+  expect(run.state().score.position.frame).toBe(0);
+  inactive();
+  expect(run.state().inputs.map((row) => row.intent.kind)).toEqual(['hold']);
+  verify();
+  run.reset();
+  run.play();
+  inactive();
+
+  const direct = start({ ...capture, start: { sceneId: 'scene', frame: 10 } });
+  expect(direct.run.state().behaviors?.keyTargets).toEqual(['']);
+  direct.send(key());
+  direct.run.advance(100);
+  expect(direct.run.state().behaviors?.globals?.route).toBe('F');
+  expect(direct.run.state().behaviors?.keyTargets).toEqual([]);
+  expect(() => direct.send(key('B'))).toThrow(expect.objectContaining({ status: 409 }));
+  direct.send(key('A', { repeat: true }));
+  direct.send(key('A', { phase: 'up' }));
+  direct.run.advance(101);
+  expect(direct.run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(direct.run.state().behaviors?.globals?.route).toBe('F');
+  direct.verify();
+});
+
+it('does not expand a spriteKey reader to the Stage or another span with the same placement', () => {
+  const capture = fixture({
+    sprite: [
+      `if keyPressed("KeyA") then
+    ${append('S')}
+  end if`,
+    ],
+  });
+  capture.behaviorSources[0].source += '\non spriteEntered\n  set opacity of sprite to 40\nend';
+  capture.project.channels = [{ id: 'labels', sceneId: 'scene', name: 'Labels' }];
+  capture.project.spans = [
+    { id: 'first', channelId: 'labels', spriteId: actor, firstFrame: 0, endFrame: 1 },
+    { id: 'second', channelId: 'labels', spriteId: actor, firstFrame: 1, endFrame: 3 },
+  ];
+  capture.project.behaviorInstances![0].spanId = 'first';
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual([actor]);
+  expect(() => send(key())).toThrow(expect.objectContaining({ status: 422 }));
+  send(key('A', { spriteId: actor }));
+  run.advance(100);
+  const next = run.state();
+  expect(next.behaviors?.keyTargets).toEqual([]);
+  expect(next.behaviors?.globals?.route).toBe('S');
+  expect(
+    next.behaviors?.trace.find((row) => row.event.kind === 'spriteEntered')?.keyboard,
+  ).toBeUndefined();
+  expect(() => send(key('B', { spriteId: actor }))).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  send(cancel);
+  run.advance(101);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(run.state().inputs).toHaveLength(2);
+  verify();
+});
+
+it('enables keyboard reads from a non-key sprite event only during the reader’s active span', () => {
+  const capture = fixture({ sprite: [append('S')] });
+  capture.behaviorSources[0].source = `property seen as text = ""
+on spriteStep
+  set seen to lastKey()
+end`;
+  capture.project.channels = [{ id: 'labels', sceneId: 'scene', name: 'Labels' }];
+  capture.project.spans = [
+    { id: 'active', channelId: 'labels', spriteId: actor, firstFrame: 1, endFrame: 3 },
+  ];
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  expect(() => send(key())).toThrow(expect.objectContaining({ status: 409 }));
+  run.advance(100);
+  expect(run.state().behaviors?.keyTargets).toEqual(['']);
+  send(key());
+  run.advance(200);
+  expect(run.state().behaviors?.instanceProperties[0].values.seen).toBe('a');
+  run.advance(300);
+  expect(run.state().behaviors?.keyTargets).toEqual([]);
+  send(cancel);
+  run.advance(301);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  verify();
+});
+
+it('updates shared Cast keyboard targets on body add/remove and accepts a release only on its original placement', () => {
+  const capture: StudioRunCapture = fixture({ cast: [append('C')] });
+  const bodyId = 'c54b68aa-b983-4c36-b33f-e4841205fd20';
+  capture.project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 0 };
+  capture.project.bodies = [
+    {
+      id: bodyId,
+      type: 'static',
+      pose: { xM: 0, yM: 0, rotationRad: 0 },
+      collider: { id: 'circle', kind: 'circle', radiusM: 0.3 },
+      restitution: 0,
+      friction: 0,
+    },
+  ];
+  capture.project.sprites[0].bodyId = bodyId;
+  capture.initialBodyIds = [];
+  const { run, send, verify } = start(capture);
+  expect(run.state().behaviors?.keyTargets).toEqual([twin]);
+  expect(() => send(key('A', { spriteId: actor }))).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  run.advance(send({ kind: 'physics-command', command: { kind: 'add', bodyId } }));
+  expect(run.state().behaviors?.keyTargets).toEqual([actor, twin]);
+  run.advance(send(key('A', { spriteId: actor })));
+  run.advance(send({ kind: 'physics-command', command: { kind: 'remove', bodyId } }));
+  expect(run.state().behaviors?.keyTargets).toEqual([twin]);
+  expect(() => send(key('A', { spriteId: twin, phase: 'up' }))).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  run.advance(send(key('A', { spriteId: actor, phase: 'up' })));
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(run.state().behaviors?.globals?.route).toBe('C');
+  verify();
+});
+
+it('accepts a global focus cancel for sprite-only listeners and rejects unbound, invalid or orphaned input', () => {
+  const { run, send, play, pause, verify } = start(fixture({ sprite: [append('S')] }));
+  const hit = key('A', { spriteId: actor });
+  expect(run.state().behaviors?.keyTargets).toEqual([actor]);
+  for (const invalid of [
+    { spriteId: '' },
+    { spriteId: twin },
+    { spriteId: 123 },
+    { code: 'invalid' },
+    { key: 'word' },
+    { key: '\n' },
+    { repeat: 1 },
+    { phase: 'bad' },
+    { phase: 'up', repeat: true },
+    { shift: undefined },
+    { alt: 'true' },
+    { unexpected: true },
+    { ...cancel, spriteId: actor },
+    { ...cancel, ctrl: true },
+    { ...cancel, key: 'a' },
+  ])
+    expect(() => send({ ...hit, ...invalid } as StudioStageKeyIntent)).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+  expect(() => send({ ...hit, repeat: true })).toThrow(expect.objectContaining({ status: 409 }));
+  expect(() => send({ ...hit, phase: 'up' })).toThrow(expect.objectContaining({ status: 409 }));
+  expect(run.state().pendingInputs).toBe(0);
+  send(hit);
+  expect(() => send(hit)).toThrow(expect.objectContaining({ status: 409 }));
+  send(cancel);
+  run.advance(1);
+  expect(run.state().behaviors?.keyboard).toEqual({
+    heldCodes: [],
+    lastCode: 'KeyA',
+    lastKey: 'a',
+  });
+  expect(run.state().behaviors?.globals?.route).toBe('S');
+  pause();
+  expect(() => send(hit)).toThrow(expect.objectContaining({ status: 409 }));
+  run.seekPreview({ sceneId: 'scene', frame: 1 });
+  expect(() => send(hit)).toThrow(expect.objectContaining({ status: 409 }));
+  run.leavePreview();
+  play();
+  verify();
+});
+
+it('preserves pending observations across pause without latching them after resume and clears held state at Stop and Reset', () => {
+  const { run, send, history, play, pause, verify } = start(fixture({ script: chord }));
+  run.advance(0);
+  send(key());
+  send(pointer);
+  pause();
+  expect(run.state()).toMatchObject({
+    status: 'paused',
+    pendingInputs: 3,
+    behaviors: { keyboard: fresh },
+  });
+  verify();
+  play();
+  send(key('B'));
+  run.advance(1);
+  const resumed = run.state();
+  expect(resumed.inputs.map((row) => row.intent)).toEqual([key(), pointer, cancel, key('B')]);
+  expect(resumed.behaviors?.keyboard).toEqual({
+    heldCodes: ['KeyB'],
+    lastKey: 'b',
+    lastCode: 'KeyB',
+  });
+  expect(resumed.behaviors?.globals?.route).toBe('aKeyAb');
+  pause();
+  expect(run.state().behaviors?.keyboard).toEqual({
+    heldCodes: [],
+    lastKey: 'b',
+    lastCode: 'KeyB',
+  });
+  expect(run.state().pendingInputs).toBe(0);
+  play();
+  expect(() => send(key('B', { repeat: true }))).toThrow(expect.objectContaining({ status: 409 }));
+  send(key('C'));
+  run.advance(2);
+  history.apply(run, { kind: 'studio-finalize' });
+  expect(run.state().behaviors?.keyboard).toEqual({
+    heldCodes: [],
+    lastKey: 'c',
+    lastCode: 'KeyC',
+  });
+  expect(() => send(key())).toThrow(expect.objectContaining({ status: 409 }));
+  verify();
+  run.reset();
+  expect(run.state().behaviors?.keyboard).toEqual(fresh);
+  expect(run.state().inputs).toEqual([]);
+  run.play();
+  expect(run.input(key('C'))).toBe(1);
+});
+
+it('resets keyboard inactivity only for a fresh down, before the same-tick timeout', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `global route as text = ""
+on movieStarted
+  set timeout to 1 ms using keyboard
+end
+on timeOut
+  ${append('T')}
+end
+on movieKey
+  set route to concat(route,event.phase)
+end`,
+    }),
+  );
+  run.advance(2);
+  send(key());
+  run.advance(3);
+  expect(run.state().behaviors?.inactivity).toMatchObject({ dueTick: 6, iteration: 1 });
+  run.advance(5);
+  send(key('A', { repeat: true }));
+  run.advance(8);
+  send(key('A', { phase: 'up' }));
+  run.advance(9);
+  expect(run.state().behaviors?.globals?.route).toBe('downTdownTup');
+  expect(run.state().behaviors?.inactivity).toMatchObject({ dueTick: 12, iteration: 3 });
+  verify();
+});
+
+it('retains the failing key snapshot, clears held state and preserves downs already counted as activity', () => {
+  const { run, send, verify } = start(
+    fixture({
+      script: `property n as number = 1
+on movieStarted
+  set timeout to 10 ms using keyboard
+end
+on movieKey
+  set n to n % event.frame
+end
+on moviePointer
+  set n to n + 1
+end`,
+    }),
+  );
+  send(key());
+  send(pointer);
+  send(key('B'));
+  send(key('B', { repeat: true }));
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toMatchObject({
+    instanceId: 'script-0',
+    line: 6,
+    event: { kind: 'movieKey', code: 'KeyA' },
+  });
+  expect(state.behaviors?.trace.at(-1)).toMatchObject({
+    outcome: 'error',
+    keyboard: { heldCodes: ['KeyA'], lastCode: 'KeyA' },
+  });
+  expect(state.behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(state.behaviors?.inactivity?.dueTick).toBe(31);
+  expect(state.inputs.map(({ intent }) => intent)).toEqual([key(), key('B')]);
+  verify();
+});
+
+it('reserves one pending release per held code across a full queue', () => {
+  const { run, send, verify } = start(fixture({ movie: ['stopEvent'] }));
+  run.advance(0);
+  const names = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'];
+  for (const name of names) send(key(name));
+  expect(() => send(key('6'))).toThrow(/32 simultaneous/);
+  for (let i = 0; i < 192; i++) send(key('A', { repeat: true }));
+  expect(() => send({ kind: 'hold' })).toThrow(/queue is full/);
+  for (const name of names) send(key(name, { phase: 'up' }));
+  expect(run.state().pendingInputs).toBe(256);
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(
+    run.state().behaviors?.trace.filter((row) => row.outcome === 'handled')[31].keyboard?.heldCodes,
+  ).toHaveLength(32);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  verify();
+});
+
+it('preserves the final release slot across a long series of repeats, fresh presses and Score controls', () => {
+  const { run, send, verify } = start(fixture({ movie: ['stopEvent'] }));
+  run.advance(0);
+  // Use batches smaller than the pending and handler limits.
+  for (let i = 0; i < 3840; i++) {
+    send(key('A', { repeat: i !== 0 }));
+    if ((i + 1) % 64 === 0) run.advance(run.tick + 1);
+  }
+  expect(studioKeyWarning(run.state())).toMatch(/repeats/);
+  expect(() => send(key('A', { repeat: true }))).toThrow(/reserved/);
+  for (let i = 0; i < 96; i++) {
+    send(key('B'));
+    send(key('B', { phase: 'up' }));
+  }
+  run.advance(run.tick + 1);
+  expect(studioKeyWarning(run.state())).toMatch(/presses/);
+  expect(() => send(key('B'))).toThrow(/reserved/);
+  for (let i = 0; i < 63; i++) send({ kind: 'hold' });
+  expect(() => send({ kind: 'hold' })).toThrow(/input limit/);
+  send(key('A', { phase: 'up' }));
+  run.advance(run.tick + 1);
+  expect(run.state().inputs).toHaveLength(4096);
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(run.state().behaviorFault).toBeUndefined();
+  verify();
+}, 15000);

@@ -2,6 +2,11 @@
   container: studio-stage-camera / size;
 }
 
+.studio-stage[data-stage-key-target]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .studio-stage-zoom .react-flow__controls-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;

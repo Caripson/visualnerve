@@ -18,7 +18,21 @@ export function GeometryTraceDetails({
   );
 }
 
-export function PointerTraceDetails({
+export function KeyboardTraceDetails({
+  keyboard,
+}: {
+  keyboard: NonNullable<TraceRow['keyboard']>;
+}) {
+  const key = keyboard.lastKey === ' ' ? 'Space' : keyboard.lastKey;
+  return (
+    <small>
+      Held · {keyboard.heldCodes.join(' + ') || 'None'} · Last press ·{' '}
+      {key ? `${key} (${keyboard.lastCode})` : 'None'}
+    </small>
+  );
+}
+
+export function StageInputDetails({
   event,
   target,
 }: {
@@ -34,9 +48,15 @@ export function PointerTraceDetails({
   return (
     <small>
       {target && `${target} · `}
-      {event.phase} · {event.pointerType} · {event.button} · ({event.x}, {event.y}) px
+      {event.phase} ·{' '}
+      {'code' in event
+        ? event.phase === 'cancel'
+          ? 'All keys released'
+          : `${event.key === ' ' ? 'Space' : event.key} (${event.code})${event.repeat ? ' · Repeat' : ''}`
+        : `${event.pointerType} · ${event.button} · (${event.x}, ${event.y}) px`}
       {modifiers.length > 0 && ` · ${modifiers.join(' + ')}`}
-      {event.charIndex > 0 &&
+      {'charIndex' in event &&
+        event.charIndex > 0 &&
         ` · Character ${event.charIndex} · Word ${event.wordIndex} · Line ${event.lineIndex}`}
     </small>
   );
@@ -70,6 +90,7 @@ export function StudioBehaviorTrace({
                 message,
                 propagation,
                 spriteGeometry,
+                keyboard,
               },
               index,
             ) => (
@@ -91,7 +112,8 @@ export function StudioBehaviorTrace({
                 {detail ? ` · ${detail}` : ''}
                 <small>Instance {instanceId}</small>
                 {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
-                {'phase' in event && <PointerTraceDetails event={event} />}
+                {'phase' in event && <StageInputDetails event={event} />}
+                {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
                 {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}
                 {propagation && <small>Propagation · {propagation}</small>}
                 {message && (

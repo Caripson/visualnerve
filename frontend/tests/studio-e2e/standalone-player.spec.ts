@@ -6340,6 +6340,109 @@ for (const example of scoreCases) {
   });
 }
 
+test('offline Player moves another sprite from held keys and releases them on focus loss', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const target = fixture.decorativeId;
+  const controls = {
+    ...fixture.definition,
+    name: 'Drive the artwork',
+    source: `parameter artwork as text
+on spriteKey
+  if keyPressed("KeyA") then
+    if keyPressed("KeyB") then
+      send "position" to sprite artwork with 170
+    else
+      send "position" to sprite artwork with 90
+    end if
+  else
+    if keyPressed("KeyB") then
+      send "position" to sprite artwork with 215
+    else
+      send "position" to sprite artwork with 15
+    end if
+  end if
+end`,
+  };
+  const receiver = {
+    id: crypto.randomUUID(),
+    version: 4,
+    name: 'Move across Stage',
+    source: `on spriteMessage
+  if event.message == "position" then
+    set x of sprite to event.numberValue
+  end if
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [controls, receiver], bindings: [] };
+  project.behaviorInstances = [
+    { ...fixture.binding, parameters: { artwork: target } },
+    {
+      id: crypto.randomUUID(),
+      spriteId: target,
+      definitionId: receiver.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [fixture.sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 40 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const buffer = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(buffer), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({ name: 'keys.zip', mimeType: 'application/zip', buffer });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name } of [controls, receiver]) {
+      await sources.getByText(`${name} · v4`, { exact: true }).click();
+      await playerButton(sources, `Allow ${name}`).click();
+    }
+    await playerButton(player, 'Play').click();
+    const actor = stage.locator(`[data-stage-key-target="${fixture.spriteId}"]`);
+    const moved = stage.locator(`[data-sprite-id="${target}"]`);
+    await actor.click();
+    await expect(actor).toBeFocused();
+    await page.keyboard.down('a');
+    await expect(moved).toHaveCSS('left', '90px');
+    await page.keyboard.down('b');
+    await expect(moved).toHaveCSS('left', '170px');
+    await page.keyboard.up('a');
+    await expect(moved).toHaveCSS('left', '215px');
+    // Tab out while B remains down. Its release belongs to the new focus target.
+    await page.keyboard.press('Tab');
+    await expect(actor).not.toBeFocused();
+    await page.keyboard.up('b');
+    await actor.focus();
+    await page.keyboard.down('a');
+    await expect(moved).toHaveCSS('left', '90px');
+    await page.keyboard.up('a');
+    await expect(moved).toHaveCSS('left', '15px');
+    await playerButton(player, 'Pause').click();
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('captures Stage pointer drags, text hits and releases outside the offline Player ZIP', async ({
   browser,
   browserName,

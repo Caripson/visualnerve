@@ -299,6 +299,53 @@ on spriteMessage
     expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'pass' });
   });
 
+  it('completes keyboard handlers and differentiates text, physical codes, and boolean state', () => {
+    for (const kind of ['primaryKey', 'spriteKey', 'castKey', 'frameKey', 'movieKey']) {
+      const options = (text: string) => suggestions(`on ${kind}\n  ${text}`, 4);
+      expect(options('')).toEqual(expect.arrayContaining(['pass', 'stopEvent']));
+      expect(options('if event.')).toEqual(
+        expect.arrayContaining([
+          'event.phase',
+          'event.key',
+          'event.code',
+          'event.repeat',
+          'event.spriteId',
+          'event.castId',
+          'event.shift',
+          'event.ctrl',
+          'event.alt',
+          'event.meta',
+        ]),
+      );
+      expect(options('if event.')).not.toContain('event.x');
+      expect(options('if event.phase == ')).toEqual(expect.arrayContaining(['"down"', '"up"']));
+      expect(options('if event.phase == ').includes('"cancel"')).toBe(
+        kind !== 'spriteKey' && kind !== 'castKey',
+      );
+      expect(options('if event.phase == ')).not.toContain('"drag"');
+      expect(options('if event.key == ')).toContain('" "');
+      expect(options('if event.code == ')).toContain('"Space"');
+      expect(options('if keyPressed(')).toEqual(
+        expect.arrayContaining(['"ArrowLeft"', '"Space"', 'event.code', 'lastKeyCode()']),
+      );
+      expect(options('if keyPressed(')).not.toContain('""');
+      expect(options('if keyPressed(')).not.toContain('event.repeat');
+      expect(options('if keyPressed(')).not.toContain('event.key');
+      expect(options('if keyPressed(')).not.toContain('lastKey()');
+      expect(options('if keyPressed(event.code) ')).toContain('then');
+      expect(options('if event.repeat == ')).toContain('keyPressed()');
+      expect(options('if event.repeat == ')).not.toContain('lastKey()');
+      expect(options('signal score la')).toEqual(['lastKey()', 'lastKeyCode()']);
+    }
+    expect(suggestions('on spriteStep\n  if keyP', 4)).toEqual(['keyPressed()']);
+    expect(suggestions('function held() as boolean\n  return keyP', 4)).toEqual(['keyPressed()']);
+    expect(suggestions('on queueChanged\n  if keyP', 2)).toEqual([]);
+    const lines = highlightBehaviorSource('on spriteKey\n  if keyPressed(event.code) then', 4);
+    expect(lines[0]).toContainEqual({ kind: 'event', text: 'spriteKey' });
+    expect(lines[1]).toContainEqual({ kind: 'field', text: 'event.code' });
+    expect(lines[1]).toContainEqual({ kind: 'function', text: 'keyPressed' });
+  });
+
   it('completes sprite movement, constraints and numeric readers with required sprite parameters', () => {
     const source = `parameter track as text
 parameter label as text = "Caption"
@@ -485,6 +532,7 @@ end`;
       'frameExited',
       'frameMessage',
       'framePointer',
+      'frameKey',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
       'moviePrepared',
@@ -495,6 +543,8 @@ end`;
       'timeOut',
       'primaryPointer',
       'moviePointer',
+      'primaryKey',
+      'movieKey',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

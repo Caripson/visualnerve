@@ -3,6 +3,17 @@
   pointer-events: none;
 }
 
+.studio-stage-sprite[data-stage-key-target] {
+  pointer-events: auto;
+}
+
+.studio-stage-sprite[data-stage-key-target]:focus,
+.studio-stage-sprite > button[data-stage-key-target]:focus {
+  outline: 2px solid #172432;
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 2px white;
+}
+
 .studio-stage-sprite > .studio-stage-sprite-control {
   cursor: grab;
   touch-action: none;
