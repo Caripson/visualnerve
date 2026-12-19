@@ -155,8 +155,9 @@ export function copyStudioScoreSprites(
   };
   for (const span of spans)
     for (const key of span.castFrames ?? []) remember('Cast member', key.castId);
-  for (const { castId, bodyId, nodeId } of sprites) {
+  for (const { castId, bodyId, nodeId, ink } of sprites) {
     remember('Cast member', castId);
+    if (ink?.kind === 'mask') remember('Cast member', ink.castId);
     if (bodyId !== undefined) remember('physics body', bodyId);
     if (nodeId !== undefined) remember('Chart node', nodeId);
     const content = studio.cast.find(({ id }) => id === castId)?.content;

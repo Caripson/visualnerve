@@ -90,6 +90,7 @@ import { studioScriptKind } from '../behaviors/studio-scripts';
 import {
   emptyStudioProject,
   getStudioProject,
+  studioInkMaskSource,
   getStudioStageLayerOrder,
   isStudioCastFrameContent,
   studioBodyOwnsTrack,
@@ -178,7 +179,6 @@ import {
   type StageSpriteArrangementTarget,
 } from './stage-sprite-arrangement';
 import type { StageSpriteGeometryChange, StageSpriteGeometryReview } from './stage-sprite-geometry';
-import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioPointEditor } from './StudioPointEditor';
 import { StudioBehaviorEditor, type StudioBehaviorDraft } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
@@ -418,6 +418,12 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioSpriteInspector = lazy(() =>
+  import('./StudioSpriteInspector').then((m) => ({ default: m.StudioSpriteInspector })),
+);
+const StudioSpriteGroupInspector = lazy(() =>
+  import('./StudioSpriteInspector').then((m) => ({ default: m.StudioSpriteGroupInspector })),
+);
 const StudioFilmLoopDialog = lazy(() => import('./StudioFilmLoopDialog'));
 const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
@@ -2909,6 +2915,8 @@ function StudioWorkspaceView({
           selectedMember?.content.kind === 'text' ? selectedMember.content.editable : undefined,
         sprite: sprite.editable,
         matte: sprite.matte,
+        ink: sprite.ink,
+        maskSource: property === 'ink' ? studioInkMaskSource(project, value) : undefined,
         assetId: selectedAssetId,
         regPoint:
           selectedMember && 'regPoint' in selectedMember.content
@@ -2919,6 +2927,7 @@ function StudioWorkspaceView({
     await (property === 'nodeId' ||
     property === 'editable' ||
     property === 'matte' ||
+    property === 'ink' ||
     property === 'pivot'
       ? trackPlaybackAuthoringWrite(write)
       : write);
@@ -5082,6 +5091,16 @@ function StudioWorkspaceView({
             selectedAssetId ? project.assets.find(({ id }) => id === selectedAssetId) : undefined
           }
           sequenceInfo={sequenceInfo}
+          project={project}
+          onPaintMask={
+            editable && !run && !busy
+              ? (id) => {
+                  setCastId(id);
+                  setPaintRequest({ documentSession, castId: id });
+                  revealPanel('paint');
+                }
+              : undefined
+          }
           alternateCastMembers={alternateCastMembers}
           disabled={!editable}
           spanPlayback={
@@ -5402,7 +5421,11 @@ function StudioWorkspaceView({
           {chartProperties}
         </div>
       )}
-      <div hidden={target !== 'sprite'}>{spriteInspector}</div>
+      <div hidden={target !== 'sprite'}>
+        <Suspense fallback={<p role="status">Loading sprite properties…</p>}>
+          {spriteInspector}
+        </Suspense>
+      </div>
       {project && target === 'physics' && (
         <section className="studio-physics-catalog" aria-label="Physics world">
           <div className="studio-physics-catalog-header">

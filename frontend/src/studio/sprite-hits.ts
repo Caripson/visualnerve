@@ -3,7 +3,13 @@ import type { StudioSpriteLayout } from './behavior-sprite-geometry';
 import type { SpriteQuad, StudioProjectV1 } from './document';
 import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-registration';
 import { projectQuad, quadProjection, spriteCorners } from './sprite-quad';
-import { studioMatte, type StudioMatte, type MatteRect } from './sprite-matte';
+import {
+  inkMaskAsset,
+  studioInkSurface,
+  studioMatte,
+  type StudioMatte,
+  type MatteRect,
+} from './sprite-matte';
 
 // Center and half extents in continuous Stage coordinates. Pixel rounding for
 // spriteRect() would lose the separation of two parallel, oblique sprites.
@@ -335,18 +341,24 @@ export function createSpriteHitTest(
   project: Pick<StudioProjectV1, 'sprites' | 'assets' | 'cast'>,
   activeCast?: (spriteId: string) => string | undefined,
 ) {
-  const matteSprites = new Map(project.sprites.filter((s) => s.matte).map((s) => [s.id, s.castId]));
-  const members = matteSprites.size && new Map(project.cast.map((m) => [m.id, m.content]));
+  const matteSprites = new Map(
+    project.sprites
+      .filter((s) => s.matte || s.ink?.kind === 'mask' || s.ink?.kind === 'backgroundTransparent')
+      .map((s) => [s.id, s]),
+  );
+  const members = matteSprites.size && new Map(project.cast.map((m) => [m.id, m]));
   const assets = matteSprites.size && new Map(project.assets.map((a) => [a.id, a]));
   // Matte is a placement setting. Its outline belongs to the sampled member,
   // which may change repeatedly while that same placement remains on Stage.
   function shape(id: string): Shape | undefined {
     const saved = matteSprites.get(id);
     if (!saved || !members || !assets) return;
-    const member = members.get(activeCast?.(id) ?? saved);
+    const member = members.get(activeCast?.(id) ?? saved.castId)?.content;
     if (member?.kind === 'shape') return member.shape;
     if (member?.kind === 'asset') {
       const asset = assets.get(member.assetId);
+      if (asset && saved.ink && saved.ink.kind !== 'blend')
+        return studioInkSurface(asset, saved.ink, inkMaskAsset(saved.ink, members, assets)).outline;
       if (asset) return studioMatte(asset);
     }
   }

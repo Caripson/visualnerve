@@ -145,7 +145,10 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			}
 		}
 		if name == "sprite.place" || name == "sprite.placeAtPlayhead" {
-			for _, field := range []string{"matte", "pivot"} {
+			if !reflect.DeepEqual(action["not"], schemas["StudioSprite"].(object)["not"]) {
+				t.Errorf("%s must enforce the same Ink and Matte exclusion as a saved sprite", name)
+			}
+			for _, field := range []string{"matte", "ink", "pivot"} {
 				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
 				if !reflect.DeepEqual(props[field], saved) || slices.Contains(action["required"].([]any), any(field)) {
 					t.Errorf("%s must accept the same optional %s as a saved sprite", name, field)
@@ -164,7 +167,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 15 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 16 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -365,7 +368,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 9 ||
+	if len(spriteFields) != 11 || len(transformChanges["properties"].(map[string]any)) != 9 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -882,6 +885,42 @@ func TestStudioSpriteRegistrationContract(t *testing.T) {
 	}
 	if !registered["asset"] || !registered["vector"] {
 		t.Error("Missing image or vector Cast member")
+	}
+}
+
+func TestStudioSpriteInkContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteInk"].(object)["type"] != "boolean" {
+		t.Fatal("Missing sprite ink capability")
+	}
+	if !reflect.DeepEqual(properties("StudioSprite")["ink"], ref("StudioSpriteInk")) || slices.Contains(schemas["StudioSprite"].(object)["required"].([]any), any("ink")) {
+		t.Fatal("Sprite ink must be optional")
+	}
+	if conflict := schemas["StudioSprite"].(object)["not"]; conflict == nil || !reflect.DeepEqual(conflict, schemas["StudioSpriteChanges"].(object)["not"]) {
+		t.Fatal("Saved sprites and patches must reject matte:true alongside ink")
+	}
+	for patch, union := range map[bool]object{false: schemas["StudioSpriteInk"].(object), true: properties("StudioSpriteChanges")["ink"].(object)} {
+		kinds := map[string][]any{"mask": {"kind", "castId"}, "backgroundTransparent": {"kind", "color"}, "notCopy": {"kind"}, "blend": {"kind"}}
+		nullable := 0
+		for _, raw := range union["oneOf"].([]any) {
+			branch := raw.(object)
+			fields := branch["properties"].(object)
+			kind := fields["kind"].(object)["enum"].([]any)[0].(string)
+			if branch["additionalProperties"] != false || !reflect.DeepEqual(branch["required"], kinds[kind]) || len(fields) != len(kinds[kind]) {
+				t.Errorf("Unexpected %s ink schema %v", kind, branch)
+			}
+			if kind == "mask" && fields["castId"].(object)["format"] != "uuid" || kind == "backgroundTransparent" && fields["color"].(object)["pattern"] != "^#[0-9a-fA-F]{6}$" {
+				t.Errorf("Invalid %s ink parameter %v", kind, fields)
+			}
+			if branch["nullable"] == true {
+				nullable++
+			}
+			delete(kinds, kind)
+		}
+		if len(kinds) != 0 || (union["nullable"] == true) != patch || (patch && nullable != 1) || (!patch && nullable != 0) {
+			t.Errorf("Only updates accept null alongside the four ink kinds, got %v", union)
+		}
 	}
 }
 

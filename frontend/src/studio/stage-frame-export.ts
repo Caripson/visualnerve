@@ -9,7 +9,8 @@ import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
-import { studioMattePath } from './sprite-matte';
+import { matteClipPath, studioMattePath } from './sprite-matte';
+import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { spriteCorners } from './sprite-quad';
 import {
   quadAffineMatrix,
@@ -264,17 +265,20 @@ function frameResources() {
     return id;
   };
 
-  const tintReference = (color: string) => {
-    const saved = tints.get(color);
+  const tintReference = (color: string, ink = false) => {
+    const key = ink ? 'ink:' + color : color;
+    const saved = tints.get(key);
     if (saved) return saved;
     const id = `tint-${tints.size}`;
-    tints.set(color, id);
+    tints.set(key, id);
     defs.add(
       `<filter ${attrs({ id, x: 0, y: 0, width: 1, height: 1, 'color-interpolation-filters': 'sRGB' })}>`,
     );
-    defs.add(
-      `<feFlood ${attrs({ 'flood-color': color, result: 'tint' })}/><feComposite in="tint" in2="SourceAlpha" operator="in" result="masked"/><feBlend in="masked" in2="SourceGraphic" mode="multiply"/></filter>`,
-    );
+    if (ink) defs.add(`<feColorMatrix type="matrix" values="${inkTintMatrix(color)}"/></filter>`);
+    else
+      defs.add(
+        `<feFlood ${attrs({ 'flood-color': color, result: 'tint' })}/><feComposite in="tint" in2="SourceAlpha" operator="in" result="masked"/><feBlend in="masked" in2="SourceGraphic" mode="multiply"/></filter>`,
+      );
     return id;
   };
 
@@ -462,6 +466,7 @@ function* stageFrameLayers(
       perspective && mode === 'download' ? frameResources() : shared;
     let raster: string | undefined;
     let matte: string | undefined;
+    let ink: ReturnType<typeof studioInkArtwork>;
     const png = runtimeSpritePng(sprite);
     if (png) {
       raster = assetReference('bitmap-' + sprite.castId, () =>
@@ -470,15 +475,20 @@ function* stageFrameLayers(
     } else if (content.kind === 'asset') {
       const asset = assets.get(content.assetId);
       if (!asset) throw new Error('A visible Stage image is missing.');
-      raster = assetReference(asset.id, () => embeddedAsset(asset));
-      if (sprite.matte) {
+      ink = studioInkArtwork(sprite, asset, casts, assets);
+      raster = ink
+        ? assetReference('ink:' + asset.id + JSON.stringify(sprite.ink), () =>
+            embeddedAsset({ mime: 'image/png', data: ink!.png }),
+          )
+        : assetReference(asset.id, () => embeddedAsset(asset));
+      if (sprite.matte || ink?.outline) {
         const key = `${raster}/${w}/${h}`;
         matte = mattes.get(key);
         if (!matte) {
           matte = `matte-${mattes.size}`;
           mattes.set(key, matte);
           defs.add(
-            `<clipPath id="${matte}"><path ${attrs({ d: studioMattePath(asset, w, h) })}/></clipPath>`,
+            `<clipPath id="${matte}"><path ${attrs({ d: ink?.outline ? matteClipPath(ink.outline, w, h) : studioMattePath(asset, w, h) })}/></clipPath>`,
           );
         }
       }
@@ -500,7 +510,7 @@ function* stageFrameLayers(
     if (vector) {
       art.add(`<use href="#${vector.id}"/>`);
     } else if (raster) {
-      const filter = color ? `url(#${tintReference(color)})` : undefined;
+      const filter = color ? `url(#${tintReference(color, !!ink)})` : undefined;
       art.add(
         `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,
       );

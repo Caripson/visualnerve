@@ -74,6 +74,7 @@ import type { StudioPropertyBindingEdit } from '../studio/property-binding-autho
 import {
   emptyStudioProject,
   getStudioProject,
+  studioInkMaskSource,
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
   type CastContent,
@@ -2050,6 +2051,8 @@ export class Workspace {
       member?: boolean;
       sprite?: boolean;
       matte?: boolean;
+      ink?: SpriteInstance['ink'];
+      maskSource?: import('../studio/document').CastContent;
       assetId?: string;
       regPoint?: StudioRegistrationPoint;
     },
@@ -2075,7 +2078,7 @@ export class Workspace {
         const project = getStudioProject(graph);
         const sprite = project?.sprites.find(({ id }) => id === spriteId);
         if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
-        const { transform, color, locked, nodeId, editable, matte, pivot, ...fields } = sprite;
+        const { transform, color, locked, nodeId, editable, matte, pivot, ink, ...fields } = sprite;
         const values = {
           ...fields,
           ...transform,
@@ -2088,14 +2091,24 @@ export class Workspace {
           nodeId: nodeId ?? null,
           editable: editable ?? null,
           matte: !!matte,
+          ink: ink ?? null,
           pivot: pivot ?? null,
         };
         const content =
-          property === 'editable' || property === 'matte' || property === 'pivot'
+          property === 'editable' ||
+          property === 'matte' ||
+          property === 'ink' ||
+          property === 'pivot'
             ? project?.cast.find(({ id }) => id === sprite.castId)?.content
             : undefined;
         if (
-          (property === 'pivot' || property === 'quad'
+          (property === 'ink' &&
+            stableJson(expectedEditing.maskSource) !==
+              stableJson(studioInkMaskSource(project, value))) ||
+          ((property === 'matte' || property === 'castId') &&
+            stableJson(ink) !== stableJson(expectedEditing.ink)) ||
+          (property === 'ink' && matte !== expectedEditing.matte) ||
+          (property === 'pivot' || property === 'ink' || property === 'quad'
             ? stableJson(values[property]) !== stableJson(expected)
             : values[property] !== expected) ||
           ((property === 'color' ||
@@ -2103,11 +2116,12 @@ export class Workspace {
             property === 'nodeId' ||
             property === 'editable' ||
             property === 'pivot' ||
-            property === 'matte') &&
+            property === 'matte' ||
+            property === 'ink') &&
             sprite.castId !== expectedCastId) ||
           (property === 'castId' &&
             (editable !== expectedEditing.sprite || matte !== expectedEditing.matte)) ||
-          ((property === 'matte' || property === 'pivot') &&
+          ((property === 'matte' || property === 'ink' || property === 'pivot') &&
             (content?.kind === 'asset' ? content.assetId : undefined) !==
               expectedEditing.assetId) ||
           (property === 'pivot' &&

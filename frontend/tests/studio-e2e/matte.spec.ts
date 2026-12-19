@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { encodeBitmapPng } from '../../src/studio/bitmap';
 import { interactiveExample } from '../../src/studio/interactive-example';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { offlinePackage } from './offline-playback';
@@ -213,10 +214,10 @@ test('rotated PNG Matte passes clicks through white and transparent pixels in St
   await picker.selectOption(buttonId);
   await pickAtCenter();
   await expect(picker).toHaveValue(front);
-  const matte = page.getByRole('checkbox', { name: 'Matte', exact: true });
-  await expect(matte).not.toBeChecked();
-  await matte.press('Space');
-  await expect(matte).toBeChecked();
+  const ink = page.getByRole('combobox', { name: 'Ink', exact: true });
+  await expect(ink).toHaveValue('copy');
+  await ink.selectOption('matte');
+  await expect(ink).toHaveValue('matte');
   await pickAtCenter();
   await expect(picker).toHaveValue(buttonId);
   const project = authored(await exportStudio(page));
@@ -510,6 +511,173 @@ test('distorts one corner on Stage and preserves the three anchors, Cast, holes 
     expect(colors[1]).toEqual(colors[3]);
     expect(colors[2]).toEqual(colors[3]);
   }
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version } of definitions) {
+      await sources.getByText(name + ' · v' + version, { exact: true }).click();
+      await button(sources, 'Allow ' + name).click();
+    }
+    await check(player.getByRole('region', { name: 'Stage', exact: true }), player);
+  });
+});
+
+test('switches Ink, restores the selected Cast mask and passes clicks through it in Studio and Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(125000);
+  const { envelope, front, buttonId, definitions } = fixture();
+  const project = authored(envelope);
+  project.sprites[1].transform.rotationRad = 0;
+  function addMask(name: string, grays: number[]) {
+    const data = new Uint8ClampedArray(
+      grays.flatMap((c) => (c < 0 ? [0, 0, 0, 0] : [c, c, c, 255])),
+    );
+    const bytes = Buffer.from(encodeBitmapPng({ width: 4, height: 1, data }));
+    const assetId = randomUUID();
+    project.assets.push({
+      id: assetId,
+      formatVersion: 1,
+      mime: 'image/png',
+      encoding: 'base64',
+      widthPx: 4,
+      heightPx: 1,
+      data: bytes.toString('base64'),
+      byteLength: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    const id = randomUUID();
+    project.cast.push({ id, name, content: { kind: 'asset', assetId } });
+    return id;
+  }
+  const first = addMask('Right', [255, 128, 0, 0]);
+  const second = addMask('Left', [0, 128, 255, -1]);
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'mask.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const stage = page.locator('.studio-dock-stage');
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const ink = inspector.getByRole('combobox', { name: 'Ink', exact: true });
+  const mask = inspector.getByRole('combobox', { name: 'Mask image', exact: true });
+  const select = async (mode: string) => {
+    await ink.selectOption(mode);
+    await expect(ink).toHaveValue(mode);
+    await expect(ink).toBeEnabled();
+  };
+  await picker.selectOption(front);
+  await expect(ink).toHaveValue('copy');
+  await select('blend');
+  await select('matte');
+  await select('mask');
+  await expect(mask).toHaveValue(first);
+  await button(inspector, 'Edit mask in Paint').click();
+  const paint = page.getByRole('region', { name: 'Paint panel', exact: true });
+  await expect(paint.getByLabel('Open Cast image')).toHaveValue(first);
+  await expect(paint.getByLabel('Paint bitmap')).toBeVisible();
+  await button(paint, 'Close Paint panel').click();
+  await picker.selectOption(front);
+  await expect(mask).toHaveValue(first);
+  await select('backgroundTransparent');
+  const key = inspector.getByRole('textbox', { name: 'Transparent color', exact: true });
+  await key.fill('#dc4420');
+  await key.press('Enter');
+  await expect(key).toHaveValue('#dc4420');
+  await expect(ink).toBeEnabled();
+  const sample = async (format: 'png' | 'svg') => {
+    const file = await exportFrame(page, format);
+    return page.evaluate(
+      async (data) => {
+        const image = new Image();
+        image.src = data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 300;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        return [
+          [180, 196],
+          [220, 196],
+          [260, 196],
+          [300, 196],
+          [128, 196],
+          [180, 90],
+        ].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+      },
+      'data:image/' + (format === 'svg' ? 'svg+xml' : 'png') + ';base64,' + file.toString('base64'),
+    );
+  };
+  const keyed = await sample('png');
+  expect(keyed[0]).toEqual(keyed[4]);
+  expect(keyed[5]).toEqual([255, 255, 255, 255]);
+  await select('notCopy');
+  expect((await sample('png'))[0]).toEqual([35, 187, 223, 255]);
+  await select('copy');
+  await select('mask');
+  await mask.selectOption(second);
+  await expect(mask).toHaveValue(second);
+  await button(page, 'Undo').click();
+  await expect(mask).toHaveValue(first);
+  await button(page, 'Redo').click();
+  await expect(mask).toHaveValue(second);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await picker.selectOption(front);
+  await expect(mask).toHaveValue(second);
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toEqual(project.cast);
+  expect(saved.assets).toEqual(project.assets);
+  expect(saved.sprites[1].ink).toEqual({ kind: 'mask', castId: second });
+  expect(saved.sprites[1].matte).toBeFalsy();
+  for (const format of ['png', 'svg'] as const) {
+    const [black, gray, white, clear, under, notch] = await sample(format);
+    expect(black).toEqual([220, 68, 32, 255]);
+    expect(white).toEqual(under);
+    expect(clear).toEqual(under);
+    expect(notch).toEqual([255, 255, 255, 255]);
+    for (let i = 0; i < 3; i++)
+      expect(Math.abs(gray[i] - (black[i] + under[i]) / 2)).toBeLessThan(3);
+  }
+  await approveScriptedStageSource(page, { spriteId: front, definition: definitions[0] }, 'Cutout');
+  await approveScriptedStageSource(
+    page,
+    { spriteId: buttonId, definition: definitions[1] },
+    'Behind',
+  );
+  async function check(view: Locator, controls: Locator) {
+    await button(controls, 'Play').click();
+    const tile = view.locator('[data-stage-ink="mask"]');
+    await expect(tile).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    await tile.scrollIntoViewIfNeeded();
+    const move = await stageMouse(view.page(), view, 480, 300);
+    async function hit(x: number) {
+      await move(x, 196);
+      await view.page().mouse.down();
+      await view.page().mouse.up();
+    }
+    const through = view.locator('[data-drawing="Through"]');
+    const filled = view.locator('[data-drawing="Filled"]');
+    await hit(260);
+    await expect(through).toHaveAttribute('width', '10');
+    await hit(300);
+    await expect(through).toHaveAttribute('width', '20');
+    await expect(filled).toHaveCount(0);
+    await hit(220);
+    await expect(filled).toBeVisible();
+    await expect(through).toHaveAttribute('width', '20');
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await check(stage, controls);
   await button(controls, 'Stop run').click();
   await offlinePackage(page, browser, async (player) => {
     const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });

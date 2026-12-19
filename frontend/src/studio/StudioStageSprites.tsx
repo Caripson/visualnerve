@@ -20,7 +20,8 @@ import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
-import { studioMattePath } from './sprite-matte';
+import { matteClipPath, studioMattePath } from './sprite-matte';
+import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { studioDrawingShape } from './stage-drawing';
 import { projectStudioFilmLoop } from './film-loop-projection';
 import {
@@ -273,6 +274,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   field,
   keyTarget,
   asset,
+  inkPng,
   runtimePng,
   matte,
   video,
@@ -288,6 +290,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   field?: { sprite: SpriteInstance; route: NonNullable<StageFields>; enabled: boolean };
   keyTarget?: string;
   asset?: StudioAssetV1;
+  inkPng?: string;
   runtimePng?: string;
   matte?: boolean;
   video?: StudioMediaPlayback;
@@ -299,20 +302,33 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   hidden?: boolean;
   available?: boolean;
 }) {
+  const tintId = useId();
   if (asset || runtimePng) {
     const url =
-      asset && !runtimePng
+      asset && !runtimePng && !inkPng
         ? `data:${asset.mime};base64,${asset.data}`
-        : `data:image/png;base64,${runtimePng}`;
+        : `data:image/png;base64,${inkPng ?? runtimePng}`;
     return (
       <>
+        {color && inkPng && (
+          <svg aria-hidden="true" width={0} height={0} style={{ position: 'absolute' }}>
+            <defs>
+              <filter id={tintId} x={0} y={0} width={1} height={1} colorInterpolationFilters="sRGB">
+                <feColorMatrix type="matrix" values={inkTintMatrix(color)} />
+              </filter>
+            </defs>
+          </svg>
+        )}
         <img
           src={url}
           alt={member.name}
           draggable={false}
-          style={runtimePng || matte ? { imageRendering: 'pixelated' } : undefined}
+          style={{
+            imageRendering: runtimePng || matte ? 'pixelated' : undefined,
+            filter: color && inkPng ? `url("#${tintId}")` : undefined,
+          }}
         />
-        {color && (
+        {color && !inkPng && (
           <span
             className="studio-stage-asset-tint"
             aria-hidden="true"
@@ -437,10 +453,12 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
         const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
         const asset =
           member.content.kind === 'asset' ? assets.get(member.content.assetId) : undefined;
+        const ink = asset && studioInkArtwork(sprite, asset, cast, assets);
         return (
           <div
             key={sprite.id}
             data-film-layer={sprite.id}
+            data-stage-ink={sprite.ink?.kind}
             style={{
               position: 'absolute',
               overflow: 'hidden',
@@ -451,8 +469,9 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
               opacity,
               transform:
                 stageSpriteMatrix(transform, scale) ?? `rotate(${rotationRad}rad) scale(${scale})`,
-              clipPath:
-                sprite.matte && asset
+              clipPath: ink?.outline
+                ? `path("${matteClipPath(ink.outline, widthPx, heightPx)}")`
+                : sprite.matte && asset
                   ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
                   : undefined,
             }}
@@ -460,7 +479,8 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
             <StageSpriteArtwork
               member={member}
               asset={asset}
-              matte={sprite.matte}
+              inkPng={ink?.png}
+              matte={!!ink?.outline || sprite.matte}
               widthPx={widthPx}
               heightPx={heightPx}
               color={color}
@@ -1057,13 +1077,16 @@ export function StudioStageSprites({
                 )
               : transform;
           const { xPx, yPx, widthPx, heightPx, rotationRad } = bounds;
-          const matteClip = !sprite.matte
-            ? undefined
-            : asset
-              ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
-              : content.kind === 'shape' && content.shape === 'ellipse'
-                ? 'ellipse(50% 50% at 50% 50%)'
-                : undefined;
+          const ink = asset && studioInkArtwork(sprite, asset, cast, assets);
+          const matteClip = ink?.outline
+            ? `path("${matteClipPath(ink.outline, widthPx, heightPx)}")`
+            : !sprite.matte
+              ? undefined
+              : asset
+                ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
+                : content.kind === 'shape' && content.shape === 'ellipse'
+                  ? 'ellipse(50% 50% at 50% 50%)'
+                  : undefined;
           const field =
             !interactive && content.kind === 'text' && fields?.values.has(sprite.id)
               ? fields
@@ -1082,7 +1105,12 @@ export function StudioStageSprites({
           const edgeOn = isSpriteEdgeOn(bounds);
           const offFrame =
             audienceFrame && !stageSpriteIntersectsFrame(audienceFrame, bounds, scale);
-          const invisible = edgeOn || !hasVisibleArtwork || offFrame || opacity <= 0;
+          const invisible =
+            edgeOn ||
+            !hasVisibleArtwork ||
+            offFrame ||
+            opacity <= 0 ||
+            ink?.outline?.ink.length === 0;
           const pointerTarget =
             !interactive &&
             !fieldEditor &&
@@ -1192,7 +1220,8 @@ export function StudioStageSprites({
               role={focusArtwork ? 'group' : undefined}
               aria-label={focusArtwork ? `Keyboard input for ${sprite.name}` : undefined}
               data-stage-pointer-sprite={pointerTarget || undefined}
-              data-stage-matte={sprite.matte || undefined}
+              data-stage-ink={sprite.ink?.kind}
+              data-stage-matte={!!ink?.outline || sprite.matte || undefined}
               data-stage-moveable={(pointerTarget && moveableSprites?.has(sprite.id)) || undefined}
               data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
               data-stage-pointer-angle={
@@ -1274,6 +1303,7 @@ export function StudioStageSprites({
                   }
                   keyTarget={keyTarget}
                   asset={asset}
+                  inkPng={ink?.png}
                   runtimePng={runtimeSpritePng(sprite)}
                   video={video}
                   nodeTitle={nodeTitle}

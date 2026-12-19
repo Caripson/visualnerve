@@ -135,7 +135,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"firstId": id, "secondId": id,
 		"intersects": object{"type": "boolean", "description": "The two sprites overlap or touch."},
 		"within":     object{"type": "boolean", "description": "The first sprite lies entirely inside the second, including its boundary."},
-		"matte":      object{"type": "boolean", "description": "True when both sprites enable masks. Otherwise the test uses transformed boxes."},
+		"matte":      object{"type": "boolean", "description": "True when each sprite uses Matte, Mask or Background Transparent. Otherwise the test uses transformed boxes."},
 	})
 	schemas["StudioSpriteHits"] = object{
 		"type": "array", "maxItems": 32, "uniqueItems": true, "items": ref("StudioSpriteHit"),

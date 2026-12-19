@@ -1,5 +1,5 @@
-import type { StudioAssetV1 } from './document';
-import { decodeMattePng } from './matte-png';
+import type { StudioAssetV1, StudioSpriteInk, CastMember } from './document';
+import { decodeMattePng, decodeRgbaPng } from './matte-png';
 
 export interface MatteRect {
   left: number;
@@ -19,8 +19,7 @@ export interface StudioMatte {
 // pieces drive the CSS and SVG clips as well as both directions of hit tests.
 export const mattePieceLimit = 8192;
 
-function compress(asset: StudioAssetV1): StudioMatte {
-  const pixels = decodeMattePng(asset);
+function compress(asset: StudioAssetV1, pixels = decodeMattePng(asset)): StudioMatte {
   const { widthPx: width, heightPx: height } = asset;
   const ink: MatteRect[] = [],
     holes: MatteRect[] = [];
@@ -102,7 +101,11 @@ export function studioMatte(asset: StudioAssetV1): StudioMatte {
 const paths = new WeakMap<StudioMatte, { widthPx: number; heightPx: number; path: string }>();
 export function studioMattePath(asset: StudioAssetV1, widthPx: number, heightPx: number): string {
   const result = read(asset);
-  if ('error' in result || !result.ink.length) return 'M0 0Z';
+  return 'error' in result ? 'M0 0Z' : matteClipPath(result, widthPx, heightPx);
+}
+
+export function matteClipPath(result: StudioMatte, widthPx: number, heightPx: number) {
+  if (!result.ink.length) return 'M0 0Z';
   const known = paths.get(result);
   if (known && known.widthPx === widthPx && known.heightPx === heightPx) return known.path;
   const x = (value: number) => (value * widthPx) / result.width;
@@ -115,4 +118,127 @@ export function studioMattePath(asset: StudioAssetV1, widthPx: number, heightPx:
     .join('');
   paths.set(result, { widthPx, heightPx, path });
   return path;
+}
+
+export type StudioPixelInk = Exclude<StudioSpriteInk, { kind: 'blend' }>;
+
+export function inkMaskAsset(
+  ink: StudioPixelInk,
+  cast: ReadonlyMap<string, CastMember>,
+  assets: ReadonlyMap<string, StudioAssetV1>,
+) {
+  if (ink.kind !== 'mask') return;
+  const member = cast.get(ink.castId);
+  return member?.content.kind === 'asset' ? assets.get(member.content.assetId) : undefined;
+}
+
+// Use the original untinted image for both the visible surface and its
+// pointer contour. In particular a white pixel is valid ink under a black
+// mask, unlike the white-keyed Matte mode.
+export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1) {
+  const pixels = decodeRgbaPng(asset);
+  if (ink.kind === 'notCopy') {
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] ^= 255;
+      pixels[i + 1] ^= 255;
+      pixels[i + 2] ^= 255;
+    }
+  } else if (ink.kind === 'backgroundTransparent') {
+    const key = Number.parseInt(ink.color.slice(1), 16);
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]) === key) pixels[i + 3] = 0;
+    }
+  } else {
+    if (!mask) throw new Error('Choose a PNG Cast member for Mask ink.');
+    const coverage = decodeRgbaPng(mask);
+    const { widthPx: w, heightPx: h } = asset;
+    const { widthPx: mw, heightPx: mh } = mask;
+    // Sample at pixel centers so an independently sized mask follows every
+    // exposure. Integer coefficients avoid ambiguity at half opacity.
+    for (let y = 0; y < h; y++) {
+      const row = Math.floor(((y + 0.5) * mh) / h) * mw;
+      for (let x = 0; x < w; x++) {
+        const from = (row + Math.floor(((x + 0.5) * mw) / w)) * 4;
+        const to = (y * w + x) * 4 + 3;
+        const luminance =
+          2126 * coverage[from] + 7152 * coverage[from + 1] + 722 * coverage[from + 2];
+        pixels[to] = Math.round(
+          (pixels[to] * coverage[from + 3] * (2550000 - luminance)) / (255 * 2550000),
+        );
+      }
+    }
+  }
+  return pixels;
+}
+
+interface Surface {
+  outline?: StudioMatte;
+}
+type InkResult = Surface | { error: string };
+type InkEntry = { source: StudioAssetV1; mask?: StudioAssetV1; result: InkResult };
+const inkCache = new WeakMap<StudioAssetV1, Map<string, InkEntry>>();
+
+// Never trust a reused identifier (or digest) to validate different bytes.
+function sameImage(a: StudioAssetV1 | undefined, b: StudioAssetV1 | undefined) {
+  return (
+    a?.data === b?.data &&
+    a?.widthPx === b?.widthPx &&
+    a?.heightPx === b?.heightPx &&
+    a?.byteLength === b?.byteLength &&
+    a?.encoding === b?.encoding &&
+    a?.mime === b?.mime
+  );
+}
+
+function readInk(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1): InkResult {
+  const key =
+    ink.kind === 'mask'
+      ? 'mask:' + ink.castId
+      : ink.kind === 'backgroundTransparent'
+        ? ink.color.toLowerCase()
+        : ink.kind;
+  let cache = inkCache.get(asset);
+  if (!cache) inkCache.set(asset, (cache = new Map()));
+  const known = cache.get(key);
+  if (known && sameImage(asset, known.source) && sameImage(mask, known.mask)) return known.result;
+  let result: InkResult;
+  try {
+    if (ink.kind === 'notCopy') {
+      // Validate the PNG but keep the rectangular hit area.
+      decodeMattePng(asset);
+      result = {};
+    } else {
+      const rgba = studioInkPixels(asset, ink, mask);
+      const visible = new Uint8Array(asset.widthPx * asset.heightPx);
+      for (let i = 0; i < visible.length; i++) visible[i] = rgba[4 * i + 3] ? 1 : 0;
+      result = { outline: compress(asset, visible) };
+    }
+  } catch (error) {
+    result = { error: error instanceof Error ? error.message : 'Cannot read this PNG for Ink.' };
+  }
+  // Bound color-key changes on a continuously edited image. Cache only the
+  // compact outline, never a pair of full-resolution decoded images.
+  if (cache.size >= 16) cache.delete(cache.keys().next().value!);
+  cache.set(key, { source: { ...asset }, mask: mask && { ...mask }, result });
+  return result;
+}
+
+export function studioInkError(
+  asset: StudioAssetV1,
+  ink: StudioSpriteInk,
+  mask?: StudioAssetV1,
+): string | undefined {
+  if (ink.kind === 'blend') return;
+  const result = readInk(asset, ink, mask);
+  return 'error' in result ? result.error : undefined;
+}
+
+export function studioInkSurface(
+  asset: StudioAssetV1,
+  ink: StudioPixelInk,
+  mask?: StudioAssetV1,
+): Surface {
+  const result = readInk(asset, ink, mask);
+  if ('error' in result) throw new Error(result.error);
+  return result;
 }

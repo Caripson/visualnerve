@@ -430,6 +430,99 @@ function castFrameFixture() {
   return { send, placed, span, write, update, base, replacement, jpeg, shape, text };
 }
 
+it('places, replaces and clears sprite Ink without changing Cast artwork or opacity', () => {
+  const { send, placed, base, replacement, update, shape } = castFrameFixture();
+  const original = getStudioProject(placed)!;
+  const sceneId = original.scenes[0].id;
+  const ink = { kind: 'mask', castId: replacement.id };
+  const maskId = id();
+  const blendId = id();
+  const position = { xPx: 15, yPx: 10, widthPx: 35, heightPx: 40 };
+  const saved = send(
+    placed,
+    { type: 'sprite.place', spriteId: maskId, castId: base.id, position, ink },
+    {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: blendId,
+      castId: shape.id,
+      sceneId,
+      spanId: id(),
+      frame: 0,
+      position,
+      ink: { kind: 'blend' },
+    },
+    update({ matte: true }),
+    update({ ink }),
+    update({ opacity: 0.6 }),
+  );
+  const { project, capabilities } = readStudioBridgeProjection(saved);
+  expect(capabilities.studioSpriteInk).toBe(true);
+  expect(project?.sprites).toMatchObject([
+    { ink, opacity: 0.6 },
+    { id: maskId, ink },
+    { id: blendId, ink: { kind: 'blend' } },
+  ]);
+  const sprite = (graph: Graph) => getStudioProject(graph)!.sprites[0];
+  expect(sprite(saved).matte).not.toBe(true);
+  const keyed = { kind: 'backgroundTransparent', color: '#223355' };
+  const changed = send(saved, update({ ink: keyed }));
+  expect(sprite(changed).ink).toEqual(keyed);
+  const negative = send(changed, update({ ink: { kind: 'notCopy' } }));
+  expect(sprite(negative).ink).toEqual({ kind: 'notCopy' });
+  const reset = send(negative, update({ ink: null }));
+  expect(sprite(reset)).toEqual({ ...sprite(placed), opacity: 0.6 });
+  const matte = send(negative, update({ matte: true }));
+  expect(sprite(matte)).toEqual({ ...sprite(reset), matte: true });
+  expect(sprite(send(matte, update({ ink: null })))).toEqual(sprite(matte));
+  expect(getStudioProject(matte)?.cast).toEqual(original.cast);
+  expect(getStudioProject(matte)?.assets).toEqual(original.assets);
+});
+
+it('rejects invalid Ink objects, conflicting Matte and incompatible PNG references atomically', () => {
+  const { send, placed, base, replacement, jpeg, shape, write, update } = castFrameFixture();
+  const original = structuredClone(placed);
+  const ink = { kind: 'mask', castId: replacement.id };
+  const place = {
+    type: 'sprite.place',
+    spriteId: id(),
+    castId: base.id,
+    position: { xPx: 0, yPx: 0 },
+  };
+  const rejected = expect.objectContaining({ status: 422 });
+  for (const changes of [
+    { ink: { kind: 'other' } },
+    { ink: { kind: 'notCopy', color: '#ffffff' } },
+    { ink: { kind: 'blend', opacity: 0.2 } },
+    { ink: { kind: 'backgroundTransparent', color: '#fff' } },
+    { ink: { kind: 'mask' } },
+    { ink: { ...ink, castId: id() } },
+    { ink: { ...ink, castId: base.id } },
+    { ink: { ...ink, castId: jpeg.id } },
+    { ink, matte: true },
+    { ink, castId: shape.id },
+  ]) {
+    expect(() => send(placed, { ...place, ...changes })).toThrow(rejected);
+    expect(() => send(placed, update({ opacity: 0.2 }), update(changes))).toThrow(rejected);
+  }
+  expect(() => send(placed, { ...place, ink: null })).toThrow(rejected);
+  const masked = send(placed, update({ ink }));
+  const removeMask = { type: 'cast.remove', castId: replacement.id };
+  expect(() => send(masked, removeMask)).toThrow(rejected);
+  const unmasked = send(masked, update({ ink: null }), removeMask);
+  expect(getStudioProject(unmasked)!.cast).not.toContainEqual(replacement);
+  expect(() => send(placed, update({ ink }), update({ ink, matte: true }))).toThrow(
+    expect.objectContaining({
+      issues: [expect.objectContaining({ path: 'actions.1.changes.ink' })],
+    }),
+  );
+  for (const castId of [replacement.id, jpeg.id]) {
+    const exposure = write({ castFrames: [{ frame: 2, castId }] });
+    expect(() => send(placed, update({ ink }), exposure)).toThrow(rejected);
+    expect(() => send(placed, exposure, update({ ink }))).toThrow(rejected);
+  }
+  expect(placed).toEqual(original);
+});
+
 it('preserves, replaces and clears Cast frames atomically with a span range', () => {
   const { send, placed, span, write, base, replacement, jpeg } = castFrameFixture();
   const castFrames = [
@@ -1722,6 +1815,7 @@ describe('Studio bridge edits', () => {
       studioMoveableSprites: true,
       studioGeometryValues: true,
       studioSpriteHits: true,
+      studioSpriteInk: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
@@ -2019,6 +2113,7 @@ describe('Studio bridge edits', () => {
         studioMoveableSprites: true,
         studioGeometryValues: true,
         studioSpriteHits: true,
+        studioSpriteInk: true,
         studioSpriteRegistration: true,
         studioSpriteTransforms: true,
         studioSpriteQuad: true,

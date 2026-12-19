@@ -1,4 +1,5 @@
 import {
+  Brush,
   Eraser,
   FlipHorizontal2,
   FlipVertical2,
@@ -28,6 +29,8 @@ import type {
   CastMember,
   SpriteInstance,
   StudioAssetV1,
+  StudioProjectV1,
+  StudioSpriteInk,
   StudioBehaviorInstance,
   StudioTrackProperty,
 } from './document';
@@ -37,6 +40,7 @@ import {
   isHexColor,
   isStudioSpriteColorEditable,
   supportsStudioMatte,
+  supportsStudioInk,
 } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
@@ -47,6 +51,8 @@ export interface StudioSpriteInspectorProps {
   sprite: SpriteInstance;
   member: CastMember;
   imageAsset?: Pick<StudioAssetV1, 'mime'>;
+  project?: StudioProjectV1;
+  onPaintMask?: (castId: string) => void;
   alternateCastMembers?: readonly CastMember[];
   sequenceInfo?: { canMatte: boolean };
   node?: GraphNode;
@@ -282,12 +288,14 @@ function EditField<T extends string | number>({
 
 function SpriteColorField({
   content,
+  backgroundKey = false,
   color,
   disabled,
   saving,
   onUpdate,
 }: {
   content: CastMember['content'];
+  backgroundKey?: boolean;
   color?: string;
   disabled: boolean;
   saving: boolean;
@@ -297,7 +305,7 @@ function SpriteColorField({
   const pickerOriginal = useRef<{ color: string | undefined }>(undefined);
   const [fieldRevision, setFieldRevision] = useState(0);
   const shape = content.kind === 'shape';
-  const label = shape ? 'Sprite fill' : 'Sprite tint';
+  const label = backgroundKey ? 'Transparent color' : shape ? 'Sprite fill' : 'Sprite tint';
   const inherited = shape ? (content.style?.fill ?? 'Theme default') : 'Original colors';
   const swatch = (color ?? (isHexColor(inherited) ? inherited : '#ffffff')).toLowerCase();
   const canReset = color !== undefined && !disabled && !saving;
@@ -345,28 +353,38 @@ function SpriteColorField({
           ref={picker}
           type="color"
           defaultValue={swatch}
-          aria-label={shape ? 'Choose sprite fill' : 'Choose sprite tint'}
+          aria-label={
+            backgroundKey
+              ? 'Choose transparent color'
+              : shape
+                ? 'Choose sprite fill'
+                : 'Choose sprite tint'
+          }
           disabled={disabled || saving}
           onClick={() => {
             pickerOriginal.current = { color };
           }}
         />
       </div>
-      <p>{color === undefined ? 'From Cast' : 'Sprite override'}</p>
-      <button
-        type="button"
-        className="studio-action-icon"
-        aria-label="Use Cast color"
-        title="Use Cast color"
-        aria-disabled={!canReset}
-        onClick={() => {
-          if (!canReset) return;
-          setFieldRevision((revision) => revision + 1);
-          onUpdate(null, color ?? null, label);
-        }}
-      >
-        <Eraser size={16} aria-hidden="true" />
-      </button>
+      {!backgroundKey && (
+        <>
+          <p>{color === undefined ? 'From Cast' : 'Sprite override'}</p>
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Use Cast color"
+            title="Use Cast color"
+            aria-disabled={!canReset}
+            onClick={() => {
+              if (!canReset) return;
+              setFieldRevision((revision) => revision + 1);
+              onUpdate(null, color ?? null, label);
+            }}
+          >
+            <Eraser size={16} aria-hidden="true" />
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -530,6 +548,8 @@ export function StudioSpriteInspector({
   sprite,
   member,
   imageAsset,
+  project,
+  onPaintMask,
   sequenceInfo,
   alternateCastMembers,
   node,
@@ -551,7 +571,32 @@ export function StudioSpriteInspector({
   const { t } = useI18n();
   const heading = useId();
   const playbackHint = useId();
-  const matteHint = useId();
+  const inkHint = useId();
+  const canMatte =
+    supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false;
+  const ink = sprite.ink;
+  const mode = sprite.matte ? 'matte' : (ink?.kind ?? 'copy');
+  const pixelSources = useMemo(() => {
+    if (!supportsStudioInk(member.content, imageAsset)) return;
+    if (!project) return [];
+    const originals = new Map(
+      project.assets.filter((a) => a.mime === 'image/png').map((a) => [a.id, a]),
+    );
+    const png = project.cast.flatMap(({ id, name, content }, index) => {
+      const asset = content.kind === 'asset' ? originals.get(content.assetId) : undefined;
+      return asset ? [{ id, name, asset, index }] : [];
+    });
+    const inUse = new Set([member.id]);
+    for (const span of project.spans)
+      if (span.spriteId === sprite.id)
+        for (const key of span.castFrames ?? []) inUse.add(key.castId);
+    // Each exposure needs a PNG original distinct from the chosen mask.
+    if (png.filter((m) => inUse.has(m.id)).length !== inUse.size) return;
+    return png.filter((m) => !inUse.has(m.id));
+  }, [project, sprite.id, member, imageAsset]);
+  const mask = ink?.kind === 'mask' ? pixelSources?.find((m) => m.id === ink.castId) : undefined;
+  const selectedIndex = project?.cast.findIndex((m) => m.id === member.id) ?? -1;
+  const suggestedMask = pixelSources?.find((m) => m.index > selectedIndex) ?? pixelSources?.[0];
   const locked = sprite.locked === true;
   const { isSaving, saveProperty, propertySaveError } = useSpritePropertySaves(disabled);
   const linkedId = sprite.nodeId;
@@ -579,6 +624,28 @@ export function StudioSpriteInspector({
     });
   }
 
+  const inkSaving = isSaving('ink') || isSaving('matte') || isSaving('castId');
+  function chooseInk(value: string, label: string) {
+    if (value === 'matte' || (sprite.matte && value === 'copy')) {
+      changeProperty(
+        'matte',
+        'Matte',
+        value === 'matte',
+        !!sprite.matte,
+        value === 'matte' ? 'On' : 'Off',
+      );
+      return;
+    }
+    const next: StudioSpriteInk | null =
+      value === 'mask' && suggestedMask
+        ? { kind: 'mask', castId: suggestedMask.id }
+        : value === 'backgroundTransparent'
+          ? { kind: 'backgroundTransparent', color: '#ffffff' }
+          : value === 'notCopy' || value === 'blend'
+            ? { kind: value }
+            : null;
+    changeProperty('ink', 'Ink', next, ink ?? null, value === 'mask' ? suggestedMask?.name : label);
+  }
   return (
     <aside key={sprite.id} className="studio-sprite-inspector" aria-labelledby={heading}>
       <header className="studio-inspector-heading">
@@ -656,7 +723,7 @@ export function StudioSpriteInspector({
           <Field title={sequenceInfo ? 'Base Cast member' : 'Cast member'}>
             <select
               value={member.id}
-              disabled={disabled || isSaving('castId')}
+              disabled={disabled || inkSaving}
               onChange={(event) => {
                 const { value, selectedOptions } = event.currentTarget;
                 changeProperty('castId', 'Cast member', value, member.id, selectedOptions[0]?.text);
@@ -681,29 +748,104 @@ export function StudioSpriteInspector({
             Score frames override the base Cast member. Use Exchange Cast Member to change a frame.
           </p>
         )}
-        {supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false && (
-          <>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                aria-describedby={matteHint}
-                checked={!!sprite.matte}
-                disabled={disabled || isSaving('matte') || isSaving('castId')}
+        <Field title="Ink">
+          <select
+            aria-describedby={mode === 'copy' ? undefined : inkHint}
+            value={mode}
+            disabled={disabled || inkSaving}
+            onChange={(event) =>
+              chooseInk(event.currentTarget.value, event.currentTarget.selectedOptions[0].text)
+            }
+          >
+            <option value="copy">Copy</option>
+            <option value="blend">Blend</option>
+            {canMatte && <option value="matte">Matte</option>}
+            {pixelSources && (
+              <>
+                <option value="mask" disabled={!suggestedMask}>
+                  {suggestedMask ? 'Mask' : 'Mask (add a second PNG)'}
+                </option>
+                <option value="backgroundTransparent">Background Transparent</option>
+                <option value="notCopy">Not Copy</option>
+              </>
+            )}
+          </select>
+        </Field>
+        {mask && (
+          <div className="studio-mask-source">
+            <img width="34" height="34" alt="" src={'data:image/png;base64,' + mask.asset.data} />
+            <Field title="Mask image">
+              <select
+                value={mask.id}
+                disabled={disabled || inkSaving}
                 onChange={(event) => {
-                  const { checked } = event.currentTarget;
-                  changeProperty('matte', 'Matte', checked, !!sprite.matte, checked ? 'On' : 'Off');
+                  const castId = event.currentTarget.value;
+                  changeProperty(
+                    'ink',
+                    'Mask image',
+                    { kind: 'mask', castId },
+                    ink ?? null,
+                    event.currentTarget.selectedOptions[0].text,
+                  );
                 }}
-              />
-              Matte
-            </label>
-            <p id={matteHint}>
-              {member.content.kind === 'asset'
-                ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
-                : 'Use the shape outline for clicks and overlap tests.'}
-            </p>
-            {propertySaveError('matte')}
-          </>
+              >
+                {pixelSources?.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.index + 1} · {m.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {onPaintMask && (
+              <button
+                type="button"
+                className="studio-action-icon"
+                disabled={disabled || inkSaving}
+                title="Edit mask in Paint"
+                aria-label="Edit mask in Paint"
+                onClick={() => onPaintMask(mask.id)}
+              >
+                <Brush size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
+        {ink?.kind === 'backgroundTransparent' && (
+          <SpriteColorField
+            backgroundKey
+            content={member.content}
+            color={ink.color}
+            disabled={disabled}
+            saving={inkSaving}
+            onUpdate={(color, original, label) => {
+              if (color && original)
+                changeProperty(
+                  'ink',
+                  label,
+                  { kind: 'backgroundTransparent', color },
+                  { kind: 'backgroundTransparent', color: original },
+                  color,
+                );
+            }}
+          />
+        )}
+        {mode !== 'copy' && (
+          <p id={inkHint}>
+            {mode === 'matte'
+              ? member.content.kind === 'asset'
+                ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
+                : 'Use the shape outline for clicks and overlap tests.'
+              : mode === 'mask'
+                ? 'Black reveals the image. White hides it. Gray lets the background show through.'
+                : mode === 'backgroundTransparent'
+                  ? 'Click through transparent pixels and exact matches in the original image, before tinting.'
+                  : mode === 'notCopy'
+                    ? 'Invert the original colors and keep their transparency.'
+                    : 'Adjust Opacity to blend the sprite with the artwork behind it.'}
+          </p>
+        )}
+        {propertySaveError('ink')}
+        {propertySaveError('matte')}
         {member.content.kind === 'text' && (
           <>
             <Field title="Playback editing">

@@ -282,3 +282,21 @@
     border-inline-start: 0;
   }
 }
+
+.studio-mask-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 0.4rem;
+  align-items: end;
+}
+.studio-mask-source .field {
+  margin: 0;
+  min-width: 0;
+}
+.studio-mask-source img {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: contain;
+}

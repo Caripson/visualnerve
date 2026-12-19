@@ -251,7 +251,14 @@ function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
   position: StudioImagePosition,
-  { id = crypto.randomUUID(), name = cast.name, nodeId, matte, pivot }: StudioImagePlacement = {},
+  {
+    id = crypto.randomUUID(),
+    name = cast.name,
+    nodeId,
+    matte,
+    ink,
+    pivot,
+  }: StudioImagePlacement = {},
 ): SpriteInstance {
   return {
     id,
@@ -259,6 +266,7 @@ function newImageSprite(
     name,
     ...(nodeId === undefined ? {} : { nodeId }),
     ...(matte === undefined ? {} : { matte }),
+    ...(ink && { ink: { ...ink } }),
     ...(pivot === undefined ? {} : { pivot: { ...pivot } }),
     opacity: 1,
     transform: studioPlacementTransform(
@@ -308,7 +316,7 @@ export function importStudioImage(
 }
 
 type StudioImagePlacement = Partial<
-  Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'pivot'>
+  Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'pivot'>
 >;
 
 export function placeStudioImage(

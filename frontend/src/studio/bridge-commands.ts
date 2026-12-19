@@ -57,6 +57,7 @@ import {
   validateStudioExploreControl,
   validateStudioFilmLoopBounds,
   validateStudioFilmLoopSource,
+  validateStudioInk,
   validateStudioPhysicsScenario,
   validateStudioPositionTween,
   validateStudioQuad,
@@ -240,8 +241,8 @@ const timedPlacementFields = [
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
-  'sprite.place': ['name', 'nodeId', 'matte', 'pivot'],
-  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'pivot', ...timedPlacementFields],
+  'sprite.place': ['name', 'nodeId', 'matte', 'ink', 'pivot'],
+  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'ink', 'pivot', ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'span.spaceToTime': ['exposure'],
@@ -306,6 +307,7 @@ export interface StudioBridgeProjection {
     studioSpriteRegistration?: boolean;
     studioSpriteTransforms?: boolean;
     studioSpriteQuad?: boolean;
+    studioSpriteInk?: boolean;
     studioVectorShapes?: boolean;
     studioCastFrames?: boolean;
     studioTextRuns?: boolean;
@@ -485,6 +487,14 @@ function registrationPoint(value: unknown, path: string) {
   return value;
 }
 
+function spriteInk(input: Record<string, unknown>, path: string) {
+  const inkPath = `${path}.ink`;
+  const ink = object(input.ink, inkPath);
+  validateStudioInk(ink, inkPath, fields);
+  if (input.matte === true) invalid(inkPath, 'Choose either Ink or Matte for this sprite.');
+  return { ...ink };
+}
+
 function savedScorePosition(
   input: Record<string, unknown>,
   path: string,
@@ -587,6 +597,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
+      studioSpriteInk: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioTextRuns: true,
@@ -807,6 +818,7 @@ function applyAction(
             id,
             ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
             ...(typeof input.matte === 'boolean' && { matte: input.matte }),
+            ...(Object.hasOwn(input, 'ink') && { ink: spriteInk(input, path) }),
             ...(Object.hasOwn(input, 'pivot') && {
               pivot: registrationPoint(input.pivot, `${path}.pivot`),
             }),
@@ -895,6 +907,7 @@ function applyAction(
           'locked',
           'editable',
           'matte',
+          'ink',
           'pivot',
           'opacity',
           'color',
@@ -929,6 +942,8 @@ function applyAction(
         if (typeof raw.matte !== 'boolean') invalid(`${changesPath}.matte`, 'Choose on or off.');
         changes.matte = raw.matte;
       }
+      if (Object.hasOwn(raw, 'ink'))
+        changes.ink = raw.ink === null ? null : spriteInk(raw, changesPath);
       if (Object.hasOwn(raw, 'pivot'))
         changes.pivot =
           raw.pivot === null ? null : registrationPoint(raw.pivot, `${changesPath}.pivot`);

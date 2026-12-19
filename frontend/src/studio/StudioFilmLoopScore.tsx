@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { blankGraph, type Graph } from '../model/types';
 import { updateStudioKeyframe, withStudioProject } from './authoring';
-import { getStudioProject, type StudioFilmLoopSource, type StudioProjectV1 } from './document';
+import {
+  getStudioProject,
+  supportsStudioInk,
+  type StudioFilmLoopSource,
+  type StudioProjectV1,
+} from './document';
 import { applyStudioKeyframeEdit } from './keyframe-authoring';
 import { applyStudioScoreSpanEdit } from './score-authoring';
 import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
@@ -75,6 +80,17 @@ export function StudioFilmLoopScore({
   const sequence = source.spans.some(
     (span) => span.spriteId === sprite.id && span.castFrames?.length,
   );
+  const ink = sprite.ink?.kind === 'blend' ? undefined : sprite.ink;
+  const mask = ink?.kind === 'mask' ? ink.castId : undefined;
+  const assets = new Map(local.assets.map((item) => [item.id, item]));
+  const png = local.cast.filter(({ content }) =>
+    supportsStudioInk(content, content.kind === 'asset' ? assets.get(content.assetId) : undefined),
+  );
+  const originals = new Set([sprite.castId]);
+  if (mask)
+    for (const span of source.spans)
+      if (span.spriteId === sprite.id)
+        for (const { castId } of span.castFrames ?? []) originals.add(castId);
   return (
     <section className="film-score" aria-label="Film Loop Score">
       <div className="film-layer-tools">
@@ -98,11 +114,43 @@ export function StudioFilmLoopScore({
                 );
               }}
             >
-              {local.cast
-                .filter((m) => m.content.kind !== 'media')
+              {(ink ? png : local.cast)
+                .filter((m) => m.content.kind !== 'media' && m.id !== mask)
                 .map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {mask && (
+          <label>
+            Layer mask
+            <select
+              value={mask}
+              onChange={(event) => {
+                const castId = event.target.value;
+                change(() =>
+                  withStudioProject(graph, {
+                    ...local,
+                    sprites: local.sprites.map((s) => {
+                      if (s.id !== sprite.id) return s;
+                      const next = { ...s };
+                      if (castId) next.ink = { kind: 'mask', castId };
+                      else delete next.ink;
+                      return next;
+                    }),
+                  }),
+                );
+              }}
+            >
+              <option value="">None</option>
+              {png
+                .filter(({ id }) => !originals.has(id))
+                .map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
                   </option>
                 ))}
             </select>

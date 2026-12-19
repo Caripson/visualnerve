@@ -268,6 +268,12 @@ interface CastMember {
   content: CastContent;
 }
 
+type StudioSpriteInk =
+  | { kind: 'mask'; castId: UUID }
+  | { kind: 'backgroundTransparent'; color: string }
+  | { kind: 'notCopy' }
+  | { kind: 'blend' };
+
 interface SpriteInstance {
   id: UUID;
   castId: UUID;
@@ -276,6 +282,7 @@ interface SpriteInstance {
   bodyId?: UUID;
   locked?: boolean;
   matte?: boolean;
+  ink?: StudioSpriteInk;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
   transform: {
@@ -754,7 +761,7 @@ A `span.recordMotion` action saves ordinary position keys on the selected spans.
 
 When `capabilities.authoringActions` includes `span.spaceToTime`, submit a saved `sceneId`, 2–256 distinct `spanIds`, a nonnegative integer `separation` and an optional positive integer `exposure`. Timing uses whole frames. All input counts and the resulting end frame must be safe integers. [REST and MCP example](STUDIO_DEV_MCP.md#space-to-time)
 
-- **Selection.** Use adjacent channels in one scene with one still pose per channel and a common start frame. Each sprite must have exactly one span. Select unlocked shapes or images without physics bodies, property bindings, animation tracks or previous Cast switches. Match the chart link, Matte, pivot and Moveable settings across poses. When sprite tints differ, supply a solid color on every pose through its tint or shape fill.
+- **Selection.** Use adjacent channels in one scene with one still pose per channel and a common start frame. Each sprite must have exactly one span. Select unlocked shapes or images without physics bodies, property bindings, animation tracks or previous Cast switches. Match the chart link, Matte, Ink, pivot and Moveable settings across poses. When sprite tints differ, supply a solid color on every pose through its tint or shape fill.
 - **Timing.** Score channel order determines the sequence. Each pose lasts for its source span duration unless `exposure` sets a common duration. Insert `separation` frames of linear interpolation between consecutive poses. Switch the artwork at the start of the next pose. The last pose ends without a trailing gap.
 - **Animation.** Studio generates an editable position track and adds rotation, opacity or color tracks when those values change. Proportional resizing uses an interpolated scale track when the sprites have no custom pivot or shape stroke. Other size changes use the discrete [Cast frame dimensions](#cast-frames-on-score) at each pose.
 - **Identity.** The first channel retains its span, sprite and their attachments. The result `id` is the retained span UUID. The remaining selected spans and sprites are removed. Studio keeps the channels and Cast members and extends the scene as needed. Read the new project revision for generated track and keyframe IDs.
@@ -764,7 +771,7 @@ When `capabilities.authoringActions` includes `span.spaceToTime`, submit a saved
 
 With `capabilities.studioCastFrames`, a Score span can display a sequence of shapes and images on one sprite. Each `castFrames` entry contains a zero-based integer `frame` relative to `firstFrame` and a `castId` UUID for a saved Cast member in this project. The offsets increase strictly and stay below `endFrame - firstFrame`. The limit is 256 entries per span. An oversized list returns 413 `STUDIO_LIMIT`. Invalid order, offsets or references return 422.
 
-The base and replacements may mix shapes and images (`content.kind` is `shape` or `asset`). If the sprite has a Matte setting, every image must be PNG. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the artwork. Each image uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active artwork even when keyframe animation is disabled.
+The base and replacements may mix shapes and images (`content.kind` is `shape` or `asset`). Mask, Background Transparent and Not Copy require every exposure to be a static PNG. If the sprite has a Matte setting, every image must be PNG. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the artwork. Each image uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active artwork even when keyframe animation is disabled.
 
 Each entry starts with the base sprite dimensions regardless of the native image size. Optional `widthScale` and `heightScale` multiply those dimensions around the same center. Multipliers and resulting dimensions must be finite and positive. The dimensions stay fixed until the next switch, where each omitted multiplier defaults to 1. Sprites with a physics body require both multipliers to be omitted or set to 1.
 
@@ -809,7 +816,7 @@ With `capabilities.studioSpriteQuad`, use `sprite.transform.quad` to set the fou
 
 Use a strictly convex outline with four distinct points. For each three consecutive points A, B and C, including the wraparound, `(Bx − Ax) × (Cy − Ay) − (By − Ay) × (Cx − Ax)` must be at least 0.0001. Crossed, folded and nearly flat corners fail validation.
 
-Perspective acts on the artwork before flips, skew, rotation and scale. Moving one corner leaves the other three fixed. The original box and rigid physics collider stay in place. The visible bounds, pointer target and Matte follow the projected surface. For an image or vector, `spriteLoc` still reports the placement center. On other artwork `spriteLoc` reports the explicit pivot, or the projected first corner when no pivot is set. All placements using the same sprite ID share the corners, while other sprites using the same Cast member keep their own geometry.
+Perspective acts on the artwork before flips, skew, rotation and scale. Moving one corner leaves the other three fixed. The original box and rigid physics collider stay in place. The visible bounds, pointer target, Matte and Ink follow the projected surface. For an image or vector, `spriteLoc` still reports the placement center. On other artwork `spriteLoc` reports the explicit pivot, or the projected first corner when no pivot is set. All placements using the same sprite ID share the corners, while other sprites using the same Cast member keep their own geometry.
 
 A [`sprite.update` patch](STUDIO_DEV_MCP.md#move-a-sprite-corner) must supply all four points together in `changes.transform.quad`. Omit that field to keep the current corners, or send `null` to reset perspective. In a saved project or a complete Film Loop source, omit `quad` for the default rectangle. Compare *Director MX Lingo Dictionary*, pp. 517–518. Director uses Stage coordinates for `quad`. Studio stores local fractions so the projection follows the sprite when it moves or changes size.
 
@@ -835,11 +842,28 @@ A primary [Stage pointer](#stage-pointer-input) `down` preserves the offset from
 
 At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibility and `spriteConstraint(event.spriteId)` reads the target sprite UUID or an empty string. Trace and trial `spriteGeometry` samples supply the optional `moveable` and `constraintId` fields for those reads. Omission means false and no constraint respectively.
 
+### Sprite ink
+
+With `capabilities.studioSpriteInk`, `ink` belongs to the sprite. Two placements of the same Cast image can use different effects. Each effect follows that placement across Score exposures, perspective transforms and Film Loop capture. The Cast originals remain unchanged. [Apply sprite ink](STUDIO_DEV_MCP.md#apply-sprite-ink)
+
+| Value | Effect |
+| --- | --- |
+| `{"kind":"mask","castId":"<UUID>"}` | Select a separate static PNG Cast member in this project. Opaque black reveals the source. White or fully transparent pixels hide it. Gray produces partial opacity. |
+| `{"kind":"backgroundTransparent","color":"#00ff00"}` | Set alpha to zero wherever the original RGB exactly matches the six-digit hexadecimal key, before tint. Other pixels keep their original alpha. |
+| `{"kind":"notCopy"}` | Subtract each original RGB channel from 255. Preserve alpha and the default rectangular hit area. |
+| `{"kind":"blend"}` | Use the sprite’s existing opacity and its normal animation. Blend has no separate amount and works on every sprite. |
+
+The first three effects require static PNGs for the base image and every `castFrames` entry. For Mask the mask UUID must differ from each foreground Cast UUID. A missing, incompatible or self-referencing mask invalidates the edit. The UUID survives Cast reordering. Clear or replace the reference before removing that member.
+
+For each source pixel, Mask samples the nearest mask pixel at the corresponding pixel center, scaling each axis independently. For example, the horizontal index is `floor((x + 0.5) * maskWidth / sourceWidth)`. Given byte components, compute `Y = 0.2126 R + 0.7152 G + 0.0722 B` on the mask’s encoded sRGB channels. The output alpha is `round(sourceAlpha × (maskAlpha / 255) × (1 − Y / 255))`. Round once at the end. Mask and Background Transparent derive their contours from the resulting nonzero alpha. White source pixels can therefore remain visible. Both modes use the [same contour limits](#sprite-hit-tests) as Matte.
+
+Pass `ink` directly to `sprite.place` or `sprite.placeAtPlayhead`. In `sprite.update`, replace `changes.ink` as a whole, omit it to preserve the effect or set it to `null` to remove it. Only an update accepts null. Setting an ink object clears active Matte. Setting `matte: true` clears Ink. Supplying both in one edit returns 422. With neither active, the sprite uses its original artwork and the normal box hit test.
+
 ### Sprite hit tests
 
 With `capabilities.studioSpriteHits`, a Studio v4 handler can ask whether two active sprites overlap or touch using `intersects(a, b)`. The call `within(a, b)` checks whether the entire first sprite fits inside the second. Contact with the boundary counts. Either argument can be `event.spriteId` or a required text parameter bound to a Stage sprite UUID. Each test uses the pose at handler entry. A later handler can observe a move made during this one. [Try Matte lab](STUDIO_DEV_MCP.md#try-matte-lab) · [Isolated trial](STUDIO_DEV_MCP.md#try-a-sprite-hit-test)
 
-The default comparison uses each sprite’s corners after perspective, flips, skew, rotation and scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
+The default comparison uses each sprite’s corners after perspective, flips, skew, rotation and scale. When each sprite uses **Matte**, **Mask** or **Background Transparent**, the test compares their contours. Matte uses the shape outline or nonwhite PNG pixels with nonzero alpha. The two other modes use the [Ink result](#sprite-ink). Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
 
 Matte accepts shapes and static PNGs. Omit `matte` for other Cast types. A PNG must fit within 2 MiB, 4,096 pixels per side and 16 million pixels in total. The mask can contain up to 8,192 merged rectangles including holes. A single pair comparison stops with an error after 400,000 visits to nodes in the mask tree. Simplify the outline if enabling Matte or comparing two complex masks fails. An empty mask returns false for both tests.
 

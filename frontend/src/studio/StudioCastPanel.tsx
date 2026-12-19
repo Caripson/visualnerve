@@ -977,6 +977,12 @@ export function StudioCastPanel({
                 ) : (
                   m.name
                 )}
+                {m.content.kind === 'filmLoop' &&
+                  m.content.source.sprites.map(({ id, name, ink }) =>
+                    ink?.kind === 'mask' && ink.castId === selected.id ? (
+                      <p key={id}>Mask for {name}</p>
+                    ) : null,
+                  )}
               </li>
             ))}
           </ul>
@@ -989,12 +995,14 @@ export function StudioCastPanel({
             Used by {selectedUses.length} {selectedUses.length === 1 ? 'sprite' : 'sprites'}
           </summary>
           <ul role="list" aria-label="Sprites using this Cast member">
-            {selectedUses.flatMap(({ id, castId, name, transform: { xPx, yPx } }) => {
+            {selectedUses.flatMap(({ id, castId, ink, name, transform: { xPx, yPx } }) => {
+              const masked = ink?.kind === 'mask' && ink.castId === selected?.id;
               const spans = spansBySprite
                 .get(id)
                 ?.filter(
                   (span) =>
                     castId === selected?.id ||
+                    masked ||
                     span.castFrames?.some((key) => key.castId === selected?.id),
                 );
               return spans?.length
@@ -1006,6 +1014,7 @@ export function StudioCastPanel({
                         <CastUsageReference
                           name={name}
                           context={[
+                            ...(masked ? ['Mask'] : []),
                             sceneName ?? 'Unknown scene',
                             channel?.name ?? 'Unknown channel',
                             scoreUsageRange(span),
@@ -1020,7 +1029,7 @@ export function StudioCastPanel({
                     <li key={`sprite:${id}`}>
                       <CastUsageReference
                         name={name}
-                        context={['Untimed', `X ${xPx}`, `Y ${yPx}`]}
+                        context={[...(masked ? ['Mask'] : []), 'Untimed', `X ${xPx}`, `Y ${yPx}`]}
                         target={{ kind: 'sprite', spriteId: id }}
                         onRevealUsage={onRevealUsage}
                       />
@@ -1030,9 +1039,11 @@ export function StudioCastPanel({
           </ul>
           {onDelete && (
             <p id={usageHelp}>
-              {selectedUses.some((sprite) => sequenceUsesMember(sprite.id))
-                ? 'Replace the Score frames that use this image and change any sprite’s base image before deleting this Cast member.'
-                : 'Remove these sprites in Inspector before deleting this Cast member.'}
+              {selectedUses.some(({ ink }) => ink?.kind === 'mask' && ink.castId === selected?.id)
+                ? 'Change the mask in Inspector and remove any other sprite or Score uses before deleting this Cast member.'
+                : selectedUses.some((sprite) => sequenceUsesMember(sprite.id))
+                  ? 'Replace the Score frames that use this image and change any sprite’s base image before deleting this Cast member.'
+                  : 'Remove these sprites in Inspector before deleting this Cast member.'}
             </p>
           )}
         </details>

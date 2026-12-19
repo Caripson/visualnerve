@@ -28,6 +28,7 @@ import {
   studioExploreOperands,
   studioScriptSelection,
 } from './behavior-references';
+import { remapFilmLoopCast } from './cast-reference-remap';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -641,12 +642,7 @@ export function importStudioCastCollection(
     preview.members.map(({ source }, index) => [source.id, cast[index].id]),
   );
   for (const { content } of cast)
-    if (content.kind === 'filmLoop') {
-      for (const sprite of content.source.sprites) sprite.castId = memberIds.get(sprite.castId)!;
-      for (const span of content.source.spans)
-        for (const key of span.castFrames ?? []) key.castId = memberIds.get(key.castId)!;
-      for (const clip of content.source.audioClips) clip.castId = memberIds.get(clip.castId)!;
-    }
+    if (content.kind === 'filmLoop') remapFilmLoopCast(content.source, (id) => memberIds.get(id)!);
   const definitions = copyStudioDefinitions(
     preview.behaviors.map(({ source, name }) => {
       try {

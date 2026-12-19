@@ -592,6 +592,31 @@ On an unrotated 200 × 200 sprite at its default orientation and scale, the top 
 
 To restore the rectangle, send `{"quad":null}` as `changes.transform` with the latest revision. This preserves flips, skew, rotation and the Cast original. In a [complete Film Loop source](#update-or-restore-a-film-loop), remove `quad` from the saved layer's transform to clear perspective for every placement of the loop.
 
+### Apply sprite ink
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteInk`. Choose an unlocked PNG sprite in `project.sprites` and a second PNG member in `project.cast`. Replace the IDs and revision below. The mask takes the Cast member ID, which is distinct from its image asset ID.
+
+```json
+{
+  "baseVersion": 14,
+  "actions": [
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": {
+        "ink": { "kind": "mask", "castId": "00000000-0000-4000-8000-000000000003" }
+      }
+    }
+  ]
+}
+```
+
+Send the batch to `POST /diagrams/{diagramId}/studio/commands/validate`, then to `POST /diagrams/{diagramId}/studio/commands`. Export a saved Stage frame at the new revision. Black in the mask reveals the original, gray makes it translucent and white hides it. Clicks pass through fully hidden pixels.
+
+Use the same `ink` object directly on `sprite.place` or `sprite.placeAtPlayhead`. To switch effects, replace the whole object. Try `{"kind":"backgroundTransparent","color":"#00ff00"}` for a green screen, `{"kind":"notCopy"}` for a color negative or `{"kind":"blend"}` with `changes.opacity` set to `0.5` for half opacity. Only Blend accepts other Cast types. Keep all exposures on static PNGs for the other three effects.
+
+Send `"changes":{"ink":null}` to clear Ink while keeping opacity. Setting `matte` to `true` clears Ink. Choosing Ink clears active Matte. Sending both together fails validation. [Pixel and hit-test rules](STUDIO_DEV_CONTRACT.md#sprite-ink)
+
 ### Set a registration point
 
 Check `capabilities.studioSpriteRegistration` in `GET /diagrams/{diagramId}/studio`. Each point has two finite numbers, `x` and `y`, measured as fractions of the original width and height. The top left is `{"x":0,"y":0}`, the center is `{"x":0.5,"y":0.5}` and the bottom right is `{"x":1,"y":1}`. Values from −8 through 9 inclusive allow rotation around a point outside the artwork.
@@ -925,7 +950,7 @@ Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` objec
 
 For any visual sprite, pass `pivot` to `sprite.place` or `sprite.placeAtPlayhead`. Edit the point with `changes.pivot` and use `null` to clear it. Omission retains it even when switching Cast members. Changing a locked sprite's pivot requires `changes.locked: false`. [Set a registration point](#set-a-registration-point)
 
-For a shape or PNG sprite, set `changes.matte` to `true` for the outline or `false` for the box. Omit the field to retain its current value on compatible artwork. A change to an unsupported Cast type clears the flag. New placements accept `matte` directly on `sprite.place` and `sprite.placeAtPlayhead`. The default is off. Leave the field out for other Cast types. [Try a sprite hit test](#try-a-sprite-hit-test)
+For a shape or PNG sprite, set `changes.matte` to `true` for the outline or `false` to disable Matte. Set `changes.ink` to `null` as well to restore the box if a mask or color key is active. Omit the field to retain its current value on compatible artwork. A change to an unsupported Cast type clears the flag. New placements accept `matte` directly on `sprite.place` and `sprite.placeAtPlayhead`. The default is off. Leave the field out for other Cast types. [Try a sprite hit test](#try-a-sprite-hit-test)
 
 For a text sprite, use `changes.editable` to allow typing (`true`), prevent typing (`false`) or inherit from Cast (`null`). The saved override appears in `project.sprites[].editable`. Omit the change to retain it. Choosing a different Cast member clears the override unless the same patch supplies a new boolean. Changing the shared member's `editable` setting through `cast.upsert` clears every placement's override. Setting the flag on any one sprite makes all placements of that text member count toward the [64-field limit](STUDIO_DEV_CONTRACT.md#editable-stage-fields). Geometry locking stays independent.
 
@@ -1209,7 +1234,7 @@ Suppose the base image is blue. Use this action inside a Studio command batch, r
 
 [Export a saved Stage frame](#export-a-stage-frame) at scene frames 3, 5, 10 and 11. The sprite is blue at 3–4, amber at 5–10 and blue at 11–12. The end frame 13 is excluded. The amber artwork has half the base width and 1.5 times the base height around the same center. Both multipliers return to 1 at the next switch. Omit custom dimensions on physics sprites. Disabling keyframe animation still shows the artwork selected by the Score frame.
 
-Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
+Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. Mask, Background Transparent and Not Copy require static PNGs on every frame. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
 
 ### Place artwork at the Score playhead
 

@@ -125,9 +125,21 @@ Try **Signal yard** at frame 114. Select **East signal**. Click **Flip horizonta
 - Corners follow the sprite through all its spans. Each placement of the Cast artwork keeps its own settings. The click target and Matte follow the picture. The pivot stays in the original box and the physics collider keeps its shape. To edit corners, select one visible sprite at a time without a rotation or scale binding.
 - A downloaded SVG embeds layers that need perspective as PNG images at Stage resolution. Other vectors keep their paths.
 
-**Click through a cutout.** Place a PNG over a button, select the image on Stage and turn on **Inspector → Sprite appearance → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
+### Control which parts of a sprite show through
 
-On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, enable Matte on both. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
+Select a sprite on Stage and open **Inspector → Sprite appearance → Ink**. The choice belongs to that placement. **Copy** shows the original artwork. **Blend** uses the existing **Opacity** value. Lower it to see the artwork behind the sprite. Changing Ink preserves Opacity.
+
+**Paint a separate mask.** Place a PNG over a button. Import a second PNG into Cast or make one with **New bitmap in Paint**. Only the first image needs a sprite.
+
+1. Select the first image on Stage and choose **Ink → Mask**. Studio suggests the next available PNG in Cast and wraps to the beginning if needed. Choose a different **Mask image** to change the pattern. Rearranging Cast keeps your selection.
+2. Click the brush next to the mask to **Edit mask in Paint**. Paint black to show the original, white to hide it and gray to reveal some of the background. A fully transparent mask pixel hides the original too. Colored masks use brightness. The mask stretches to fit the image.
+3. Save the bitmap and try **Preview Stage**. Click a white area to reach the button behind it. Click a gray area where the sprite is still visible to hit the sprite. Editing the mask updates every placement that uses it. Switch back to **Copy** to remove the mask from one placement.
+
+**Remove one color.** Choose **Background Transparent** and set **Transparent color** with the color picker or enter a six-digit hex color. Exact matches in the original become holes, even inside the picture. **Not Copy** inverts the colors and keeps the original alpha and rectangular click target. Mask, Background Transparent and Not Copy need PNG originals for every Score frame. A mask must be a separate Cast member from all those frames.
+
+**Click through a cutout.** Place a PNG over a button, select the image on Stage and choose **Ink → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
+
+On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, choose Matte, Mask or Background Transparent on each one. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
 
 Stage shows your changes to a sprite's appearance after the encrypted save completes. If the save fails, Inspector shows the attempted value. Use the retry icon to save it again, or the X icon to discard it. If another tab saves the same property while you edit it, discard the older draft and edit the latest value.
 

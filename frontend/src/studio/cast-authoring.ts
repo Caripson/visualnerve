@@ -212,6 +212,12 @@ export function renameStudioCastMember(graph: Graph, id: string, name: string): 
 
 export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const { project, member } = castMember(graph, id);
+  const masked = project.sprites.find(({ ink }) => ink?.kind === 'mask' && ink.castId === id);
+  if (masked)
+    throw new StorageError(
+      422,
+      `Change the mask on “${masked.name}” in Inspector before deleting this Cast member.`,
+    );
   if (project.sprites.some(({ castId }) => castId === id))
     throw new StorageError(422, 'Remove the sprites that use this Cast member before deleting it.');
   if (project.spans.some((span) => span.castFrames?.some((key) => key.castId === id)))

@@ -215,6 +215,31 @@ Klick på vänster vinge ska lämna båda kvar. Höger vinge ska försvinna vid 
 4. Välj **Inspector → Sprite appearance → Reset corners**. Kontrollera att vinkeln, speglingen, Cast och Score är oförändrade. Ångra, gör om och öppna projektet på nytt.
 5. Lägg en PNG med Matte ovanpå en knapp. Upprepa hörnprovet och klicka genom ett hål i bilden. Prova också en färgad yta. I `frontend/tests/studio-e2e/matte.spec.ts` görs det med en kvarts varvs rotation i både Studio och fristående Player.
 
+## Måla en öppning i en sprite
+
+1. Lägg en färgad PNG över en knapp. Skapa en annan PNG i Cast med **New bitmap in Paint**. Måla svarta, grå, vita och helt genomskinliga fält. Låt masken ligga kvar i Cast.
+2. Markera bilden på Stage. Välj **Inspector → Sprite appearance → Ink → Mask**. Kontrollera förslaget i **Mask image**. Välj en annan PNG, ångra och gör om. Flytta medlemmen i Cast och öppna projektet på nytt. Samma mask ska vara vald.
+3. Klicka på penseln vid masken och ändra en öppning i Paint. Spara. Prova **Preview Stage** och fristående Player. Vitt och helt genomskinligt släpper igenom klick. Grått blandar bilderna och fångar klick så länge resultatet har alfa över noll. Svart bevarar originalets alfa, även på vita detaljer. Jämför samma bildruta i PNG och SVG.
+4. Välj **Background Transparent** och ange en färg i originalet. Endast exakta träffar på färgen ska försvinna. Med **Not Copy** blir RGB-värdet (220, 68, 32) i stället (35, 187, 223). Välj **Blend**, sänk **Opacity** och byt till **Copy**. Värdet ska ligga kvar. Ingen av dessa ändringar skriver över bilden i Cast.
+
+### Ink i Director och Studio
+
+Numren följer *Director MX Lingo Dictionary*, s. 312–313, uppslagsordet `ink`. De används här för jämförelsen. Studio lagrar [namngivna effekter](STUDIO_DEV_CONTRACT.md#sprite-ink) och läser också tidigare projekt med `matte`.
+
+| Nummer i Director | Ink | Motsvarighet i Studio |
+| --- | --- | --- |
+| 0 | Copy | Standardläge. Bildens egen alfa och spritens opacitet gäller. |
+| 4 | Not Copy | Invertera RGB i PNG och bevara alfa. Träffytan är hela placeringen. |
+| 8 | Matte | Formens kontur eller PNG utan helt vita och genomskinliga pixlar. Även inneslutna vita ytor blir hål. |
+| 9 | Mask | Separat PNG i Cast. Svart, grått och vitt styr täckningen. Valet sparas med medlems-ID. |
+| 32 | Blend | Använd den befintliga opaciteten per placering. Även Copy respekterar opaciteten. |
+| 36 | Background Transparent | Ta bort en exakt RGB-färg i PNG före toning. |
+| 1, 2, 3, 5, 6, 7 | Transparent, Reverse, Ghost, Not Transparent, Not Reverse, Not Ghost | Saknas. Transparent är ett separat läge i Director. |
+| 33, 34, 35, 38 | Add Pin, Add, Subtract Pin, Subtract | Saknas. Kräver jämförelse med bakgrundens pixelvärden. |
+| 37, 39, 40, 41 | Lightest, Darkest, Lighten, Darken | Saknas. Kräver jämförelse med bakgrundens pixelvärden. |
+
+[Using Director MX 2004, s. 78](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=78) beskriver masken i nästa Cast-position och hur en 32-bitars färgmask kan tona motivet. Studio föreslår nästa kompatibla bild och använder ljusstyrka och alfa för täckningen. Färgtoning från masken och rörelsespår med **Trails** återstår.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

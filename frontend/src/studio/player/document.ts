@@ -426,7 +426,15 @@ function checkStudioSources(
   );
   for (const id of usedMembers)
     for (const { program } of memberBindings.get(id) ?? []) addPlacements(program);
-  // Originals inside a Film Loop supply passive artwork and samples, not script entry points.
+  // Masks and Film Loop originals supply artwork and samples without activating Cast scripts.
+  for (const { ink } of project.sprites)
+    if (ink?.kind === 'mask') {
+      requireValue(
+        usedMembers.has(ink.castId) || !memberBindings.has(ink.castId),
+        'Player includes an unused Cast Behavior on a mask.',
+      );
+      usedMembers.add(ink.castId);
+    }
   for (const { id, content } of project.cast)
     if (usedMembers.has(id) && content.kind === 'filmLoop')
       for (const dependency of studioFilmLoopCastIds(content.source)) {
@@ -815,13 +823,15 @@ export function projectStudioPlayer(
     includedSprites.has(spriteId),
   );
   for (const { castId } of audioClips ?? []) includedCast.add(castId);
-  const filmOriginals = new Set<string>();
+  const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
+  const passiveOriginals = new Set<string>();
+  for (const { ink } of keptSprites) if (ink?.kind === 'mask') passiveOriginals.add(ink.castId);
   for (const id of includedCast) {
     const content = cast.get(id)?.content;
     if (content?.kind === 'filmLoop')
-      for (const dependency of studioFilmLoopCastIds(content.source)) filmOriginals.add(dependency);
+      for (const dependency of studioFilmLoopCastIds(content.source))
+        passiveOriginals.add(dependency);
   }
-  const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
   // The only explicit editing override can be in an unpublished scene.
   // Keep the remaining siblings scriptable without importing that scene.
   const remainingOverrides = new Set(
@@ -834,7 +844,7 @@ export function projectStudioPlayer(
   // placements addressable by setting the read-only default on those sprites.
   const readOnlyPlacements = new Set<string>();
   const members = original.cast
-    .filter(({ id }) => includedCast.has(id) || filmOriginals.has(id))
+    .filter(({ id }) => includedCast.has(id) || passiveOriginals.has(id))
     .map((member) => {
       const { id, content } = member;
       if (
@@ -843,7 +853,8 @@ export function projectStudioPlayer(
         inheritedFields.has(id) &&
         !remainingOverrides.has(id)
       ) {
-        if (!filmOriginals.has(id)) return { ...member, content: { ...content, editable: false } };
+        if (!passiveOriginals.has(id))
+          return { ...member, content: { ...content, editable: false } };
         readOnlyPlacements.add(id);
       }
       return member;

@@ -1223,6 +1223,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
+	StudioSpriteInk                 *bool    `json:"studioSpriteInk,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioSpriteQuad                *bool    `json:"studioSpriteQuad,omitempty"`
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
@@ -3817,6 +3818,7 @@ type StudioSprite struct {
 	Editable  *bool                    `json:"editable,omitempty"`
 	FilmLoop  *StudioSpriteFilmLoop    `json:"filmLoop,omitempty"`
 	ID        string                   `json:"id"`
+	Ink       *StudioSpriteInk         `json:"ink,omitempty"`
 	Locked    *bool                    `json:"locked,omitempty"`
 	Matte     *bool                    `json:"matte,omitempty"`
 	Name      string                   `json:"name"`
@@ -3841,6 +3843,7 @@ type StudioSpriteChanges struct {
 	CastID    *string                            `json:"castId,omitempty"`
 	Color     Nullable[string]                   `json:"color,omitzero"`
 	Editable  Nullable[bool]                     `json:"editable,omitzero"`
+	Ink       Nullable[StudioSpriteChangesInk]   `json:"ink,omitzero"`
 	Locked    *bool                              `json:"locked,omitempty"`
 	Matte     *bool                              `json:"matte,omitempty"`
 	Name      *string                            `json:"name,omitempty"`
@@ -3901,6 +3904,74 @@ type StudioSpriteHit struct {
 
 // StudioSpriteHits. One observation per distinct ordered (firstId, secondId) pair. Reversing the IDs is a separate pair. A sprite can be compared with itself. Trials use captured or supplied observations independently of spriteGeometry.
 type StudioSpriteHits []StudioSpriteHit
+
+// StudioSpriteInk. Ink for a sprite or Film Loop layer. Blend uses sprite opacity. Other inks require static PNG artwork throughout the span. Mask takes the UUID of a separate PNG Cast member. Black reveals, white hides and intermediate tones retain partial opacity. Background Transparent hides an exact RGB color before tint. Not Copy inverts RGB and preserves alpha.
+type StudioSpriteInk struct{ Value StudioSpriteInkVariant }
+
+type StudioSpriteInkVariant interface{ isStudioSpriteInkVariant() }
+
+func (*StudioSpriteInkMask) isStudioSpriteInkVariant()                  {}
+func (*StudioSpriteInkBackgroundTransparent) isStudioSpriteInkVariant() {}
+func (*StudioSpriteInkNotCopy) isStudioSpriteInkVariant()               {}
+func (*StudioSpriteInkBlend) isStudioSpriteInkVariant()                 {}
+
+var rulesForStudioSpriteInk = []variantRule{
+	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
+	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"backgroundTransparent"}},
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"notCopy"}},
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"blend"}},
+}
+
+func (value *StudioSpriteInk) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioSpriteInk)
+	if err != nil {
+		return fmt.Errorf("StudioSpriteInk: %w", err)
+	}
+	var decoded StudioSpriteInkVariant
+	switch index {
+	case 0:
+		decoded = new(StudioSpriteInkMask)
+	case 1:
+		decoded = new(StudioSpriteInkBackgroundTransparent)
+	case 2:
+		decoded = new(StudioSpriteInkNotCopy)
+	case 3:
+		decoded = new(StudioSpriteInkBlend)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioSpriteInk: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioSpriteInk) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioSpriteInkMask:
+		expected = 0
+	case *StudioSpriteInkBackgroundTransparent:
+		expected = 1
+	case *StudioSpriteInkNotCopy:
+		expected = 2
+	case *StudioSpriteInkBlend:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioSpriteInk needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioSpriteInk)
+	if err != nil {
+		return nil, fmt.Errorf("StudioSpriteInk: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioSpriteInk variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
 
 // StudioStageFrame. Authored Stage frame in world pixels with its top-left corner at (0, 0).
 type StudioStageFrame struct {
@@ -4269,6 +4340,7 @@ type StudioActionCastMediaReplace struct {
 
 type StudioActionSpritePlace struct {
 	CastID   string                   `json:"castId"`
+	Ink      *StudioSpriteInk         `json:"ink,omitempty"`
 	Matte    *bool                    `json:"matte,omitempty"`
 	Name     *string                  `json:"name,omitempty"`
 	NodeID   *string                  `json:"nodeId,omitempty"`
@@ -4282,6 +4354,7 @@ type StudioActionSpritePlace struct {
 type StudioActionSpritePlaceAtPlayhead struct {
 	CastID              string                   `json:"castId"`
 	Frame               int64                    `json:"frame"`
+	Ink                 *StudioSpriteInk         `json:"ink,omitempty"`
 	Matte               *bool                    `json:"matte,omitempty"`
 	Moveable            *bool                    `json:"moveable,omitempty"`
 	Name                *string                  `json:"name,omitempty"`
@@ -4618,7 +4691,7 @@ type StudioActionSpanReverse struct {
 	Type    string   `json:"type"`
 }
 
-// StudioActionSpanSpaceToTime. Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.
+// StudioActionSpanSpaceToTime. Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, ink, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.
 type StudioActionSpanSpaceToTime struct {
 	Exposure   *int64   `json:"exposure,omitempty"`
 	SceneID    string   `json:"sceneId"`
@@ -6747,6 +6820,74 @@ func (value StudioSpriteBindingParametersValue) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioSpriteChangesInk. Replace the complete sprite ink, clearing active Matte. Omit ink to keep it. Null clears ink only. Enabling Matte clears ink.
+type StudioSpriteChangesInk struct{ Value StudioSpriteChangesInkVariant }
+
+type StudioSpriteChangesInkVariant interface{ isStudioSpriteChangesInkVariant() }
+
+func (*StudioSpriteChangesInkMask) isStudioSpriteChangesInkVariant()                  {}
+func (*StudioSpriteChangesInkBackgroundTransparent) isStudioSpriteChangesInkVariant() {}
+func (*StudioSpriteChangesInkNotCopy) isStudioSpriteChangesInkVariant()               {}
+func (*StudioSpriteChangesInkBlend) isStudioSpriteChangesInkVariant()                 {}
+
+var rulesForStudioSpriteChangesInk = []variantRule{
+	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
+	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"backgroundTransparent"}},
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"notCopy"}},
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"blend"}},
+}
+
+func (value *StudioSpriteChangesInk) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioSpriteChangesInk)
+	if err != nil {
+		return fmt.Errorf("StudioSpriteChangesInk: %w", err)
+	}
+	var decoded StudioSpriteChangesInkVariant
+	switch index {
+	case 0:
+		decoded = new(StudioSpriteChangesInkMask)
+	case 1:
+		decoded = new(StudioSpriteChangesInkBackgroundTransparent)
+	case 2:
+		decoded = new(StudioSpriteChangesInkNotCopy)
+	case 3:
+		decoded = new(StudioSpriteChangesInkBlend)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioSpriteChangesInk: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioSpriteChangesInk) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioSpriteChangesInkMask:
+		expected = 0
+	case *StudioSpriteChangesInkBackgroundTransparent:
+		expected = 1
+	case *StudioSpriteChangesInkNotCopy:
+		expected = 2
+	case *StudioSpriteChangesInkBlend:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioSpriteChangesInk needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioSpriteChangesInk)
+	if err != nil {
+		return nil, fmt.Errorf("StudioSpriteChangesInk: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioSpriteChangesInk variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 // StudioSpriteChangesPivot. Set both coordinates to choose the point this sprite rotates and scales around. Null restores the Cast point or default geometry. Omission preserves the pivot, even when changing Cast members. Unlock the sprite before changing its pivot or include locked false in the same patch.
 type StudioSpriteChangesPivot struct {
 	X float64 `json:"x"`
@@ -6764,6 +6905,24 @@ type StudioSpriteChangesTransform struct {
 	WidthPx     *float64                       `json:"widthPx,omitempty"`
 	XPx         *float64                       `json:"xPx,omitempty"`
 	YPx         *float64                       `json:"yPx,omitempty"`
+}
+
+type StudioSpriteInkMask struct {
+	CastID string `json:"castId"`
+	Kind   string `json:"kind"`
+}
+
+type StudioSpriteInkBackgroundTransparent struct {
+	Color string `json:"color"`
+	Kind  string `json:"kind"`
+}
+
+type StudioSpriteInkNotCopy struct {
+	Kind string `json:"kind"`
+}
+
+type StudioSpriteInkBlend struct {
+	Kind string `json:"kind"`
 }
 
 type StudioVectorEffectFillNone struct {
@@ -7513,6 +7672,24 @@ type StudioSpriteBindingParametersValueString string
 type StudioSpriteBindingParametersValueNumber float64
 
 type StudioSpriteBindingParametersValueBoolean bool
+
+type StudioSpriteChangesInkMask struct {
+	CastID string `json:"castId"`
+	Kind   string `json:"kind"`
+}
+
+type StudioSpriteChangesInkBackgroundTransparent struct {
+	Color string `json:"color"`
+	Kind  string `json:"kind"`
+}
+
+type StudioSpriteChangesInkNotCopy struct {
+	Kind string `json:"kind"`
+}
+
+type StudioSpriteChangesInkBlend struct {
+	Kind string `json:"kind"`
+}
 
 type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool
 

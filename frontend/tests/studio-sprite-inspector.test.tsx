@@ -64,25 +64,25 @@ it('edits both pivot axes as one override and respects geometry locks', async ()
 it('offers Matte on shapes and PNG artwork, independently of the geometry lock', () => {
   const props = fixture();
   const { rerender } = render(<StudioSpriteInspector {...props} />);
-  const matte = () => screen.getByRole('checkbox', { name: 'Matte' });
-  expect(screen.queryByLabelText('Matte')).not.toBeInTheDocument();
+  const ink = () => screen.getByRole('combobox', { name: 'Ink' });
+  expect(screen.queryByRole('option', { name: 'Matte' })).not.toBeInTheDocument();
   props.member.content = { kind: 'shape', shape: 'ellipse' };
   props.sprite.locked = true;
   rerender(<StudioSpriteInspector {...props} />);
-  expect(matte()).not.toBeChecked();
-  fireEvent.click(matte());
+  expect(ink()).toHaveValue('copy');
+  fireEvent.change(ink(), { target: { value: 'matte' } });
   expect(props.onUpdate).toHaveBeenLastCalledWith('matte', true, false);
   props.member.content = { kind: 'asset', assetId: 'original' };
   rerender(<StudioSpriteInspector {...props} imageAsset={{ mime: 'image/jpeg' }} />);
-  expect(screen.queryByLabelText('Matte')).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Matte' })).not.toBeInTheDocument();
   props.sprite.matte = true;
   rerender(<StudioSpriteInspector {...props} imageAsset={{ mime: 'image/png' }} />);
-  expect(matte()).toBeChecked();
-  expect(matte()).toHaveAccessibleDescription(/white and fully transparent/);
-  fireEvent.click(matte());
+  expect(ink()).toHaveValue('matte');
+  expect(ink()).toHaveAccessibleDescription(/white and fully transparent/);
+  fireEvent.change(ink(), { target: { value: 'copy' } });
   expect(props.onUpdate).toHaveBeenLastCalledWith('matte', false, true);
   rerender(<StudioSpriteInspector {...props} imageAsset={{ mime: 'image/png' }} disabled />);
-  expect(matte()).toBeDisabled();
+  expect(ink()).toBeDisabled();
 });
 
 it('changes playback editing on a text sprite independently of its geometry lock', () => {

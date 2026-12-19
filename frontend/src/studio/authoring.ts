@@ -15,6 +15,7 @@ import {
   type SpriteInstance,
   type StudioProjectV1,
   type StudioRegistrationPoint,
+  type StudioSpriteInk,
   type StudioTrack,
   validateStudioGraph,
 } from './document';
@@ -107,6 +108,7 @@ export type StudioSpriteChanges = Partial<
   nodeId?: string | null;
   editable?: boolean | null;
   pivot?: StudioRegistrationPoint | null;
+  ink?: StudioSpriteInk | null;
 };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
@@ -114,6 +116,7 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
     quad: NonNullable<SpriteInstance['transform']['quad']> | null;
     locked: boolean;
     matte: boolean;
+    ink: StudioSpriteInk | null;
     color: string | null;
     nodeId: string | null;
     editable: boolean | null;
@@ -121,6 +124,16 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
   };
 
 export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
+  const ink = sprite.ink;
+  if (ink && ink.kind !== 'blend') {
+    const png = new Set(project.assets.filter((a) => a.mime === 'image/png').map((a) => a.id));
+    return project.cast.filter(
+      ({ content, id }) =>
+        content.kind === 'asset' &&
+        png.has(content.assetId) &&
+        (ink.kind !== 'mask' || id !== ink.castId),
+    );
+  }
   const videoIds = new Set(
     project.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),
   );
@@ -149,11 +162,18 @@ export function applyStudioSpriteChanges(
   graph: Graph,
   project: StudioProjectV1,
   current: SpriteInstance,
-  { color, nodeId, editable, pivot, ...changes }: StudioSpriteChanges,
+  { color, nodeId, editable, pivot, ink, ...changes }: StudioSpriteChanges,
 ): SpriteInstance {
   if (current.locked && (changes.transform || pivot !== undefined) && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (changes.matte && ink)
+    throw new StorageError(422, 'Choose either Matte or another Ink effect.');
+  if (changes.matte || ink === null) delete updated.ink;
+  else if (ink !== undefined) {
+    updated.ink = { ...ink };
+    if (updated.matte) delete updated.matte;
+  }
   if (pivot === null) delete updated.pivot;
   else if (pivot !== undefined) updated.pivot = { ...pivot };
   if (
@@ -377,7 +397,9 @@ export function placeStudioMember(
   graph: Graph,
   castId: string,
   position: StudioImagePosition,
-  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'pivot'>> = {},
+  placement: Partial<
+    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'pivot'>
+  > = {},
 ) {
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
@@ -405,6 +427,7 @@ export function placeStudioMember(
     castId,
     name: placement.name ?? cast.name,
     ...(placement.matte === undefined ? {} : { matte: placement.matte }),
+    ...(placement.ink && { ink: { ...placement.ink } }),
     ...(placement.pivot === undefined ? {} : { pivot: { ...placement.pivot } }),
     ...(nodeId === undefined ? {} : { nodeId }),
     transform: studioPlacementTransform(

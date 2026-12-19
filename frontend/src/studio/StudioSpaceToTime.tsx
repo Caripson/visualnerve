@@ -12,7 +12,8 @@ import {
   type StudioSpaceToTimeInput,
   type StudioSpaceToTimeStep,
 } from './space-to-time';
-import { studioMattePath } from './sprite-matte';
+import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
+import { matteClipPath, studioMattePath } from './sprite-matte';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage } from './stage-projection';
 import { StudioCastFrameShape } from './StudioCastFrameShape';
@@ -88,9 +89,11 @@ function FrameArtwork({
   frame: number;
 }) {
   const id = useId();
+  const cast = useMemo(() => new Map(project.cast.map((m) => [m.id, m])), [project.cast]);
+  const assets = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
   const poses = projectStudioKeyframes(project, { sceneId, frame });
   const [sprite] = projectStudioStage(project, poses).sprites;
-  const member = project.cast.find((member) => member.id === sprite?.castId);
+  const member = cast.get(sprite?.castId);
   if (!sprite || !member) return null;
   const { content } = member;
   const rendered = projectStudioSpriteProperties(sprite, content, {
@@ -99,8 +102,11 @@ function FrameArtwork({
   if (!rendered) return null;
   const { transform, scale, color, opacity } = rendered;
   const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = transform;
-  const asset =
-    content.kind === 'asset' && project.assets.find((item) => item.id === content.assetId);
+  const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+  const ink = asset && studioInkArtwork(sprite, asset, cast, assets);
+  const clip = ink?.outline
+    ? matteClipPath(ink.outline, w, h)
+    : sprite.matte && asset && studioMattePath(asset, w, h);
   return (
     <g
       opacity={opacity}
@@ -119,25 +125,32 @@ function FrameArtwork({
       {asset && (
         <>
           <defs>
-            {sprite.matte && (
+            {clip && (
               <clipPath id={id + '-clip'}>
-                <path d={studioMattePath(asset, w, h)} />
+                <path d={clip} />
               </clipPath>
             )}
             {color && (
               <filter id={id + '-tint'} colorInterpolationFilters="sRGB">
-                <feFlood floodColor={color} result="tint" />
-                <feComposite in="tint" in2="SourceAlpha" operator="in" result="masked" />
-                <feBlend in="masked" in2="SourceGraphic" mode="multiply" />
+                {ink ? (
+                  <feColorMatrix type="matrix" values={inkTintMatrix(color)} />
+                ) : (
+                  <>
+                    <feFlood floodColor={color} result="tint" />
+                    <feComposite in="tint" in2="SourceAlpha" operator="in" result="masked" />
+                    <feBlend in="masked" in2="SourceGraphic" mode="multiply" />
+                  </>
+                )}
               </filter>
             )}
           </defs>
           <image
             width={w}
             height={h}
-            href={`data:${asset.mime};base64,${asset.data}`}
+            href={`data:${asset.mime};base64,${ink?.png ?? asset.data}`}
             preserveAspectRatio="none"
-            clipPath={sprite.matte ? `url(#${id}-clip)` : undefined}
+            clipPath={clip ? `url(#${id}-clip)` : undefined}
+            imageRendering={clip ? 'pixelated' : undefined}
             filter={color ? `url(#${id}-tint)` : undefined}
           />
         </>

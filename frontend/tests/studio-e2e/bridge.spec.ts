@@ -746,6 +746,113 @@ async function sampleSavedFrame(
   );
 }
 
+test('REST and MCP apply sprite ink to exported pixels and clear it atomically', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { sceneId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioSpriteInk).toBe(true);
+    const image = (name: string, bitmap: ReturnType<typeof createBitmap>) => ({
+      type: 'cast.image.import',
+      castId: randomUUID(),
+      name,
+      data: Buffer.from(encodeBitmapPng(bitmap)).toString('base64'),
+    });
+    const art = image('Swatch', createBitmap(30, 10, '#224466'));
+    const stencil = createBitmap(3, 1, '#000000');
+    stencil.data.set([128, 128, 128, 255, 255, 255, 255, 255], 4);
+    const mask = image('Shading', stencil);
+    const spriteId = randomUUID();
+    const ink = { kind: 'mask', castId: mask.castId };
+    const update = (changes: object) => ({ type: 'sprite.update', spriteId, changes });
+    const saved = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        art,
+        mask,
+        {
+          type: 'sprite.placeAtPlayhead',
+          spriteId,
+          castId: art.castId,
+          position: { xPx: 130, yPx: 100, widthPx: 120, heightPx: 30 },
+          sceneId,
+          frame: 0,
+          spanId: randomUUID(),
+          ink,
+        },
+      ],
+    });
+    const read = await mcp<StudioDocument>(path);
+    expect(read.capabilities.studioSpriteInk).toBe(true);
+    const sprite = (document: StudioDocument) =>
+      document.project!.sprites.find((s) => s.id === spriteId)!;
+    expect(sprite(read).ink).toEqual(ink);
+    const samples = (version: number) =>
+      sampleSavedFrame(page, request, path, sceneId, version, [
+        [150, 115],
+        [190, 115],
+        [230, 115],
+      ]);
+    const blue = [34, 68, 102, 255];
+    const white = [255, 255, 255, 255];
+    const [revealed, partial, hidden] = await samples(saved.baseVersion);
+    expect(revealed).toEqual(blue);
+    // Browser compositors can round premultiplied components differently.
+    const expectHalfBlue = (pixel: number[]) => {
+      for (const [i, value] of [145, 162, 179, 255].entries())
+        expect(Math.abs(pixel[i] - value)).toBeLessThanOrEqual(1);
+    };
+    expectHalfBlue(partial);
+    expect(hidden).toEqual(white);
+    const invalid = {
+      baseVersion: saved.baseVersion,
+      actions: [update({ opacity: 0.1 }), update({ ink, matte: true })],
+    };
+    const failure = await mcp(commands + '/validate', 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.changes.ink' }] });
+    expect(await rest(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest<StudioDocument>(path)).toEqual(read);
+    let version = saved.baseVersion;
+    const inverted = [221, 187, 153, 255];
+    for (const [effect, expected] of [
+      [{ kind: 'backgroundTransparent', color: '#224466' }, white],
+      [{ kind: 'notCopy' }, inverted],
+      [null, blue],
+    ] as const) {
+      const result = await mcp<AuthoringResult>(commands, 'POST', {
+        baseVersion: version,
+        actions: [update({ ink: effect })],
+      });
+      version = result.baseVersion;
+      expect(await samples(version)).toEqual([expected, expected, expected]);
+    }
+    const reset = await rest<StudioDocument>(path);
+    expect(sprite(reset)).not.toHaveProperty('ink');
+    expect(reset.project!.cast).toEqual(read.project!.cast);
+    const blended = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: reset.baseVersion,
+      actions: [update({ ink: { kind: 'blend' }, opacity: 127 / 255 })],
+    });
+    for (const pixel of await samples(blended.baseVersion)) expectHalfBlue(pixel);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP set and clear all four perspective corners atomically', async ({
   page,
   playwright,

@@ -6,6 +6,7 @@ import { Modal } from '../components/Modal';
 import {
   isStudioCastFrameContent,
   studioCastFrameLimit,
+  supportsStudioInk,
   supportsStudioMatte,
   type CastContent,
   type ScoreSpan,
@@ -14,7 +15,7 @@ import {
 } from './document';
 import { studioSpanCastFrameAt } from './keyframes';
 import { reviewStudioCastExchange, type StudioScoreSpanChange } from './score-authoring';
-import { studioMatteError } from './sprite-matte';
+import { studioInkError, studioMatteError } from './sprite-matte';
 import { StudioCastFrameShape } from './StudioCastFrameShape';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './cast-exchange.css';
@@ -118,13 +119,26 @@ export default function StudioCastExchange({
   const next = markers.find((marker) => marker.frame > relative);
   const until = oneFrame ? +frame : next ? next.frame + firstFrame - 1 : endFrame - 1;
   const matte = sprite.matte !== undefined;
+  const ink = sprite.ink?.kind === 'blend' ? undefined : sprite.ink;
+  const mask = ink?.kind === 'mask' ? image(ink.castId) : undefined;
+  const acceptsInk = (picture: Picture) =>
+    !ink || (picture.id !== mask?.id && supportsStudioInk(picture.content, picture.asset));
+  const canExchange = (picture: Picture) =>
+    acceptsInk(picture) && (!matte || supportsStudioMatte(picture.content, picture.asset));
+  const invalidInk =
+    ink &&
+    replacement &&
+    (!acceptsInk(replacement)
+      ? 'Choose a PNG that is not used as the mask.'
+      : replacement.asset && studioInkError(replacement.asset, ink, mask?.asset));
   const invalidMask =
     matte && replacement && !supportsStudioMatte(replacement.content, replacement.asset)
       ? 'Choose a shape or PNG for Matte.'
       : sprite.matte && replacement?.asset && studioMatteError(replacement.asset);
   const warning = !valid
     ? `Choose a Score frame from ${firstFrame} to ${endFrame - 1}.`
-    : invalidMask ||
+    : invalidInk ||
+      invalidMask ||
       (edited && edited.length > studioCastFrameLimit
         ? `A span can have at most ${studioCastFrameLimit} exchanges. Remove one before adding more.`
         : undefined);
@@ -202,15 +216,18 @@ export default function StudioCastExchange({
             disabled={saving}
             onChange={(event) => setTarget(event.target.value)}
           >
-            {pictures.map(({ id, name, asset, content }) => (
-              <option key={id} value={id} disabled={matte && !supportsStudioMatte(content, asset)}>
-                {name}
+            {pictures.map((picture) => (
+              <option key={picture.id} value={picture.id} disabled={!canExchange(picture)}>
+                {picture.name}
               </option>
             ))}
           </select>
         </Field>
-        {pictures.length < 2 && <p>Add another image or shape to Cast to exchange this frame.</p>}
+        {!pictures.some((picture) => picture.id !== current?.id && canExchange(picture)) && (
+          <p>Add another {ink ? 'PNG' : 'image or shape'} to Cast to exchange this frame.</p>
+        )}
         {matte && <p>Matte supports shapes and PNG images throughout the span.</p>}
+        {ink && <p>This Ink needs a PNG for every frame.{mask && ` Mask · ${mask.name}`}</p>}
         <label className="check-field">
           <input
             type="checkbox"

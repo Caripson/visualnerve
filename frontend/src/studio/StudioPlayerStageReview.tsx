@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { GraphNode } from '../model/types';
 import {
   getStudioStageLayerOrder,
+  studioFilmLoopCastIds,
   type CastContent,
   type CastMember,
   type SpriteInstance,
@@ -31,6 +32,7 @@ type SavedStageLayer = {
   sprite: SpriteInstance;
   layer: number;
   nodeTitle?: string;
+  inkLabel?: string;
   spans?: Placement[];
 };
 type ChartNodeTitle = Pick<GraphNode, 'id' | 'title'>;
@@ -46,6 +48,20 @@ function isTextMember(member: CastMember): member is TextMember {
 
 function isArtworkMember(member: CastMember): member is ArtworkMember {
   return !isTextMember(member);
+}
+
+function inkLabel({ ink, matte }: SpriteInstance, names: ReadonlyMap<string, string>) {
+  if (matte) return 'Matte';
+  switch (ink?.kind) {
+    case 'mask':
+      return `Mask · ${names.get(ink.castId) ?? ink.castId}`;
+    case 'notCopy':
+      return 'Not Copy';
+    case 'backgroundTransparent':
+      return `Background Transparent · ${ink.color}`;
+    case 'blend':
+      return 'Blend';
+  }
 }
 
 function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitle[]) {
@@ -114,17 +130,38 @@ function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitl
     }
   }
   const sprites = new Map<string, SavedStageLayer[]>();
+  const names = new Map(project.cast.map(({ id, name }) => [id, name]));
+  const masks = new Map<string, string[]>();
+  const loopOriginals = new Set<string>();
+  function recordMask({ name, ink }: SpriteInstance, loop?: string) {
+    if (ink?.kind !== 'mask') return;
+    const uses = masks.get(ink.castId) ?? [];
+    uses.push(loop ? `${loop} / ${name}` : name);
+    masks.set(ink.castId, uses);
+  }
+  for (const { name, content } of project.cast) {
+    if (content.kind !== 'filmLoop') continue;
+    for (const id of studioFilmLoopCastIds(content.source)) loopOriginals.add(id);
+    for (const sprite of content.source.sprites) recordMask(sprite, name);
+  }
   for (const [index, sprite] of project.sprites.entries()) {
+    recordMask(sprite);
     const layer = index + 1;
     const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
     const members = positions.get(sprite.id);
     for (const castId of members?.keys() ?? [sprite.castId]) {
       const current = sprites.get(castId) ?? [];
-      current.push({ sprite, layer, nodeTitle, spans: members?.get(castId) });
+      current.push({
+        sprite,
+        layer,
+        nodeTitle,
+        inkLabel: inkLabel(sprite, names),
+        spans: members?.get(castId),
+      });
       sprites.set(castId, current);
     }
   }
-  return { markers, sprites };
+  return { markers, sprites, masks, loopOriginals };
 }
 
 function keyframeValue(property: StudioTrack['property'], value: StudioKeyframe['value']) {
@@ -242,6 +279,7 @@ function StagePlacement({
       </p>
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
+        {saved.inkLabel && ` · Ink · ${saved.inkLabel}`}
         {registration &&
           ` · ${sprite.pivot ? 'Sprite pivot' : 'Cast registration'} ${opacityPercent.format(registration.point.x)}, ${opacityPercent.format(registration.point.y)}`}
       </p>
@@ -350,11 +388,20 @@ function StageMemberPlacements({
   placements: ReturnType<typeof stagePlacements>;
 }) {
   const saved = placements.sprites.get(member.id);
+  const masks = placements.masks.get(member.id);
+  const maskUse = masks && <p>Mask for {masks.join(', ')} · Original PNG included</p>;
   if (!saved) {
     const style = member.content.kind === 'shape' && member.content.style;
     return (
       <>
-        <p>Referenced by a script · No saved Stage placement</p>
+        {maskUse ?? (
+          <p>
+            {placements.loopOriginals.has(member.id)
+              ? 'Film Loop original'
+              : 'Referenced by a script'}{' '}
+            · No saved Stage placement
+          </p>
+        )}
         {style && (
           <p>
             Cast style
@@ -367,17 +414,20 @@ function StageMemberPlacements({
     );
   }
   return (
-    <ul>
-      {saved.map((placement) => (
-        <StagePlacement
-          key={placement.sprite.id}
-          saved={placement}
-          frame={frame}
-          spans={placement.spans}
-          artwork={isArtworkMember(member) ? member.content : undefined}
-        />
-      ))}
-    </ul>
+    <>
+      {maskUse}
+      <ul>
+        {saved.map((placement) => (
+          <StagePlacement
+            key={placement.sprite.id}
+            saved={placement}
+            frame={frame}
+            spans={placement.spans}
+            artwork={isArtworkMember(member) ? member.content : undefined}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 

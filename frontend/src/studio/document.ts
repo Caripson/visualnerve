@@ -36,7 +36,7 @@ import {
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import { studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
-import { studioMatteError } from './sprite-matte';
+import { studioMatteError, studioInkError } from './sprite-matte';
 import {
   studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
@@ -195,6 +195,7 @@ export const studioFilmLoopLimits = {
 
 export function studioFilmLoopCastIds(source: StudioFilmLoopSource): Set<string> {
   const ids = new Set(source.sprites.map((sprite) => sprite.castId));
+  for (const { ink } of source.sprites) if (ink?.kind === 'mask') ids.add(ink.castId);
   for (const span of source.spans) for (const key of span.castFrames ?? []) ids.add(key.castId);
   for (const clip of source.audioClips) ids.add(clip.castId);
   return ids;
@@ -243,6 +244,23 @@ export function supportsStudioColorAnimation(content: CastContent): boolean {
   return content.kind !== 'filmLoop' && content.kind !== 'vector';
 }
 
+/** Compare the selected mask original when saving an Inspector draft across tabs. */
+export function studioInkMaskSource(project: StudioProjectV1 | undefined, value: unknown) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('kind' in value) ||
+    value.kind !== 'mask' ||
+    !('castId' in value)
+  )
+    return;
+  return project?.cast.find((m) => m.id === value.castId)?.content;
+}
+
+/** Mask and color-key inks consume original PNG pixels. Blend is independent of the artwork. */
+export function supportsStudioInk(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
+  return content.kind === 'asset' && asset?.mime === 'image/png';
+}
 export function supportsStudioMatte(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
   return content.kind === 'shape' || (content.kind === 'asset' && asset?.mime === 'image/png');
 }
@@ -267,6 +285,12 @@ export type SpriteOrientation = {
   quad?: SpriteQuad;
 };
 
+export type StudioSpriteInk =
+  | { kind: 'mask'; castId: UUID }
+  | { kind: 'backgroundTransparent'; color: string }
+  | { kind: 'notCopy' }
+  | { kind: 'blend' };
+
 export interface SpriteInstance {
   id: UUID;
   castId: UUID;
@@ -276,6 +300,7 @@ export interface SpriteInstance {
   locked?: boolean;
   editable?: boolean;
   matte?: boolean;
+  ink?: StudioSpriteInk;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
   color?: string;
@@ -511,6 +536,7 @@ export function studioCastSpriteUses(project?: Pick<StudioProjectV1, 'sprites' |
   for (const sprite of project?.sprites ?? []) {
     const ids = sequenceUses.get(sprite.id) ?? new Set<string>();
     ids.add(sprite.castId);
+    if (sprite.ink?.kind === 'mask') ids.add(sprite.ink.castId);
     for (const id of ids) {
       const instances = uses.get(id);
       if (instances) instances.push(sprite);
@@ -1269,12 +1295,40 @@ function castMember(value: unknown, path: string, fields: FieldCheck): asserts v
   validateStudioCastContent(item.content, `${path}.content`, fields);
 }
 
+export function validateStudioInk(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioSpriteInk {
+  requireValue(record(value), path, 'Choose a sprite Ink effect.');
+  switch (value.kind) {
+    case 'mask':
+      fields(value, path, ['kind', 'castId']);
+      identity(value.castId, path + '.castId');
+      break;
+    case 'backgroundTransparent':
+      fields(value, path, ['kind', 'color']);
+      requireValue(isHexColor(value.color), path + '.color', 'Use a six-digit hexadecimal color.');
+      break;
+    case 'notCopy':
+    case 'blend':
+      fields(value, path, ['kind']);
+      break;
+    default:
+      requireValue(
+        false,
+        path + '.kind',
+        'Choose Mask, Background Transparent, Not Copy or Blend.',
+      );
+  }
+}
+
 function sprite(value: unknown, path: string, fields: FieldCheck): asserts value is SpriteInstance {
   const item = fields(
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'pivot', 'color', 'filmLoop'],
+    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'ink', 'pivot', 'color', 'filmLoop'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -1300,6 +1354,10 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     );
   if (Object.hasOwn(item, 'matte'))
     requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
+  if (Object.hasOwn(item, 'ink')) {
+    validateStudioInk(item.ink, path + '.ink', fields);
+    requireValue(!item.matte, path + '.ink', 'Choose either Matte or another Ink effect.');
+  }
   if (Object.hasOwn(item, 'pivot'))
     validateStudioRegistrationPoint(item.pivot, `${path}.pivot`, fields);
   if (Object.hasOwn(item, 'filmLoop'))
@@ -2921,6 +2979,39 @@ function readStudioProject(
       'An audio clip must fit within its scene.',
     );
   }
+  // Validate both the saved original and every exposure. A mask is a stable
+  // Cast reference, so moving members in the library cannot retarget it.
+  function checkInk(
+    ink: StudioSpriteInk | undefined,
+    castId: UUID,
+    content: CastContent,
+    path: string,
+  ) {
+    if (!ink || ink.kind === 'blend') return;
+    const image = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+    requireValue(
+      image && image.mime === 'image/png',
+      path,
+      'This Ink requires PNG images throughout the sprite and its Score frames.',
+    );
+    let mask: StudioAssetV1 | undefined;
+    if (ink.kind === 'mask') {
+      requireValue(
+        ink.castId !== castId,
+        path + '.castId',
+        'Choose a different Cast member as the mask.',
+      );
+      const source = cast.get(ink.castId)?.content;
+      mask = source?.kind === 'asset' ? assets.get(source.assetId) : undefined;
+      requireValue(
+        mask?.mime === 'image/png',
+        path + '.castId',
+        'Choose a PNG mask from this Cast.',
+      );
+    }
+    const error = studioInkError(image, ink, mask);
+    if (error) requireValue(false, path, error);
+  }
   const colorRestrictions = new Map<UUID, string>();
   let totalLoopItems = 0,
     totalLoopAudio = 0;
@@ -2977,6 +3068,7 @@ function readStudioProject(
         path + '.filmLoop',
         'Only Film Loop sprites have playback settings.',
       );
+    checkInk(item.ink, item.castId, member.content, path + '.ink');
     if (item.matte !== undefined) {
       const { content } = member;
       const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
@@ -3058,6 +3150,7 @@ function readStudioProject(
           at,
           'Choose a Cast image or shape from this project for each frame.',
         );
+        checkInk(sprite.ink, change.castId, content, keyPath);
         if (sprite.matte !== undefined && content.kind === 'asset') {
           const image = assets.get(content.assetId)!;
           requireValue(

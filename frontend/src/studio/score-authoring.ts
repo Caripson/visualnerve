@@ -79,6 +79,7 @@ export function reviewStudioCastExchange(
   const sprite = project.sprites.find(({ id }) => id === span.spriteId);
   const ids = new Set([
     sprite?.castId,
+    sprite?.ink?.kind === 'mask' ? sprite.ink.castId : undefined,
     ...[...(span.castFrames ?? []), ...next].map(({ castId }) => castId),
   ]);
   const assets = new Map(project.assets.map((item) => [item.id, item.sha256]));
@@ -90,7 +91,7 @@ export function reviewStudioCastExchange(
       content,
       sha256: content.kind === 'asset' ? assets.get(content.assetId) : undefined,
     }));
-  return stableJson({ originals, castId: sprite?.castId, matte: sprite?.matte });
+  return stableJson({ originals, castId: sprite?.castId, matte: sprite?.matte, ink: sprite?.ink });
 }
 
 function scoreProject(graph: Graph) {

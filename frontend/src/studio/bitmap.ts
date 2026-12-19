@@ -121,9 +121,19 @@ export function decodeBitmapPng(asset: StudioAssetV1): StudioBitmap {
   return { width: asset.widthPx, height: asset.heightPx, data: decodeRgbaPng(asset) };
 }
 
+export function encodeBitmapPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
+  return encodePng(image, pngLimits.assetBytes);
+}
+
+/** A transient composite can exceed the encoded asset limit when two
+ * independently compressed PNGs are combined. Never store this in Cast. */
+export function encodeInkPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
+  return encodePng(image);
+}
+
 /** Feed one scanline at a time so a large original never needs a second
  * full-size filtered buffer. Choose the shorter deltas along each row or column. */
-export function encodeBitmapPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
+function encodePng(image: StudioBitmap, maximumBytes?: number): Uint8Array<ArrayBuffer> {
   pixels(image);
   const { width, height, data } = image;
   const compressed: Uint8Array[] = [];
@@ -131,7 +141,7 @@ export function encodeBitmapPng(image: StudioBitmap): Uint8Array<ArrayBuffer> {
   let length = 8 + 25 + 12 + 12;
   const stream = new Zlib({ level: 6 }, (block) => {
     length += block.length;
-    if (length > pngLimits.assetBytes)
+    if (maximumBytes !== undefined && length > maximumBytes)
       throw new RangeError('PNG exceeds 2 MiB. Crop the image or simplify the artwork.');
     compressed.push(block);
   });

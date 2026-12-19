@@ -172,6 +172,8 @@ export function spaceToTimeStudioSpans(
       invalid('Match the horizontal flip, vertical flip and skew across all poses.');
     if (stableJson(sprite.transform.quad ?? null) !== stableJson(base.transform.quad ?? null))
       invalid('Match the four sprite corners across all poses.');
+    if (stableJson(sprite.ink ?? null) !== stableJson(base.ink ?? null))
+      invalid('Match the Ink settings and mask across all poses.');
     if (
       sprite.nodeId !== base.nodeId ||
       !!sprite.matte !== !!base.matte ||

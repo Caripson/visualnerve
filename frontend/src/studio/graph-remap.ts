@@ -13,6 +13,7 @@ import {
   studioBehaviorParameterUses,
 } from './behavior-reference-remap';
 import { studioBehaviorBindingGroups, studioScopedPrograms } from './behavior-references';
+import { remapFilmLoopCast, remapSpriteCast } from './cast-reference-remap';
 import {
   createStudioIdMap,
   getStudioProject,
@@ -183,6 +184,7 @@ export function remapStudioGraph(
   };
 
   const studio = structuredClone(project);
+  const remapCast = (id: string) => remap('cast', id);
   for (const key of studioCollections)
     for (const item of studio[key] ?? []) item.id = remap(key, item.id);
   if (studio.physics) studio.physics.id = remap('physics', studio.physics.id);
@@ -194,19 +196,12 @@ export function remapStudioGraph(
       member.content.assetId = remap('assets', member.content.assetId);
     if (member.content.kind === 'media')
       member.content.assetId = remap('mediaAssets', member.content.assetId);
-    if (member.content.kind === 'filmLoop') {
-      // Local Score IDs may equal outer IDs. Only the Cast is shared.
-      const { source } = member.content;
-      for (const sprite of source.sprites) sprite.castId = remap('cast', sprite.castId);
-      for (const span of source.spans)
-        for (const key of span.castFrames ?? []) key.castId = remap('cast', key.castId);
-      for (const clip of source.audioClips) clip.castId = remap('cast', clip.castId);
-    }
+    if (member.content.kind === 'filmLoop') remapFilmLoopCast(member.content.source, remapCast);
     if (member.content.kind === 'button' && member.content.action)
       member.content.action.markerId = remap('markers', member.content.action.markerId);
   }
   for (const instance of studio.sprites) {
-    instance.castId = remap('cast', instance.castId);
+    remapSpriteCast(instance, remapCast);
     if (instance.bodyId !== undefined) instance.bodyId = remap('bodies', instance.bodyId);
     if (instance.nodeId !== undefined)
       instance.nodeId = nodeIds.get(instance.nodeId) ?? instance.nodeId;
