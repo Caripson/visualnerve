@@ -50,7 +50,9 @@ export function piperBrowserRuntime(): Plugin {
 /** Cache independent runtime libraries; optional feature code retains its real lazy boundaries. */
 export function vendorChunk(id: string) {
   const path = id.replaceAll('\\', '/');
-  if (!path.includes('/node_modules/')) return;
+  // The shell imports React Flow's stylesheet. Grouping it with the JS would
+  // pull the full canvas runtime into the vault screen before workspace unlock.
+  if (!path.includes('/node_modules/') || path.endsWith('.css')) return;
   if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return 'react-runtime';
   if (/\/node_modules\/(?:@xyflow\/[^/]+|d3-[^/]+)\//.test(path)) return 'canvas-runtime';
   if (path.includes('/node_modules/dexie/')) return 'local-storage';

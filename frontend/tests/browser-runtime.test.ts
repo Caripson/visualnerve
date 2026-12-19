@@ -29,6 +29,7 @@ it('only specializes Piper rather than overriding Node detection globally', asyn
 it('keeps optional application modules out of vendor chunks and separates Three core/rendering', () => {
   expect(vendorChunk('/x/node_modules/react-dom/client.js')).toBe('react-runtime');
   expect(vendorChunk('/x/node_modules/@xyflow/react/dist/index.js')).toBe('canvas-runtime');
+  expect(vendorChunk('/x/node_modules/@xyflow/react/dist/style.css')).toBeUndefined();
   expect(vendorChunk('/x/node_modules/dexie/dist/dexie.mjs')).toBe('local-storage');
   expect(vendorChunk('/x/node_modules/three/build/three.core.js')).toBe('spatial-core');
   expect(vendorChunk('/x/node_modules/three/build/three.module.js')).toBe('spatial-renderer');
