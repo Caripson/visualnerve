@@ -591,6 +591,34 @@ describe('Studio bridge edits', () => {
     expect(getStudioProject(animated)!.tracks).toHaveLength(2);
   });
 
+  it('supports independent playback editing and clears overrides when replacing shared content', () => {
+    const { graph, actions, member, ball, second } = fixture();
+    const apply = (source: Graph, ...actions: unknown[]) =>
+      applyStudioBridgeCommands(source, { baseVersion: 9, actions }).graph;
+    const upsert = (content: unknown) => ({ type: 'cast.upsert', member: { ...member, content } });
+    const set = (spriteId: string, editable: unknown) => ({
+      type: 'sprite.update',
+      spriteId,
+      changes: { editable },
+    });
+    const flags = (current: Graph) =>
+      getStudioProject(current)!.sprites.map(({ editable }) => editable);
+    const source = apply(graph, ...actions.slice(0, 5));
+    expect(() => apply(source, set(ball, false))).toThrow(/Only text sprites/);
+    const text = { kind: 'text', text: 'Country' };
+    const changed = apply(source, upsert(text), set(ball, true), set(second, false));
+    expect(flags(changed)).toEqual([true, false]);
+    expect(() => apply(changed, set(ball, 'true'))).toThrow(/read-only/);
+    expect(flags(apply(changed, set(ball, null)))).toEqual([undefined, false]);
+    expect(flags(apply(changed, upsert({ ...text, text: 'New' })))).toEqual([true, false]);
+    expect(flags(apply(changed, upsert({ ...text, editable: true })))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(flags(apply(changed, upsert(member.content)))).toEqual([undefined, undefined]);
+    expect(flags(changed)).toEqual([true, false]);
+  });
+
   it('updates addressed sprite fields through the same locked and physics-aware editor command', () => {
     const { graph, actions, ball } = fixture();
     const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
@@ -704,6 +732,7 @@ describe('Studio bridge edits', () => {
       studioPointerEvents: true,
       studioKeyboardEvents: true,
       studioEditableFields: true,
+      studioSpriteEditability: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -987,6 +1016,7 @@ describe('Studio bridge edits', () => {
         studioPointerEvents: true,
         studioKeyboardEvents: true,
         studioEditableFields: true,
+        studioSpriteEditability: true,
         studioTextRuns: true,
         studioSpriteMotion: true,
         studioFunctions: true,

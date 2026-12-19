@@ -60,6 +60,18 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-proof' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="3" width="118" height="60" rx="4" fill="#f3f5f2" stroke="#92b6ac" />
+            <path stroke="#173c43" strokeWidth="3" d="M12 13h54" />
+            <path stroke="#1b7365" strokeWidth="2" d="M12 23h21m33 0h21" />
+            <path fill="white" stroke="#1b7365" d="M12 28h46v18H12z" />
+            <path fill="white" stroke="#99a9a8" d="M66 28h46v18H66z" />
+            <path stroke="#173c43" strokeWidth="4" d="M17 37h30m24 0h30" />
+            <path stroke="#de6e28" strokeWidth="2" d="M50 32v10" />
+            <path stroke="#99a9a8" d="M12 54h100" />
+          </svg>
+        )}
         {template.key === 'studio-fields' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="3" width="118" height="60" rx="4" fill="#fffdf8" stroke="#92b6ac" />

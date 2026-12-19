@@ -1170,6 +1170,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
+	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -1542,6 +1543,8 @@ func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVaria
 func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()          {}
 func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetSpriteEditable) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSetMemberEditable) isStudioBehaviorTrialEffectVariant()   {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1564,6 +1567,8 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"cancelTimer"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "periodMs", "activity"}, path: []string{"kind"}, values: []string{"setTimeout"}},
 	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"cancelTimeout"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setSpriteEditable"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setMemberEditable"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1613,6 +1618,10 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetTimeout)
 	case 19:
 		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
+	case 20:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
+	case 21:
+		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1664,6 +1673,10 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 18
 	case *StudioBehaviorTrialEffectCancelTimeout:
 		expected = 19
+	case *StudioBehaviorTrialEffectSetSpriteEditable:
+		expected = 20
+	case *StudioBehaviorTrialEffectSetMemberEditable:
+		expected = 21
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2311,7 +2324,7 @@ type StudioFieldState struct {
 	Values []StudioFieldValue `json:"values"`
 }
 
-// StudioFieldStyle. Explicit base character attributes of the editable sprite. Omit when all attributes are inherited.
+// StudioFieldStyle. Explicit base character attributes of the text field. Omit when all attributes are inherited.
 type StudioFieldStyle struct {
 	Color      *string  `json:"color,omitempty"`
 	FontSizePx *float64 `json:"fontSizePx,omitempty"`
@@ -2320,6 +2333,7 @@ type StudioFieldStyle struct {
 }
 
 type StudioFieldValue struct {
+	Editable *bool             `json:"editable,omitempty"`
 	End      int64             `json:"end"`
 	Runs     *StudioTextRuns   `json:"runs,omitempty"`
 	SpriteID string            `json:"spriteId"`
@@ -3260,6 +3274,7 @@ type StudioSprite struct {
 	BodyID    *string               `json:"bodyId,omitempty"`
 	CastID    string                `json:"castId"`
 	Color     *string               `json:"color,omitempty"`
+	Editable  *bool                 `json:"editable,omitempty"`
 	ID        string                `json:"id"`
 	Locked    *bool                 `json:"locked,omitempty"`
 	Name      string                `json:"name"`
@@ -3282,6 +3297,7 @@ type StudioSpriteBinding struct {
 type StudioSpriteChanges struct {
 	CastID    *string                       `json:"castId,omitempty"`
 	Color     Nullable[string]              `json:"color,omitzero"`
+	Editable  Nullable[bool]                `json:"editable,omitzero"`
 	Locked    *bool                         `json:"locked,omitempty"`
 	Name      *string                       `json:"name,omitempty"`
 	NodeID    Nullable[string]              `json:"nodeId,omitzero"`
@@ -4123,7 +4139,7 @@ type StudioBehaviorTrialEffectSetFieldText struct {
 	Text     string `json:"text"`
 }
 
-// StudioBehaviorTrialEffectSetFieldSelection. Select a range on the editable sprite. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret.
+// StudioBehaviorTrialEffectSetFieldSelection. Select a range on the event sprite's text field, including a read-only field. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret.
 type StudioBehaviorTrialEffectSetFieldSelection struct {
 	Column   int64  `json:"column"`
 	End      int64  `json:"end"`
@@ -4248,6 +4264,24 @@ type StudioBehaviorTrialEffectCancelTimeout struct {
 	Column int64  `json:"column"`
 	Kind   string `json:"kind"`
 	Line   int64  `json:"line"`
+}
+
+// StudioBehaviorTrialEffectSetSpriteEditable. Sprite events only. Set field entry for the event sprite during its current span.
+type StudioBehaviorTrialEffectSetSpriteEditable struct {
+	Column   int64  `json:"column"`
+	Editable bool   `json:"editable"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+}
+
+// StudioBehaviorTrialEffectSetMemberEditable. Sprite events only. Set field entry for all fields sharing the event sprite's Cast member for this run.
+type StudioBehaviorTrialEffectSetMemberEditable struct {
+	Column   int64  `json:"column"`
+	Editable bool   `json:"editable"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {
@@ -5319,7 +5353,7 @@ type StudioRunControlStageKey struct {
 	SpriteID string         `json:"spriteId"`
 }
 
-// StudioRunControlStageField. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+// StudioRunControlStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
 type StudioRunControlStageField struct {
 	Action           string  `json:"action"`
 	End              *int64  `json:"end,omitempty"`
@@ -6380,7 +6414,7 @@ type StudioRunStateInputsItemIntentStageKey struct {
 	SpriteID string         `json:"spriteId"`
 }
 
-// StudioRunStateInputsItemIntentStageField. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+// StudioRunStateInputsItemIntentStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
 type StudioRunStateInputsItemIntentStageField struct {
 	Action           string  `json:"action"`
 	End              *int64  `json:"end,omitempty"`

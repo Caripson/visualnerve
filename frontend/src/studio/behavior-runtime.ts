@@ -1008,9 +1008,13 @@ export class StudioBehaviorRuntime {
       this.positions.delete(span.spriteId);
       this.highlights.delete(span.spriteId);
       this.activeSpans.delete(span.spriteId);
+      this.fields.restoreSpriteMode(span.spriteId);
     }
     for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
-    if (this.fields.has(this.fields.focus) && !this.fieldActive(this.fields.focus))
+    if (
+      this.fields.has(this.fields.focus) &&
+      (!this.fieldActive(this.fields.focus) || !this.fields.editable(this.fields.focus))
+    )
       this.focusField('score');
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
@@ -1186,7 +1190,11 @@ export class StudioBehaviorRuntime {
 
   keyTargetActive(spriteId: string, opening?: StudioScoreSnapshot) {
     if (!this.keyboard) return false;
-    if (this.fields.focus === 'disabled' && this.fields.has(spriteId)) return false;
+    if (
+      this.fields.has(spriteId) &&
+      (this.fields.focus === 'disabled' || !this.fields.editable(spriteId))
+    )
+      return false;
     if (spriteId) return this.keyFocus(opening).targets.has(spriteId);
     const sceneId = opening?.position.sceneId ?? this.liveSceneId;
     const frame = frameKey(sceneId, opening?.position.frame ?? this.liveFrame);
@@ -1204,7 +1212,9 @@ export class StudioBehaviorRuntime {
   private currentKeyTargets(opening?: StudioScoreSnapshot) {
     const ids = [...this.keyFocus(opening).targets];
     if (this.keyTargetActive('', opening)) ids.unshift('');
-    return this.fields.focus === 'disabled' ? ids.filter((id) => !this.fields.has(id)) : ids;
+    return this.fields.size
+      ? ids.filter((id) => !this.fields.has(id) || this.keyTargetActive(id, opening))
+      : ids;
   }
 
   private fieldActive(spriteId: string) {
@@ -1255,6 +1265,7 @@ export class StudioBehaviorRuntime {
     if (
       focus === 'disabled' ||
       !this.fieldActive(input.spriteId) ||
+      !this.fields.editable(input.spriteId) ||
       (input.action !== 'focus' && focus !== input.spriteId)
     )
       return { signals };
@@ -1279,8 +1290,13 @@ export class StudioBehaviorRuntime {
         return { signals };
     }
     const keys = input.action === 'cut' ? studioFieldCutKeys(input) : studioFieldInsertKeys(input);
+    const mode = this.fields.modeRevision(input.spriteId);
     for (const key of keys) {
-      if (key.phase === 'down' && this.fields.focus !== focus) break;
+      if (
+        mode !== this.fields.modeRevision(input.spriteId) ||
+        (key.phase === 'down' && this.fields.focus !== focus)
+      )
+        break;
       const result = this.deliverKey(key, tick, score, input.action);
       if (result.fault) return result;
       signals.push(...result.signals);
@@ -1318,6 +1334,7 @@ export class StudioBehaviorRuntime {
     const { sceneId, frame, castId } = placement;
     this.startTick(tick);
     const signals: string[] = [];
+    const mode = this.fields.modeRevision(spriteId);
     const edit = field && phase === 'down' ? { allowed: true } : undefined;
     const cut = operation === 'cut' ? this.fields.scriptRevision(spriteId) : undefined;
     const fault = this.dispatchChain(
@@ -1335,7 +1352,7 @@ export class StudioBehaviorRuntime {
       undefined,
       edit,
     );
-    if (edit)
+    if (edit && mode === this.fields.modeRevision(spriteId))
       this.fields.key(
         { ...input, kind: 'stage-key' },
         edit.allowed &&
@@ -1671,10 +1688,31 @@ export class StudioBehaviorRuntime {
           record('applied', effect, `Score signal: ${effect.signal}`);
         } else if (effect.kind === 'setFieldFocus') {
           const { targetId } = effect;
-          if (targetId !== 'score' && targetId !== 'disabled' && !this.fieldActive(targetId))
+          if (
+            targetId !== 'score' &&
+            targetId !== 'disabled' &&
+            (!this.fieldActive(targetId) || !this.fields.editable(targetId))
+          )
             return fail(effect, 'Choose an active editable Stage field, score or disabled.');
           this.focusField(targetId);
           record('applied', effect, `Field focus: ${targetId}.`);
+        } else if (effect.kind === 'setSpriteEditable' || effect.kind === 'setMemberEditable') {
+          const member = effect.kind === 'setMemberEditable';
+          if (!member && event.kind === 'spriteExited') {
+            record('conflict', effect, 'The sprite has left the span.');
+            continue;
+          }
+          if (member ? !this.fields.has(effect.spriteId) : !this.fieldActive(effect.spriteId))
+            return fail(effect, 'Choose a Stage text field.');
+          if (member) this.fields.setMemberEditable(effect.spriteId, effect.editable);
+          else this.fields.setSpriteEditable(effect.spriteId, effect.editable);
+          const focus = this.fields.focus;
+          if (this.fields.has(focus) && !this.fields.editable(focus)) this.focusField('score');
+          record(
+            'applied',
+            effect,
+            `${member ? 'Cast member' : 'Sprite'} is now ${effect.editable ? 'editable' : 'read-only'}.`,
+          );
         } else if (
           effect.kind === 'setFieldText' ||
           effect.kind === 'setFieldSelection' ||

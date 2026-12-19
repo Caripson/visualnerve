@@ -10,6 +10,10 @@ import {
   withStudioProject,
 } from '../src/studio/authoring';
 import {
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from '../src/studio/behavior-authoring';
+import {
   addStudioStageMember,
   updateStudioCastContent,
   upsertStudioCastMember,
@@ -124,6 +128,91 @@ it('creates a Stage member and its first sprite together and edits shared conten
     JSON.parse(JSON.stringify(encodeProjectTransfer(useEditor.getState().graph!))),
   );
   expect(getStudioProject(reopened)).toEqual(updated);
+});
+
+it('keeps per-sprite playback editing through text changes and duplication until the shared setting changes', () => {
+  const { graph } = fixture();
+  const content = { kind: 'text' as const, text: 'Location', editable: true };
+  const first = addStudioStageMember(graph, { name: 'Shared', content, position });
+  const second = placeStudioMember(first.graph, first.castId, position);
+  const other = addStudioStageMember(second.graph, { name: 'Other', content, position });
+  const changed = updateStudioSprite(
+    updateStudioSprite(other.graph, first.spriteId, { editable: false, locked: true }),
+    other.spriteId,
+    { editable: false },
+  );
+  const edited = updateStudioCastContent(changed, first.castId, {
+    ...content,
+    text: 'City',
+    autoTab: false,
+  });
+  const flags = (current: typeof graph) =>
+    getStudioProject(current)!.sprites.map(({ editable }) => editable);
+  expect(flags(edited)).toEqual([false, undefined, false]);
+  expect(flags(decodeProjectTransfer(encodeProjectTransfer(edited)))).toEqual(flags(edited));
+  expect(flags(remapStudioGraph(edited, new Map(), { clone: true }))).toEqual(flags(edited));
+  const reset = updateStudioCastContent(edited, first.castId, { ...content, editable: false });
+  expect(flags(reset)).toEqual([undefined, undefined, false]);
+  expect(getStudioProject(reset)!.sprites[0].locked).toBe(true);
+  const enabled = updateStudioSprite(reset, second.spriteId, { editable: true });
+  expect(flags(updateStudioCastContent(enabled, first.castId, content))).toEqual([
+    undefined,
+    undefined,
+    false,
+  ]);
+  expect(flags(updateStudioSprite(enabled, second.spriteId, { castId: other.castId }))).toEqual([
+    undefined,
+    undefined,
+    false,
+  ]);
+  expect(
+    flags(updateStudioSprite(enabled, second.spriteId, { castId: other.castId, editable: false })),
+  ).toEqual([undefined, false, false]);
+});
+
+it('protects a sibling field when removing, clearing or moving its only declared placement', () => {
+  const { graph } = fixture();
+  const content = { kind: 'text' as const, text: 'City' };
+  const first = addStudioStageMember(graph, { name: 'Shared', content, position });
+  const second = placeStudioMember(first.graph, first.castId, position);
+  const other = addStudioStageMember(second.graph, { name: 'Other', content, position });
+  const declared = updateStudioSprite(other.graph, second.spriteId, { editable: true });
+  const attach = (statement: string) => {
+    const definition = {
+      id: id(),
+      name: 'Check city',
+      version: 4,
+      source: `on spriteActivated\n  ${statement}\nend`,
+    };
+    return setStudioBehaviorBinding(
+      saveStudioBehaviorDefinition(declared, 'sprite', definition),
+      { spriteId: first.spriteId },
+      { id: id(), definitionId: definition.id, enabled: true, parameters: {} },
+    );
+  };
+  const bound = attach(`local check as boolean = fieldEditable("${first.spriteId}")`);
+  const protectedField = /editable field reference/;
+  expect(() =>
+    removeStudioSprite(attach('set editable of sprite to true'), second.spriteId),
+  ).toThrow(protectedField);
+  expect(() =>
+    removeStudioSprite(
+      attach('local check as boolean = fieldEditable(event.spriteId)'),
+      second.spriteId,
+    ),
+  ).toThrow(protectedField);
+  expect(() => removeStudioSprite(bound, second.spriteId)).toThrow(protectedField);
+  expect(() => updateStudioSprite(bound, second.spriteId, { editable: null })).toThrow(
+    protectedField,
+  );
+  expect(() => updateStudioSprite(bound, second.spriteId, { castId: other.castId })).toThrow(
+    protectedField,
+  );
+  expect(() =>
+    updateStudioCastContent(bound, first.castId, { kind: 'button', text: 'Go' }),
+  ).toThrow(protectedField);
+  const preserved = updateStudioSprite(bound, first.spriteId, { editable: false });
+  expect(() => removeStudioSprite(preserved, second.spriteId)).not.toThrow();
 });
 
 it('keeps exact-frame placement inside the available gap on the selected channel', () => {

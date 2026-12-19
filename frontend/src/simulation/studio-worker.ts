@@ -94,6 +94,8 @@ type QueuedInput = {
   pauseRelease?: true;
   /** Private admission metadata. No clipboard contents enter the journal. */
   cutRevision?: number;
+  fieldModeRevision?: number;
+  releaseFieldKeys?: true;
 };
 
 interface Boundary {
@@ -402,7 +404,7 @@ export class StudioWorkerRun {
         throw new StorageError(422, 'Choose a captured Stage keyboard target and valid key data.');
       if (
         intent.phase === 'down' &&
-        !intent.repeat &&
+        (!intent.repeat || this.behaviors.fields.has(intent.spriteId)) &&
         !this.behaviors.keyTargetActive(
           intent.spriteId,
           this.score.started ? undefined : this.score.snapshot(),
@@ -643,6 +645,9 @@ export class StudioWorkerRun {
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
     this.projectedKeys = keys;
+    if (changesFocus) entry.releaseFieldKeys = true;
+    if (entry.intent.kind === 'stage-field' || entry.intent.kind === 'stage-key')
+      entry.fieldModeRevision = this.behaviors!.fields.modeRevision(entry.intent.spriteId);
     if (entry.intent.kind === 'stage-field' && entry.intent.action === 'cut')
       entry.cutRevision = this.behaviors!.fields.scriptRevision(entry.intent.spriteId);
     pending.push(entry);
@@ -1007,7 +1012,10 @@ export class StudioWorkerRun {
     const { behaviorSources: sources, initialBodyIds, project } = this.capture;
     if (
       !sources?.length &&
-      !project.cast.some(({ content }) => content.kind === 'text' && content.editable)
+      !project.cast.some(
+        ({ content }) => content.kind === 'text' && content.editable !== undefined,
+      ) &&
+      !project.sprites.some(({ editable }) => editable !== undefined)
     )
       return;
     const active = initialBodyIds === undefined ? undefined : new Set(initialBodyIds);
@@ -1420,7 +1428,7 @@ export class StudioWorkerRun {
     // All targets use the live placement before this tick's Score transition.
     let stageScore: StudioScoreSnapshot | undefined;
     let processedStageInputs = 0;
-    for (const { intent, cutRevision } of stageInputs) {
+    for (const { intent, cutRevision, fieldModeRevision, releaseFieldKeys } of stageInputs) {
       if (
         (intent.kind !== 'stage-pointer' &&
           intent.kind !== 'stage-key' &&
@@ -1429,6 +1437,14 @@ export class StudioWorkerRun {
       )
         continue;
       processedStageInputs++;
+      // A focus change released the old key reservations at admission. Match it
+      // here even if an earlier script locked the new target before delivery.
+      if (releaseFieldKeys) behaviors.clearHeldKeys();
+      if (
+        intent.kind !== 'stage-pointer' &&
+        fieldModeRevision !== behaviors.fields.modeRevision(intent.spriteId)
+      )
+        continue;
       stageScore ??= this.score.snapshot();
       const effects =
         intent.kind === 'stage-pointer'

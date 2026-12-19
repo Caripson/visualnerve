@@ -33,7 +33,7 @@ it('enables playback text entry and independently configures the Tab key without
   expect(screen.getByLabelText('Tab moves to the next field')).not.toBeChecked();
   fireEvent.click(screen.getByLabelText('Editable during playback'));
   fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
-  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(content));
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ ...content, editable: false }));
 });
 
 it('preserves legacy theme defaults and saves optional text appearance with shared content', async () => {

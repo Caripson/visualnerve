@@ -94,6 +94,7 @@ import {
   type StudioProjectV1,
   type StudioStageFrame,
 } from './document';
+import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
@@ -117,7 +118,6 @@ import {
   type StudioEditableCastContent,
 } from './StudioCastContentEditor';
 import { StudioChartInteractions } from './StudioChartInteractions';
-import { StudioDuplicateDialog } from './StudioDuplicateDialog';
 import type { StudioLinkedSpritePlacement } from './StudioLinkedSprites';
 import {
   StudioScore,
@@ -148,7 +148,6 @@ import {
   type StageActivationInput,
   type StudioStagePositionRecording,
 } from './StudioStageSprites';
-import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
 import {
@@ -405,6 +404,16 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioDuplicateDialog = lazy(() =>
+  import('./StudioDuplicateDialog').then(({ StudioDuplicateDialog }) => ({
+    default: StudioDuplicateDialog,
+  })),
+);
+const StudioStageExportDialog = lazy(() =>
+  import('./StudioStageExportDialog').then(({ StudioStageExportDialog }) => ({
+    default: StudioStageExportDialog,
+  })),
+);
 const StudioPlayerExportDialog = lazy(() =>
   import('./StudioPlayerExportDialog').then(({ StudioPlayerExportDialog }) => ({
     default: StudioPlayerExportDialog,
@@ -2537,8 +2546,15 @@ function StudioWorkspaceView({
       value,
       original,
       sprite.castId,
+      {
+        member:
+          selectedMember?.content.kind === 'text' ? selectedMember.content.editable : undefined,
+        sprite: sprite.editable,
+      },
     );
-    await (property === 'nodeId' ? trackPlaybackAuthoringWrite(write) : write);
+    await (property === 'nodeId' || property === 'editable'
+      ? trackPlaybackAuthoringWrite(write)
+      : write);
     if (property === 'castId' && typeof value === 'string') {
       const editor = useEditor.getState();
       if (editor.documentSession === documentSession && editor.graph?.diagram.id === diagramId)
@@ -4737,6 +4753,13 @@ function StudioWorkspaceView({
     selectedCastMember && isEditableStudioCastContent(selectedCastMember.content)
       ? selectedCastMember
       : undefined;
+  const playbackOverrides = useMemo(
+    () =>
+      project && editableCastMember?.content.kind === 'text'
+        ? stableJson(studioFieldOverrides(project.sprites, editableCastMember.id))
+        : undefined,
+    [editableCastMember, project],
+  );
   const target =
     (inspectorTarget === 'chart' && !chartInspectorAvailable) ||
     (inspectorTarget === 'cast' && !editableCastMember) ||
@@ -4931,15 +4954,19 @@ function StudioWorkspaceView({
           <StudioCastContentEditor
             key={`${documentSession}:${editableCastMember.id}`}
             member={editableCastMember}
+            playbackOverrides={playbackOverrides}
             markers={project.markers}
             scenes={project.scenes}
             disabled={!editable || !!run}
             onSave={(content) =>
-              workspace.saveStudioCastContent(
-                { diagramId, documentSession },
-                editableCastMember.id,
-                editableCastMember.content,
-                content,
+              trackPlaybackAuthoringWrite(
+                workspace.saveStudioCastContent(
+                  { diagramId, documentSession },
+                  editableCastMember.id,
+                  editableCastMember.content,
+                  content,
+                  playbackOverrides,
+                ),
               )
             }
           />
@@ -6099,15 +6126,19 @@ function StudioWorkspaceView({
         />
       )}
       {stageExport && (
-        <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
+        <Suspense fallback={<p role="status">Loading Stage export…</p>}>
+          <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
+        </Suspense>
       )}
       {editable && duplicateSession === documentSession && (
-        <StudioDuplicateDialog
-          diagramId={diagramId}
-          diagramName={graph.diagram.name}
-          documentSession={documentSession}
-          close={() => setDuplicateSession(undefined)}
-        />
+        <Suspense fallback={<p role="status">Loading diagram copy…</p>}>
+          <StudioDuplicateDialog
+            diagramId={diagramId}
+            diagramName={graph.diagram.name}
+            documentSession={documentSession}
+            close={() => setDuplicateSession(undefined)}
+          />
+        </Suspense>
       )}
       {activePreviewStart && (
         <StudioPreviewStartDialog

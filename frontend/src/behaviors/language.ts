@@ -259,6 +259,7 @@ export interface StudioKeyboardState {
 
 export interface StudioFieldValue {
   spriteId: string;
+  editable?: boolean;
   style?: StudioRunStyle;
   runs?: readonly StudioTextRun[];
   text: string;
@@ -294,11 +295,12 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
   const field = value as StudioFieldValue;
   return (
     Object.keys(field).every((key) =>
-      ['spriteId', 'text', 'start', 'end', 'style', 'runs'].includes(key),
+      ['spriteId', 'text', 'start', 'end', 'editable', 'style', 'runs'].includes(key),
     ) &&
     ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
     isFieldId(field.spriteId) &&
     isStudioFieldText(field.text) &&
+    (!Object.hasOwn(field, 'editable') || typeof field.editable === 'boolean') &&
     (!Object.hasOwn(field, 'style') || isStudioRunStyle(field.style)) &&
     (!Object.hasOwn(field, 'runs') || isStudioTextRuns(field.text, field.runs)) &&
     isStudioFieldOffset(field.text, field.start) &&
@@ -510,6 +512,8 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'setFieldFocus'; targetId: string }
+    | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
+    | { kind: 'setMemberEditable'; spriteId: string; editable: boolean }
     | { kind: 'setFieldText'; spriteId: string; text: string }
     | { kind: 'setFieldSelection'; spriteId: string; start: number; end: number }
     | { kind: 'setSelectedText'; spriteId: string; text: string }
@@ -697,6 +701,7 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'setFieldFocus'; target: Expression }
+    | { kind: 'setSpriteEditable' | 'setMemberEditable'; enabled: Expression }
     | { kind: 'setFieldText' | 'setSelectedText'; text: Expression }
     | { kind: 'setFieldSelection'; start: Expression; end: Expression }
     | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
@@ -2112,6 +2117,19 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'editable' && line.peek(1).text === 'of') {
+        line.take();
+        line.take();
+        const target = line.take();
+        if (target.text !== 'sprite' && target.text !== 'member')
+          fail('syntax', target, 'Expected "sprite" or "member".');
+        const kind = target.text === 'member' ? 'setMemberEditable' : 'setSpriteEditable';
+        const args = this.actionArguments(kind, event, start);
+        line.expect('to');
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...location(start), kind, enabled };
+      }
       if (property === 'fieldSelection' && line.peek(1).text === 'of') {
         const args = this.actionArguments('setFieldSelection', event, start);
         this.fieldReaders.add(event);
@@ -2520,7 +2538,7 @@ class Parser {
       const field = Object.hasOwn(studioFieldReaders, name);
       if (args[0]?.kind === 'literal') {
         if (field && !isFieldId(args[0].value))
-          fail('binding', args[0], 'Expected an editable field sprite ID.');
+          fail('binding', args[0], 'Expected a field sprite ID.');
         if (!field && !isStudioKeyCode(args[0].value))
           fail(
             'type',
@@ -3298,8 +3316,7 @@ export function runBehavior(
   function fieldAtEntry(id: BehaviorValue, where: BehaviorLocation) {
     const snapshot = getFields(where);
     const value = typeof id === 'string' ? snapshot.values.get(id) : undefined;
-    if (!value)
-      fail('binding', where, 'The editable field sprite is not available for this event.');
+    if (!value) fail('binding', where, 'The field sprite is not available for this event.');
     if (!snapshot.read.has(value.spriteId)) {
       snapshot.read.add(value.spriteId);
       options.onReadField?.(value.spriteId);
@@ -3307,10 +3324,10 @@ export function runBehavior(
     return value;
   }
 
-  // Writes affect only the event sprite. Validate them in order so an invalid
-  // later selection cannot leave earlier changes on Stage. Reads stay at entry.
+  // Validate text and selection writes in order so an invalid later selection
+  // cannot leave earlier changes on Stage. Reads stay at entry.
   let proposedField: Pick<StudioFieldValue, 'text' | 'start' | 'end'> | undefined;
-  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): string | number {
+  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): BehaviorValue {
     if (expression.name === 'fieldFocus') {
       const snapshot = getFields(expression);
       if (!snapshot.readFocus) {
@@ -3321,6 +3338,7 @@ export function runBehavior(
     }
     const [target, attribute] = expression.args;
     const value = fieldAtEntry(read(target), target);
+    if (expression.name === 'fieldEditable') return value.editable !== false;
     if (expression.name === 'selectedText') return value.text.slice(value.start, value.end);
     if (expression.name === 'selectionStyle')
       return readSelectionStyle(value, selectionAttribute(read(attribute), attribute));
@@ -3695,6 +3713,16 @@ export function runBehavior(
             targetId: fieldFocus(read(statement.target), statement.target),
           });
           break;
+        case 'setSpriteEditable':
+        case 'setMemberEditable': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Field editability requires a Stage sprite.');
+          const editable = read(statement.enabled);
+          if (typeof editable !== 'boolean')
+            fail('type', statement.enabled, 'Field editability requires a boolean.');
+          actions.push({ ...where, kind: statement.kind, spriteId: event.spriteId, editable });
+          break;
+        }
         case 'setFieldSelection': {
           if (!('spriteId' in event) || !event.spriteId)
             fail('context', where, 'Field selection requires a Stage sprite.');

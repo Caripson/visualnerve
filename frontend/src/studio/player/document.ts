@@ -754,7 +754,28 @@ export function projectStudioPlayer(
     includedSprites.has(spriteId),
   );
   for (const { castId } of audioClips ?? []) includedCast.add(castId);
-  const members = original.cast.filter(({ id }) => includedCast.has(id));
+  const keptSprites = original.sprites.filter(({ id }) => includedSprites.has(id));
+  // The only explicit editing override can be in an unpublished scene.
+  // Keep the remaining siblings scriptable without importing that scene.
+  const remainingOverrides = new Set(
+    keptSprites.filter((sprite) => sprite.editable !== undefined).map((sprite) => sprite.castId),
+  );
+  const inheritedFields = new Set(
+    keptSprites.filter((sprite) => fieldIds.has(sprite.id)).map((sprite) => sprite.castId),
+  );
+  const members = original.cast
+    .filter(({ id }) => includedCast.has(id))
+    .map((member) => {
+      const { id, content } = member;
+      if (
+        content.kind === 'text' &&
+        content.editable === undefined &&
+        inheritedFields.has(id) &&
+        !remainingOverrides.has(id)
+      )
+        return { ...member, content: { ...content, editable: false } };
+      return member;
+    });
   const assetIds = new Set(
     members.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
   );
@@ -765,7 +786,7 @@ export function projectStudioPlayer(
     schemaVersion: 1,
     assets: original.assets.filter(({ id }) => assetIds.has(id)),
     cast: members,
-    sprites: original.sprites.filter(({ id }) => includedSprites.has(id)),
+    sprites: keptSprites,
     scenes: original.scenes.filter(({ id }) => includedScenes.has(id)),
     channels: keptChannels,
     spans,

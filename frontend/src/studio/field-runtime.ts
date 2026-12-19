@@ -7,7 +7,7 @@ import {
 } from '../behaviors/language';
 import { initialFieldValue, replaceFieldRange } from '../behaviors/field-text';
 import type { StudioStageFieldIntent, StudioStageKeyIntent } from '../simulation/protocol';
-import type { StudioProjectV1 } from './document';
+import { studioFieldCastIds, type StudioProjectV1 } from './document';
 
 export interface StudioFieldSnapshot extends StudioFieldState {
   revision: number;
@@ -19,7 +19,14 @@ export function editStudioField(
   intent: StudioStageKeyIntent,
   autoTab: boolean,
 ): StudioFieldValue | undefined {
-  if (intent.phase !== 'down' || intent.ctrl || intent.meta || intent.alt) return;
+  if (
+    field.editable === false ||
+    intent.phase !== 'down' ||
+    intent.ctrl ||
+    intent.meta ||
+    intent.alt
+  )
+    return;
   let { start, end } = field;
   const { text } = field;
   if (start > end || !isStudioFieldOffset(text, start) || !isStudioFieldOffset(text, end)) return;
@@ -49,23 +56,36 @@ type FieldSelection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut'
 export class StudioFields {
   private readonly placements = new Map<
     string,
-    { index: number; autoTab: boolean; scriptRevision: number; textRevision: number }
+    {
+      index: number;
+      castId: string;
+      autoTab: boolean;
+      defaultEditable: boolean;
+      modeRevision: number;
+      scriptRevision: number;
+      textRevision: number;
+    }
   >();
   private snapshot: StudioFieldSnapshot;
 
   constructor(project: StudioProjectV1) {
     const members = new Map(project.cast.map((member) => [member.id, member.content]));
+    const fieldIds = studioFieldCastIds(project);
     const values: StudioFieldValue[] = [];
-    for (const { id, castId } of project.sprites) {
+    for (const { id, castId, editable } of project.sprites) {
       const content = members.get(castId);
-      if (content?.kind !== 'text' || !content.editable) continue;
+      if (content?.kind !== 'text' || !fieldIds.has(castId)) continue;
+      const defaultEditable = editable ?? content.editable ?? false;
       this.placements.set(id, {
         index: values.length,
+        castId,
+        defaultEditable,
+        modeRevision: 0,
         autoTab: content.autoTab ?? true,
         scriptRevision: 0,
         textRevision: 0,
       });
-      values.push(Object.freeze(initialFieldValue(id, content)));
+      values.push(Object.freeze(initialFieldValue(id, content, defaultEditable)));
     }
     this.snapshot = Object.freeze({ focus: 'score', revision: 0, values: Object.freeze(values) });
   }
@@ -88,6 +108,42 @@ export class StudioFields {
   get(id: string) {
     const placement = this.placements.get(id);
     return placement && this.snapshot.values[placement.index];
+  }
+
+  editable(id: string) {
+    return this.has(id) && this.get(id)?.editable !== false;
+  }
+
+  // A lock invalidates queued typing even if another action immediately unlocks
+  // the field. Ordinary edits and selection changes do not cancel queued keys.
+  modeRevision(id: string) {
+    return this.placements.get(id)?.modeRevision;
+  }
+
+  setSpriteEditable(id: string, editable: boolean) {
+    const field = this.get(id);
+    if (!field || (field.editable !== false) === editable) return;
+    this.placements.get(id)!.modeRevision++;
+    const next = { ...field };
+    if (editable) delete next.editable;
+    else next.editable = false;
+    this.scriptEdit(next);
+  }
+
+  // A member write replaces all placement defaults for this run, including
+  // inactive spans. It never replaces their separate text, ranges or styles.
+  setMemberEditable(id: string, editable: boolean) {
+    const { castId } = this.placements.get(id)!;
+    for (const [spriteId, placement] of this.placements) {
+      if (placement.castId !== castId) continue;
+      placement.defaultEditable = editable;
+      this.setSpriteEditable(spriteId, editable);
+    }
+  }
+
+  restoreSpriteMode(id: string) {
+    const placement = this.placements.get(id);
+    if (placement) this.setSpriteEditable(id, placement.defaultEditable);
   }
 
   private publish(focus: string, value?: StudioFieldValue) {
@@ -119,13 +175,14 @@ export class StudioFields {
   }
 
   setText(spriteId: string, text: string) {
-    const { style } = this.get(spriteId)!;
+    const { style, editable } = this.get(spriteId)!;
     this.scriptEdit({
       spriteId,
       text,
       start: text.length,
       end: text.length,
       ...(style && { style }),
+      ...(editable === false && { editable }),
     });
   }
 
@@ -172,16 +229,22 @@ export class StudioFields {
   }
 
   replayProjection() {
-    return Array.from(this.placements.values(), ({ scriptRevision, textRevision }) => [
-      scriptRevision,
-      textRevision,
-    ]);
+    return Array.from(
+      this.placements.values(),
+      ({ scriptRevision, textRevision, modeRevision, defaultEditable }) => [
+        scriptRevision,
+        textRevision,
+        modeRevision,
+        defaultEditable,
+      ],
+    );
   }
 
   select(input: FieldSelection) {
     const value = this.get(input.spriteId);
     if (
       !value ||
+      value.editable === false ||
       !isStudioFieldOffset(value.text, input.start) ||
       !isStudioFieldOffset(value.text, input.end)
     )
@@ -197,7 +260,7 @@ export class StudioFields {
 
   key(input: StudioStageKeyIntent, allowed: boolean, inserting: boolean) {
     const value = this.get(input.spriteId);
-    if (!value) return;
+    if (!value || value.editable === false) return;
     const change = editStudioField(value, input, !inserting && this.autoTab(input.spriteId));
     // A denied edit leaves later optimistic selections pointing at different text.
     if (!allowed && change) this.placements.get(input.spriteId)!.scriptRevision++;

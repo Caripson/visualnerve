@@ -38,6 +38,36 @@ function fixture() {
   };
 }
 
+it('changes playback editing on a text sprite independently of its geometry lock', () => {
+  const props = fixture();
+  const { rerender } = render(<StudioSpriteInspector {...props} />);
+  const editing = () => screen.getByRole('combobox', { name: 'Playback editing' });
+  expect(screen.queryByLabelText('Playback editing')).not.toBeInTheDocument();
+  props.member.content = { kind: 'text', text: 'Summary' };
+  props.sprite.locked = true;
+  rerender(<StudioSpriteInspector {...props} />);
+  expect(lockField()).toBeChecked();
+  expect(editing()).toBeEnabled();
+  expect(editing()).toHaveDisplayValue('Use Cast (read-only)');
+  fireEvent.change(editing(), { target: { value: 'editable' } });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('editable', true, null);
+  props.sprite.editable = true;
+  rerender(<StudioSpriteInspector {...props} />);
+  expect(editing()).toHaveDisplayValue('Editable');
+  fireEvent.change(editing(), { target: { value: 'readonly' } });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('editable', false, true);
+  props.member.content.editable = true;
+  props.sprite.editable = false;
+  rerender(<StudioSpriteInspector {...props} />);
+  expect(editing()).toHaveDisplayValue('Read-only');
+  fireEvent.change(editing(), { target: { value: 'inherit' } });
+  expect(props.onUpdate).toHaveBeenLastCalledWith('editable', null, false);
+  delete props.sprite.editable;
+  rerender(<StudioSpriteInspector {...props} disabled />);
+  expect(editing()).toHaveDisplayValue('Use Cast (editable)');
+  expect(editing()).toBeDisabled();
+});
+
 it('shows rendered values and sources independently of the authored Sprite fields and Score span', () => {
   const props = fixture();
   const renderedProperties: NonNullable<StudioSpriteInspectorProps['renderedProperties']> = {

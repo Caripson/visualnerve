@@ -14,6 +14,7 @@ import {
 } from '../behaviors/studio-scripts';
 import { StorageError } from '../model/errors';
 import type { StudioProjectV1 } from './document';
+import { studioFieldCastIds } from './field-placements';
 
 type StudioStatement = BehaviorProgram['handlers'][number]['body'][number];
 type StudioOperand = Extract<StudioStatement, { kind: 'setExploreControl' }>['control'];
@@ -98,11 +99,7 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
 
 /** Fields are placements. Two sprites sharing one editable Cast member have distinct values. */
 export function studioEditableFieldIds(project: Pick<StudioProjectV1, 'cast' | 'sprites'>) {
-  const members = new Set(
-    project.cast
-      .filter(({ content }) => content.kind === 'text' && content.editable)
-      .map(({ id }) => id),
-  );
+  const members = studioFieldCastIds(project);
   return new Set(project.sprites.filter(({ castId }) => members.has(castId)).map(({ id }) => id));
 }
 

@@ -24,6 +24,7 @@ import type {
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { getStudioExplainStepMissingReferences } from '../../src/studio/explain-step-authoring';
 import { headlineSource } from '../../src/studio/headline-example';
+import { proofSource } from '../../src/studio/proof-example';
 import { digitsOnlySource } from '../../src/studio/field-example';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -792,6 +793,126 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
     expect(
       (await mcp<StudioDocument>(path)).project?.cast.find((m) => m.id === fieldId)?.content,
     ).toEqual({ kind: 'text', text: '', editable: true });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP lock one placement or the whole Cast field and replay the recorded editability', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId } = fixture;
+  const project = getStudioProject(graph)!;
+  const castId = project.sprites.find((s) => s.id === spriteId)!.castId;
+  project.cast.find((member) => member.id === castId)!.content = {
+    kind: 'text',
+    text: 'Hi',
+    editable: true,
+  };
+  project.sprites.find((s) => s.id === decorativeId)!.castId = castId;
+  fixture.definition.source = proofSource;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioSpriteEditability).toBe(true);
+    const patch = (editable: boolean | null) => ({
+      type: 'sprite.update',
+      spriteId,
+      changes: { editable },
+    });
+    await rest(path + '/commands', 'POST', {
+      baseVersion: original.baseVersion,
+      actions: [patch(false)],
+    });
+    const saved = await mcp<StudioDocument>(path);
+    expect(saved.project?.sprites.find((s) => s.id === spriteId)?.editable).toBe(false);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id,
+      controls = run + '/controls';
+    const focus = { kind: 'stage-field', spriteId, action: 'focus', start: 0, end: 2 };
+    const enter = {
+      kind: 'stage-key',
+      spriteId,
+      key: 'Enter',
+      code: 'Enter',
+      phase: 'down',
+      shift: true,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      repeat: false,
+    };
+    await rest(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', focus, 409);
+    await mcp(controls, 'POST', enter, 409);
+    await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    const field = page.locator(`[data-stage-text-field="${spriteId}"]`);
+    await expect(field).toBeFocused();
+    await mcp(controls, 'POST', focus);
+    await rest(controls, 'POST', enter);
+    await expect(field).toHaveCount(0);
+    await mcp(controls, 'POST', { ...focus, spriteId: decorativeId }, 409);
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!.behaviors!;
+    expect(state.fields).toMatchObject({
+      focus: 'score',
+      values: [
+        { spriteId, text: 'Hi', start: 0, end: 2, editable: false },
+        { spriteId: decorativeId, text: 'Hi', start: 0, end: 0, editable: false },
+      ],
+    });
+    const traceIndex = state.trace.findIndex(
+      ({ event, outcome }) => event.kind === 'spriteActivated' && outcome === 'handled',
+    );
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const sample = { spriteId, text: 'Hi', start: 0, end: 0, editable: false };
+    expect(state.trace[traceIndex].fields?.values).toEqual([sample]);
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'setSpriteEditable', spriteId, editable: true },
+          { kind: 'setFieldFocus', targetId: spriteId },
+        ],
+      },
+    });
+    expect(
+      await rest(trials, 'POST', {
+        source,
+        fields: { focus: 'score', values: [{ ...sample, editable: true }] },
+      }),
+    ).toMatchObject({ result: { ok: true, effects: [] } });
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors?.fields).toEqual(
+      state.fields,
+    );
+    expect(
+      (await rest<StudioDocument>(path)).project?.cast.find((item) => item.id === castId)?.content,
+    ).toMatchObject({ editable: true });
   } finally {
     await request.dispose();
   }
@@ -15088,6 +15209,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-fields',
       'studio-headline',
       'studio-mass-and-impulse',
+      'studio-proof',
       'studio-queue',
       'studio-quiz',
       'studio-redundancy',
@@ -15167,6 +15289,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-slider', 'freeform'],
       ['studio-fields', 'freeform'],
       ['studio-headline', 'freeform'],
+      ['studio-proof', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

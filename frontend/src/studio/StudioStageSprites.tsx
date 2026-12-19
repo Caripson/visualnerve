@@ -891,13 +891,13 @@ export function StudioStageSprites({
           const { widthPx, heightPx } = (dragging && preview.size) || transform;
           const { rotationRad } = transform;
           const field =
-            !interactive &&
-            content.kind === 'text' &&
-            content.editable &&
-            fields?.values.has(sprite.id)
+            !interactive && content.kind === 'text' && fields?.values.has(sprite.id)
               ? fields
               : undefined;
-          const fieldEditor = field?.editor && (field.disabled || keyTargets?.has(sprite.id));
+          const fieldEditor =
+            field?.editor &&
+            field.values.get(sprite.id)?.editable !== false &&
+            (field.disabled || keyTargets?.has(sprite.id));
           const button = content.kind === 'button';
           const activate =
             !interactive &&

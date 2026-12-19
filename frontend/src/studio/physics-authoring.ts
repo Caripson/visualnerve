@@ -680,7 +680,7 @@ export function updateStudioSpriteWithBody(
     project.sprites.some((other) => other.id !== spriteId && other.bodyId === body.id)
   )
     return updateStudioSprite(graph, spriteId, changes);
-  const nextSprite = applyStudioSpriteChanges(project, sprite, changes);
+  const nextSprite = applyStudioSpriteChanges(graph, project, sprite, changes);
   const transform = { ...nextSprite.transform };
   const { pixelsPerMetre } = project.physics;
   const { collider } = body;

@@ -792,3 +792,207 @@ end`,
   expect(fields().values[0]).toMatchObject({ text: 'abcd', start: 0, end: 1 });
   verify();
 });
+
+it('reserves read-only siblings when a placement alone declares a text field', () => {
+  const capture = fixture();
+  capture.project.cast[0].content = { kind: 'text', text: 'Proof' };
+  capture.project.sprites[0].editable = true;
+  const { run, send, press, fields, verify } = start(capture);
+  expect(run.state().behaviors!.keyTargets).toEqual([first]);
+  expect(fields().values[1]).toMatchObject({ text: 'Proof', editable: false });
+  expect(() => send(selection(0, 0, second))).toThrow(/active/);
+  send(selection(0, 5));
+  press(key());
+  run.advance(1);
+  expect(fields().values.map((value) => value.text)).toEqual(['a', 'Proof']);
+  verify();
+});
+
+it('keeps styled values and ranges separate when locking one placement then both, and drops held keys', () => {
+  const capture = fixture('Draft', {
+    sprite: [
+      `on spriteActivated
+  if fieldEditable(event.spriteId) then
+    set editable of sprite to false
+  else
+    set editable of member to true
+  end if
+end
+on spriteKey
+  if event.key == "Enter" then
+    set editable of member to false
+    pass
+  else
+    pass
+  end if
+end`,
+    ],
+  });
+  const runs = [{ start: 0, end: 5, fontWeight: 'bold' }] as const;
+  capture.project.cast[0].content = { kind: 'text', text: 'Draft', editable: true, runs };
+  capture.project.sprites[1].editable = false;
+  const { run, send, fields, verify } = start(capture);
+  const initial = fields();
+  const activate = () => send({ kind: 'sprite-activate', spriteId: first, input: 'api' });
+  send(selection(0, 5));
+  send(key('z', 'KeyZ'));
+  run.advance(1);
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual(['KeyZ']);
+  activate();
+  run.advance(2);
+  expect(fields().focus).toBe('score');
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual([]);
+  expect(run.state().behaviors!.keyTargets).toEqual([]);
+  expect(fields().values[0]).toMatchObject({
+    text: 'z',
+    start: 1,
+    end: 1,
+    editable: false,
+    runs: [{ ...runs[0], end: 1 }],
+  });
+  expect(fields().values[1]).toEqual(initial.values[1]);
+  expect(() => send(selection())).toThrow(/active/);
+  expect(() => send(key('z', 'KeyZ', { repeat: true }))).toThrow(/active/);
+  activate();
+  run.advance(3);
+  expect(run.state().behaviors!.keyTargets).toEqual([first, second]);
+  send(selection(1, 4, second));
+  send(selection(0, 1));
+  send(key('Enter', 'Enter'));
+  send(selection(0, 0, second));
+  run.advance(4);
+  expect(fields().focus).toBe('score');
+  expect(fields().values).toMatchObject([
+    { text: 'z', start: 0, end: 1, editable: false },
+    { text: 'Draft', start: 1, end: 4, editable: false, runs },
+  ]);
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual([]);
+  verify();
+  run.reset();
+  expect(fields()).toEqual(initial);
+});
+
+it('drops queued edits across a lock and immediate unlock, even if a script returns focus', () => {
+  const { run, send, fields, verify } = start(
+    fixture('Hi', {
+      sprite: [
+        `on spriteKey
+  if event.phase == "down" then
+    set editable of sprite to false
+    set editable of sprite to true
+    set fieldFocus to event.spriteId
+  end if
+  pass
+end`,
+      ],
+    }),
+  );
+  send(selection(1, 2));
+  send(insert('XYZ'));
+  send(selection(0, 1, first, 'select'));
+  send(key('f', 'KeyF'));
+  run.advance(1);
+  expect(fields().focus).toBe(first);
+  expect(fields().values[0]).toEqual({ spriteId: first, text: 'Hi', start: 1, end: 2 });
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual([]);
+  expect(run.state().behaviors!.trace.filter((row) => row.outcome === 'handled')).toHaveLength(1);
+  verify();
+});
+
+it('restores a member change at span exit, retaining script edits to the locked field', () => {
+  const capture = fixture('Draft', {
+    sprite: [
+      `on spriteActivated
+  set editable of member to true
+  set editable of sprite to false
+  set fieldText of sprite to "Set"
+  set fieldSelection of sprite to 1, 3
+  set selectedText of sprite to "aved"
+end`,
+    ],
+  });
+  capture.project.sprites[0].editable = false;
+  capture.project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Fields' }];
+  capture.project.spans = [
+    { id: 'visible', channelId: 'channel', spriteId: first, firstFrame: 0, endFrame: 1 },
+    { id: 'again', channelId: 'channel', spriteId: first, firstFrame: 2, endFrame: 3 },
+  ];
+  const { run, send, fields, verify } = start(capture);
+  send({ kind: 'sprite-activate', spriteId: first, input: 'api' });
+  run.advance(1);
+  expect(fields().values[0]).toMatchObject({ text: 'Saved', start: 5, end: 5, editable: false });
+  run.advance(100);
+  expect(() => send(selection())).toThrow(/active/);
+  run.advance(200);
+  expect(fields().values[0]).toEqual({ spriteId: first, text: 'Saved', start: 5, end: 5 });
+  send(selection(5));
+  send(key());
+  run.advance(201);
+  expect(fields().values[0].text).toBe('Saveda');
+  verify();
+});
+
+it.each([1, 2])('keeps spriteExited locks out of a new span starting at frame %i', (firstFrame) => {
+  const capture = fixture('Draft', {
+    sprite: [
+      `on spriteExited
+  set editable of member to true
+  set editable of sprite to false
+end`,
+    ],
+  });
+  capture.project.sprites[1].editable = false;
+  capture.project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Fields' }];
+  capture.project.spans = [
+    { id: 'visible', channelId: 'channel', spriteId: first, firstFrame: 0, endFrame: 1 },
+    { id: 'again', channelId: 'channel', spriteId: first, firstFrame, endFrame: 4 },
+  ];
+  const { run, send, fields, verify } = start(capture);
+  send(selection());
+  send(key());
+  run.advance(100);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[1].editable).not.toBe(false);
+  expect(run.state().behaviors!.trace).toContainEqual(
+    expect.objectContaining({ outcome: 'conflict' }),
+  );
+  if (firstFrame === 1) {
+    expect(fields().focus).toBe(first);
+    expect(run.state().behaviors!.keyboard!.heldCodes).toEqual(['KeyA']);
+  }
+  run.advance(200);
+  expect(run.state().behaviors!.keyTargets).toEqual([first, second]);
+  verify();
+});
+
+it('releases the previous field’s keys even if a pending focus change is invalidated by a lock', () => {
+  const { run, send, press, fields, verify } = start(
+    fixture('Shared', { sprite: ['on spritePointer\n  set editable of sprite to false\nend'] }),
+  );
+  send(selection(0, 0, second));
+  send(key('a', 'KeyA', { spriteId: second }));
+  run.advance(1);
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual(['KeyA']);
+  send({
+    kind: 'stage-pointer',
+    spriteId: first,
+    phase: 'down',
+    pointerType: 'mouse',
+    button: 'primary',
+    x: 5,
+    y: 5,
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+  });
+  send(selection());
+  run.advance(2);
+  expect(fields().focus).toBe(second);
+  expect(fields().values[0].editable).toBe(false);
+  expect(run.state().behaviors!.keyboard!.heldCodes).toEqual([]);
+  press(key('a', 'KeyA', { spriteId: second }));
+  run.advance(3);
+  expect(fields().values[1].text).toBe('aaShared');
+  verify();
+});

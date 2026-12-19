@@ -41,7 +41,7 @@ func studioFieldControl() object {
 		object{"maxProperties": 5, "required": []string{"text", "input"}, "properties": object{"action": behaviorChoice("insert")}},
 		object{"required": []string{"start", "end", "observedRevision"}, "properties": object{"action": behaviorChoice("cut")}},
 	}
-	control["description"] = "Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input."
+	control["description"] = "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input."
 	return control
 }
 
@@ -124,7 +124,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
 		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
-		"style": ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
+		"editable": object{"type": "boolean", "default": true, "description": "Effective field entry permission. False preserves text and selection while the field is read-only. Studio v4 fieldEditable(id) returns this boolean."},
+		"style":    ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
 	})
 	fieldState := object{"focus": object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "Sprite ID, score for normal Stage focus, or disabled to suspend field entry."},
 		"values": object{"type": "array", "maxItems": 64, "items": ref("StudioFieldValue"), "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained."},
@@ -192,9 +193,13 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	selection := effect("setFieldSelection", []string{"spriteId", "start", "end"}, object{
 		"spriteId": explicitID, "start": studioFieldOffset(), "end": studioFieldOffset(),
 	})
-	selection["description"] = "Select a range on the editable sprite. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret."
+	selection["description"] = "Select a range on the event sprite's text field, including a read-only field. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret."
 	replaceSelection := effect("setSelectedText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText})
 	replaceSelection["description"] = "Replace just the selection, preserving surrounding formatting. Empty text deletes a selection. An empty selection inserts at the caret."
+	spriteEditable := effect("setSpriteEditable", []string{"spriteId", "editable"}, object{"spriteId": explicitID, "editable": boolean})
+	spriteEditable["description"] = "Sprite events only. Set field entry for the event sprite during its current span."
+	memberEditable := effect("setMemberEditable", []string{"spriteId", "editable"}, object{"spriteId": explicitID, "editable": boolean})
+	memberEditable["description"] = "Sprite events only. Set field entry for all fields sharing the event sprite's Cast member for this run."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
@@ -214,6 +219,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("cancelTimer", []string{"name"}, object{"name": signal}),
 		effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")}),
 		effect("cancelTimeout", nil, object{}),
+		spriteEditable, memberEditable,
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

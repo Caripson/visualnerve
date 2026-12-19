@@ -19,6 +19,7 @@ export type StudioTemplateKey =
   | 'studio-slider'
   | 'studio-fields'
   | 'studio-headline'
+  | 'studio-proof'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -137,6 +138,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Enter switches between bright and quiet. The green final word keeps its style.',
     edit: 'In Cast, edit Headline and select a word to change its size, color, weight or slant.',
+  },
+  {
+    key: 'studio-proof',
+    name: 'Proof sheet',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Edit two copies of one Cast title. Lock one copy or both during playback.',
+    assumptions: 'Draft and Proof share a Cast member. Proof starts read-only.',
+    steps: [
+      'Review and allow Proof controls on Draft in Inspector.',
+      'Choose Preview Stage and Play. Edit Draft and press Enter. Click Proof and press Shift+Enter.',
+    ],
+    result: 'Enter locks one title. Shift+Enter locks both. Click a locked title to reopen it.',
+    edit: 'Select Proof on Stage and change Playback editing to Use Cast to start with both titles editable.',
   },
   {
     key: 'studio-redundancy',

@@ -77,6 +77,19 @@ function saveCastMember(
   const next = { ...project, cast };
   const original = previous?.content;
   if (
+    original?.kind === 'text' &&
+    (member.content.kind !== 'text' || member.content.editable !== original.editable)
+  ) {
+    // Changing the shared field setting resets playback editing on all its placements.
+    next.sprites = project.sprites.map((sprite) => {
+      if (sprite.castId !== member.id || sprite.editable === undefined) return sprite;
+      const { editable, ...inherited } = sprite;
+      return inherited;
+    });
+    const blocker = studioEventComparisonRemovalMessage(graph, project, next);
+    if (blocker) throw new StorageError(422, blocker);
+  }
+  if (
     (original?.kind === 'asset' || original?.kind === 'media') &&
     (member.content.kind !== original.kind || member.content.assetId !== original.assetId)
   ) {

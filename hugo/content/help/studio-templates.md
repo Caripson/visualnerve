@@ -230,6 +230,12 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+### Proof sheet
+
+Select **Draft** on Stage. In Inspector, review **Proof controls** and choose **Allow saved source**. Choose **Preview Stage → Play**. Replace the first title, then click the second. Both start from **Title** in Cast and keep separate edits and selections. **Enter** locks the current title. **Shift+Enter** locks both. Click a locked title to reopen it. Pause and choose **Verify replay**. **Reset** restores both titles and their initial settings. [Read the script](/help/visual-nerve-script/#reopen-a-locked-title)
+
+Stop the run. Select **Proof** and change **Playback editing** from **Read-only** to **Use Cast**. Play again. Both copies now accept typing. **Editable** forces editing for that sprite. The position lock is independent. Changing **Editable during playback** in Cast replaces the saved overrides for all placements of that text. Changes to the text or style keep the overrides.
+
 ### Headline editor
 
 Select **Headline** in Inspector, review **Swap word** and allow the saved source. Choose **Preview Stage → Play**. The word *quiet* is selected. Press Enter to swap it for *bright*, then type another word. The replacement keeps the italic orange lettering. The final word stays green. Pause and choose **Verify replay**. **Reset** brings back the original. [Read the selection script](/help/visual-nerve-script/#select-and-replace-a-word)

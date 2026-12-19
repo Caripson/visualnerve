@@ -76,6 +76,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
+| `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
@@ -313,6 +314,18 @@ When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, rev
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
 
+### Try the Proof sheet
+
+Create a freeform copy with `POST /diagrams` and `{"name":"Copy desk","template":"studio-proof"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteEditability`. Find **Draft** and **Proof** in `project.sprites`. They share the **Title** Cast member. Draft inherits `editable: true`, while Proof has a saved `editable: false` override. Review **Proof controls** in Studio, allow execution and start playback.
+
+Use `visual_nerve_request` to POST each input to `/diagrams/{diagramId}/studio/runs/{runId}/controls`, substituting the saved sprite IDs. Read `state.behaviors.fields` after each accepted tick.
+
+1. Both fields start with `Morning tide`. A `stage-field` focus request on Proof returns 409. Send `{"kind":"sprite-activate","spriteId":"<Proof ID>"}` to run the activation script. It enables Proof and focuses it. An omitted `editable` in a field value means true.
+2. Send `{"kind":"stage-key","spriteId":"<Proof ID>","phase":"down","key":"Enter","code":"Enter","repeat":false,"shift":false,"ctrl":false,"alt":false,"meta":false}`. Proof becomes read-only, Draft stays editable and focus returns to `score`. Focus loss clears the held key.
+3. Activate Proof again. Repeat the Enter request with `shift: true`. Both fields now have `editable: false`. Reset restores the two saved modes.
+
+A captured trial of the first Enter handler proposes `setSpriteEditable`. Shift+Enter proposes `setMemberEditable`. Both effects identify the event sprite by `spriteId` and include `editable`, `line` and `column`. The latter resolves the shared member from that sprite. Use `fieldEditable(id)` to read the effective boolean at handler entry. [Field lifetime and replay](STUDIO_DEV_CONTRACT.md#editable-stage-fields) · [VNS commands](BEHAVIOR_LANGUAGE_CONTRACT.md#editable-text)
+
 ### Try simultaneous keys
 
 Check `capabilities.studioKeyboardEvents`. Attach the [two-key script](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) to a rectangle, review it and enable it. Play the run, then read `state.behaviors.keyTargets`. Use an exact sprite ID in that list. An empty string represents the Stage background when it is listening.
@@ -503,6 +516,8 @@ Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSIO
 Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
 
 Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx` and `rotationRad`. Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
+
+For a text sprite, use `changes.editable` to allow typing (`true`), prevent typing (`false`) or inherit from Cast (`null`). The saved override appears in `project.sprites[].editable`. Omit the change to retain it. Choosing a different Cast member clears the override unless the same patch supplies a new boolean. Changing the shared member's `editable` setting through `cast.upsert` clears every placement's override. Setting the flag on any one sprite makes all placements of that text member count toward the [64-field limit](STUDIO_DEV_CONTRACT.md#editable-stage-fields). Geometry locking stays independent.
 
 Include `changes.castId` to choose another saved Cast member for this sprite. The sprite retains its ID, geometry, Score spans, tracks, bindings and Behavior attachments. The old and new members remain available in Cast. Audio belongs in Score. A Chart member requires the sprite to have a Chart link. A sprite with saved video volume requires video, and saved fill or tint, a color track, or a color binding requires a shape, image or video. Incompatible members return 422 `STUDIO_INVALID_ACTION` and the batch leaves the saved project intact.
 

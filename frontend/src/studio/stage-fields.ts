@@ -99,6 +99,12 @@ export class StageFieldEditor {
     if (this.confirmed?.revision === snapshot.revision && previous === this.pending.length) return;
     this.confirmed = snapshot;
     if (snapshot.focus === 'disabled') this.pending = [];
+    else if (this.pending.length) {
+      const locked = new Set(
+        snapshot.values.filter((field) => field.editable === false).map((field) => field.spriteId),
+      );
+      this.pending = this.pending.filter((edit) => !locked.has(edit.spriteId));
+    }
     if (!this.pending.length) clearTimeout(this.expiry);
     this.project(snapshot);
   }
@@ -143,7 +149,7 @@ export class StageFieldEditor {
 
   private apply({ spriteId, action, start, end }: Selection) {
     const value = this.values.get(spriteId);
-    if (!value) return;
+    if (!value || value.editable === false) return;
     if (action === 'focus') this.focus = spriteId;
     if (action === 'blur' && this.focus === spriteId) this.focus = 'score';
     if (isStudioFieldOffset(value.text, start) && isStudioFieldOffset(value.text, end))
@@ -179,7 +185,12 @@ export class StageFieldEditor {
       return;
     const spriteId = field.dataset.stageTextField!;
     const value = this.values.get(spriteId);
-    if (!value || this.focus === 'disabled' || (action !== 'focus' && this.focus !== spriteId))
+    if (
+      !value ||
+      value.editable === false ||
+      this.focus === 'disabled' ||
+      (action !== 'focus' && this.focus !== spriteId)
+    )
       return;
     const { start, end } = stageFieldSelection(field) ?? value;
     if (action === 'select' && value.start === start && value.end === end) return;

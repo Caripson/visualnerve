@@ -463,14 +463,40 @@ it('retains the next editable field from the digits-only example when publishing
     ).toThrow('missing editable text field');
 });
 
-it.each(['fieldText', 'fieldStart', 'fieldEnd', 'selectedText', 'selectionStyle'])(
+it('keeps a read-only field addressable when the only editable sibling is in a private scene', () => {
+  const { attach, selection, omitted, global, hidden } = fieldFixture();
+  const graph = attach(`on spriteActivated
+  if fieldEditable(event.spriteId) == false then
+    set editable of member to true
+  end if
+end`);
+  const original = getStudioProject(graph)!;
+  const { castId } = original.sprites.find(({ id }) => id === global)!;
+  const member = original.cast.find(({ id }) => id === castId)!;
+  member.content = { kind: 'text', text: 'Hi' };
+  const sibling = original.sprites.find(({ id }) => id === hidden)!;
+  sibling.castId = castId;
+  sibling.editable = true;
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.addedSceneIds).not.toContain(omitted.id);
+  const published = getStudioProject(validateStudioPlayerContent(content).graph)!;
+  expect(published.sprites.some(({ id }) => id === hidden)).toBe(false);
+  expect(published.cast.find(({ id }) => id === castId)?.content).toEqual({
+    kind: 'text',
+    text: 'Hi',
+    editable: false,
+  });
+  expect(member.content).toEqual({ kind: 'text', text: 'Hi' });
+});
+
+it.each(['fieldText', 'fieldEditable', 'fieldStart', 'fieldEnd', 'selectedText', 'selectionStyle'])(
   'resolves %s through aliases and defaults',
   (reader) => {
     const { attach, selection, omitted, hidden } = fieldFixture();
     const graph = attach(`parameter other as text = "${hidden}"
 on spriteEntered
   local target as text = other
-  local result as ${reader === 'fieldStart' || reader === 'fieldEnd' ? 'number' : 'text'} = ${reader}(target${reader === 'selectionStyle' ? ', "color"' : ''})
+  local result as ${reader === 'fieldEditable' ? 'boolean' : reader === 'fieldStart' || reader === 'fieldEnd' ? 'number' : 'text'} = ${reader}(target${reader === 'selectionStyle' ? ', "color"' : ''})
 end`);
     expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
     const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);

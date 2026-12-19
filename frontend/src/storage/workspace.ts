@@ -83,6 +83,7 @@ import {
   type StudioStageFrame,
 } from '../studio/document';
 import { studioEnabled } from '../studio/feature';
+import { studioFieldOverrides } from '../studio/field-placements';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
@@ -1883,6 +1884,7 @@ export class Workspace {
     value: StudioSpritePropertyValues[Property],
     expected: StudioSpritePropertyValues[Property],
     expectedCastId: string,
+    expectedEditing: { member?: boolean; sprite?: boolean },
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { updateStudioSpriteWithBody } = await import('../studio/physics-authoring');
@@ -1902,19 +1904,29 @@ export class Workspace {
         retainBehaviorApprovals: true,
       },
       (graph) => {
-        const sprite = getStudioProject(graph)?.sprites.find(({ id }) => id === spriteId);
+        const project = getStudioProject(graph);
+        const sprite = project?.sprites.find(({ id }) => id === spriteId);
         if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
-        const { transform, color, locked, nodeId, ...fields } = sprite;
+        const { transform, color, locked, nodeId, editable, ...fields } = sprite;
         const values = {
           ...fields,
           ...transform,
           color: color ?? null,
           locked: !!locked,
           nodeId: nodeId ?? null,
+          editable: editable ?? null,
         };
+        const content =
+          property === 'editable'
+            ? project?.cast.find(({ id }) => id === sprite.castId)?.content
+            : undefined;
         if (
           values[property] !== expected ||
-          ((property === 'color' || property === 'nodeId') && sprite.castId !== expectedCastId)
+          ((property === 'color' || property === 'nodeId' || property === 'editable') &&
+            sprite.castId !== expectedCastId) ||
+          (property === 'castId' && editable !== expectedEditing.sprite) ||
+          (property === 'editable' &&
+            (content?.kind !== 'text' || content.editable !== expectedEditing.member))
         )
           throw new StorageError(
             409,
@@ -2096,6 +2108,7 @@ export class Workspace {
     castId: string,
     expected: CastContent,
     content: CastContent,
+    playbackOverrides?: string,
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { updateStudioCastContent } = await import('../studio/cast-authoring');
@@ -2103,9 +2116,20 @@ export class Workspace {
       { ...destination, workspaceIdentity },
       studioCastEdits.content,
       (graph) => {
-        const member = getStudioProject(graph)?.cast.find(({ id }) => id === castId);
-        if (!member || stableJson(member.content) !== stableJson(expected))
+        const project = getStudioProject(graph);
+        const member = project?.cast.find(({ id }) => id === castId);
+        if (!project || !member || stableJson(member.content) !== stableJson(expected))
           throw new StorageError(409, 'The saved Cast content changed while you were editing.');
+        if (
+          expected.kind === 'text' &&
+          (content.kind !== 'text' || content.editable !== expected.editable) &&
+          playbackOverrides !== undefined &&
+          stableJson(studioFieldOverrides(project.sprites, castId)) !== playbackOverrides
+        )
+          throw new StorageError(
+            409,
+            'Sprite playback editing changed. Review the saved settings.',
+          );
         return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
       },
     );

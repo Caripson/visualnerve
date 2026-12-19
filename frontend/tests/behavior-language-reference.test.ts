@@ -22,6 +22,7 @@ import {
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
 import { headlineSource } from '../src/studio/headline-example';
+import { proofSource } from '../src/studio/proof-example';
 import { digitsOnlySource } from '../src/studio/field-example';
 import { sliderSource, sunSource } from '../src/studio/slider-example';
 import quiz from '../src/studio/template-fixtures/quiz.json';
@@ -52,6 +53,8 @@ const exampleVersions = {
   'pointer-release': 4,
   'held-keys': 4,
   'digits-only': 4,
+  'lock-fields': 4,
+  'proof-sheet': 4,
   'swap-word': 4,
   'slide-handle': 4,
   'lift-sun': 4,
@@ -166,12 +169,36 @@ describe('published Visual Nerve Script reference', () => {
     expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
   });
 
+  it('publishes the tested Proof sheet script', () => {
+    expect(examples.find((e) => e.id === 'proof-sheet')?.source).toBe(proofSource);
+  });
+
   it('publishes the tested Headline editor script', () => {
     expect(examples.find((e) => e.id === 'swap-word')?.source).toBe(headlineSource);
   });
 
   it('publishes the tested Postal code script', () => {
     expect(examples.find((e) => e.id === 'digits-only')?.source).toBe(digitsOnlySource);
+  });
+
+  it('locks a sprite on Enter or its Cast member on Shift+Enter in the field example', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteKey');
+    if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');
+    const { spriteId } = event;
+    const fields = { focus: spriteId, values: [{ spriteId, text: 'Ada', start: 3, end: 3 }] };
+    const enter = { ...event, key: 'Enter', code: 'Enter' };
+    expect(execute('lock-fields', {}, event, { fields })).toMatchObject({
+      propagation: 'pass',
+      actions: [],
+    });
+    for (const shift of [false, true]) {
+      expect(execute('lock-fields', {}, { ...enter, shift }, { fields })).toMatchObject({
+        propagation: 'stopEvent',
+        actions: [
+          { kind: shift ? 'setMemberEditable' : 'setSpriteEditable', spriteId, editable: false },
+        ],
+      });
+    }
   });
 
   it('publishes both scripts from the Daylight slider', () => {

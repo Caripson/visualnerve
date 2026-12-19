@@ -406,8 +406,14 @@ export function StudioBehaviorEditor({
       if (names.has(name)) repeated.add(name);
       names.add(name);
     }
+    const defaults = new Map(
+      project?.cast.map(({ id, content }) => [id, content.kind === 'text' && content.editable]),
+    );
     const read = new Map(
-      fields.map(({ name, id }) => [id, repeated.has(name) ? `${name} · ${id}` : name]),
+      fields.map(({ name, id, castId, editable }) => {
+        const label = repeated.has(name) ? `${name} · ${id}` : name;
+        return [id, (editable ?? defaults.get(castId)) ? label : `${label} · starts read-only`];
+      }),
     );
     const focus = new Map([['score', 'Score'], ['disabled', 'Disabled'], ...read]);
     return { read, focus };

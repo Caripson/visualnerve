@@ -20,15 +20,27 @@ export function interactiveExample(name: string, scene: string, frame: StudioSta
     widthPx: number,
     heightPx: number,
   ) {
-    const id = uuid(),
-      castId = uuid(),
-      channelId = uuid();
+    const castId = uuid();
     studio.cast.push({ id: castId, name, content });
+    return place(name, castId, xPx, yPx, widthPx, heightPx);
+  }
+  function place(
+    name: string,
+    castId: string,
+    xPx: number,
+    yPx: number,
+    widthPx: number,
+    heightPx: number,
+    editable?: boolean,
+  ) {
+    const id = uuid(),
+      channelId = uuid();
     studio.sprites.push({
       id,
       castId,
       name,
       opacity: 1,
+      ...(editable !== undefined && { editable }),
       transform: { xPx, yPx, widthPx, heightPx, rotationRad: 0 },
     });
     studio.channels.push({ id: channelId, name, sceneId });
@@ -45,5 +57,5 @@ export function interactiveExample(name: string, scene: string, frame: StudioSta
       height,
     );
   }
-  return { graph, studio, add, block };
+  return { graph, studio, add, block, place };
 }

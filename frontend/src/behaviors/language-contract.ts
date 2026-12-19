@@ -19,6 +19,7 @@ export const studioKeyboardReaders = {
 } as const;
 export const studioFieldReaders = {
   fieldText: { args: ['text'], result: 'text' },
+  fieldEditable: { args: ['text'], result: 'boolean' },
   selectedText: { args: ['text'], result: 'text' },
   selectionStyle: { args: ['text', 'text'], result: 'text' },
   fieldStart: { args: ['text'], result: 'number' },
@@ -201,6 +202,8 @@ export type BehaviorActionKind =
   | 'clearSpriteConstraint'
   | 'setSpriteColor'
   | 'setFieldFocus'
+  | 'setSpriteEditable'
+  | 'setMemberEditable'
   | 'setFieldText'
   | 'setFieldSelection'
   | 'setSelectedText'
@@ -261,6 +264,8 @@ interface ActionArguments {
   clearSpriteConstraint: never;
   setSpriteColor: 'color';
   setFieldFocus: 'target';
+  setSpriteEditable: 'enabled';
+  setMemberEditable: 'enabled';
   setFieldText: 'text';
   setFieldSelection: 'start' | 'end';
   setSelectedText: 'text';
@@ -780,6 +785,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { target: 'text' },
       unavailable: 'Field focus is only available during a Studio event.',
+    },
+    setSpriteEditable: {
+      syntax: 'set editable of sprite to enabled',
+      events: studioSpriteEvents,
+      arguments: { enabled: 'boolean' },
+      unavailable: 'Sprite editability can only be changed during a sprite event.',
+    },
+    setMemberEditable: {
+      syntax: 'set editable of member to enabled',
+      events: studioSpriteEvents,
+      arguments: { enabled: 'boolean' },
+      unavailable: 'Cast member editability can only be changed during a sprite event.',
     },
     setFieldSelection: {
       syntax: 'set fieldSelection of sprite to start, end',

@@ -424,8 +424,26 @@ export function studioFieldDependencies(program: BehaviorProgram) {
 
 /** A mixed alias can still read the event identity on one path. */
 export function* studioBehaviorEventReferences(program: BehaviorProgram) {
-  const { targets, origins, computedComparisons, fieldTargets, sharedFields } =
+  const { statements, targets, origins, computedComparisons, fieldTargets, sharedFields } =
     analyzeStudioReferences(program);
+  if (
+    statements.some(
+      ({ kind }) =>
+        kind === 'setSpriteEditable' ||
+        kind === 'setMemberEditable' ||
+        kind === 'setFieldText' ||
+        kind === 'setSelectedText' ||
+        kind === 'setFieldSelection',
+    )
+  )
+    yield {
+      target: 'sprites' as const,
+      field: true,
+      self: true,
+      computed: false,
+      literals: new Set<LiteralOrigin>(),
+      parameters: new Set<string>(),
+    };
   if (sharedFields)
     yield {
       target: 'sprites' as const,
@@ -435,8 +453,15 @@ export function* studioBehaviorEventReferences(program: BehaviorProgram) {
       parameters: new Set<string>(),
     };
   for (const operand of fieldTargets.keys()) {
-    const { literals, parameters, computed } = origins(operand);
-    yield { target: 'sprites' as const, field: true, literals, parameters, computed: !!computed };
+    const { literals, parameters, computed, fields } = origins(operand);
+    yield {
+      target: 'sprites' as const,
+      field: true,
+      self: fields.has('event.spriteId'),
+      literals,
+      parameters,
+      computed: !!computed,
+    };
   }
   for (const target of computedComparisons.keys())
     yield {

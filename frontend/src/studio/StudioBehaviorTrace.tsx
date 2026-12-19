@@ -23,9 +23,10 @@ export function FieldTraceDetails({ fields }: { fields: NonNullable<TraceRow['fi
     <details>
       <summary>Text fields ({fields.values.length})</summary>
       <small>Focus · {fields.focus}</small>
-      {fields.values.map(({ spriteId, text, start, end, style, runs }) => (
+      {fields.values.map(({ spriteId, text, start, end, style, runs, editable }) => (
         <small key={spriteId}>
           {spriteId} · Selection {start}–{end} · <code>{JSON.stringify(text)}</code>
+          {editable === false && ' · Read-only'}
           {start !== end && (
             <>
               {' '}

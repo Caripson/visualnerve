@@ -578,7 +578,9 @@ Check `capabilities.studioFunctions` before using typed functions, lists or maps
 
 If `capabilities.studioTextRuns` is true, create `studio-headline` and [try the styled selection](STUDIO_DEV_MCP.md#try-a-styled-selection). Read base attributes in `style` and character overrides in `runs` on captured field values. Selection and replacement use the same zero-based offsets during playback and isolated trials.
 
-When `capabilities.studioEditableFields` is available, [try the Parcel label example](STUDIO_DEV_MCP.md#try-editable-text). Use `stage-field` to focus or select a range, cut a selection, insert pasted or composed text or blur. Type with `stage-key`. The current value of each editable sprite appears in `state.behaviors.fields`. On `cut`, send its `revision` as `observedRevision` to protect against removing text that changed after you read it. Input can appear in the run journal and in handler trials.
+If `capabilities.studioSpriteEditability` is true, create `studio-proof` and [try the Proof sheet](STUDIO_DEV_MCP.md#try-the-proof-sheet). Enter makes one title read-only. Shift+Enter applies the change to both titles sharing the same Cast member. Read `state.behaviors.fields.values[].editable` or call `fieldEditable(id)` in VNS 4. In snapshots, traces and trial values, omission means true. A read-only field retains its text and selection.
+
+When `capabilities.studioEditableFields` is available, [try the Parcel label example](STUDIO_DEV_MCP.md#try-editable-text). Use `stage-field` to focus or select a range, cut a selection, insert pasted or composed text or blur. Type with `stage-key`. The current value of each field appears in `state.behaviors.fields`. On `cut`, send its `revision` as `observedRevision` to protect against removing text that changed after you read it. Input can appear in the run journal and in handler trials.
 
 When `capabilities.studioKeyboardEvents` is available, [try simultaneous keys](STUDIO_DEV_MCP.md#try-simultaneous-keys). Use `stage-key` during Play with a target from `state.behaviors.keyTargets`. Inspect the current `keyboard` snapshot, or supply an isolated snapshot in a trial. The run journal and trace can contain characters received by the focused Stage.
 
@@ -631,6 +633,8 @@ To import or replace a Cast image, call `visual_nerve_request` with method `POST
 Use `cast.upsert` later in the same batch to retain an earlier image, audio or video original in another member. Supply its `assetId` from the saved `baseVersion`, even if an earlier action replaced the original or removed its last Cast member. [Saved Cast actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Assign an existing original with `cast.upsert`. If the edit supersedes an original and no Cast member in the final batch refers to it, the commit releases it. A later action in the same batch can reuse the previous original. [Cast authoring actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
+Use `sprite.update` with `changes.editable` to override a text sprite's Cast default. Send `true` for typing, `false` for read-only or `null` to inherit. Declaring a field on the member or any one sprite makes every placement of that member count toward the 64-field limit. [Field defaults and overrides](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
 Use `sprite.update` with `changes.castId` to choose another compatible Cast member for one placed sprite. Its timing, animation, attachments and ID are preserved. [Compatibility and command fields](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 

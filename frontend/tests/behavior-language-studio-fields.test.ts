@@ -35,6 +35,78 @@ function compile(
 }
 const handler = (body: string) => `on spriteStep\n  ${body}\nend`;
 
+it('targets the current sprite or its Cast member while reads keep the entry editability', () => {
+  const program = compile(`parameter enabled as boolean
+on spriteStep
+  set editable of sprite to enabled
+  set editable of member to fieldEditable(event.spriteId)
+end`);
+  expect(program.fieldReaderEvents).toEqual(['spriteStep']);
+  for (const flag of [undefined, true, false]) {
+    const row = flag === undefined ? value : { ...value, editable: flag };
+    const editable = flag !== false;
+    const onReadField = vi.fn();
+    const snapshot = { focus: 'score', values: [row] };
+    const result = runBehavior(program, { enabled: !editable }, step, {
+      fields: snapshot,
+      onReadField,
+    });
+    expect(result).toEqual({
+      ok: true,
+      actions: [
+        { kind: 'setSpriteEditable', spriteId, editable: !editable, line: 3, column: 3 },
+        { kind: 'setMemberEditable', spriteId, editable, line: 4, column: 3 },
+      ],
+    });
+    expect(onReadField).toHaveBeenCalledExactlyOnceWith(spriteId);
+  }
+  const missing = runBehavior(program, { enabled: true }, step);
+  expect(missing).toMatchObject({ ok: false, error: { code: 'binding', line: 4 } });
+  expect(missing).not.toHaveProperty('actions');
+});
+
+it('allows scripted text and selection changes on a locked field', () => {
+  const program = compile(
+    handler(`set fieldSelection of sprite to 1, 3
+  set selectedText of sprite to "planet"
+  set fieldText of sprite to "hello"`),
+  );
+  const locked = { focus: 'score', values: [{ ...value, editable: false }] };
+  expect(runBehavior(program, {}, step, { fields: locked })).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'setFieldSelection', spriteId, start: 1, end: 3 },
+      { kind: 'setSelectedText', spriteId, text: 'planet' },
+      { kind: 'setFieldText', spriteId, text: 'hello' },
+    ],
+  });
+});
+
+it('keeps editable assignments and fieldEditable helpers distinct from the Studio commands', () => {
+  const program = compile(`property editable as boolean = true
+function fieldEditable() as boolean
+  return false
+end function
+on spriteStep
+  set editable to fieldEditable()
+  set editable of sprite to editable
+  set editable of member to true
+end`);
+  expect(program.usesFields).toBeUndefined();
+  expect(runBehavior(program, {}, step)).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'setSpriteEditable', spriteId, editable: false },
+      { kind: 'setMemberEditable', spriteId, editable: true },
+    ],
+    state: { editable: false },
+  });
+  expect(runBehavior(program, {}, { ...step, spriteId: '' })).toMatchObject({
+    ok: false,
+    error: { code: 'context', line: 7 },
+  });
+});
+
 it('proposes ordered text and focus changes against the field snapshot at handler entry', () => {
   const program = compile(`parameter next as text
 on spriteStep
@@ -115,13 +187,19 @@ it('allows field reads and focus in every Studio event and restricts writes like
   local start as number = fieldStart(target)
   local endPos as number = fieldEnd(target)
   local label as text = fieldText(target)
+  local enabled as boolean = fieldEditable(target)
   set fieldFocus to fieldFocus()
 end`,
     );
     expect(program.fieldReaderEvents).toEqual([kind]);
-    expect(compileStudioBehavior(header + '  set fieldText of sprite to "x"\nend').ok).toBe(
-      allowed.includes(kind),
-    );
+    for (const action of [
+      'set fieldText of sprite to "x"',
+      'set editable of sprite to false',
+      'set editable of member to true',
+    ])
+      expect(compileStudioBehavior(header + action + '\nend').ok, action).toBe(
+        allowed.includes(kind),
+      );
   }
   expect(compileBehavior('on run\n set fieldFocus to "disabled"\nend', 3).ok).toBe(false);
   expect(compileBehavior('on queueChanged\n local item as text = fieldFocus()\nend', 2).ok).toBe(
@@ -222,6 +300,10 @@ it('validates field rows, focus, text bounds and UTF-16 selections without split
   expect(isStudioFieldValue({ ...value, text: full, start: 0, end: full.length })).toBe(true);
   expect(isStudioFieldValue({ ...value, text: '', start: 0, end: 0 })).toBe(true);
   for (const row of [
+    { ...value, editable: null },
+    { ...value, editable: undefined },
+    { ...value, editable: 1 },
+    { ...value, editable: 'false' },
     { ...value, start: -1 },
     { ...value, end: 6 },
     { ...value, start: 2 },
@@ -253,6 +335,13 @@ it('validates field rows, focus, text bounds and UTF-16 selections without split
 });
 it('rejects invalid readers, malformed fields and computed writes without returning partial effects', () => {
   for (const statement of [
+    'set editable of sprite to 1',
+    'set editable of member to "true"',
+    'set editable of cast to true',
+    'set editable of sprite to fieldEditable()',
+    'set editable of member to fieldEditable(false)',
+    'set editable of sprite to fieldEditable("disabled")',
+    'set fieldFocus to fieldEditable(event.spriteId)',
     'set fieldFocus to 1',
     'set fieldFocus to ""',
     'set fieldText of sprite to false',
@@ -359,6 +448,30 @@ end`);
   expect(runBehavior(program, {}, step)).toMatchObject({ ok: true, actions: [{ text: 'digit' }] });
 });
 
+it('completes and highlights contextual editable commands alongside a property of the same name', () => {
+  const prefix = 'property editable as boolean = true\non spriteStep\n  ';
+  function options(body: string) {
+    const source = prefix + body;
+    return behaviorCompletions(source, 4, source.length, 'sprite').map(({ label }) => label);
+  }
+  expect(options('set editable ')).toEqual(expect.arrayContaining(['of', 'to']));
+  expect(options('set editable of ')).toEqual(['sprite', 'member']);
+  for (const target of ['sprite', 'member']) {
+    const command = `set editable of ${target} to `;
+    expect(options('')).toContain(command.trim());
+    expect(options(command)).toEqual(
+      expect.arrayContaining(['true', 'false', 'editable', 'fieldEditable()']),
+    );
+    expect(options(command)).not.toContain('fieldText()');
+    const lines = highlightBehaviorSource(prefix + command + 'fieldEditable(event.spriteId)', 4);
+    expect(lines[0]).toContainEqual({ kind: 'word', text: 'editable' });
+    expect(lines[2]).toContainEqual({ kind: 'keyword', text: 'editable' });
+    expect(lines[2]).toContainEqual({ kind: 'keyword', text: target });
+    expect(lines[2]).toContainEqual({ kind: 'function', text: 'fieldEditable' });
+  }
+  expect(options('if fieldEditable(')).toContain('event.spriteId');
+});
+
 it('offers scoped actions, text and numeric readers, typed arguments and focus modes', () => {
   function options(body: string, scope: 'sprite' | 'movie' = 'sprite') {
     const source = `parameter recipient as text\non ${scope === 'movie' ? 'movieStarted' : 'spriteStep'}\n  ${body}`;
@@ -369,6 +482,8 @@ it('offers scoped actions, text and numeric readers, typed arguments and focus m
   );
   expect(options('', 'movie')).toContain('set fieldFocus to');
   expect(options('', 'movie')).not.toContain('set fieldText of sprite to');
+  expect(options('', 'movie')).not.toContain('set editable of sprite to');
+  expect(options('', 'movie')).not.toContain('set editable of member to');
   expect(options('set fieldFocus to ')).toEqual(
     expect.arrayContaining(['"score"', '"disabled"', 'fieldFocus()', 'recipient']),
   );

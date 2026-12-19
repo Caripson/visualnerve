@@ -330,7 +330,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 7 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 8 || len(transformChanges["properties"].(map[string]any)) != 5 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -344,6 +344,13 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Sprite Chart links must accept saved Chart UUIDs or explicit null", nodeChange)
 	}
 	sprite := schemas["StudioSprite"].(map[string]any)
+	savedEditable := sprite["properties"].(object)["editable"].(object)
+	editabilityChange := spriteFields["editable"].(object)
+	if slices.Contains(sprite["required"].([]any), any("editable")) ||
+		savedEditable["type"] != "boolean" || savedEditable["nullable"] == true || savedEditable["default"] != nil ||
+		editabilityChange["type"] != "boolean" || editabilityChange["nullable"] != true {
+		t.Fatal("Saved editability is an optional override. Only updates allow null to clear it.", savedEditable, editabilityChange)
+	}
 	savedColor := sprite["properties"].(map[string]any)["color"].(map[string]any)
 	colorChange := spriteFields["color"].(map[string]any)
 	if slices.Contains(sprite["required"].([]any), any("color")) ||
@@ -1492,6 +1499,45 @@ func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
 	}
 }
 
+func studioTrialEffectsByKind(schemas object) map[string]object {
+	effects := map[string]object{}
+	for _, item := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
+		kind := item.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0].(string)
+		effects[kind] = item.(object)
+	}
+	return effects
+}
+
+func TestStudioSpriteEditabilityContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteEditability"].(object)["type"] != "boolean" {
+		t.Fatal("Sprite editability must be discoverable")
+	}
+	value := properties("StudioFieldValue")["editable"].(object)
+	if value["type"] != "boolean" || value["default"] != true || value["nullable"] == true ||
+		slices.Contains(schemas["StudioFieldValue"].(object)["required"].([]any), any("editable")) {
+		t.Fatal("Legacy field snapshots and trials must remain editable by default", value)
+	}
+	for _, name := range []string{"StudioFieldState", "StudioFieldSnapshot"} {
+		if properties(name)["values"].(object)["maxItems"] != float64(64) {
+			t.Errorf("%s must limit all declared fields to 64", name)
+		}
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for _, kind := range []string{"setSpriteEditable", "setMemberEditable"} {
+		effect, ok := effects[kind]
+		if !ok {
+			t.Fatalf("Missing trial effect %s", kind)
+		}
+		props := effect["properties"].(object)
+		if effect["additionalProperties"] != false || len(props) != 5 || props["editable"].(object)["type"] != "boolean" ||
+			!reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "spriteId", "editable"}) {
+			t.Errorf("Expected %s with sprite ID, boolean and source location", kind)
+		}
+	}
+}
+
 func TestStudioTextRunsAndSelectionContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
@@ -1536,11 +1582,7 @@ func TestStudioTextRunsAndSelectionContract(t *testing.T) {
 			t.Errorf("%s must expose the same field values", name)
 		}
 	}
-	effects := map[string]object{}
-	for _, item := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
-		kind := item.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0].(string)
-		effects[kind] = item.(object)
-	}
+	effects := studioTrialEffectsByKind(schemas)
 	for kind, args := range map[string][]string{"setFieldSelection": {"start", "end"}, "setSelectedText": {"text"}} {
 		effect := effects[kind]
 		required := append([]string{"kind", "line", "column", "spriteId"}, args...)

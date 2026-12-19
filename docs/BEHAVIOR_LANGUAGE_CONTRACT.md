@@ -115,26 +115,33 @@ Read `event.phase` (`down` or `up`), `event.key` for the character or key name, 
 
 ### Editable text
 
-In Studio v4, a text Cast member with `editable: true` creates a separate field for each sprite. Text, focus and selection belong to the run. The same field retains its value across span changes. The worker starts with the authored text and a collapsed caret at offset zero. Inserting a printable character, Enter, Backspace or Delete follows `primaryKey`, `spriteKey`, `castKey`, `frameKey` and `movieKey` in order. With no handler, the default edit proceeds. An applicable handler consumes the event unless it executes `pass`. A fault or a focus change before insertion cancels that edit. Releasing the key observes the edited text.
+In Studio v4, setting `editable` to either `true` or `false` on a text Cast member or any of its sprites makes **every** placement of that member a separate field. All placements count toward the movie limit of 64 fields, including read-only ones. A saved sprite setting takes precedence over the Cast default. An omitted Cast default means read-only. Text without any such setting stays ordinary Stage text.
+
+The worker starts each field with the authored text and a collapsed caret at offset zero. Text, styles and selection persist across span changes. A locked field keeps these values and accepts script edits. It cannot take field focus or accept typing. Inserting a printable character, Enter, Backspace or Delete follows `primaryKey`, `spriteKey`, `castKey`, `frameKey` and `movieKey` in order. With no handler, the default edit proceeds. An applicable handler consumes the event unless it executes `pass`. A fault or a focus change before insertion cancels that edit. Releasing the key observes the edited text.
 
 | VNS expression or command | Behavior |
 | --- | --- |
 | `fieldText(id)` | Read a field's text at handler entry. |
+| `fieldEditable(id)` | Read the field's effective editability as a boolean at handler entry. |
 | `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
 | `selectedText(id)` | Read the selected substring. A collapsed selection returns an empty string. |
 | `selectionStyle(id, attribute)` | Read the selected character attribute as text. Accepted names are `fontWeight`, `fontStyle`, `fontSizePx` and `color`. Resolve per character against the saved base attributes. Return `"mixed"` for varying values and `""` for an unspecified value. Colors are lowercase. |
 | `fieldFocus()` | Read the focused sprite ID, `"score"` or `"disabled"`. |
 | `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
+| `set editable of sprite to enabled` | Override the event sprite's editability until its Score span ends or the run resets. In `spriteExited`, record a conflict and leave the next span alone. |
+| `set editable of member to enabled` | Change the default for all placements of the event sprite's Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
 | `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
 | `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and collapse the selection at the end of the new text. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 
+Both editability commands take a boolean expression and use the same event scopes as `set fieldText`. They emit `setSpriteEditable` or `setMemberEditable` with `spriteId`, `editable`, `line` and `column`. The runtime resolves the Cast member from the event sprite. Neither command changes the saved document. [Lock one field or a group](../hugo/content/help/visual-nerve-script.md#lock-one-field-or-a-group)
+
 Effects run in proposal order. Reads in the same handler use its entry state. A script can select and replace in a single handler. The interpreter checks later bounds and text length against earlier writes to the same sprite before emitting any effects. Selection changes also invalidate a pending cut during the Delete handler.
 
 For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits the overrides on `c` and moves the following styles by the change in length. Inserting at a caret inherits the character on its left or the first character at offset zero. The same rule applies to `selectionStyle` on an empty range. [Working script](../hugo/content/help/visual-nerve-script.md#select-and-replace-a-word)
 
-A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
+A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The optional boolean `editable` gives the effective value for this sprite. For compatibility with older trials, an omitted trial value means `true`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
 ### Stage pointer handlers
 

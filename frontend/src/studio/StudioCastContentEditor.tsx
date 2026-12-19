@@ -32,6 +32,7 @@ export function isEditableStudioCastContent(
 
 interface StudioCastContentEditorProps {
   member: CastMember;
+  playbackOverrides?: string;
   markers?: readonly StudioMarker[];
   scenes?: readonly Pick<Scene, 'id' | 'name'>[];
   onSave: (content: StudioEditableCastContent) => void | boolean | Promise<void | boolean>;
@@ -113,7 +114,7 @@ function authoredContent(
       });
       return {
         kind,
-        text: editable || runs ? text.replace(/\r\n?/g, '\n') : text,
+        text: editable !== undefined || runs ? text.replace(/\r\n?/g, '\n') : text,
         ...(runs && { runs }),
         ...(style ? { style } : {}),
         ...(editable !== undefined && { editable }),
@@ -368,6 +369,7 @@ function CastText({
 function CastContentForm({
   member,
   content,
+  playbackOverrides,
   markers = [],
   scenes = [],
   onSave,
@@ -375,18 +377,32 @@ function CastContentForm({
   disabled,
   create = false,
 }: StudioCastContentEditorProps & { content: StudioEditableCastContent }) {
-  const [working, setWorking] = useState<{ base: StudioEditableCastContent; draft: Draft }>();
+  const [working, setWorking] = useState<{
+    base: StudioEditableCastContent;
+    draft: Draft;
+    playbackOverrides?: string;
+  }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const draft = working?.draft ?? draftFrom(content);
+  const changedOverrides =
+    !!working &&
+    content.kind === 'text' &&
+    draft.kind === 'text' &&
+    draft.editable !== content.editable &&
+    working.playbackOverrides !== playbackOverrides;
   const changedBase =
     !pending &&
     !!working &&
-    working.base !== content &&
-    stableJson(working.base) !== stableJson(content);
+    (changedOverrides ||
+      (working.base !== content && stableJson(working.base) !== stableJson(content)));
   const busy = disabled || pending;
   const update = (next: Draft) => {
-    setWorking({ base: working?.base ?? content, draft: next });
+    setWorking({
+      base: working?.base ?? content,
+      draft: next,
+      playbackOverrides: working ? working.playbackOverrides : playbackOverrides,
+    });
     setError('');
   };
   const reset = () => {
@@ -438,12 +454,16 @@ function CastContentForm({
               <input
                 type="checkbox"
                 checked={!!draft.editable}
-                onChange={(event) =>
-                  update({ ...draft, editable: event.currentTarget.checked || undefined })
-                }
+                onChange={(event) => update({ ...draft, editable: event.currentTarget.checked })}
               />
               Editable during playback
             </label>
+            {!create && (
+              <p>
+                Changing this setting resets playback editing on every sprite. Use Sprite Inspector
+                to change just one.
+              </p>
+            )}
             {draft.editable && (
               <>
                 <label className="studio-cast-field-option">
@@ -599,7 +619,11 @@ function CastContentForm({
         )}
         {(changedBase || error) && (
           <p role="alert" className="studio-cast-content-error">
-            {changedBase ? 'The saved Cast content changed while you were editing.' : error}
+            {changedOverrides
+              ? 'Sprite playback editing changed. Reload content before resetting those settings.'
+              : changedBase
+                ? 'The saved Cast content changed while you were editing.'
+                : error}
           </p>
         )}
         <div className="studio-cast-content-actions">

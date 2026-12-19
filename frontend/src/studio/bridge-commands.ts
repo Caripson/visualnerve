@@ -256,6 +256,7 @@ export interface StudioBridgeProjection {
     studioPointerEvents?: boolean;
     studioKeyboardEvents?: boolean;
     studioEditableFields?: boolean;
+    studioSpriteEditability?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -436,6 +437,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioPointerEvents: true,
       studioKeyboardEvents: true,
       studioEditableFields: true,
+      studioSpriteEditability: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -677,7 +679,7 @@ function applyAction(
         input.changes,
         changesPath,
         [],
-        ['castId', 'name', 'locked', 'opacity', 'color', 'nodeId', 'transform'],
+        ['castId', 'name', 'locked', 'editable', 'opacity', 'color', 'nodeId', 'transform'],
       );
       if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
       const changes: StudioSpriteChanges = {};
@@ -701,6 +703,11 @@ function applyAction(
       if (Object.hasOwn(raw, 'locked')) {
         if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
         changes.locked = raw.locked;
+      }
+      if (Object.hasOwn(raw, 'editable')) {
+        if (typeof raw.editable !== 'boolean' && raw.editable !== null)
+          invalid(`${changesPath}.editable`, 'Choose editable, read-only or null to use Cast.');
+        changes.editable = raw.editable;
       }
       if (Object.hasOwn(raw, 'transform')) {
         const transformPath = `${changesPath}.transform`;

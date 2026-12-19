@@ -186,6 +186,9 @@ function StagePlacement({
   return (
     <li>
       <strong>{sprite.name}</strong>
+      {sprite.editable !== undefined && (
+        <p>Playback editing override · {sprite.editable ? 'Editable' : 'Read-only'}</p>
+      )}
       {sprite.nodeId && (
         <p>
           Linked Chart node · {nodeTitle && `${nodeTitle} · `}
@@ -250,6 +253,7 @@ function SavedTextStyle({ content }: { content: Extract<CastContent, { kind: 'te
   return (
     <>
       {base && <p>Saved typography · {base}</p>}
+      {editable === false && <p>Read-only during playback by default</p>}
       {editable && (
         <p>
           Editable during playback ·{' '}

@@ -157,6 +157,40 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioSpriteEditabilityRoundTrip(t *testing.T) {
+	const id = "254178ca-7c27-4403-a151-3a7be7459b0a"
+	const castID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
+	const sprite = `"spriteId":"` + id + `"`
+	for _, test := range []struct {
+		name    string
+		changes string
+		want    Nullable[bool]
+	}{
+		{"preserve", `{"locked":true}`, Nullable[bool]{}},
+		{"allow entry", `{"editable":true}`, NullableValue(true)},
+		{"read only", `{"editable":false}`, NullableValue(false)},
+		{"inherit", `{"editable":null}`, NullableNull[bool]()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var batch StudioCommandBatch
+			input := `{"baseVersion":7,"actions":[{"type":"sprite.update",` + sprite + `,"changes":` + test.changes + `}]}`
+			roundTrip(t, []byte(input), &batch)
+			if got := batch.Actions[0].Value.(*StudioActionSpriteUpdate).Changes.Editable; !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("decoded editability got %+v, want %+v", got, test.want)
+			}
+		})
+	}
+	roundTrip(t, []byte(`{"id":"`+castID+`","name":"Label","content":{"kind":"text","editable":false,"text":"Info"}}`), &StudioCastMember{})
+	roundTrip(t, []byte(`{"id":"`+id+`","castId":"`+castID+`","name":"Proof","locked":false,"editable":false,"transform":{"xPx":0,"yPx":0,"widthPx":100,"heightPx":50,"rotationRad":0},"opacity":1}`), &StudioSprite{})
+	const fields = `"focus":"score","values":[{` + sprite + `,"text":"Info","start":0,"end":4,"editable":false}]`
+	const event = `{"kind":"spriteEntered","sceneId":"` + castID + `",` + sprite + `,"spanId":"","bodyId":"","frame":0,"tick":0,"arrivalOrdinal":1}`
+	const trace = `{"instanceId":"` + id + `","definitionId":"read-mode","name":"Read mode","event":` + event + `,"fields":{` + fields + `},"outcome":"handled","line":1,"column":1}`
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"`+id+`","snapshotId":1,"traceIndex":0},"fields":{`+fields+`}}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+trace+`],"fields":{"revision":0,`+fields+`}}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"kind":"setSpriteEditable",`+sprite+`,"editable":false,"line":2,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"kind":"setMemberEditable",`+sprite+`,"editable":true,"line":3,"column":3}`), &StudioBehaviorTrialEffect{})
+}
+
 func TestStudioTextRunsRoundTrip(t *testing.T) {
 	const id = "254178ca-7c27-4403-a151-3a7be7459b0a"
 	const sprite = `"spriteId":"` + id + `"`

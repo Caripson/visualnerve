@@ -95,10 +95,15 @@ export function addStudioChannel(
 
 export type StudioSpriteChanges = Partial<
   Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity'>
-> & { color?: string | null; nodeId?: string | null };
+> & { color?: string | null; nodeId?: string | null; editable?: boolean | null };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
-  SpriteInstance['transform'] & { locked: boolean; color: string | null; nodeId: string | null };
+  SpriteInstance['transform'] & {
+    locked: boolean;
+    color: string | null;
+    nodeId: string | null;
+    editable: boolean | null;
+  };
 
 export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
   const videoIds = new Set(
@@ -124,13 +129,20 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
 }
 
 export function applyStudioSpriteChanges(
+  graph: Graph,
   project: StudioProjectV1,
   current: SpriteInstance,
-  { color, nodeId, ...changes }: StudioSpriteChanges,
+  { color, nodeId, editable, ...changes }: StudioSpriteChanges,
 ): SpriteInstance {
   if (current.locked && changes.transform && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (updated.castId !== current.castId || editable === null) delete updated.editable;
+  if (editable !== undefined && editable !== null) {
+    if (project.cast.find(({ id }) => id === updated.castId)?.content.kind !== 'text')
+      throw new StorageError(422, 'Only text sprites support playback editing.');
+    updated.editable = editable;
+  }
   if (nodeId === null) {
     if (project.cast.find(({ id }) => id === updated.castId)?.content.kind === 'chartNode')
       throw new StorageError(422, 'Chart artwork needs a linked Chart node. Choose another node.');
@@ -151,6 +163,13 @@ export function applyStudioSpriteChanges(
       422,
       'Choose a Cast member compatible with this sprite’s saved properties.',
     );
+  if (updated.castId !== current.castId || (current.editable !== undefined && editable === null)) {
+    const blocker = studioEventComparisonRemovalMessage(graph, project, {
+      ...project,
+      sprites: project.sprites.map((sprite) => (sprite === current ? updated : sprite)),
+    });
+    if (blocker) throw new StorageError(422, blocker);
+  }
   return updated;
 }
 
@@ -158,7 +177,7 @@ export function updateStudioSprite(graph: Graph, id: string, changes: StudioSpri
   const studio = editableProject(graph);
   const current = studio.sprites.find((sprite) => sprite.id === id);
   if (!current) throw new StorageError(422, 'Choose a sprite in this project.');
-  const updated = applyStudioSpriteChanges(studio, current, changes);
+  const updated = applyStudioSpriteChanges(graph, studio, current, changes);
   if (JSON.stringify(updated) === JSON.stringify(current)) return graph;
   const sprites = studio.sprites.map((sprite) => (sprite === current ? updated : sprite));
   return withStudioProject(graph, { ...studio, sprites });

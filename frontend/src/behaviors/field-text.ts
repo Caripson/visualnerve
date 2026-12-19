@@ -16,6 +16,7 @@ export function initialFieldValue(
     style?: StudioRunStyle;
     runs?: readonly StudioTextRun[];
   },
+  editable = true,
 ): StudioFieldValue {
   const style: StudioRunStyle = {};
   const { color, fontSizePx, fontWeight, fontStyle } = content.style ?? {};
@@ -26,6 +27,7 @@ export function initialFieldValue(
   return {
     spriteId,
     text: content.text,
+    ...(!editable && { editable: false }),
     start: 0,
     end: 0,
     ...(Object.keys(style).length && { style: Object.freeze(style) }),
@@ -60,6 +62,7 @@ export function replaceFieldRange(
   const runs = editTextRuns(field.runs, start, end, insert.length);
   return {
     spriteId: field.spriteId,
+    ...(field.editable === false && { editable: false }),
     text: field.text.slice(0, start) + insert + field.text.slice(end),
     start: caret,
     end: caret,

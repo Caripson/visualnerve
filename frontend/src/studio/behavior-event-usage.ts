@@ -31,8 +31,13 @@ export function studioEventComparisonRemovalMessage(
     spans: removedIds(before.spans, after.spans),
     senderBindings: removedIds(studioBehaviorInstances(before), remaining),
   };
-  if (!Object.values(removed).some(({ size }) => size)) return;
-  const removedField = [...studioEditableFieldIds(before)].some((id) => removed.sprites?.has(id));
+  // The last override can be on a different placement than the field a script reads.
+  const removedFields = studioEditableFieldIds(before);
+  for (const id of studioEditableFieldIds(after)) removedFields.delete(id);
+  if (!removedFields.size && !Object.values(removed).some(({ size }) => size)) return;
+  const affectedCast = new Set(
+    after.sprites.filter(({ id }) => removedFields.has(id)).map(({ castId }) => castId),
+  );
   let usesField = false;
 
   const definitions = getBehaviorLibrary(graph).definitions;
@@ -51,8 +56,8 @@ export function studioEventComparisonRemovalMessage(
           defaults: new Map(
             program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
           ),
-          comparisons: [...studioBehaviorEventReferences(program)].filter(
-            ({ target }) => removed[target]?.size,
+          comparisons: [...studioBehaviorEventReferences(program)].filter(({ target, field }) =>
+            field ? removedFields.size : removed[target]?.size,
           ),
         },
       ]),
@@ -64,12 +69,15 @@ export function studioEventComparisonRemovalMessage(
       const hasReference = program.comparisons.some((reference) => {
         if (reference.computed) {
           if (!reference.field) return true;
-          if (removedField) usesField = true;
-          return removedField;
+          usesField = true;
+          return true;
         }
         const { target, literals, parameters: used } = reference;
-        const ids = removed[target]!;
+        const ids = reference.field ? removedFields : removed[target]!;
         const found =
+          (reference.self &&
+            (('spriteId' in attachment && ids.has(attachment.spriteId)) ||
+              ('castId' in attachment && affectedCast.has(attachment.castId)))) ||
           [...literals].some(({ value }) => ids.has(value)) ||
           [...used].some((name) => {
             const value = Object.hasOwn(parameters, name)

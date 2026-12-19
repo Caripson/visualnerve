@@ -51,7 +51,7 @@ import {
   studioScopeLabels,
   type StudioCastBehaviorTarget,
 } from './cast-behaviors';
-import type { StudioProjectV1 } from './document';
+import { studioFieldCastIds, type StudioProjectV1 } from './document';
 import './behavior-diagnostics.css';
 
 type Inspection = {
@@ -685,13 +685,14 @@ function HandlerTrial({
     if (fieldEdits || capturedFields) return fieldEdits ?? capturedFields;
     if (!kind || !program?.fieldReaderEvents?.includes(kind)) return;
     const cast = new Map(project?.cast.map(({ id, content }) => [id, content]));
+    const fieldIds = project && studioFieldCastIds(project);
     return {
       focus: 'score',
       values:
-        project?.sprites.flatMap(({ id, castId }) => {
+        project?.sprites.flatMap(({ id, castId, editable }) => {
           const content = cast.get(castId);
-          return content?.kind === 'text' && content.editable
-            ? [initialFieldValue(id, content)]
+          return content?.kind === 'text' && fieldIds?.has(castId)
+            ? [initialFieldValue(id, content, editable ?? content.editable ?? false)]
             : [];
         }) ?? [],
     };
@@ -1006,6 +1007,14 @@ function HandlerTrial({
                   {name} · {field.start}–{field.end}
                 </summary>
                 <small>{field.spriteId}</small>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={field.editable !== false}
+                    onChange={(event) => update({ editable: event.currentTarget.checked })}
+                  />
+                  Editable during playback
+                </label>
                 <label>
                   Text in {name}
                   <textarea

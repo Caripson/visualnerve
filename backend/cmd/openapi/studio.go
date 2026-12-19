@@ -121,7 +121,7 @@ func addStudioTextSchemas(schemas, color, background object) {
 
 	base := strictObject(nil, attributes)
 	base["minProperties"] = 1
-	base["description"] = "Explicit base character attributes of the editable sprite. Omit when all attributes are inherited."
+	base["description"] = "Explicit base character attributes of the text field. Omit when all attributes are inherited."
 	schemas["StudioFieldStyle"] = base
 
 	// Static Cast text can be longer than a live field. In both cases each
@@ -228,7 +228,7 @@ func addStudioSchemas(schemas object) {
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("text", []string{"text"}, object{
-				"editable": object{"type": "boolean", "description": "Let each sprite edit its own copy during playback. Up to 64 editable sprites. Initial text must be valid Unicode with LF breaks and at most 16,384 UTF-16 units."},
+				"editable": object{"type": "boolean", "description": "Declare a field per sprite. True allows typing and false keeps the field read-only. If omitted, the member is a static label until one sprite has an override. All its placements then count as fields and inherit read-only access unless overridden. Changing this setting clears saved overrides for all sprites of the member. Up to 64 field sprites in total, including read-only fields. Initial field text must be valid Unicode with LF breaks and at most 16,384 UTF-16 units."},
 				"autoTab":  object{"type": "boolean", "description": "Only with editable true. Defaults to true for navigation by Score channel. False inserts Tab."},
 				"text":     text, "style": ref("StudioTextStyle"), "runs": ref("StudioTextRuns"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
@@ -249,6 +249,7 @@ func addStudioSchemas(schemas object) {
 	savedSpriteColor["description"] = "The saved fill or tint for this sprite. The current frame can use a color from a binding, animation or Behavior."
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean,
+		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
 		"color":     savedSpriteColor,
 		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
 	})
@@ -264,7 +265,8 @@ func addStudioSchemas(schemas object) {
 	spriteNodeChange["description"] = "Link this sprite to a saved Chart node. Null clears the link when the resulting Cast member is not Chart artwork. Omission preserves the link. Geometry, Score placements, keyframes and Behaviors stay with the sprite."
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
-		"color": spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
+		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
+		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
 	})
 	spriteChanges["minProperties"] = 1
 	schemas["StudioSpriteChanges"] = spriteChanges
@@ -616,6 +618,7 @@ func addStudioSchemas(schemas object) {
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
 		"studioSpriteMotion":       object{"type": "boolean", "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials."},
 		"studioEditableFields":     object{"type": "boolean", "description": "Edit text per sprite during playback. Use stage-field to focus, select, blur, cut or insert. Observe state.behaviors.fields."},
+		"studioSpriteEditability":  object{"type": "boolean", "description": "Override a text member's editable setting with sprite.update changes.editable. In Studio v4 read fieldEditable(id). In sprite events use set editable of sprite to enabled for the current span or set editable of member to enabled for all fields sharing the Cast member during this run."},
 		"studioTextRuns":           object{"type": "boolean", "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text."},
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},

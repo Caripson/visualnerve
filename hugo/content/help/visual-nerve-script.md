@@ -253,9 +253,11 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
+| `set editable of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Allow or block typing in the event sprite until its Score span ends or the film resets. |
+| `set editable of member to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the default for all placements of the event sprite’s Cast member for this run. |
 | `set fieldSelection of sprite to start, end` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the selection or caret with zero-based UTF-16 offsets. The end is exclusive. |
 | `set selectedText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the current selection, inserting at a caret. Keep surrounding styles. |
-| `set fieldText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the editable event sprite’s value for this run. Move the caret to the end. |
+| `set fieldText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the event sprite’s field value for this run. Move the caret to the end. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
@@ -573,13 +575,66 @@ on spriteKey
 end
 ```
 
-Select a text member in Cast, edit its content and turn on **Editable during playback**. Each sprite using it gets a separate value, even if two sprites share a Cast member. The movie can have up to 64 editable sprites. Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with the pointer or keyboard, or paste up to 64 UTF-16 units at once. Cut copies the selection, then asks the field's Delete handler to allow removal. If the text changes before the cut runs, select it again and retry. Replay leaves your clipboard alone. Each character passes through the same handlers as typing. Avoid sensitive data. Scripts, replay, diagnostics and authorized run readers can see field input.
+Select a text member in Cast, edit its content and turn on **Editable during playback**. Each sprite using it gets a separate value. A sprite can override the Cast setting. If you have only set editing on one sprite, the others start read-only. Setting either editable or read-only on a member or any of its sprites makes every placement of that member count toward the film’s limit of 64 fields.
+
+Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with the pointer or keyboard, or paste up to 64 UTF-16 units at once. Cut copies the selection, then asks the field's Delete handler to allow removal. If the text changes before the cut runs, select it again and retry. Replay leaves your clipboard alone. Each character passes through the same handlers as typing. Avoid sensitive data. Scripts, replay, diagnostics and authorized run readers can see field input.
 
 **Control editing.** A key goes through the normal delivery chain. A handler that accepts the character must use `pass`. If a handler consumes the event, insertion stops. On release, `fieldText(event.spriteId)` reads the accepted value. The example stores that value in the instance property `accepted`. In Inspector, **Field focus · nextField** points to City. Choose another editable sprite, Score or Disabled to change what Enter does. `contains(text, part)` checks for an exact, case-sensitive substring.
 
-**Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current editable sprite. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
+**Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current field. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
 
-**Navigate.** Tab and Shift+Tab move between active fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
+**Navigate.** Tab and Shift+Tab move between active editable fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
+
+### Lock one field or a group
+
+Place the same editable text member twice on Stage. Leave both sprites on the Cast default and attach this behavior to the first sprite. Play the film, type in the first field and press Enter. You can still type in the second field. Reset, then try Shift+Enter in the first field. This time both fields lock.
+
+<!-- vn-script: lock-fields v4 -->
+```text
+on spriteKey
+  if event.phase == "down" and event.key == "Enter" and fieldEditable(event.spriteId) then
+    if event.shift then
+      set editable of member to false
+    else
+      set editable of sprite to false
+    end if
+    stopEvent
+  else
+    pass
+  end if
+end
+```
+
+`fieldEditable(id)` returns `true` if the field allows typing when the handler starts. Read it again in a later event to see a change. A locked field keeps its text, formatting and selection. It cannot take field focus, but scripts can still update its text and selection.
+
+Use `set editable of sprite to true` to unlock just the event sprite until its Score span ends or the film resets. Use `set editable of member to true` to change the default for every placement of that text member for the rest of the run. Both commands also accept a boolean variable or function result. Reset restores the saved settings.
+
+### Reopen a locked title
+
+In **New diagram → Studio examples → Proof sheet**, Draft and Proof share the same **Title** in Cast. Only Draft starts editable. Approve **Proof controls** and play. Click Proof to start typing there. Press **Enter** to lock that title. The other title stays editable. **Shift+Enter** locks both. Clicking a locked title runs `spriteActivated`, restores editing for that placement and puts the caret back where you left it.
+
+<!-- vn-script: proof-sheet v4 -->
+```text
+on spriteActivated
+  if fieldEditable(event.spriteId) == false then
+    set editable of sprite to true
+    set fieldFocus to event.spriteId
+  end if
+end
+
+on spriteKey
+  if event.phase == "down" and event.key == "Enter" then
+    if event.shift then
+      set editable of member to false
+    else
+      set editable of sprite to false
+    end if
+    stopEvent
+  else
+    pass
+  end if
+end
+```
 
 ### Select and replace a word
 
@@ -622,7 +677,7 @@ end
 
 **Preserve formatting.** A replacement inherits the first selected character's styling. At a caret, typing inherits the character on the left, or the first character at the start. Replacing the whole value with `set fieldText` clears inline overrides and keeps the base style. All reads see the field as it was when the handler started. Changes run in order, so a replacement can use the selection set by the preceding command. To inspect the updated selection, read it in a later event.
 
-**Choose the target.** The two write commands apply to the editable sprite that received the event. Setting a selection does not move keyboard focus. Use `set fieldFocus to event.spriteId` to give that sprite focus. Attach the example to a timed sprite so its `spriteEntered` handler runs when the Score span starts.
+**Choose the target.** The two write commands apply to the field that received the event. Setting a selection does not move keyboard focus. Use `set fieldFocus to event.spriteId` to give an editable field focus. Attach the example to a timed sprite so its `spriteEntered` handler runs when the Score span starts.
 
 ### Move a sprite along a rail
 

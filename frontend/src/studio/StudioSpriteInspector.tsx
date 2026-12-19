@@ -525,6 +525,7 @@ export function StudioSpriteInspector({
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
   const heading = useId();
+  const playbackHint = useId();
   const locked = sprite.locked === true;
   const { isSaving, saveProperty, propertySaveError } = useSpritePropertySaves(disabled);
   const linkedId = sprite.nodeId;
@@ -648,6 +649,41 @@ export function StudioSpriteInspector({
           </dl>
         )}
         {propertySaveError('castId')}
+        {member.content.kind === 'text' && (
+          <>
+            <Field title="Playback editing">
+              <select
+                aria-describedby={playbackHint}
+                value={
+                  sprite.editable === undefined
+                    ? 'inherit'
+                    : sprite.editable
+                      ? 'editable'
+                      : 'readonly'
+                }
+                disabled={disabled || isSaving('editable') || isSaving('castId')}
+                onChange={(event) => {
+                  const { value, selectedOptions } = event.currentTarget;
+                  changeProperty(
+                    'editable',
+                    'Playback editing',
+                    value === 'inherit' ? null : value === 'editable',
+                    sprite.editable ?? null,
+                    selectedOptions[0]?.text,
+                  );
+                }}
+              >
+                <option value="inherit">
+                  Use Cast ({member.content.editable ? 'editable' : 'read-only'})
+                </option>
+                <option value="editable">Editable</option>
+                <option value="readonly">Read-only</option>
+              </select>
+            </Field>
+            <p id={playbackHint}>Controls typing in this sprite, even when geometry is locked.</p>
+          </>
+        )}
+        {propertySaveError('editable')}
         {isStudioSpriteColorEditable(member.content) && (
           <SpriteColorField
             key={member.id}

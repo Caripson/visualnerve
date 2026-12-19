@@ -9,6 +9,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   studioAssetLimits,
+  studioFieldCastIds,
   validateStudioGraph,
   validateStudioCastContent,
   type StudioAssetV1,
@@ -80,6 +81,7 @@ it('bounds playback fields separately from static text and counts every sprite s
     { ...text, editable: 1 },
     { ...text, autoTab: 'yes' },
     { ...text, editable: false, autoTab: true },
+    { ...text, editable: false, text: '\r' },
     { ...text, text: '\r' },
     { ...text, text: '\uDFFF' },
     { ...text, text: 'x'.repeat(16385) },
@@ -107,6 +109,32 @@ it('bounds playback fields separately from static text and counts every sprite s
   project.sprites.push({ ...project.sprites[0], id: id() });
   expect(() => validateStudioGraph(graph)).toThrow(/64 editable text sprites/);
   expect(getStudioProject(graph)).toBeUndefined();
+  project.cast[0].content = { ...text, editable: false };
+  expect(() => validateStudioGraph(graph)).toThrow(/64 editable text sprites/);
+  project.cast[0].content = { kind: 'text', text: 'Label' };
+  expect(studioFieldCastIds(project).size).toBe(0);
+  expect(() => validateStudioGraph(graph)).not.toThrow();
+  project.sprites[0].editable = false;
+  expect(studioFieldCastIds(project)).toEqual(new Set([castId]));
+  expect(() => validateStudioGraph(graph)).toThrow(/64 editable text sprites/);
+});
+
+it('allows playback editing overrides only on valid text, including a read-only override', () => {
+  const { project, graph } = fixture();
+  const sprite = project.sprites[0];
+  sprite.editable = true;
+  expect(() => validateStudioGraph(graph)).toThrow(/Only text sprites/);
+  project.cast[0].content = { kind: 'text', text: 'Label' };
+  expect(() => validateStudioGraph(graph)).not.toThrow();
+  for (const invalid of ['yes', 1, null]) {
+    Object.assign(sprite, { editable: invalid });
+    expect(() => validateStudioGraph(graph)).toThrow(/boolean/);
+  }
+  sprite.editable = false;
+  for (const invalid of ['\r', '\uDFFF', 'x'.repeat(16385)]) {
+    project.cast[0].content.text = invalid;
+    expect(() => validateStudioGraph(graph)).toThrow(/valid Unicode/);
+  }
 });
 
 function image(overrides: Partial<StudioAssetV1> = {}): StudioAssetV1 {

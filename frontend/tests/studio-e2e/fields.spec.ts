@@ -108,9 +108,46 @@ async function editHeadline(page: Page, stage: Locator, controls: Locator) {
   await button(controls, 'Pause').click();
 }
 
+async function editProof(page: Page, stage: Locator, controls: Locator) {
+  const draft = stage.getByRole('textbox', { name: 'Draft', exact: true });
+  const proof = stage.getByRole('textbox', { name: 'Proof', exact: true });
+  await button(controls, 'Play').click();
+  await expect(draft).toHaveValue('Morning tide');
+  await expect(proof).toHaveCount(0);
+  await draft.focus();
+  await draft.selectText();
+  await page.keyboard.type('Evening tide');
+  await expect(draft).toHaveValue('Evening tide');
+  await button(stage, 'Activate Proof').click();
+  await expect(proof).toBeFocused();
+  await expect(proof).toHaveValue('Morning tide');
+  await proof.press('Enter');
+  await expect(proof).toHaveCount(0);
+  await expect(draft).toHaveValue('Evening tide');
+  await button(stage, 'Activate Proof').click();
+  await expect(proof).toBeFocused();
+  await proof.press('Shift+Enter');
+  await expect(proof).toHaveCount(0);
+  await expect(draft).toHaveCount(0);
+  await expect(stage.getByText('Evening tide', { exact: true })).toBeVisible();
+  await button(stage, 'Activate Draft').click();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Evening tide');
+  await expect(proof).toHaveCount(0);
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await expect(draft).toHaveValue('Morning tide');
+  await expect(proof).toHaveCount(0);
+  await button(controls, 'Pause').click();
+}
+
 for (const [title, templateKey, edit] of [
   ['Parcel label', 'studio-fields', editLabel],
   ['Headline editor', 'studio-headline', editHeadline],
+  ['Proof sheet', 'studio-proof', editProof],
 ] as const)
   test(`edits the ${title} in Studio and the exported offline Player and verifies both replays`, async ({
     page,
@@ -132,7 +169,10 @@ for (const [title, templateKey, edit] of [
     const project = authored(envelope);
     const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
     expect(envelope.graph.diagram.metadata.studioTemplate).toBe(templateKey);
+    const approved = new Set<string>();
     for (const { definitionId, spriteId } of project.behaviorInstances!) {
+      if (approved.has(definitionId)) continue;
+      approved.add(definitionId);
       const definition = definitions.find((item) => item.id === definitionId)!;
       await approveScriptedStageSource(
         page,
@@ -149,6 +189,11 @@ for (const [title, templateKey, edit] of [
     const publish = await openExport(page);
     await expect(button(publish, 'Review package')).toBeVisible();
     const included = await review(publish);
+    if (templateKey === 'studio-proof') {
+      await included.getByText(/^Included Stage text/).click();
+      await included.getByText('Cast text · Title', { exact: true }).click();
+      await expect(included.getByText('Playback editing override · Read-only')).toBeVisible();
+    }
     if (templateKey === 'studio-headline') {
       await included.getByText(/^Included Stage text/).click();
       await included.getByText('Cast text · Headline', { exact: true }).click();
@@ -165,7 +210,9 @@ for (const [title, templateKey, edit] of [
     const archive = await download;
     const buffer = await readFile(await archive.path());
     const content = JSON.parse(new TextDecoder().decode(unzipSync(buffer)['content.json']));
-    expect(JSON.stringify(content)).not.toContain(title === 'Parcel label' ? 'Lund' : 'cold');
+    expect(JSON.stringify(content)).not.toContain(
+      title === 'Parcel label' ? 'Lund' : title === 'Proof sheet' ? 'Evening tide' : 'cold',
+    );
     const hosting = await servePackage(unzipSync(buffer), false);
     const viewer = await browser.newContext({ serviceWorkers: 'block' });
     try {

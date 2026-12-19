@@ -62,8 +62,9 @@ import {
   validateStudioMessageTargets,
   type StudioBehaviorCollections,
 } from './behavior-references';
+import { studioFieldCastIds } from './field-placements';
 
-export { studioBehaviorBindingGroups };
+export { studioBehaviorBindingGroups, studioFieldCastIds };
 
 export type {
   StudioPhysicsBody,
@@ -151,6 +152,7 @@ export interface SpriteInstance {
   nodeId?: string;
   bodyId?: UUID;
   locked?: boolean;
+  editable?: boolean;
   color?: string;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
@@ -721,6 +723,14 @@ function castIntrinsicSize(content: Record<string, unknown>, path: string, field
   }
 }
 
+function validateFieldText(text: unknown, path: string) {
+  requireValue(
+    isStudioFieldText(text),
+    path,
+    `Editable text requires valid Unicode, LF line breaks and at most ${BEHAVIOR_LIMITS.sourceLength} UTF-16 units.`,
+  );
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -762,12 +772,7 @@ export function validateStudioCastContent(
           `${path}.autoTab`,
           'Set automatic Tab navigation only on editable text.',
         );
-      if (content.editable)
-        requireValue(
-          isStudioFieldText(content.text),
-          `${path}.text`,
-          `Editable text requires valid Unicode, LF line breaks and at most ${BEHAVIOR_LIMITS.sourceLength} UTF-16 units.`,
-        );
+      if (content.editable !== undefined) validateFieldText(content.text, `${path}.text`);
       requireValue(typeof content.text === 'string', `${path}.text`, 'Expected text.');
       if (Object.hasOwn(content, 'runs'))
         requireValue(
@@ -808,7 +813,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'color'],
+    ['nodeId', 'bodyId', 'locked', 'editable', 'color'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -825,6 +830,12 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       typeof item.locked === 'boolean',
       `${path}.locked`,
       'Sprite lock must be a boolean.',
+    );
+  if (Object.hasOwn(item, 'editable'))
+    requireValue(
+      typeof item.editable === 'boolean',
+      `${path}.editable`,
+      'Sprite playback editing must be a boolean.',
     );
   if (Object.hasOwn(item, 'color'))
     requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
@@ -2072,10 +2083,10 @@ export function validateStudioProject(
     : undefined;
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
-  let editableSprites = 0;
+  const fieldCastIds = studioFieldCastIds({ cast: cast.values(), sprites: sprites.values() });
+  let fieldCount = 0;
   for (const { castId } of sprites.values()) {
-    const content = cast.get(castId)?.content;
-    if (content?.kind === 'text' && content.editable && ++editableSprites > STUDIO_FIELD_LIMIT)
+    if (fieldCastIds.has(castId) && ++fieldCount > STUDIO_FIELD_LIMIT)
       limit(
         `${projectPath}.sprites`,
         `Studio supports up to ${STUDIO_FIELD_LIMIT} editable text sprites.`,
@@ -2228,6 +2239,15 @@ export function validateStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    if (item.editable !== undefined) {
+      requireValue(
+        member.content.kind === 'text',
+        `${path}.editable`,
+        'Only text sprites support playback editing.',
+      );
+      if (member.content.editable === undefined)
+        validateFieldText(member.content.text, `${path}.editable`);
+    }
     requireValue(
       mediaByMember.get(item.castId)?.kind !== 'audio',
       `${path}.castId`,
