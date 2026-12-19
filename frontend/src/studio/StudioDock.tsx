@@ -35,8 +35,9 @@ import './dock.css';
 export const StudioDockPanelVisibility = createContext(true);
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
-const previousPanelIds = [...basePanelIds, 'code'] as const;
-const panelIds = [...previousPanelIds, 'diagnostics'] as const;
+// Append new panels so older saved orders can retain every existing slot.
+const optionalPanelIds = ['code', 'diagnostics', 'paint'] as const;
+const panelIds = [...basePanelIds, ...optionalPanelIds] as const;
 const sidePlacements = ['left', 'right'] as const;
 const surfacePlacements = [...sidePlacements, 'top', 'bottom'] as const;
 const placements = [...surfacePlacements, 'floating'] as const;
@@ -53,6 +54,7 @@ const panelNames: Record<StudioPanelId, string> = {
   score: 'Score',
   code: 'Code',
   diagnostics: 'Behavior diagnostics',
+  paint: 'Paint',
 };
 const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 
@@ -82,6 +84,8 @@ interface FloatingRect {
   y: number;
   width: number;
   height: number;
+  /** Follow the workspace center until a move or resize saves absolute coordinates. */
+  centered?: true;
 }
 
 type FloatingSurfaces = Partial<Record<SurfaceId, FloatingRect>>;
@@ -148,6 +152,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         size: 272,
         floating: { x: 120, y: 64, width: 580, height: 380 },
       },
+      paint: {
+        open: false,
+        placement: 'floating',
+        size: 380,
+        floating: { x: 0, y: 0, width: 660, height: 500, centered: true },
+      },
     },
   };
 }
@@ -159,6 +169,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function validFloatingRect(value: unknown): value is FloatingRect {
   return (
     record(value) &&
+    (value.centered === undefined || value.centered === true) &&
     [value.x, value.y, value.width, value.height].every(Number.isFinite) &&
     Number(value.width) > 0 &&
     Number(value.height) > 0
@@ -248,20 +259,18 @@ function panelWithGeometry(
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score, code, diagnostics } = value.panels;
+  const { cast, inspector, score, code, diagnostics, paint } = value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
   const rawOrder = value.order;
   let order: StudioPanelId[] | undefined;
-  if (Array.isArray(rawOrder)) {
-    if (rawOrder.length === panelIds.length && panelIds.every((id) => rawOrder.includes(id)))
-      order = [...rawOrder];
-    else if (
-      rawOrder.length === previousPanelIds.length &&
-      previousPanelIds.every((id) => rawOrder.includes(id))
-    )
-      order = [...rawOrder, 'diagnostics'];
-  }
+  if (
+    Array.isArray(rawOrder) &&
+    rawOrder.length >= basePanelIds.length &&
+    rawOrder.length <= panelIds.length &&
+    panelIds.slice(0, rawOrder.length).every((id) => rawOrder.includes(id))
+  )
+    order = [...rawOrder, ...panelIds.slice(rawOrder.length)];
   const defaults = defaultStudioPanelLayout().panels;
   const panels = {
     cast,
@@ -269,6 +278,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
     score,
     code: validPanel(code) ? code : defaults.code,
     diagnostics: validPanel(diagnostics) ? diagnostics : defaults.diagnostics,
+    paint: validPanel(paint) ? paint : defaults.paint,
   };
   const tabGroups = parseTabGroups(value.tabGroups);
   const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);
@@ -303,7 +313,7 @@ interface StudioDockProps {
   audienceSurface?: SurfaceId;
   initialCompactSurface?: SurfaceId;
   panels: Record<(typeof basePanelIds)[number], ReactNode> &
-    Partial<Record<'code' | 'diagnostics', ReactNode>>;
+    Partial<Record<(typeof optionalPanelIds)[number], ReactNode>>;
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
   windowOptions?: (
@@ -311,7 +321,7 @@ interface StudioDockProps {
     applyLayout: (layout: StudioPanelLayoutV1) => void,
   ) => ReactNode;
   panelRequest?: {
-    id: 'inspector' | 'code' | 'score' | 'diagnostics';
+    id: Exclude<StudioPanelId, 'cast'>;
     focus?: 'cast-usage';
   };
   surfaceRequest?: StudioSurfaceRequest;
@@ -445,9 +455,11 @@ function dropDockEdge(
 function fitFloating(rect: FloatingRect, bounds: Bounds): FloatingRect {
   const width = clamp(rect.width, minFloat.width, bounds.width);
   const height = clamp(rect.height, minFloat.height, bounds.height);
+  const maxX = bounds.width - width;
+  const maxY = bounds.height - height;
   return {
-    x: clamp(rect.x, 0, bounds.width - width),
-    y: clamp(rect.y, 0, bounds.height - height),
+    x: rect.centered ? Math.round(maxX / 2) : clamp(rect.x, 0, maxX),
+    y: rect.centered ? Math.round(maxY / 2) : clamp(rect.y, 0, maxY),
     width,
     height,
   };
@@ -487,7 +499,13 @@ function adjustFloating(
 }
 
 function sameFloatingRect(a: FloatingRect, b: FloatingRect): boolean {
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  return (
+    a.centered === b.centered &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
+  );
 }
 
 function sizesWithin(
@@ -733,7 +751,7 @@ export function StudioDock({
   const chartsOpen = savedChartsOpen || audience === 'charts';
   const stageOpen = savedStageOpen || audience === 'stage';
   const availablePanels = panelIds.filter(
-    (id) => (id !== 'code' && id !== 'diagnostics') || panels[id] !== undefined,
+    (id) => basePanelIds.some((base) => id === base) || panels[id] !== undefined,
   );
   const panelAvailable = (id: StudioPanelId) => availablePanels.some((panel) => panel === id);
   const groups = layout.tabGroups ?? [];
@@ -1030,6 +1048,8 @@ export function StudioDock({
           view[raisedPanel].placement === 'floating' &&
           openSlots.includes(raisedPanel);
   const floatingFront = transientFront ? raised : layout.floatingSurfaceFront;
+  // Keep the focused panel above its peers and below the audience surface.
+  const floatingOrder = panelOrder.filter((id) => id !== floatingFront);
   const canStackSurfaces = dimensions.height >= 2 * minSplitSurface.height;
   const availableSurfacePlacements: readonly SurfacePlacement[] = canStackSurfaces
     ? surfacePlacements
@@ -1271,12 +1291,11 @@ export function StudioDock({
 
   const separate = (id: StudioPanelId) => {
     const { placement, floating } = layout.panels[id];
+    const origin = fitFloating(floating, dimensions);
     placePanel(
       id,
       placement,
-      placement === 'floating'
-        ? fitFloating({ ...floating, x: floating.x + 32, y: floating.y + 32 }, dimensions)
-        : undefined,
+      placement === 'floating' ? adjustFloating(origin, dimensions, 32, 32, false) : undefined,
     );
   };
 
@@ -1986,7 +2005,7 @@ export function StudioDock({
           top: y,
           width,
           height: folded ? undefined : height,
-          zIndex: floatingFront === slot ? 8 : 3 + panelOrder.indexOf(slot),
+          zIndex: 3 + (floatingFront === slot ? floatingOrder.length : floatingOrder.indexOf(slot)),
         };
       }
     }

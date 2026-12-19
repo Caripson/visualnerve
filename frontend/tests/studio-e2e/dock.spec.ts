@@ -147,6 +147,47 @@ test.describe('Chart selection with touch', () => {
   });
 });
 
+test('opens Paint from the top Window menu and restores its floating position after docking', async ({
+  page,
+}) => {
+  const password = await openStudio(page);
+  const paint = panel(page, 'Paint');
+  await expect(paint).toBeHidden();
+  const menu = page.locator('.site-shell .studio-top-menu');
+  await menu.getByRole('button', { name: 'Window', exact: true }).press('Enter');
+  await menu.getByRole('button', { name: 'Open Paint', exact: true }).press('Enter');
+  await expect(paint).toHaveAttribute('data-dock', 'floating');
+  await paint.getByRole('button', { name: 'New bitmap', exact: true }).click();
+  const name = paint.getByRole('textbox', { name: 'Bitmap name' });
+  await name.fill('West signal');
+  const dock = (await studio(page).locator('.studio-dock-body').boundingBox())!;
+  const initial = (await paint.boundingBox())!;
+  expect(initial).toMatchObject({ width: 660, height: 500 });
+  expect(Math.abs(initial.x + initial.width / 2 - dock.x - dock.width / 2)).toBeLessThan(1);
+  expect(Math.abs(initial.y + initial.height / 2 - dock.y - dock.height / 2)).toBeLessThan(1);
+  await drag(page, paint.getByRole('button', { name: 'Move floating Paint panel' }), 36, 20);
+  await paint.getByRole('button', { name: 'Resize floating Paint panel' }).press('ArrowRight');
+  const moved = { ...initial, x: initial.x + 36, y: initial.y + 20, width: initial.width + 10 };
+  await expect.poll(() => paint.boundingBox()).toEqual(moved);
+  await paint.getByRole('button', { name: 'Move floating Paint panel' }).press('Alt+ArrowLeft');
+  await expect(paint).toHaveAttribute('data-dock', 'left');
+  await windowAction(page, 'Close Paint');
+  await expect(paint).toBeHidden();
+  await windowAction(page, 'Open Paint');
+  await expect(paint).toHaveAttribute('data-dock', 'left');
+  await expect(name).toHaveValue('West signal');
+  await paint.getByRole('button', { name: 'Move Paint panel' }).press('Alt+f');
+  await expect.poll(() => paint.boundingBox()).toEqual(moved);
+  await expect(
+    studio(page)
+      .getByRole('status')
+      .filter({ hasText: /^Layout saved$/ }),
+  ).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect.poll(() => paint.boundingBox()).toEqual(moved);
+});
+
 test('docks, moves, resizes and restores the local panel layout after unlocking', async ({
   page,
 }) => {

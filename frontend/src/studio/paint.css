@@ -1,0 +1,299 @@
+.studio-paint {
+  container: studio-paint / inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 13rem;
+  min-height: 15rem;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 0.75rem;
+}
+.studio-paint :is(button, input, select) {
+  font: inherit;
+  line-height: 1.2;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.4rem;
+}
+.studio-paint button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  flex: none;
+}
+.studio-paint button.studio-paint-icon {
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0;
+}
+.studio-paint .studio-paint-icon:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--surface-alt);
+}
+.studio-paint .studio-paint-icon[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.studio-paint :is(button, input, select, canvas):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.studio-paint button:disabled {
+  opacity: 0.45;
+}
+.studio-paint
+  :is(
+    .studio-paint-header,
+    .studio-paint-options,
+    .studio-paint-adjustments,
+    .studio-paint-status,
+    .studio-paint-warning
+  ) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.studio-paint-header select {
+  flex: 1;
+}
+.studio-paint-options,
+.studio-paint-adjustments,
+.studio-paint-status {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.studio-paint-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.studio-paint-options strong {
+  margin-inline-end: 0.375rem;
+}
+.studio-paint-options input[type='number'] {
+  width: 3.75rem;
+}
+.studio-paint .studio-paint-color input[type='color'] {
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.studio-paint .studio-paint-color input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.studio-paint .studio-paint-color input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 2px;
+}
+.studio-paint-options select,
+.studio-paint-adjustments select {
+  width: auto;
+  max-width: 9rem;
+}
+.studio-paint-adjustments input[type='range'] {
+  width: 5.5rem;
+  accent-color: var(--accent);
+}
+.studio-paint .studio-paint-status {
+  padding-block: 0.125rem;
+  border: none;
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+.studio-paint-status span[role='status'] {
+  margin-inline-end: auto;
+}
+.studio-paint .studio-paint-status button {
+  min-height: 1.5rem;
+  height: 1.5rem;
+}
+.studio-paint-position {
+  min-width: 6.25rem;
+}
+.studio-paint-warning {
+  flex-wrap: wrap;
+  background: var(--surface-alt);
+}
+.studio-paint-warning span {
+  flex: 1 1 9rem;
+  overflow-wrap: anywhere;
+}
+.studio-paint-start {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  overflow: auto;
+  background: var(--surface-alt);
+}
+.studio-paint-start :is(h3, p) {
+  margin: 0;
+}
+.studio-paint-start h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9375rem;
+}
+.studio-paint-start p {
+  line-height: 1.5;
+  color: var(--muted);
+}
+.studio-paint-empty,
+.studio-paint-create {
+  display: grid;
+  gap: 0.8rem;
+  width: min(100%, 21rem);
+  min-width: 0;
+}
+.studio-paint-empty {
+  justify-items: center;
+  text-align: center;
+}
+.studio-paint-empty > svg {
+  color: var(--accent);
+}
+.studio-paint-create label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.studio-paint-create > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.6rem;
+}
+.studio-paint-create button {
+  justify-self: end;
+}
+.studio-paint-create [role='alert'] {
+  color: var(--danger, var(--text));
+}
+.studio-paint-main {
+  flex: 1 0 7rem;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border-bottom: 1px solid var(--border);
+}
+.studio-paint-tools {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0.25rem;
+  border-inline-end: 1px solid var(--border);
+}
+.studio-paint-viewport {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--surface-alt) 88%, var(--muted));
+}
+.studio-paint-padding {
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  padding: 12px;
+  display: grid;
+  place-items: center;
+}
+.studio-paint-paper {
+  position: relative;
+  overflow: hidden;
+  background: repeating-conic-gradient(#d5d9d7 0% 25%, #fff 25% 50%) 0 0/16px 16px;
+  box-shadow:
+    0 0 0 1px #0002,
+    0 3px 14px #0001;
+}
+.studio-paint-paper :is(canvas, img) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  user-select: none;
+}
+.studio-paint-paper canvas {
+  touch-action: none;
+  cursor: crosshair;
+}
+.studio-paint-paper :is(img, .studio-paint-selection, .studio-paint-cursor) {
+  pointer-events: none;
+}
+.studio-paint-selection {
+  position: absolute;
+  border: 1px dashed #131917;
+  box-shadow:
+    inset 0 0 0 1px white,
+    0 0 0 1px white,
+    0 0 0 100vmax #162e272e;
+}
+.studio-paint-cursor {
+  display: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1px solid #111;
+  box-shadow: 0 0 0 1px white;
+  border-radius: 50%;
+}
+.studio-paint-paper:has(canvas:is(:hover, :focus-visible)) .studio-paint-cursor {
+  display: block;
+}
+.studio-paint .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@container studio-paint (max-width:30rem) {
+  .studio-paint-save span,
+  .studio-paint-position,
+  .studio-paint-options strong {
+    display: none;
+  }
+  .studio-paint .studio-paint-header,
+  .studio-paint .studio-paint-options,
+  .studio-paint .studio-paint-adjustments,
+  .studio-paint .studio-paint-status {
+    gap: 0.175rem;
+    padding-inline: 0.25rem;
+  }
+}
+@container studio-paint (max-width:20rem) {
+  .studio-paint .studio-paint-options,
+  .studio-paint .studio-paint-adjustments {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .studio-paint-options > *,
+  .studio-paint-adjustments > * {
+    flex: none;
+  }
+}

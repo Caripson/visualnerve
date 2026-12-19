@@ -26,7 +26,7 @@ function Demo({
   desk?: boolean;
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
-  panelRequest?: { id: 'inspector' | 'code' | 'score' };
+  panelRequest?: { id: 'inspector' | 'code' | 'score' | 'paint' };
   audienceSurface?: 'charts' | 'stage';
 }) {
   const [layout, setLayout] = useState(initial);
@@ -44,6 +44,7 @@ function Demo({
         inspector: <p>Inspector content</p>,
         score: <p>Score content</p>,
         code: desk ? <input aria-label="Code draft" /> : undefined,
+        paint: desk ? <input aria-label="Paint draft" /> : undefined,
       }}
       castHost={castHost}
       windowHost={windowHost}
@@ -83,7 +84,7 @@ it('round trips known preferences and falls back from unknown or invalid layouts
 it('round trips Top and custom panel order alongside older layout preferences', () => {
   const layout = defaultStudioPanelLayout();
   layout.panels.code.placement = 'top';
-  layout.order = ['code', 'score', 'diagnostics', 'cast', 'inspector'];
+  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector'];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
   expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
@@ -195,6 +196,7 @@ it.each([
   ['infinite width', { width: Infinity }],
   ['negative height', { height: -30 }],
   ['missing height', { height: undefined }],
+  ['invalid centering', { centered: 'true' }],
 ] as const)('discards a floating rectangle with %s and retains the other surface', (_, invalid) => {
   const layout = defaultStudioPanelLayout();
   const stage = { x: 32, y: 40, width: 420, height: 310 };
@@ -222,9 +224,17 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     order: ['code', 'score', 'cast', 'inspector'],
     tabGroups,
   });
-  expect(remembered.order).toEqual(['code', 'score', 'cast', 'inspector', 'diagnostics']);
+  expect(remembered.order).toEqual(['code', 'score', 'cast', 'inspector', 'diagnostics', 'paint']);
   expect(remembered.tabGroups).toEqual(tabGroups);
   expect(remembered.panels.diagnostics.open).toBe(false);
+  expect(remembered.panels.paint.open).toBe(false);
+  expect(
+    parseStudioPanelLayout({
+      schemaVersion: 1,
+      panels: { cast, inspector, score },
+      order: ['score', 'cast', 'inspector'],
+    }).order,
+  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint']);
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {
@@ -551,6 +561,10 @@ it('hosts a single Window picker at the top and moves it back with its state and
   expect(screen.queryByRole('navigation', { name: 'Studio panels' })).not.toBeInTheDocument();
   fireEvent.click(picker);
   const openCode = within(header).getByRole('button', { name: 'Open Code' });
+  expect(within(header).getByRole('button', { name: 'Open Paint' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   openCode.focus();
   rerender(<Demo {...props} windowHost={null} />);
   expect(
@@ -570,6 +584,73 @@ it('hosts a single Window picker at the top and moves it back with its state and
   unmount();
   expect(header).toBeEmptyDOMElement();
   header.remove();
+});
+
+it('keeps Paint mounted when floating, moving, resizing, docking and hiding it', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.code.open = true;
+  initial.panels.code.placement = 'floating';
+  const props = { desk: true, initial, onChange: vi.fn() };
+  const { rerender } = render(<Demo {...props} />);
+  const openPaint = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Paint' }));
+  };
+  expect(screen.queryByRole('region', { name: 'Paint panel' })).not.toBeInTheDocument();
+  openPaint();
+  const paint = screen.getByRole('region', { name: 'Paint panel' });
+  const code = screen.getByRole('region', { name: 'Code panel' });
+  const draft = within(paint).getByRole('textbox', { name: 'Paint draft' });
+  fireEvent.change(draft, { target: { value: 'Unsaved artwork' } });
+  expect(paint).toHaveAttribute('data-dock', 'floating');
+  expect(paint).toHaveStyle({ left: '182px', top: '70px', width: '660px', height: '500px' });
+  fireEvent.focus(code);
+  expect(Number(code.style.zIndex)).toBeGreaterThan(Number(paint.style.zIndex));
+  rerender(<Demo {...props} panelRequest={{ id: 'paint' }} />);
+  expect(paint).toHaveFocus();
+  expect(Number(paint.style.zIndex)).toBeGreaterThan(Number(code.style.zIndex));
+  const grip = within(paint).getByRole('button', { name: 'Move floating Paint panel' });
+  fireEvent.keyDown(grip, { key: 'ArrowRight' });
+  fireEvent.keyDown(within(paint).getByRole('button', { name: 'Resize floating Paint panel' }), {
+    key: 'ArrowDown',
+  });
+  expect(props.onChange.mock.lastCall?.[0].panels.paint.floating).toEqual({
+    x: 192,
+    y: 70,
+    width: 660,
+    height: 510,
+  });
+  fireEvent.keyDown(grip, { key: 'ArrowLeft', altKey: true });
+  expect(paint).toHaveAttribute('data-dock', 'left');
+  fireEvent.click(within(paint).getByRole('button', { name: 'Close Paint panel' }));
+  expect(draft).not.toBeVisible();
+  openPaint();
+  expect(paint).toHaveAttribute('data-dock', 'left');
+  fireEvent.keyDown(within(paint).getByRole('button', { name: 'Move Paint panel' }), {
+    key: 'f',
+    altKey: true,
+  });
+  expect(paint).toHaveStyle({ left: '192px', top: '70px', height: '510px' });
+  expect(within(paint).getByRole('textbox', { name: 'Paint draft' })).toBe(draft);
+  expect(draft).toHaveValue('Unsaved artwork');
+});
+
+it('brings back a Paint draft in a folded tab group on request', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.paint.open = true;
+  initial.panels.code.open = true;
+  initial.tabGroups = [{ panels: ['paint', 'code'], active: 'paint' }];
+  const props = { desk: true, initial: parseStudioPanelLayout(initial), onChange: vi.fn() };
+  const { rerender } = render(<Demo {...props} />);
+  const draft = screen.getByRole('textbox', { name: 'Paint draft' });
+  fireEvent.change(draft, { target: { value: 'Keep the bitmap' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Fold tab group' }));
+  expect(draft).not.toBeVisible();
+  rerender(<Demo {...props} panelRequest={{ id: 'paint' }} />);
+  expect(screen.getByRole('region', { name: 'Paint panel' })).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: 'Paint draft' })).toBe(draft);
+  expect(draft).toHaveValue('Keep the bitmap');
 });
 
 it('reveals an already-open requested panel in compact mode and keeps its current contents', () => {

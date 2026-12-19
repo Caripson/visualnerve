@@ -93,10 +93,12 @@ import {
   type CastMember,
   type SpriteInstance,
   type StudioProjectV1,
+  type StudioRegistrationPoint,
   type StudioStageFrame,
 } from './document';
 import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
+import type { StudioBitmap } from './bitmap';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -408,6 +410,9 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioPaintPanel = lazy(() =>
+  import('./StudioPaintPanel').then(({ StudioPaintPanel }) => ({ default: StudioPaintPanel })),
+);
 const StudioCastCollections = lazy(() =>
   import('./StudioCastCollections').then(({ StudioCastCollections }) => ({
     default: StudioCastCollections,
@@ -846,6 +851,13 @@ function StudioWorkspaceView({
   const layoutSets = [...builtInStudioLayoutSets, ...customLayoutSets];
   const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
+  const [paintRequest, setPaintRequest] = useState<{ documentSession: number; castId?: string }>();
+  const [paintDirty, setPaintDirty] = useState(() => !!workspace.studioPaintDrafts.get(diagramId));
+  // Keep the draft and history mounted after first use, including while hidden.
+  const [paintSession, setPaintSession] = useState<number>();
+  useEffect(() => {
+    if (layout.panels.paint.open) setPaintSession(documentSession);
+  }, [documentSession, layout.panels.paint.open]);
   const [castChartTargets, setCastChartTargets] = useState<{
     session: number;
     nodes: Record<string, string>;
@@ -886,7 +898,7 @@ function StudioWorkspaceView({
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     | {
-        id: 'inspector' | 'score' | 'code';
+        id: 'inspector' | 'score' | 'code' | 'paint';
         focus?: 'cast-usage';
         scoreUsage?: StudioScoreUsageRequest;
       }
@@ -933,6 +945,8 @@ function StudioWorkspaceView({
   }>();
   useLayoutEffect(() => {
     setCastAssetDraft(undefined);
+    setPaintRequest(undefined);
+    setPaintDirty(!!workspace.studioPaintDrafts.get(diagramId));
     setCastPlacementDraft(undefined);
     setSpriteScheduleDraft(undefined);
     setStageImageDraft(undefined);
@@ -2000,6 +2014,57 @@ function StudioWorkspaceView({
 
   function reportStageDropError(message: string) {
     setStageDropError(message ? { documentSession, message } : undefined);
+  }
+
+  async function savePaint(
+    bitmap: StudioBitmap,
+    name: string,
+    replacement?: StudioCastReplacement,
+    regPoint?: StudioRegistrationPoint,
+  ) {
+    if (pending.current || activeCastAsset || !editable || run)
+      throw new Error('Stop playback and finish other Cast changes before saving.');
+    const cancel = new AbortController();
+    pending.current = cancel;
+    setBusy(true);
+    let operation: WorkspaceOperation | undefined;
+    try {
+      const capture = await workspace.captureStudioAssetAuthoringOperation(diagramId, replacement);
+      operation = capture.operation;
+      const signal = AbortSignal.any([operation.signal, cancel.signal]);
+      const { preparePaintBitmap } = await import('./paint-images');
+      const original = await preparePaintBitmap(bitmap, name, signal);
+      const savedVersion = await capture.check();
+      if (
+        savedVersion !== undefined &&
+        savedVersion !== useEditor.getState().graph?.diagram.version
+      )
+        await workspace.refresh();
+      signal.throwIfAborted();
+      const id = await workspace.saveStudioCastAsset(
+        { diagramId, documentSession, workspaceIdentity: capture.workspaceIdentity },
+        { kind: 'image', original, regPoint },
+        replacement,
+      );
+      const state = useEditor.getState();
+      if (state.documentSession !== documentSession || state.graph?.diagram.id !== diagramId)
+        throw new Error('Reopen the original project to review the saved image.');
+      const saved = getStudioProject(state.graph);
+      const originalKey = studioCastOriginalKey(saved, id);
+      if (
+        !originalKey ||
+        !saved?.assets.some(
+          (asset) => originalKey === 'asset:' + asset.id && asset.sha256 === original.sha256,
+        )
+      )
+        throw new Error(studioCastOriginalChangedMessage);
+      setCastId(id);
+      return { castId: id, originalKey };
+    } finally {
+      operation?.dispose();
+      if (pending.current === cancel) pending.current = undefined;
+      if (!cancel.signal.aborted) setBusy(false);
+    }
   }
 
   async function importAsset(file: File, action: { replaceCastId?: string; media?: boolean } = {}) {
@@ -3081,7 +3146,10 @@ function StudioWorkspaceView({
     revealSurface('stage', () => setStageFocus({ spriteId, documentSession }));
   }
 
-  function revealPanel(id: 'inspector' | 'score' | 'code', scoreUsage?: StudioScoreUsageRequest) {
+  function revealPanel(
+    id: 'inspector' | 'score' | 'code' | 'paint',
+    scoreUsage?: StudioScoreUsageRequest,
+  ) {
     const saved = currentLayout.current;
     if (!saved.panels[id].open)
       rearrangePanels({
@@ -4562,6 +4630,14 @@ function StudioWorkspaceView({
             }
           : undefined
       }
+      onPaint={
+        editable && !run
+          ? (id) => {
+              setPaintRequest({ documentSession, castId: id });
+              revealPanel('paint');
+            }
+          : undefined
+      }
       onEditContent={editable && !run ? editCastContent : undefined}
       onOpenMemberScripts={editable ? openMemberScripts : undefined}
       onOpenBehavior={openCastBehavior}
@@ -5859,6 +5935,11 @@ function StudioWorkspaceView({
       >
         <Maximize size={16} aria-hidden="true" />
       </button>
+      {paintDirty && !layout.panels.paint.open && (
+        <button type="button" onClick={() => revealPanel('paint')}>
+          Unsaved Paint draft
+        </button>
+      )}
       {layoutStatus && (
         <span className="studio-layout-status" role="status">
           {layoutStatus === 'saving' ? 'Saving layout…' : 'Layout saved'}
@@ -6692,6 +6773,21 @@ function StudioWorkspaceView({
         }
         panels={{
           cast: castPanel,
+          paint: (layout.panels.paint.open || paintSession === documentSession) && (
+            <Suspense fallback={<p role="status">Loading Paint…</p>}>
+              <StudioPaintPanel
+                key={documentSession}
+                project={project}
+                request={
+                  paintRequest?.documentSession === documentSession ? paintRequest : undefined
+                }
+                disabled={!editable || !!run || busy || !!activeCastAsset}
+                draftStore={{ id: diagramId, cache: workspace.studioPaintDrafts }}
+                onDirty={setPaintDirty}
+                onSave={savePaint}
+              />
+            </Suspense>
+          ),
           inspector,
           score,
           code,

@@ -3,7 +3,8 @@ import { deflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { crc32 } from '../src/model/crc32';
 import type { StudioAssetV1 } from '../src/studio/document';
-import { decodeMattePng } from '../src/studio/matte-png';
+import { decodeBitmapPng, encodeBitmapPng } from '../src/studio/bitmap';
+import { decodeMattePng, decodeRgbaPng } from '../src/studio/matte-png';
 
 const signature = Buffer.from('89504e470d0a1a0a', 'hex');
 function u32(number: number) {
@@ -80,6 +81,26 @@ it('agrees with independently decoded RGBA and indexed Studio PNG masks', () => 
 });
 
 it.each([
+  ['parcel', 0x6e37ae37],
+  ['harbor', 0x4860f429],
+] as const)(
+  'round trips the original straight RGBA of %s through deterministic PNG',
+  (file, checksum) => {
+    const fixture = asset(readFileSync('src/studio/template-fixtures/' + file + '.png'));
+    const bitmap = decodeBitmapPng(fixture);
+    // Independent CRCs from FFmpeg's raw RGBA output for the stored PNGs.
+    expect(crc32(new Uint8Array(bitmap.data.buffer))).toBe(checksum);
+    const bytes = encodeBitmapPng(bitmap);
+    expect(Buffer.from(encodeBitmapPng(bitmap)).equals(bytes)).toBe(true);
+    const saved = asset(Buffer.from(bytes));
+    expect(saved.widthPx).toBe(fixture.widthPx);
+    expect(saved.heightPx).toBe(fixture.heightPx);
+    expect(Buffer.from(decodeRgbaPng(saved)).equals(new Uint8Array(bitmap.data.buffer))).toBe(true);
+    expect(Buffer.from(decodeMattePng(saved)).equals(decodeMattePng(fixture))).toBe(true);
+  },
+);
+
+it.each([
   [1, '110/001'],
   [2, '011/100'],
   [3, '100/011'],
@@ -103,12 +124,18 @@ it.each([
       const expected = rows.split('/');
       const png = image(3, 2, 8, 0, [0, 0, 0, 255, 0, 255, 255, 0], { before: [exif] });
       if (expected.length === 3) expect(() => decodeMattePng(png)).toThrow('mismatched dimensions');
-      const mask = decodeMattePng({
+      const oriented = {
         ...png,
         widthPx: expected[0].length,
         heightPx: expected.length,
-      });
+      };
+      const mask = decodeMattePng(oriented);
       expect(mask.join('')).toEqual(expected.join(''));
+      const painted = decodeBitmapPng(oriented);
+      expect([...painted.data]).toEqual(
+        [...mask].flatMap((ink) => (ink ? [0, 0, 0, 255] : [255, 255, 255, 255])),
+      );
+      expect(decodeBitmapPng(asset(Buffer.from(encodeBitmapPng(painted))))).toEqual(painted);
     }
   },
 );
@@ -147,6 +174,30 @@ it('tests exact white and nonzero alpha at the original 8- and 16-bit precision'
   expect([
     ...decodeMattePng(image(3, 1, 16, 4, [0, 255, 255, 0, 1, 255, 254, 0, 1, 0, 1, 0, 0])),
   ]).toEqual([0, 1, 0]);
+});
+
+it('preserves hidden RGB and straight alpha when unpacking palette, grayscale and high precision samples', () => {
+  const palette = chunk('PLTE', [12, 14, 16, 30, 40, 50, 255, 255, 255, 100, 120, 255]);
+  expect([
+    ...decodeRgbaPng(image(4, 1, 2, 3, [0, 0x1b], { before: [palette, chunk('tRNS', [0, 1])] })),
+  ]).toEqual([12, 14, 16, 0, 30, 40, 50, 1, 255, 255, 255, 255, 100, 120, 255, 255]);
+  expect([
+    ...decodeRgbaPng(image(4, 1, 2, 0, [0, 0x1b], { before: [chunk('tRNS', [0, 1])] })),
+  ]).toEqual([0, 0, 0, 255, 85, 85, 85, 0, 170, 170, 170, 255, 255, 255, 255, 255]);
+  expect([...decodeRgbaPng(image(2, 1, 8, 4, [0, 97, 0, 149, 82]))]).toEqual([
+    97, 97, 97, 0, 149, 149, 149, 82,
+  ]);
+  expect([...decodeRgbaPng(image(1, 1, 16, 6, [0, 0, 0, 128, 128, 255, 255, 127, 127]))]).toEqual([
+    0, 128, 255, 127,
+  ]);
+  // Compare tRNS before quantizing two similar 16-bit colors to the same RGB bytes.
+  expect([
+    ...decodeRgbaPng(
+      image(2, 1, 16, 2, [0, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 7], {
+        before: [chunk('tRNS', [1, 2, 3, 4, 5, 6])],
+      }),
+    ),
+  ]).toEqual([1, 3, 5, 0, 1, 3, 5, 255]);
 });
 
 it('unpacks grayscale and palette pixels, honoring tRNS and default opaque entries', () => {
@@ -189,9 +240,14 @@ it('decodes all seven Adam7 passes independently and skips empty passes', () => 
     [2, 0x80, 0, 0x40, 0, 0xc0],
     [2, 0xc0, 0, 0xa0],
   ];
-  expect([...decodeMattePng(image(5, 5, 1, 0, passes.flat(), { interlace: 1 }))]).toEqual([
+  const png = image(5, 5, 1, 0, passes.flat(), { interlace: 1 });
+  const mask = decodeMattePng(png);
+  expect([...mask]).toEqual([
     1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0,
   ]);
+  expect([...decodeRgbaPng(png)]).toEqual(
+    [...mask].flatMap((ink) => (ink ? [0, 0, 0, 255] : [255, 255, 255, 255])),
+  );
   expect([...decodeMattePng(image(1, 1, 8, 2, [0, 0, 0, 0], { interlace: 1 }))]).toEqual([1]);
 });
 

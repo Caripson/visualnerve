@@ -11,6 +11,7 @@ import {
   type SpriteInstance,
   type StudioAssetV1,
   type StudioProjectV1,
+  type StudioRegistrationPoint,
 } from './document';
 
 const verifiedImage = Symbol('verified Studio image');
@@ -277,14 +278,20 @@ export function importStudioImage(
     castId = crypto.randomUUID(),
     name = image.name,
     position,
-  }: { castId?: string; name?: string; position?: StudioImagePosition } = {},
+    regPoint,
+  }: {
+    castId?: string;
+    name?: string;
+    position?: StudioImagePosition;
+    regPoint?: StudioRegistrationPoint;
+  } = {},
 ): { graph: Graph; assetId: string; castId: string; spriteId?: string } {
   const studio = requireProject(graph);
   const { asset, assets } = attachAsset(studio.assets, image);
   const cast: CastMember = {
     id: castId,
     name,
-    content: { kind: 'asset', assetId: asset.id },
+    content: { kind: 'asset', assetId: asset.id, ...(regPoint && { regPoint: { ...regPoint } }) },
   };
   const sprite = position && newImageSprite(cast, asset, position);
   return {

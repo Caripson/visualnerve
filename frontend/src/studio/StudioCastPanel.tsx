@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Brush,
   Check,
   Circle,
   CodeXml,
@@ -200,6 +201,7 @@ interface StudioCastPanelProps {
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
+  onPaint?: (id?: string) => void;
   onOpenMemberScripts?: (id: string) => void;
   onDelete?: (member: CastMember) => Promise<void>;
   onRevealUsage?: (target: StudioCastUsageTarget) => void;
@@ -273,6 +275,7 @@ export function StudioCastPanel({
   scorePlacement,
   onRename,
   onEditContent,
+  onPaint,
   onOpenMemberScripts,
   onNewMovieScript,
   onDelete,
@@ -294,6 +297,7 @@ export function StudioCastPanel({
   const replaceInput = useRef<HTMLInputElement>(null);
   const fileRequests = useRef<Partial<Record<CastFilePicker, CastFileRequest>>>({});
   const renameButton = useRef<HTMLButtonElement>(null);
+  const renameFocus = useRef<{ id: string; documentSession: number }>(undefined);
   const revealSelection = useRef<string>(undefined);
   const selectedMember = useRef<HTMLButtonElement>(null);
   const revealedStagePlacement = useRef<string>(undefined);
@@ -438,6 +442,23 @@ export function StudioCastPanel({
     return () => cancelAnimationFrame(frame);
   }, [selectedCastId, selectionHidden, stagePlacementToReveal, visible]);
 
+  // A fast save can finish before React removes the disabled rename form.
+  // Restore focus after that commit, provided the user did not move elsewhere.
+  useLayoutEffect(() => {
+    const request = renameFocus.current;
+    if (!request || busy || rename) return;
+    renameFocus.current = undefined;
+    const button = renameButton.current;
+    if (
+      button &&
+      visible &&
+      request.id === selectedCastId &&
+      request.documentSession === documentSession &&
+      button.ownerDocument.activeElement === button.ownerDocument.body
+    )
+      button.focus();
+  }, [busy, rename, visible, selectedCastId, documentSession]);
+
   const closeRename = () => {
     setRename(undefined);
     renameButton.current?.focus();
@@ -554,6 +575,18 @@ export function StudioCastPanel({
           Cast
         </h2>
         <div className="studio-cast-imports" role="group" aria-label="Cast library and imports">
+          {onPaint && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="New bitmap in Paint"
+              title="New bitmap in Paint"
+              disabled={fileControlsDisabled}
+              onClick={() => onPaint()}
+            >
+              <Brush size={16} aria-hidden="true" />
+            </button>
+          )}
           {onNewMovieScript && (
             <button
               type="button"
@@ -723,6 +756,10 @@ export function StudioCastPanel({
                   aria-pressed={member.id === selectedCastId}
                   disabled={busy}
                   draggable={draggable}
+                  title={asset && onPaint ? 'Double-click to edit in Paint' : undefined}
+                  onDoubleClick={
+                    asset && onPaint && !fileControlsDisabled ? () => onPaint(member.id) : undefined
+                  }
                   onClick={() => {
                     setRename(undefined);
                     setDeleteError(undefined);
@@ -920,12 +957,8 @@ export function StudioCastPanel({
             const restoreFocus =
               form.contains(ownerDocument.activeElement) ||
               ownerDocument.activeElement === ownerDocument.body;
-            const button = renameButton.current;
+            if (restoreFocus) renameFocus.current = { id: rename.id, documentSession };
             setRename((draft) => (draft === rename ? undefined : draft));
-            if (restoreFocus)
-              requestAnimationFrame(() => {
-                if (ownerDocument.activeElement === ownerDocument.body) button?.focus();
-              });
           }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
@@ -1025,6 +1058,21 @@ export function StudioCastPanel({
                 <CodeXml size={16} aria-hidden="true" />
               </button>
             )}
+          {onPaint && selected?.content.kind === 'asset' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit image in Paint"
+              title="Edit image in Paint"
+              disabled={fileControlsDisabled}
+              onClick={() => {
+                setRename(undefined);
+                onPaint(selected.id);
+              }}
+            >
+              <Brush size={16} aria-hidden="true" />
+            </button>
+          )}
           {onEditContent && selected?.content.kind === 'asset' && (
             <button
               type="button"

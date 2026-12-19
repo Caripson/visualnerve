@@ -56,7 +56,7 @@
   inset-inline-start: 0;
   display: grid;
   min-width: 10rem;
-  max-height: min(60vh, 20rem);
+  max-height: min(60vh, 23rem);
   padding: 0.25rem;
   overflow: auto;
   border: 1px solid var(--border);

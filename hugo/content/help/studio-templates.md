@@ -36,6 +36,8 @@ Open the panels you need from **Window**. Drag a panel's title bar to a marked e
 
 Press **Alt + W** (**Option + W** on Mac) from a canvas or panel header to open **Window**. Use **Tab** to move through the menu and **Enter** or **Space** to open a section. **Escape** closes the menu and returns focus to the control you came from when it is still visible.
 
+Choose **Window → Paint** to open a floating bitmap editor. Drag its title bar to dock it beside Stage, or drop it on the **Code** title bar to switch between painting and scripting with tabs. You can hide Paint and reopen it in the same diagram without losing your draft. Choose **Update Cast image** to make the change visible on Stage.
+
 Your panel arrangement is saved for the workspace. If you switch diagrams while it is saving, the new diagram uses the latest arrangement once the save finishes. If that save fails, choose **Retry save** in the settings message to recover the arrangement.
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. On Mac, use **Option** for **Alt**. Add **Shift** to move the entire tab group. Use **Left** and **Right** on a side-docked panel grip to move its panel or group along the dock. Use the arrow icons in **Window → Arrange panels** to reorder panels sharing a dock. With focus on a tab, use **Shift + Left** or **Shift + Right** to reorder it within the group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
@@ -148,6 +150,32 @@ While a panel is maximized, use **Window** to switch to another panel. If the wo
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work. If a floating window covers a docked control, moving keyboard focus to the control brings it into view until focus leaves that panel.
 
+## Paint a shared bitmap
+
+Double-click an image in **Cast** or select it and choose **Edit image in Paint**. To start from scratch, choose **Window → Paint → New bitmap** and enter a name, width and height in pixels. The checkerboard shows transparency. The image stays local to the Paint window until you save it.
+
+Try **Signal yard**. Open **Signal arm**, press **I** and sample a red pixel. Pick another foreground color, press **G** and click inside the red area. Use **E** to erase a small hole. Choose **Update Cast image** and preview frame 114. Both signals show the new color and hole, including the smaller rotated arm. The engine rebuilds their Matte outlines from the saved PNG.
+
+| While Paint has focus | Action |
+| --- | --- |
+| **B**, **E**, **G**, **I** | Brush, eraser, contiguous fill or eyedropper. Hold **Alt** while clicking to sample temporarily. |
+| **U**, **Shift+U** | Draw a rectangle or ellipse. Choose a filled shape or an outline. |
+| **M**, **C** | Drag a rectangular selection. Choose **Crop selection** to keep only that area. **Esc** clears the selection. |
+| **Shift+G** | Drag a gradient between the foreground and background colors. |
+| **Ctrl/Cmd+A**, **Ctrl/Cmd+D** | Select all or deselect. |
+| **Ctrl/Cmd+Z**, **Ctrl/Cmd+Shift+Z** | Undo or redo a Paint edit. |
+| **Ctrl/Cmd+S** | Save to Cast. |
+
+With the canvas focused, use the arrow keys to move by a pixel. Hold **Shift** to move ten. Use **Enter** to start and end a stroke or selection. **Esc** cancels a stroke in progress.
+
+**Pattern** offers checker, stripe and dot fills. Use **Apply filter** to invert colors, convert to grayscale or flip the image. An active selection limits edits. **Onion skin** shows another Cast image over the canvas as a tracing guide. Sampling, saving and exports ignore the guide.
+
+Choose **Copy selection to Cast** for a separate bitmap. An optional **Alpha mask** uses a Cast PNG the size of the selection or the full image. Half-transparent mask pixels halve the corresponding opacity. **Keep original registration point** measures the old anchor from the top left of the selection. Clear it to center the copy. A direct crop of the shared image keeps its relative registration point and the existing sprite boxes.
+
+**Save to Cast** creates a PNG. Drag it to Stage or Score to place a sprite. **Update Cast image** saves a PNG in place of the selected PNG, JPEG or WebP. Close Paint and use the diagram’s **Undo** to restore the previous original for every placement. If another edit replaced the source while you painted, use **Save a copy** to keep both versions.
+
+Each saved PNG can be up to 2 MiB, 4096 pixels per side and 16 million pixels in total. Paint keeps up to 32 draft edits, with fewer for large images. When you switch diagrams and come back, the unlocked tab keeps your latest unsaved bitmap and selection. Its draft undo history starts over. Save before locking, closing or reloading the workspace.
+
 ## Edit on Score, Stage and Cast
 
 To open a Score frame from a Chart node, select the node in Build and use **Inspector → Behaviors → On click**. Choose a saved marker or **Create marker at playhead…**. Name the marker and confirm its frame. **Add marker** saves the marker and links the node in one Undo step. Use **Preview interactions** and activate the node to try the jump.
@@ -258,6 +286,8 @@ Choose **Preview Stage → Play**. Two signals rise as the train approaches, the
 2. Select **Signal arm** in Cast. Choose the crosshair **Edit registration point**. The point at **X 20, Y 20** is the center of the pin in the 200 × 40 image. The smaller arm uses the same source pixel.
 3. Choose **Reset registration point to center** and preview the same frame again. Both arms now turn around their centers. Choose **Undo** to restore the pins.
 4. To change only the smaller arm, select **East signal**, choose **Sprite appearance → Pivot → Center**, then **Save pivot**. Choose **Use Cast registration point** to restore it.
+
+[Paint the shared signal arm](#paint-a-shared-bitmap) to change both images at once.
 
 [Place a third signal from a movie script](/help/visual-nerve-script/#place-a-cast-member-from-a-script) to compare a numbered runtime channel with the two saved Score channels.
 

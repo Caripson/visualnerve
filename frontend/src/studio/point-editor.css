@@ -33,8 +33,8 @@
   border: 0;
   border-radius: 0;
   box-shadow: 0 0 0 1px var(--border);
-  background: repeating-conic-gradient(var(--surface-muted) 0% 25%, var(--surface) 25% 50%) 0 0 /
-    16px 16px;
+  background: repeating-conic-gradient(var(--surface-alt) 0% 25%, var(--surface) 25% 50%) 0 0 / 16px
+    16px;
   cursor: crosshair;
 }
 
@@ -94,7 +94,7 @@
   grid-template-columns: repeat(3, 1.5rem);
   border: 1px solid var(--border);
   border-radius: 0.3rem;
-  background: var(--surface-muted);
+  background: var(--surface-alt);
 }
 
 .studio-point-presets button {

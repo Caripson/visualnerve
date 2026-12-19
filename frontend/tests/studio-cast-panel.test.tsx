@@ -326,6 +326,7 @@ it('reveals sprite references in compact Cast and keeps rename and deletion on t
     ).not.toBeInTheDocument(),
   );
 
+  expect(within(cast).getByRole('button', { name: 'Rename' })).toHaveFocus();
   rerender(<StudioCastPanel {...props} selectedCastId={shapeId} />);
   expect(remove).toBeEnabled();
   fireEvent.click(remove);
@@ -578,6 +579,29 @@ it('searches and filters the canonical Behavior entries with the same discovery 
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')),
   ).toEqual(['Open in Behavior library · Arrival notice', 'Open in Behavior library · Rush check']);
+});
+
+it('opens a new bitmap or edits the selected Cast image by ID in Paint', () => {
+  const props = panelProps();
+  const onPaint = vi.fn();
+  const { rerender } = render(
+    <StudioCastPanel {...props} onPaint={onPaint} selectedCastId={imageId} />,
+  );
+  const image = () => screen.getByRole('button', { name: 'Whiteboard' });
+  const action = () => screen.queryByRole('button', { name: 'Edit image in Paint' });
+  fireEvent.click(screen.getByRole('button', { name: 'New bitmap in Paint' }));
+  fireEvent.doubleClick(image());
+  fireEvent.click(action()!);
+  expect(onPaint.mock.calls).toEqual([[], [imageId], [imageId]]);
+  rerender(
+    <StudioCastPanel {...props} onPaint={onPaint} selectedCastId={imageId} assetSavePending />,
+  );
+  expect(action()).toBeDisabled();
+  fireEvent.doubleClick(image());
+  rerender(<StudioCastPanel {...props} onPaint={onPaint} selectedCastId={shapeId} />);
+  expect(action()).not.toBeInTheDocument();
+  fireEvent.doubleClick(screen.getByRole('button', { name: 'Circle' }));
+  expect(onPaint).toHaveBeenCalledTimes(3);
 });
 
 it('opens registration editing for the selected bitmap by ID', () => {

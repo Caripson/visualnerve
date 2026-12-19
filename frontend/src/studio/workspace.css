@@ -256,6 +256,62 @@
   min-height: 3rem;
 }
 
+/* The inline Cast shares the sidebar with navigation, the diagram list and
+   import controls. Keep every section reachable on short laptop screens. */
+.sidebar:has(.workspace-studio-cast:not(:empty)) {
+  overflow-y: auto;
+}
+.workspace-studio-cast:not(:empty) {
+  min-height: min(13rem, 32vh);
+}
+@media (min-width: 721px) and (max-height: 919px) {
+  .sidebar:has(.workspace-studio-cast:not(:empty)) {
+    .workspace-label {
+      padding-block: 0.5rem;
+    }
+    .new-diagram {
+      margin-block-end: 0.5rem;
+    }
+    .workspace-nav,
+    .sidebar-footer {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 0.375rem 0.5rem;
+    }
+    .workspace-nav button,
+    .sidebar-footer > button {
+      gap: 0.25rem;
+      padding: 0.375rem 0.25rem;
+      font-size: 0.6875rem;
+      text-align: start;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .workspace-nav button > svg,
+    .sidebar-footer > button > svg {
+      flex-shrink: 0;
+    }
+    .workspace-nav button span {
+      white-space: nowrap;
+    }
+    .diagram-filter {
+      margin-block: 0.125rem;
+    }
+    .sidebar-footer > :not(button) {
+      grid-column: 1 / -1;
+    }
+    .local-note {
+      padding-block-start: 0.375rem;
+    }
+    .sidebar-section-title {
+      padding-block-start: 0.25rem;
+    }
+    .list-filters {
+      padding-block-end: 0.25rem;
+    }
+  }
+}
+
 .studio-inspector-targets {
   display: flex;
   flex-wrap: wrap;

@@ -926,6 +926,8 @@ Saved changes apply to the next run. While a run exists, Stage, Stage frame expo
 
 ## Import and replace Cast images
 
+The **Paint** window uses the same verified image storage. Saving the draft creates or replaces a PNG in a single undoable commit. A selection copied to a new Cast member can carry a translated `content.regPoint`. Read the saved revision for those values. Paint tools, temporary selections and onion skins stay outside the bridge and Player.
+
 Send one of these actions through the Studio batch endpoint. The fields listed for each action are required and form its complete payload.
 
 | Action `type` | Fields |

@@ -618,6 +618,8 @@ Use `selection.scenarioIds` to offer additional model scenarios in **Free play**
 
 Studio batches accept `cast.image.import` with `castId`, `name` and `data`, and `cast.image.replace` with `castId` and `data`. Supply the original PNG, JPEG or WebP as bare, canonical standard base64 with required padding. The browser validates PNG chunk checksums before decoding. Preflight and commit both validate the complete image. A successful commit returns the Cast ID as `id` and the stored original's `assetId`. A later `sprite.place` in the same batch can refer to the imported Cast ID. Replacing the image with `cast.image.replace` preserves its registration point. [Image limits and ordered batch example](docs/STUDIO_DEV_MCP.md#import-and-replace-cast-images)
 
+**Window → Paint** saves a complete PNG. A shared image update preserves the Cast ID. Read the current project revision for the resulting asset and registration point. Draft pixels stay in the editor.
+
 A later `cast.upsert` can reuse the `assetId` of an image, audio or video original from the batch's saved `baseVersion`, including after another action replaces it or removes its last Cast member. The reused original keeps its saved identity and the batch creates one undoable edit. [Saved Cast actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 When `cast.upsert` changes the content of an existing Cast member, the batch releases its previous image or media original from the current revision if the final Cast has no reference to it. Later actions in the same batch can still reference that original. Per-action size limits apply before the final release. [Cast authoring actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

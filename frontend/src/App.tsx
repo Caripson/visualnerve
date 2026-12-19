@@ -632,6 +632,8 @@ export function App() {
         )
       )
         return;
+      // Paint owns its draft shortcuts, including Undo, independently of the diagram.
+      if (studioEnabled && target?.closest('[data-studio-paint]')) return;
       const editing = target?.closest(
         'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-node-scroll]',
       );

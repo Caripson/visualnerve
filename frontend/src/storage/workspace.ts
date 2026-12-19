@@ -86,6 +86,7 @@ import {
 import { studioEnabled } from '../studio/feature';
 import { studioFieldOverrides } from '../studio/field-placements';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
+import { StudioPaintDrafts } from '../studio/paint-drafts';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { PreparedStudioMedia } from '../studio/media-assets';
@@ -186,7 +187,7 @@ interface QueuedSave {
 
 export type StudioCastReplacement = { castId: string; originalKey: string };
 export type StudioPreparedCastAsset =
-  | { kind: 'image'; original: PreparedStudioImage }
+  | { kind: 'image'; original: PreparedStudioImage; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; original: PreparedStudioMedia };
 
 function assertCastOriginal(
@@ -416,6 +417,7 @@ export const studioLayoutSetsPreference = 'studio-panel-layout-sets';
 
 /** Optimistic editor state backed exclusively by committed IndexedDB transactions. */
 export class Workspace {
+  readonly studioPaintDrafts = new StudioPaintDrafts();
   private voiceSelection?: string;
   private queue: Promise<void> = Promise.resolve();
   private unsubscribe?: () => void;
@@ -479,6 +481,7 @@ export class Workspace {
     }
   }
   async start() {
+    this.studioPaintDrafts.clear();
     resetBehaviorTrust();
     this.incarnation = undefined;
     this.lifecycle++;
@@ -598,6 +601,7 @@ export class Workspace {
     });
   }
   stop() {
+    this.studioPaintDrafts.clear();
     resetBehaviorTrust();
     this.incarnation = undefined;
     clearAnalyticsIfLoaded();
@@ -979,6 +983,8 @@ export class Workspace {
     this.incarnation ??= incarnation;
     const originalIncarnation = this.incarnation;
     const replaced = originalIncarnation !== incarnation;
+    if (replaced || preferences.get('storage-consent') !== true) this.studioPaintDrafts.clear();
+    else this.studioPaintDrafts.keepOnly(diagrams);
     if (replaced) {
       this.versions.clear();
       resetBehaviorTrust();
@@ -1513,7 +1519,7 @@ export class Workspace {
             : graph;
         const imported =
           asset.kind === 'image'
-            ? images.importStudioImage(project, asset.original)
+            ? images.importStudioImage(project, asset.original, { regPoint: asset.regPoint })
             : media.importStudioMedia(project, asset.original);
         return { graph: imported.graph, result: imported.castId };
       },
@@ -3182,6 +3188,7 @@ export class Workspace {
       });
       await job.check();
       resetBehaviorTrust();
+      if (mode === 'replace') this.studioPaintDrafts.clear();
       this.versions.clear();
       if (navigation === this.navigation) useEditor.getState().setGraph(null);
       bridgeSessionToken().clear();
@@ -3196,6 +3203,7 @@ export class Workspace {
       await job.check();
       await job.repo.clearAll();
       await job.check();
+      this.studioPaintDrafts.clear();
       resetBehaviorTrust();
       this.pending.clear();
       this.versions.clear();

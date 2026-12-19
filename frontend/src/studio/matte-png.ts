@@ -6,30 +6,34 @@ import { studioImageOrientation } from './image-orientation';
 const signature = [137, 80, 78, 71, 13, 10, 26, 10];
 const channels = [1, 0, 3, 1, 2, 0, 4];
 // Mirror studioAssetLimits here. The project validator itself depends on the matte decoder.
-const maxBytes = 2 * 1024 * 1024;
+export const pngLimits = {
+  assetBytes: 2 * 1024 * 1024,
+  sidePixels: 4096,
+  decodedPixels: 16_000_000,
+} as const;
 
 function pngBytes(asset: StudioAssetV1) {
   const { mime, encoding, data, byteLength, widthPx, heightPx } = asset;
-  if (mime !== 'image/png' || encoding !== 'base64') throw new Error('Matte requires a PNG image.');
+  if (mime !== 'image/png' || encoding !== 'base64') throw new Error('Choose a PNG image.');
   if (
     !Number.isInteger(byteLength) ||
     byteLength < 45 ||
-    byteLength > maxBytes ||
+    byteLength > pngLimits.assetBytes ||
     typeof data !== 'string' ||
     data.length !== 4 * Math.ceil(byteLength / 3)
   )
-    throw new Error('Matte requires a valid PNG of at most 2 MiB.');
+    throw new Error('Choose a valid PNG of at most 2 MiB.');
   if (
     !Number.isInteger(widthPx) ||
     !Number.isInteger(heightPx) ||
     widthPx < 1 ||
     heightPx < 1 ||
-    widthPx > 4096 ||
-    heightPx > 4096 ||
-    widthPx * heightPx > 16_000_000
+    widthPx > pngLimits.sidePixels ||
+    heightPx > pngLimits.sidePixels ||
+    widthPx * heightPx > pngLimits.decodedPixels
   )
     throw new Error(
-      'Invalid PNG dimensions. Matte supports up to 4096 pixels per side and 16 million pixels.',
+      'Invalid PNG dimensions. Studio supports up to 4096 pixels per side and 16 million pixels.',
     );
   let decoded: string;
   try {
@@ -99,7 +103,7 @@ function parsePng(asset: StudioAssetV1) {
       case 'acTL':
       case 'fcTL':
       case 'fdAT':
-        throw new Error('Animated PNG images cannot be used for Matte.');
+        throw new Error('Choose a still image. Animated PNG images are unsupported.');
       case 'PLTE':
         if (
           palette ||
@@ -234,9 +238,9 @@ function sample(row: Uint8Array, index: number, depth: number) {
   return (row[bit >> 3] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
 }
 
-// Map raw PNG columns and rows into the row-major, display-oriented mask.
+// Map raw PNG columns and rows into row-major, display-oriented pixels.
 // The signed steps also handle interlaced images without another pixel buffer.
-function maskLayout({ widthPx: w, heightPx: h }: StudioAssetV1, orientation: number) {
+function pixelLayout({ widthPx: w, heightPx: h }: StudioAssetV1, orientation: number) {
   switch (orientation) {
     case 2:
       return { origin: w - 1, column: -1, row: w };
@@ -257,10 +261,22 @@ function maskLayout({ widthPx: w, heightPx: h }: StudioAssetV1, orientation: num
   }
 }
 
-export function decodeMattePng(asset: StudioAssetV1): Uint8Array {
+export function decodeMattePng(asset: StudioAssetV1) {
+  return decodePng(asset, 'mask');
+}
+
+export function decodeRgbaPng(asset: StudioAssetV1) {
+  return decodePng(asset, 'rgba');
+}
+
+// Keep the two outputs independent. A mask uses original 16-bit samples and
+// one byte per pixel, while painting needs the RGB even under transparent pixels.
+function decodePng(asset: StudioAssetV1, format: 'mask'): Uint8Array<ArrayBuffer>;
+function decodePng(asset: StudioAssetV1, format: 'rgba'): Uint8ClampedArray<ArrayBuffer>;
+function decodePng(asset: StudioAssetV1, format: 'mask' | 'rgba') {
   const { width, height, orientation, color, depth, interlaced, palette, transparent, compressed } =
     parsePng(asset);
-  const layout = maskLayout(asset, orientation);
+  const layout = pixelLayout(asset, orientation);
   const count = channels[color],
     bits = count * depth;
   const passes = (interlaced ? adam7 : [[0, 0, 1, 1]]).flatMap(([x, y, dx, dy]) => {
@@ -280,7 +296,8 @@ export function decodeMattePng(asset: StudioAssetV1): Uint8Array {
   });
   const expected = passes.reduce((sum, pass) => sum + (pass.bytes + 1) * pass.lines, 0);
   const raw = inflate(compressed, expected);
-  const mask = new Uint8Array(width * height);
+  const output =
+    format === 'mask' ? new Uint8Array(width * height) : new Uint8ClampedArray(width * height * 4);
   const max = (1 << depth) - 1;
   const key =
     transparent && color !== 3
@@ -300,6 +317,39 @@ export function decodeMattePng(asset: StudioAssetV1): Uint8Array {
       previous = row;
       const start = layout.origin + y * layout.row + pass.x * layout.column;
       const stride = pass.dx * layout.column;
+      if (output instanceof Uint8ClampedArray) {
+        if (color === 6 && depth === 8 && stride === 1) {
+          output.set(row, start * 4);
+          continue;
+        }
+        for (let x = 0; x < pass.columns; x++) {
+          const i = x * count;
+          const offset = (start + x * stride) * 4;
+          const r = sample(row, i, depth);
+          if (color === 3) {
+            if (!palette || r * 3 >= palette.length) throw new Error('Invalid PNG palette index.');
+            output[offset] = palette[r * 3];
+            output[offset + 1] = palette[r * 3 + 1];
+            output[offset + 2] = palette[r * 3 + 2];
+            output[offset + 3] = transparent?.[r] ?? 255;
+            continue;
+          }
+          const gray = color === 0 || color === 4;
+          const g = gray ? r : sample(row, i + 1, depth);
+          const b = gray ? r : sample(row, i + 2, depth);
+          const alpha =
+            color === 4 || color === 6
+              ? sample(row, i + count - 1, depth)
+              : r === red && (gray || (g === green && b === blue))
+                ? 0
+                : max;
+          output[offset] = Math.round((r * 255) / max);
+          output[offset + 1] = Math.round((g * 255) / max);
+          output[offset + 2] = Math.round((b * 255) / max);
+          output[offset + 3] = Math.round((alpha * 255) / max);
+        }
+        continue;
+      }
       for (let x = 0; x < pass.columns; x++) {
         const i = x * count,
           r = sample(row, i, depth);
@@ -319,9 +369,9 @@ export function decodeMattePng(asset: StudioAssetV1): Uint8Array {
             (r !== red || g !== green || b !== blue) &&
             (color === 2 || sample(row, i + 3, depth) > 0);
         }
-        mask[start + x * stride] = ink ? 1 : 0;
+        output[start + x * stride] = ink ? 1 : 0;
       }
     }
   }
-  return mask;
+  return output;
 }
