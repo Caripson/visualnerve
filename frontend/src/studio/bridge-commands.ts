@@ -53,6 +53,7 @@ import {
   validateStudioExplainStep,
   validateStudioExploreControl,
   validateStudioPhysicsScenario,
+  validateStudioRegistrationPoint,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
   type CastMember,
@@ -211,8 +212,8 @@ const timedPlacementFields = [
 ];
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
-  'sprite.place': ['name', 'nodeId', 'matte'],
-  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', ...timedPlacementFields],
+  'sprite.place': ['name', 'nodeId', 'matte', 'pivot'],
+  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'pivot', ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'physics.enable': ['bodyId'],
@@ -268,6 +269,7 @@ export interface StudioBridgeProjection {
     studioMoveableSprites?: boolean;
     studioGeometryValues?: boolean;
     studioSpriteHits?: boolean;
+    studioSpriteRegistration?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -355,6 +357,11 @@ function text(value: unknown, path: string): string {
 function number(value: unknown, path: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value))
     invalid(path, 'Provide a finite number.');
+  return value;
+}
+
+function registrationPoint(value: unknown, path: string) {
+  validateStudioRegistrationPoint(value, path, fields);
   return value;
 }
 
@@ -455,6 +462,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMoveableSprites: true,
       studioGeometryValues: true,
       studioSpriteHits: true,
+      studioSpriteRegistration: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -623,6 +631,9 @@ function applyAction(
             id,
             ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
             ...(typeof input.matte === 'boolean' && { matte: input.matte }),
+            ...(Object.hasOwn(input, 'pivot') && {
+              pivot: registrationPoint(input.pivot, `${path}.pivot`),
+            }),
             ...(Object.hasOwn(input, 'nodeId')
               ? { nodeId: identifier(input.nodeId, `${path}.nodeId`) }
               : {}),
@@ -708,6 +719,7 @@ function applyAction(
           'locked',
           'editable',
           'matte',
+          'pivot',
           'opacity',
           'color',
           'nodeId',
@@ -741,6 +753,9 @@ function applyAction(
         if (typeof raw.matte !== 'boolean') invalid(`${changesPath}.matte`, 'Choose on or off.');
         changes.matte = raw.matte;
       }
+      if (Object.hasOwn(raw, 'pivot'))
+        changes.pivot =
+          raw.pivot === null ? null : registrationPoint(raw.pivot, `${changesPath}.pivot`);
       if (Object.hasOwn(raw, 'editable')) {
         if (typeof raw.editable !== 'boolean' && raw.editable !== null)
           invalid(`${changesPath}.editable`, 'Choose editable, read-only or null to use Cast.');

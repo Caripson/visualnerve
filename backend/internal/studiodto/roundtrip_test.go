@@ -157,6 +157,20 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioSpriteRegistrationRoundTrip(t *testing.T) {
+	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const member = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const point = `{"x":0.25,"y":1.125}`
+	const placement = `"spriteId":` + sprite + `,"castId":` + member + `,"pivot":` + point + `,"position":{"xPx":4,"yPx":0}`
+	roundTrip(t, []byte(`{"type":"sprite.place",`+placement+`}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"sprite.placeAtPlayhead",`+placement+`,"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":0}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"cast.upsert","member":{"id":`+member+`,"name":"Label","content":{"kind":"asset","assetId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","regPoint":{"x":-8,"y":9}}}}`), &StudioAction{})
+	roundTrip(t, []byte(`{"id":`+sprite+`,"castId":`+member+`,"name":"Label","pivot":`+point+`,"transform":{"xPx":0,"yPx":0,"widthPx":18,"heightPx":18,"rotationRad":0},"opacity":1}`), &StudioSprite{})
+	for _, changes := range []string{`{"locked":true}`, `{"pivot":null}`, `{"pivot":` + point + `}`} {
+		roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+sprite+`,"changes":`+changes+`}`), &StudioAction{})
+	}
+}
+
 func TestStudioSpriteHitsRoundTrip(t *testing.T) {
 	const first = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const second = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

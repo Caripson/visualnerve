@@ -1,3 +1,4 @@
+import { registeredTransform, spriteRegistration } from './sprite-registration';
 import { projectStudioBodySprite } from './sprite-properties';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { compileStudioBehavior, type BehaviorProgram } from '../behaviors/language';
@@ -193,7 +194,10 @@ export function enableStudioSpritePhysics(
   const round = shape === 'circle';
   const common = {
     id: bodyId ?? crypto.randomUUID(),
-    pose: bodyPose(sprite.transform, pixelsPerMetre),
+    pose: bodyPose(
+      registeredTransform(sprite.transform, 1, spriteRegistration(sprite, member?.content)),
+      pixelsPerMetre,
+    ),
     restitution: round ? 0.7 : 0,
     friction: 0.3,
   };
@@ -355,7 +359,16 @@ export function updateStudioPhysicsBody(
           sprite.bodyId === bodyId
             ? {
                 ...sprite,
-                transform: projectStudioBodySprite(sprite.transform, body, updated.pose, scale),
+                transform: projectStudioBodySprite(
+                  sprite.transform,
+                  body,
+                  updated.pose,
+                  scale,
+                  spriteRegistration(
+                    sprite,
+                    project.cast.find((member) => member.id === sprite.castId)?.content,
+                  ),
+                ),
               }
             : sprite,
         )
@@ -676,7 +689,7 @@ export function updateStudioSpriteWithBody(
     !sprite ||
     !body ||
     !project.physics ||
-    !changes.transform ||
+    (!changes.transform && changes.pivot === undefined && !changes.castId) ||
     project.sprites.some((other) => other.id !== spriteId && other.bodyId === body.id)
   )
     return updateStudioSprite(graph, spriteId, changes);
@@ -686,15 +699,25 @@ export function updateStudioSpriteWithBody(
   const { collider } = body;
   const previous = sprite.transform;
   const matchedSize = colliderMatchesSpriteSize(collider, previous, pixelsPerMetre);
-  if (matchedSize && resizeKeepsSquare(project, sprite, collider)) {
+  if (changes.transform && matchedSize && resizeKeepsSquare(project, sprite, collider)) {
     const side = transform.widthPx !== previous.widthPx ? transform.widthPx : transform.heightPx;
     transform.widthPx = side;
     transform.heightPx = side;
   }
+  const registration = (item: SpriteInstance) =>
+    spriteRegistration(item, project.cast.find((member) => member.id === item.castId)?.content);
+  const from = registeredTransform(previous, 1, registration(sprite));
+  const to = registeredTransform(transform, 1, registration(nextSprite));
   const nextBody: StudioPhysicsBody = {
     ...body,
-    pose: moveBodyWithSprite(body.pose, previous, transform, pixelsPerMetre),
-    collider: matchedSize ? resizeCollider(collider, transform, pixelsPerMetre) : collider,
+    pose:
+      stableJson(from) === stableJson(to)
+        ? body.pose
+        : moveBodyWithSprite(body.pose, from, to, pixelsPerMetre),
+    collider:
+      changes.transform && matchedSize
+        ? resizeCollider(collider, transform, pixelsPerMetre)
+        : collider,
   };
   return withStudioProject(graph, {
     ...project,

@@ -50,6 +50,11 @@ import { orderStageFields, StudioStageField } from './StudioStageField';
 import { StudioStyledText } from './StudioStyledText';
 import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
+import {
+  registeredTransform,
+  spriteRegistration,
+  type SpriteRegistration,
+} from './sprite-registration';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
 import {
   resizeStageSpriteTransform,
@@ -116,6 +121,7 @@ interface Drag {
 }
 
 type ResizeHandle = {
+  registration?: SpriteRegistration;
   edge: StageSpriteResizeEdge;
   rotationRad: number;
   scale: number;
@@ -726,7 +732,7 @@ export function StudioStageSprites({
     if (!active) return;
     const apply = commit && canContinue(active);
     if (active.sizing) {
-      const { edge, rotationRad, scale, keepSquare, transform } = active.sizing;
+      const { edge, rotationRad, scale, keepSquare, transform, registration } = active.sizing;
       const resized = apply ? dragSize(active, event) : undefined;
       stop();
       if (
@@ -735,7 +741,15 @@ export function StudioStageSprites({
       )
         editGeometry?.(
           active.source,
-          { kind: 'resize', edge, rotationRad, scale, keepSquare, amount: resized.amount },
+          {
+            kind: 'resize',
+            edge,
+            rotationRad,
+            scale,
+            keepSquare,
+            amount: resized.amount,
+            ...(registration && { registration }),
+          },
           false,
         );
       return;
@@ -894,8 +908,15 @@ export function StudioStageSprites({
           });
           if (!rendered) return null;
           const { transform, color, opacity, scale } = rendered;
-          const { xPx, yPx } = dragging ? preview.position : transform;
+          const registration = spriteRegistration(sprite, content);
           const { widthPx, heightPx } = (dragging && preview.size) || transform;
+          const { xPx, yPx } = dragging
+            ? registeredTransform(
+                { ...preview.position, widthPx, heightPx, rotationRad: transform.rotationRad },
+                scale,
+                registration,
+              )
+            : transform;
           const matteClip = !sprite.matte
             ? undefined
             : asset
@@ -945,7 +966,12 @@ export function StudioStageSprites({
             !invisible &&
             canMovePosition(sprite) &&
             scale > 0
-              ? { rotationRad, scale, keepSquare: resizeKeepsSquare }
+              ? {
+                  rotationRad,
+                  scale,
+                  keepSquare: resizeKeepsSquare,
+                  ...(registration && { registration }),
+                }
               : undefined;
           const hiddenArtwork = audienceArtwork && invisible;
           const available = buttonAvailable?.(sprite.id) !== false;

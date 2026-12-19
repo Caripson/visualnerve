@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { SimulationModel } from '../simulation/types';
 import type { StudioKeyframeValue, StudioProjectV1, StudioTrackProperty } from './document';
 import { studioPropertyBindingMetricLabel } from './property-bindings';
-import { projectStudioSpriteProperties } from './sprite-properties';
+import { resolveStudioSpriteProperties } from './sprite-properties';
 
 const targetLabels = {
   position: 'Position',
@@ -38,7 +38,8 @@ function reviewBindings(project: StudioProjectV1, model?: SimulationModel) {
     const { source, target, spriteId } = binding;
     const sprite = sprites.get(spriteId)!;
     const member = members.get(sprite.castId)!;
-    const authored = projectStudioSpriteProperties(sprite, member.content)!;
+    // A binding's output and its fallback both use saved coordinates.
+    const authored = resolveStudioSpriteProperties(sprite, member.content)!;
     const fallback = {
       position: authored.transform,
       rotation: authored.transform.rotationRad,

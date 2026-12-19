@@ -17,6 +17,7 @@ import {
 } from '../src/studio/stage-projection';
 import { StudioPlayerBehaviorReview } from '../src/studio/StudioPlayerBehaviorReview';
 import { StudioPlayerImageReview } from '../src/studio/StudioPlayerImageReview';
+import { StudioPlayerPropertyBindingReview } from '../src/studio/StudioPlayerPropertyBindingReview';
 import { StudioPlayerStageReview } from '../src/studio/StudioPlayerStageReview';
 
 const id = () => crypto.randomUUID();
@@ -289,4 +290,37 @@ end`;
   expect(project.cast).toEqual(original);
   run.reset();
   expect(frame()).not.toContain(image.data);
+});
+
+it('reviews position output and fallback in the same placement coordinates for a shifted bitmap', async () => {
+  const { project, icon } = fixture();
+  const spriteId = id();
+  project.sprites.push({
+    id: spriteId,
+    name: 'Left hinge',
+    castId: icon.id,
+    opacity: 1,
+    pivot: { x: 0, y: 0.5 },
+    transform: { xPx: 100, yPx: 60, widthPx: 40, heightPx: 10, rotationRad: 0 },
+  });
+  project.propertyBindings = [
+    {
+      id: id(),
+      spriteId,
+      source: { kind: 'work', nodeId: 'work', metric: 'queueLength' },
+      min: 0,
+      max: 10,
+      target: { kind: 'position', from: { xPx: 100, yPx: 60 }, to: { xPx: 250, yPx: 100 } },
+    },
+  ];
+  render(<StudioPlayerPropertyBindingReview project={project} />);
+  const summary = screen.getByText('Included property bindings (1)');
+  const details = summary.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  await waitFor(() =>
+    expect(screen.getByText('Authored fallback').nextElementSibling).toHaveTextContent(
+      'X 100 px, Y 60 px',
+    ),
+  );
 });

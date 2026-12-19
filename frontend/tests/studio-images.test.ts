@@ -3,7 +3,11 @@ import { rasterDimensions } from '../src/collaboration/model/avatar';
 import { crc32 } from '../src/model/crc32';
 import { blankGraph } from '../src/model/types';
 import { updateStudioSprite } from '../src/studio/authoring';
-import { deleteStudioCastMember, renameStudioCastMember } from '../src/studio/cast-authoring';
+import {
+  deleteStudioCastMember,
+  renameStudioCastMember,
+  updateStudioCastContent,
+} from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, studioAssetLimits } from '../src/studio/document';
 import {
   importStudioImage,
@@ -305,6 +309,25 @@ describe('Studio image import', () => {
     expect(replaceStudioCastImage(changed.graph, first.castId, replacement).graph).toBe(
       changed.graph,
     );
+  });
+
+  it('retains shared registration and independent sprite pivots when replacing an image', async () => {
+    const image = await prepareStudioImage(file(png, 'Whiteboard.png').file);
+    const first = importStudioImage(studioGraph(), image, { position: { xPx: 15, yPx: 30 } });
+    const regPoint = { x: 0.125, y: 1.5 };
+    const pivot = { x: -0.5, y: 1 };
+    const shared = updateStudioCastContent(first.graph, first.castId, {
+      kind: 'asset',
+      assetId: first.assetId,
+      regPoint,
+    });
+    const second = placeStudioImage(shared, first.castId, { xPx: 75, yPx: 30 }, { pivot });
+    const replacement = await prepareStudioImage(file(webp, 'New whiteboard.webp').file);
+    const changed = replaceStudioCastImage(second.graph, first.castId, replacement);
+    const after = getStudioProject(changed.graph)!;
+    expect(after.cast[0].content).toEqual({ kind: 'asset', assetId: changed.assetId, regPoint });
+    expect(after.sprites.map((sprite) => sprite.pivot)).toEqual([undefined, pivot]);
+    expect(after.sprites).toEqual(getStudioProject(second.graph)?.sprites);
   });
 
   it('keeps Matte on the selected PNG placement and clears it on a JPEG replacement', async () => {

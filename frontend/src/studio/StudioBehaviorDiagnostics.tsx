@@ -38,6 +38,7 @@ import {
   type StudioBehaviorTrialSeed as TrialSeed,
 } from './behavior-diagnostics';
 import type { StudioBehaviorTrace } from './behavior-runtime';
+import { spriteRegistration } from './sprite-registration';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import {
   GeometryTraceDetails,
@@ -754,7 +755,11 @@ function HandlerTrial({
     if (!sprite) return;
     const member = project?.cast.find(({ id }) => id === sprite.castId);
     const geometry = measureStudioSprite(
-      { transform: sprite.transform, scale: 1 },
+      {
+        transform: sprite.transform,
+        scale: 1,
+        pivot: spriteRegistration(sprite, member?.content)?.point,
+      },
       member?.content.kind === 'asset',
     )?.geometry;
     const values = Object.fromEntries(

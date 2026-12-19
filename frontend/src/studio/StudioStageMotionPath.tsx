@@ -18,6 +18,7 @@ type Position = { xPx: number; yPx: number };
 export type StudioStageMotionWaypoint = StudioKeyframe & { value: Position };
 
 export interface StudioStageMotionPathProps {
+  anchor?: SpriteInstance['pivot'];
   playhead: StudioScorePosition;
   sprite: SpriteInstance;
   span: ScoreSpan;
@@ -55,6 +56,7 @@ function samePosition(a: Position, b: Position) {
 export function StudioStageMotionPath({
   playhead,
   sprite,
+  anchor,
   span,
   track,
   editable,
@@ -66,7 +68,8 @@ export function StudioStageMotionPath({
   const zoom = useStore((state) => state.transform[2]);
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ id: string; position: Position }>();
-  const { widthPx, heightPx } = sprite.transform;
+  const offsetX = sprite.transform.widthPx * (anchor?.x ?? 0.5);
+  const offsetY = sprite.transform.heightPx * (anchor?.y ?? 0.5);
   const scope = [
     playhead.sceneId,
     playhead.frame,
@@ -74,8 +77,8 @@ export function StudioStageMotionPath({
     span.firstFrame,
     span.endFrame,
     track.id,
-    widthPx,
-    heightPx,
+    offsetX,
+    offsetY,
     zoom,
   ].join('/');
   const { keys, byId, samples } = useMemo(() => {
@@ -233,8 +236,8 @@ export function StudioStageMotionPath({
   }
 
   const center = useCallback(
-    ({ xPx, yPx }: Position) => ({ x: xPx + widthPx / 2, y: yPx + heightPx / 2 }),
-    [widthPx, heightPx],
+    ({ xPx, yPx }: Position) => ({ x: xPx + offsetX, y: yPx + offsetY }),
+    [offsetX, offsetY],
   );
   const { waypoints, points } = useMemo(() => {
     const waypoints = keys.map((key) => ({

@@ -4,14 +4,33 @@ import { runtimeSpriteContent, withRuntimeSprites } from '../src/studio/runtime-
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
-import { getStudioProject } from '../src/studio/document';
+import { getStudioProject, type StudioRegistrationPoint } from '../src/studio/document';
 import { createStudioPinwheelsExample } from '../src/studio/pinwheels-example';
+import { projectStudioSpriteProperties } from '../src/studio/sprite-properties';
 
-function movie(source?: string, castSource?: string) {
+function movie(source?: string, castSource?: string, regPoint?: StudioRegistrationPoint) {
   const graph = createStudioPinwheelsExample('Pinwheels');
   const project = getStudioProject(graph)!;
   const [definition] = getBehaviorLibrary(graph).definitions;
-  const castId = project.cast.find((member) => member.name === 'Blue vane')!.id;
+  const member = project.cast.find((member) => member.name === 'Blue vane')!;
+  const castId = member.id;
+  if (regPoint) {
+    const assetId = crypto.randomUUID();
+    const data =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    project.assets.push({
+      id: assetId,
+      formatVersion: 1,
+      mime: 'image/png',
+      encoding: 'base64',
+      widthPx: 1,
+      heightPx: 1,
+      data,
+      byteLength: atob(data).length,
+      sha256: '5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15',
+    });
+    member.content = { kind: 'asset', assetId, regPoint };
+  }
   if (castSource)
     project.castBehaviors = [
       { id: 'cast-binding', definitionId: 'cast-script', castId, enabled: true, parameters: {} },
@@ -263,6 +282,91 @@ end`);
     message: expect.stringMatching(/bounds/),
   });
   expect(slot(1)).toMatchObject({ x: 50, y: 20, width: 40, height: 50 });
+  verify();
+});
+
+it('keeps a Cast image pixel pinned through startup, movement and rotation, with matching later reads and replay', () => {
+  const { run, project, press, slot, sprites, verify } = movie(
+    `on startMovie
+  place sprite 1 from member "Blue vane" at 100, 80 size 40, 60
+  set angle of sprite 1 to 90
+  place sprite 2 from member "Caption" at 20, 20 size 120, 32
+  place sprite 3 from member "Caption" at 20, 60 size 120, 32
+end`,
+    `on castPointer
+  set text of sprite 2 to asText(spriteLoc(event.spriteId))
+  set text of sprite 3 to asText(spriteRect(event.spriteId))
+  if event.x < 200 then
+    set loc of sprite to point(220, 190)
+    set angle of sprite 1 to 180
+  end if
+end`,
+    { x: 0, y: 1 },
+  );
+  const spriteId = slot(1).spriteId;
+  const visible = () => {
+    const sprite = withRuntimeSprites(project, sprites()).sprites.find(
+      (sprite) => sprite.id === spriteId,
+    )!;
+    const content = project.cast.find((member) => member.id === sprite.castId)!.content;
+    return projectStudioSpriteProperties(sprite, content)!.transform;
+  };
+  expect(slot(1)).toMatchObject({ x: 100, y: 80, angle: 90 });
+  expect(visible()).toMatchObject({ xPx: 130, yPx: 100 });
+  press(spriteId, 144, 122);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(slot(2).text).toBe('point(120, 110)');
+  expect(slot(3).text).toBe('rect(120, 110, 180, 150)');
+  expect(slot(1)).toMatchObject({ x: 200, y: 160, angle: 180 });
+  expect(visible()).toMatchObject({ xPx: 180, yPx: 190 });
+  press(spriteId, 210, 220);
+  expect(slot(2).text).toBe('point(220, 190)');
+  expect(slot(3).text).toBe('rect(180, 190, 220, 250)');
+  verify();
+});
+
+it('keeps half-pixel edges consistent at all four quarter turns of a corner-registered bitmap', () => {
+  const { run, press, slot, verify } = movie(
+    `on startMovie
+  place sprite 1 from member "Blue vane" at 0, 0 size 21, 61
+  place sprite 2 from member "Caption" at 20, 20 size 120, 32
+end`,
+    `on castPointer
+  set text of sprite 2 to asText(spriteRect(event.spriteId))
+  set angle of sprite 1 to event.x
+end`,
+    { x: 0, y: 0 },
+  );
+  // Each press measures the previous angle before setting the next one.
+  const reads = [90, 180, 270, 360, 0].map((angle) => {
+    press(slot(1).spriteId, angle);
+    expect(run.state().behaviorFault).toBeUndefined();
+    return slot(2).text;
+  });
+  expect(reads).toEqual([
+    'rect(11, 31, 32, 92)',
+    'rect(-50, 31, 11, 52)',
+    'rect(-10, -30, 11, 31)',
+    'rect(11, 10, 72, 31)',
+    'rect(11, 31, 32, 92)',
+  ]);
+  verify();
+});
+
+it('rejects rotation when only the registered image crosses the Stage limit and replays its last valid pose', () => {
+  const { run, slot, verify } = movie(
+    `on startMovie
+  place sprite 1 from member "Blue vane" at 999950, 30 size 40, 20
+  set angle of sprite 1 to 180
+end`,
+    undefined,
+    { x: 1, y: 0.5 },
+  );
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 3,
+    message: expect.stringMatching(/bounds/),
+  });
+  expect(slot(1)).toMatchObject({ x: 999950, y: 30, angle: 0 });
   verify();
 });
 

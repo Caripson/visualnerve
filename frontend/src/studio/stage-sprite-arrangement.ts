@@ -6,6 +6,7 @@ import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './k
 import { translateStudioSpritesWithBodies } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
+import { registeredTransform, spriteRegistration, spriteRotation } from './sprite-registration';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 
@@ -139,6 +140,7 @@ export function arrangeStudioStageSprites(
       ?.filter(({ target }) => target.kind === 'position')
       .map(({ spriteId }) => spriteId),
   );
+  const members = new Map(project.cast.map((member) => [member.id, member.content]));
   const entries = targets.map(({ spriteId, spanId, transform, scale }) => {
     const saved = sprites.get(spriteId);
     if (!saved) throw new StorageError(409, 'Select the Stage sprites again.');
@@ -168,16 +170,21 @@ export function arrangeStudioStageSprites(
       throw new StorageError(422, `“${sprite.name}” has a saved position binding.`);
 
     const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
+    const expected = registeredTransform(
+      { ...sprite.transform, rotationRad },
+      scale,
+      spriteRegistration(sprite, members.get(sprite.castId)),
+    );
     const centerX = xPx + widthPx / 2;
     const centerY = yPx + heightPx / 2;
+    const { cos, sin } = spriteRotation(rotationRad);
     const halfHeight =
-      Math.abs(Math.sin(rotationRad)) * ((widthPx / 2) * scale) +
-      Math.abs(Math.cos(rotationRad)) * ((heightPx / 2) * scale);
+      Math.abs(sin) * ((widthPx / 2) * scale) + Math.abs(cos) * ((heightPx / 2) * scale);
     if (
       ![centerX, centerY, centerY - halfHeight, centerY + halfHeight].every(Number.isFinite) ||
       scale <= 0 ||
-      xPx !== sprite.transform.xPx ||
-      yPx !== sprite.transform.yPx ||
+      xPx !== expected.xPx ||
+      yPx !== expected.yPx ||
       widthPx !== sprite.transform.widthPx ||
       heightPx !== sprite.transform.heightPx
     )
@@ -199,19 +206,19 @@ export function arrangeStudioStageSprites(
         -Infinity,
       );
       const middle = top / 2 + bottom / 2;
-      return entries.map(({ sprite }) => ({
+      return entries.map(({ sprite, centerY }) => ({
         sprite,
         xPx: sprite.transform.xPx,
-        yPx: middle - sprite.transform.heightPx / 2,
+        yPx: sprite.transform.yPx + (middle - centerY),
       }));
     }
     entries.sort((a, b) => a.centerX - b.centerX || a.rank - b.rank);
     const first = entries[0].centerX;
     const last = entries[entries.length - 1].centerX;
-    return entries.slice(1, -1).map(({ sprite }, index) => {
+    return entries.slice(1, -1).map(({ sprite, centerX }, index) => {
       const fraction = (index + 1) / (entries.length - 1);
       const target = first * (1 - fraction) + last * fraction;
-      return { sprite, xPx: target - sprite.transform.widthPx / 2, yPx: sprite.transform.yPx };
+      return { sprite, xPx: sprite.transform.xPx + (target - centerX), yPx: sprite.transform.yPx };
     });
   })();
   if (moves.some(({ xPx, yPx }) => !Number.isFinite(xPx) || !Number.isFinite(yPx)))

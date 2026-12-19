@@ -3,6 +3,7 @@ import {
   Check,
   Circle,
   CodeXml,
+  Crosshair,
   FilePlus2,
   FolderOpen,
   Image,
@@ -1024,6 +1025,21 @@ export function StudioCastPanel({
                 <CodeXml size={16} aria-hidden="true" />
               </button>
             )}
+          {onEditContent && selected?.content.kind === 'asset' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit registration point"
+              title="Edit registration point"
+              disabled={busy}
+              onClick={() => {
+                setRename(undefined);
+                onEditContent(selected.id);
+              }}
+            >
+              <Crosshair size={16} aria-hidden="true" />
+            </button>
+          )}
           {onEditContent && selected && isEditableStudioCastContent(selected.content) && (
             <button
               type="button"

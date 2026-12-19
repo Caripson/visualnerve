@@ -6,6 +6,7 @@ import {
   ArrowUpToLine,
   BookOpen,
   Check,
+  Crosshair,
   Diamond,
   Download,
   Eye,
@@ -168,6 +169,7 @@ import {
 } from './stage-sprite-arrangement';
 import type { StageSpriteGeometryChange, StageSpriteGeometryReview } from './stage-sprite-geometry';
 import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
+import { StudioPointEditor } from './StudioPointEditor';
 import { StudioBehaviorEditor, type StudioBehaviorDraft } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
@@ -1671,7 +1673,16 @@ function StudioWorkspaceView({
     motionSpan &&
     motionTrack &&
     canAnimateStudioProperty(project, selected, 'position')
-      ? { playhead: arrangementPosition, sprite: selected, span: motionSpan, track: motionTrack }
+      ? {
+          playhead: arrangementPosition,
+          sprite: selected,
+          span: motionSpan,
+          track: motionTrack,
+          anchor:
+            project.cast.find((member) => member.id === selected.castId)?.content.kind === 'asset'
+              ? undefined
+              : selected.pivot,
+        }
       : undefined;
   const stageCollider = projectStudioStageCollider(
     stageProject,
@@ -2574,9 +2585,14 @@ function StudioWorkspaceView({
         sprite: sprite.editable,
         matte: sprite.matte,
         assetId: selectedAssetId,
+        regPoint:
+          selectedMember?.content.kind === 'asset' ? selectedMember.content.regPoint : undefined,
       },
     );
-    await (property === 'nodeId' || property === 'editable' || property === 'matte'
+    await (property === 'nodeId' ||
+    property === 'editable' ||
+    property === 'matte' ||
+    property === 'pivot'
       ? trackPlaybackAuthoringWrite(write)
       : write);
     if (property === 'castId' && typeof value === 'string') {
@@ -4614,6 +4630,20 @@ function StudioWorkspaceView({
       />
     ) : selected && selectedMember && project ? (
       <>
+        {selectedMember.content.kind === 'asset' && (
+          <div className="studio-edit-cast-actions">
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit Cast registration point"
+              title="Edit Cast registration point"
+              disabled={!editable || !!run}
+              onClick={() => editCastContent(selectedMember.id)}
+            >
+              <Crosshair size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {isEditableStudioCastContent(selectedMember.content) && (
           <div className="studio-edit-cast-actions">
             <button
@@ -4809,8 +4839,12 @@ function StudioWorkspaceView({
     );
 
   const chartInspectorAvailable = !!(chartProperties || selectedChartNode);
+  const castImage =
+    selectedCastMember?.content.kind === 'asset' ? selectedCastMember.content : undefined;
+  const castImageAsset = castImage && project?.assets.find(({ id }) => id === castImage.assetId);
   const editableCastMember =
-    selectedCastMember && isEditableStudioCastContent(selectedCastMember.content)
+    selectedCastMember &&
+    (isEditableStudioCastContent(selectedCastMember.content) || castImageAsset)
       ? selectedCastMember
       : undefined;
   const playbackOverrides = useMemo(
@@ -5011,25 +5045,47 @@ function StudioWorkspaceView({
       )}
       {editableCastMember && project && (
         <div hidden={target !== 'cast'}>
-          <StudioCastContentEditor
-            key={`${documentSession}:${editableCastMember.id}`}
-            member={editableCastMember}
-            playbackOverrides={playbackOverrides}
-            markers={project.markers}
-            scenes={project.scenes}
-            disabled={!editable || !!run}
-            onSave={(content) =>
-              trackPlaybackAuthoringWrite(
-                workspace.saveStudioCastContent(
-                  { diagramId, documentSession },
-                  editableCastMember.id,
-                  editableCastMember.content,
-                  content,
-                  playbackOverrides,
-                ),
-              )
-            }
-          />
+          {castImage && castImageAsset ? (
+            <StudioPointEditor
+              key={`${documentSession}:${editableCastMember.id}`}
+              name={editableCastMember.name}
+              asset={castImageAsset}
+              value={castImage.regPoint}
+              disabled={!editable || !!run}
+              onSave={(point) =>
+                trackPlaybackAuthoringWrite(
+                  workspace.saveStudioCastContent(
+                    { diagramId, documentSession },
+                    editableCastMember.id,
+                    castImage,
+                    point
+                      ? { ...castImage, regPoint: point }
+                      : { kind: 'asset', assetId: castImage.assetId },
+                  ),
+                )
+              }
+            />
+          ) : (
+            <StudioCastContentEditor
+              key={`${documentSession}:${editableCastMember.id}`}
+              member={editableCastMember}
+              playbackOverrides={playbackOverrides}
+              markers={project.markers}
+              scenes={project.scenes}
+              disabled={!editable || !!run}
+              onSave={(content) =>
+                trackPlaybackAuthoringWrite(
+                  workspace.saveStudioCastContent(
+                    { diagramId, documentSession },
+                    editableCastMember.id,
+                    editableCastMember.content,
+                    content,
+                    playbackOverrides,
+                  ),
+                )
+              }
+            />
+          )}
         </div>
       )}
       <div hidden={target !== 'stage'}>

@@ -3,7 +3,7 @@ import type { StudioProjectV1 } from './document';
 import { projectStudioKeyframes } from './keyframes';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import { projectStudioPropertyBindings } from './property-bindings';
-import { projectStudioSpriteProperties } from './sprite-properties';
+import { resolveStudioSpriteProperties } from './sprite-properties';
 
 /** Resolve the same authored, animated, model and physics transforms that Stage
  * displays. The Behavior host layers its own position writes on top. */
@@ -64,7 +64,7 @@ export function liveSpriteProjection(
           snapshot,
         );
     }
-    return projectStudioSpriteProperties(sprite, content, {
+    return resolveStudioSpriteProperties(sprite, content, {
       animation: pose,
       binding: hasBinding ? values?.sprites.get(spriteId) : undefined,
       body,

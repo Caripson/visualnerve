@@ -75,6 +75,7 @@ import type {
   StudioScoreSnapshot,
   StudioScoreProjection,
 } from './score-runtime';
+import { registeredTransform } from './sprite-registration';
 import { createSpriteHitTest } from './sprite-hits';
 import { ScorePuppets, type StudioPuppetChannel } from './score-puppets';
 import {
@@ -607,7 +608,7 @@ export class StudioBehaviorRuntime {
     before?: StudioSpritePositionOverride;
   };
   private readonly spriteHit: ReturnType<typeof createSpriteHitTest>;
-  private readonly bitmapCasts = new Set<string>();
+  private readonly spritePivots = new Map<string, NonNullable<StudioSpriteLayout['pivot']>>();
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private liveFrame = 0;
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
@@ -641,9 +642,8 @@ export class StudioBehaviorRuntime {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     this.puppets = new ScorePuppets(project, this.spans);
     for (const span of project.spans) if (span.moveable) this.moveableTargets.add(span.spriteId);
-    for (const { id, content } of project.cast)
-      if (content.kind === 'asset') this.bitmapCasts.add(id);
-    for (const { id, castId, bodyId, transform } of project.sprites) {
+    for (const { id, castId, bodyId, transform, pivot } of project.sprites) {
+      if (pivot) this.spritePivots.set(id, pivot);
       this.castBySprite.set(id, castId);
       if (!this.projectLayout) this.transforms.set(id, transform);
       if (!bodyId) continue;
@@ -980,7 +980,10 @@ export class StudioBehaviorRuntime {
           this.puppets.get(spriteId)?.frame ?? this.liveFrame,
         );
     if (!layout) return;
-    const bitmap = this.bitmapCasts.has(castId);
+    const image = this.runtimeSprites.bitmapCasts.get(castId);
+    const bitmap = !!image;
+    const pivot = this.spritePivots.get(spriteId) ?? image?.regPoint;
+    if (pivot) layout = { ...layout, pivot };
     const position = this.positions.get(spriteId);
     if (position?.widthPx !== undefined && position.heightPx !== undefined) {
       const { widthPx, heightPx } = position;
@@ -993,10 +996,14 @@ export class StudioBehaviorRuntime {
   private hitLayout(spriteId: string): StudioSpriteLayout | undefined {
     const source = this.measureSprite(spriteId);
     if (!source) return;
-    const { layout, current } = source;
+    const { layout, current, bitmap } = source;
     return {
       scale: layout.scale,
-      transform: { ...layout.transform, xPx: current.xPx, yPx: current.yPx },
+      transform: registeredTransform(
+        { ...layout.transform, xPx: current.xPx, yPx: current.yPx },
+        layout.scale,
+        layout.pivot && { point: layout.pivot, bitmap },
+      ),
     };
   }
 

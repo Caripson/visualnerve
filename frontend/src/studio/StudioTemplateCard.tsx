@@ -70,6 +70,21 @@ export function StudioTemplateCard({
             <circle cx="54" cy="33" r="7" fill="#2764d7" stroke="#fff" strokeWidth="2" />
           </svg>
         )}
+        {template.key === 'studio-semaphore' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#a2cfd2" />
+            <circle cx="97" cy="19" r="11" fill="#fff0ba" />
+            <path d="M3 47L33 32L55 39L77 21L121 40V61H3Z" fill="#43727b" />
+            <path d="M3 58H121M26 26V58M69 37V58" stroke="#173542" strokeWidth="5" />
+            {['translate(26 26) rotate(-30)', 'translate(69 37) scale(.8)'].map((transform) => (
+              <g transform={transform} key={transform}>
+                <path d="M0 -4H35V4H0Z" fill="#ed5b33" stroke="#163340" />
+                <path d="M22 -3.5V3.5M28 -3.5V3.5" stroke="#ffedc5" strokeWidth="4" />
+                <circle r="4" fill="#ffc365" stroke="#183441" strokeWidth="3" />
+              </g>
+            ))}
+          </svg>
+        )}
         {template.key === 'studio-minimap' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#f8f6ed" />

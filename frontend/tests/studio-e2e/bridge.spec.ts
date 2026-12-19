@@ -530,6 +530,194 @@ end`;
   }
 });
 
+test('REST and MCP honor Cast registration and per-sprite pivots through rotation', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, sceneId } = fixture;
+  const project = getStudioProject(graph)!;
+  const size = { widthPx: 40, heightPx: 20 };
+  const turn = { rotationRad: Math.PI / 2 };
+  project.sprites.find((s) => s.id === spriteId)!.transform = {
+    xPx: 20,
+    yPx: 30,
+    ...size,
+    ...turn,
+  };
+  fixture.definition.name = 'Observe pivots';
+  fixture.definition.source = `parameter photo as text
+parameter copy as text
+property shapeAnchor as point = point(0, 0)
+property sharedAnchor as point = point(0, 0)
+property localAnchor as point = point(0, 0)
+on spriteActivated
+  set shapeAnchor to spriteLoc(event.spriteId)
+  set sharedAnchor to spriteLoc(photo)
+  set localAnchor to spriteLoc(copy)
+end`;
+  project.behaviorInstances = [];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const edits = path + '/commands';
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioSpriteRegistration).toBe(true);
+    const [castId, photo, copy, spanId] = Array.from({ length: 4 }, () => randomUUID());
+    const origin = { x: 0, y: 0 };
+    const rightEdge = { x: 1, y: 0.5 };
+    const image = await whiteboard(page, 'Sketch.png', '#284481');
+    const imported = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.image.import',
+          castId,
+          name: 'Sketch',
+          data: image.buffer.toString('base64'),
+        },
+        {
+          type: 'sprite.place',
+          spriteId: photo,
+          castId,
+          position: { xPx: 80, yPx: 70, ...size },
+          pivot: { x: -8, y: 9 },
+        },
+        {
+          type: 'sprite.placeAtPlayhead',
+          spriteId: copy,
+          castId,
+          position: { xPx: 200, yPx: 90, ...size },
+          pivot: rightEdge,
+          sceneId,
+          frame: 0,
+          spanId,
+        },
+      ],
+    });
+    const placed = (await mcp<StudioDocument>(path)).project!;
+    expect(placed.sprites.find((s) => s.id === photo)?.pivot).toEqual({ x: -8, y: 9 });
+    const shape = placed.cast.find((c) => c.id === project.cast[0].id)!;
+    for (const action of [
+      { type: 'sprite.update', spriteId, changes: { pivot: { x: 0, y: 9.1 } } },
+      {
+        type: 'cast.upsert',
+        member: { ...shape, content: { ...shape.content, regPoint: origin } },
+      },
+    ]) {
+      await mcp(
+        edits + '/validate',
+        'POST',
+        { baseVersion: imported.baseVersion, actions: [action] },
+        422,
+      );
+    }
+    const member = {
+      id: castId,
+      name: 'Sketch',
+      content: { kind: 'asset', assetId: imported.results[0].assetId },
+    };
+    const register = {
+      type: 'cast.upsert',
+      member: { ...member, content: { ...member.content, regPoint: origin } },
+    };
+    const reset = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: imported.baseVersion,
+      actions: [register, { type: 'cast.upsert', member }],
+    });
+    expect(
+      (await rest<StudioDocument>(path)).project!.cast.find((c) => c.id === castId)?.content,
+    ).toEqual(member.content);
+    const replacement = await whiteboard(page, 'Revised.png', '#446622');
+    await mcp(edits, 'POST', {
+      baseVersion: reset.baseVersion,
+      actions: [
+        register,
+        { type: 'cast.image.replace', castId, data: replacement.buffer.toString('base64') },
+        { type: 'sprite.update', spriteId, changes: { pivot: origin } },
+        { type: 'sprite.update', spriteId: photo, changes: { pivot: null, transform: turn } },
+        { type: 'sprite.update', spriteId: copy, changes: { transform: turn } },
+        {
+          type: 'keyframe.upsert',
+          spanId,
+          property: 'scale',
+          keyframe: { id: randomUUID(), frame: 0, value: 2 },
+        },
+        {
+          type: 'behavior.binding.upsert',
+          target: { spriteId },
+          binding: {
+            id: fixture.binding.id,
+            definitionId: fixture.definition.id,
+            enabled: true,
+            parameters: { photo, copy },
+          },
+        },
+      ],
+    });
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.capabilities.studioSpriteRegistration).toBe(true);
+    expect(saved.project!.cast.find((c) => c.id === castId)?.content).toMatchObject({
+      regPoint: origin,
+    });
+    expect(saved.project!.sprites.find((s) => s.id === photo)).not.toHaveProperty('pivot');
+    expect(saved.project!.sprites.find((s) => s.id === copy)?.pivot).toEqual(rightEdge);
+    await approveScriptedStageSource(page, fixture);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    const properties = {
+      shapeAnchor: { x: 20, y: 30 },
+      sharedAnchor: { x: 100, y: 80 },
+      localAnchor: { x: 220, y: 100 },
+    };
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.instanceProperties[0]?.values)
+      .toEqual(properties);
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const behaviors = paused.state!.behaviors!;
+    const traceIndex = behaviors.trace.findIndex(
+      ({ event, outcome }) => event.kind === 'spriteActivated' && outcome === 'handled',
+    );
+    const spriteGeometry = [
+      { spriteId, ...properties.shapeAnchor, left: 0, top: 30, right: 20, bottom: 70 },
+      { spriteId: photo, ...properties.sharedAnchor, left: 80, top: 80, right: 100, bottom: 120 },
+      { spriteId: copy, ...properties.localAnchor, left: 200, top: 20, right: 240, bottom: 100 },
+    ];
+    expect(behaviors.trace[traceIndex].spriteGeometry).toEqual(spriteGeometry);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    const trial = await rest(trials, 'POST', { source });
+    expect(trial).toMatchObject({ result: { ok: true, spriteGeometry, properties, effects: [] } });
+    expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.state?.behaviors).toEqual(behaviors);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP compare matte sprite hits and replay ordered pair trials', async ({
   page,
   playwright,
@@ -16131,6 +16319,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-queue',
       'studio-quiz',
       'studio-redundancy',
+      'studio-semaphore',
       'studio-slider',
       'studio-sunrise',
       'studio-whiteboard',
@@ -16215,6 +16404,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-moveable', 'freeform'],
       ['studio-minimap', 'freeform'],
       ['studio-matte', 'freeform'],
+      ['studio-semaphore', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
@@ -16257,6 +16447,25 @@ test('REST and MCP discover Studio templates and make independent editable copie
       if (templateKey === 'studio-slider') {
         expect(document.capabilities.studioSpriteMotion).toBe(true);
         expect(document.project?.behaviorInstances).toHaveLength(2);
+      }
+      if (templateKey === 'studio-semaphore') {
+        expect(document.capabilities.studioSpriteRegistration).toBe(true);
+        const { cast, sprites, spans, tracks, markers } = document.project!;
+        const arm = cast.find((member) => member.name === 'Signal arm')!;
+        expect(arm.content).toMatchObject({ kind: 'asset', regPoint: { x: 0.1, y: 0.5 } });
+        const signals = sprites.filter((sprite) => sprite.castId === arm.id);
+        expect(signals.map((sprite) => sprite.name).sort()).toEqual(['East signal', 'West signal']);
+        expect(signals.every((sprite) => !sprite.pivot)).toBe(true);
+        expect(signals[0].transform.widthPx).not.toBe(signals[1].transform.widthPx);
+        expect(markers?.find((marker) => marker.name === 'Both clear')?.frame).toBe(114);
+        const placements = signals.map((sprite) => spans.find((s) => s.spriteId === sprite.id)!);
+        expect(placements[0].channelId).not.toBe(placements[1].channelId);
+        for (const placement of placements) {
+          const rotation = tracks?.find(
+            (t) => t.spanId === placement.id && t.property === 'rotation',
+          );
+          expect(rotation?.keyframes.length).toBeGreaterThan(1);
+        }
       }
       if (templateKey === 'studio-blank') {
         expect(document.project).toMatchObject({

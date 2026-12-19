@@ -13,6 +13,7 @@ import {
   type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
+  type StudioRegistrationPoint,
   type StudioTrack,
   validateStudioGraph,
 } from './document';
@@ -97,7 +98,12 @@ export function addStudioChannel(
 
 export type StudioSpriteChanges = Partial<
   Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte'>
-> & { color?: string | null; nodeId?: string | null; editable?: boolean | null };
+> & {
+  color?: string | null;
+  nodeId?: string | null;
+  editable?: boolean | null;
+  pivot?: StudioRegistrationPoint | null;
+};
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
   SpriteInstance['transform'] & {
@@ -106,6 +112,7 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
     color: string | null;
     nodeId: string | null;
     editable: boolean | null;
+    pivot: StudioRegistrationPoint | null;
   };
 
 export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: SpriteInstance) {
@@ -135,11 +142,13 @@ export function applyStudioSpriteChanges(
   graph: Graph,
   project: StudioProjectV1,
   current: SpriteInstance,
-  { color, nodeId, editable, ...changes }: StudioSpriteChanges,
+  { color, nodeId, editable, pivot, ...changes }: StudioSpriteChanges,
 ): SpriteInstance {
-  if (current.locked && changes.transform && changes.locked !== false)
+  if (current.locked && (changes.transform || pivot !== undefined) && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (pivot === null) delete updated.pivot;
+  else if (pivot !== undefined) updated.pivot = { ...pivot };
   if (
     updated.castId !== current.castId &&
     current.matte !== undefined &&
@@ -360,7 +369,7 @@ export function placeStudioMember(
   graph: Graph,
   castId: string,
   position: StudioImagePosition,
-  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte'>> = {},
+  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'pivot'>> = {},
 ) {
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
@@ -385,6 +394,7 @@ export function placeStudioMember(
     castId,
     name: placement.name ?? cast.name,
     ...(placement.matte === undefined ? {} : { matte: placement.matte }),
+    ...(placement.pivot === undefined ? {} : { pivot: { ...placement.pivot } }),
     ...(nodeId === undefined ? {} : { nodeId }),
     transform: studioPlacementTransform(
       position,

@@ -1,3 +1,4 @@
+import { spriteRotation } from './sprite-registration';
 import { topicInk } from '../ui/colors';
 import type { CastContent, SpriteInstance, StudioStageFrame } from './document';
 
@@ -47,8 +48,7 @@ export function stageSpriteIntersectsFrame(
   if (spriteX <= 0 || spriteY <= 0) return false;
   const dx = xPx + widthPx / 2 - frameX;
   const dy = yPx + heightPx / 2 - frameY;
-  const cos = Math.cos(rotationRad);
-  const sin = Math.sin(rotationRad);
+  const { cos, sin } = spriteRotation(rotationRad);
   const absCos = Math.abs(cos);
   const absSin = Math.abs(sin);
 

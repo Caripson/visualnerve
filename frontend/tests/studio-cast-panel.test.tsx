@@ -580,6 +580,23 @@ it('searches and filters the canonical Behavior entries with the same discovery 
   ).toEqual(['Open in Behavior library · Arrival notice', 'Open in Behavior library · Rush check']);
 });
 
+it('opens registration editing for the selected bitmap by ID', () => {
+  const props = panelProps();
+  const onEditContent = vi.fn();
+  const { rerender } = render(
+    <StudioCastPanel {...props} onEditContent={onEditContent} selectedCastId={imageId} />,
+  );
+  const button = () => screen.queryByRole('button', { name: 'Edit registration point' });
+  fireEvent.click(button()!);
+  expect(onEditContent).toHaveBeenCalledExactlyOnceWith(imageId);
+  rerender(
+    <StudioCastPanel {...props} onEditContent={onEditContent} selectedCastId={imageId} busy />,
+  );
+  expect(button()).toBeDisabled();
+  rerender(<StudioCastPanel {...props} onEditContent={onEditContent} selectedCastId={shapeId} />);
+  expect(button()).not.toBeInTheDocument();
+});
+
 it('finds buttons in Cast and opens the selected shared member by ID', () => {
   const props = panelProps();
   const onEditContent = vi.fn();

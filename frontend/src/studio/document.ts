@@ -109,8 +109,16 @@ export const studioCastStyleLimits = {
   maxStrokeWidthPx: 64,
 } as const;
 
+/** Fractions of the untransformed artwork size, measured from its top left. */
+export interface StudioRegistrationPoint {
+  x: number;
+  y: number;
+}
+
+export const studioRegistrationLimits = { min: -8, max: 9 } as const;
+
 export type CastContent =
-  | { kind: 'asset'; assetId: UUID }
+  | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; assetId: UUID }
   | {
       kind: 'shape';
@@ -159,6 +167,7 @@ export interface SpriteInstance {
   locked?: boolean;
   editable?: boolean;
   matte?: boolean;
+  pivot?: StudioRegistrationPoint;
   color?: string;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
@@ -739,14 +748,42 @@ function validateFieldText(text: unknown, path: string) {
   );
 }
 
+export function validateStudioRegistrationPoint(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioRegistrationPoint {
+  const point = fields(value, path, ['x', 'y']);
+  const { min, max } = studioRegistrationLimits;
+  for (const key of ['x', 'y'] as const) {
+    const coordinate = point[key];
+    finite(coordinate, `${path}.${key}`);
+    requireValue(
+      coordinate >= min && coordinate <= max,
+      `${path}.${key}`,
+      `Use a registration coordinate from ${min} to ${max}.`,
+    );
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
   fields: FieldCheck = strictStudioFields,
 ): asserts content is CastContent {
   requireValue(record(content), path, 'Choose a Cast content type.');
+  requireValue(
+    content.kind === 'asset' || !Object.hasOwn(content, 'regPoint'),
+    `${path}.regPoint`,
+    'Only Cast images can define a registration point.',
+  );
   switch (content.kind) {
     case 'asset':
+      fields(content, path, ['kind', 'assetId'], ['regPoint']);
+      identity(content.assetId, `${path}.assetId`);
+      if (Object.hasOwn(content, 'regPoint'))
+        validateStudioRegistrationPoint(content.regPoint, `${path}.regPoint`, fields);
+      return;
     case 'media':
       fields(content, path, ['kind', 'assetId']);
       identity(content.assetId, `${path}.assetId`);
@@ -821,7 +858,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'color'],
+    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'pivot', 'color'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -847,6 +884,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     );
   if (Object.hasOwn(item, 'matte'))
     requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
+  if (Object.hasOwn(item, 'pivot'))
+    validateStudioRegistrationPoint(item.pivot, `${path}.pivot`, fields);
   if (Object.hasOwn(item, 'color'))
     requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
   finite(item.opacity, `${path}.opacity`);

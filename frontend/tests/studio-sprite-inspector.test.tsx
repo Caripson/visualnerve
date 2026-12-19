@@ -38,6 +38,29 @@ function fixture() {
   };
 }
 
+it('edits both pivot axes as one override and respects geometry locks', async () => {
+  const props = fixture();
+  const { rerender } = render(<StudioSpriteInspector {...props} />);
+  const group = within(screen.getByRole('form', { name: 'Pivot' }));
+  const preset = group.getByRole('button', { name: 'Bottom left' });
+  fireEvent.click(preset);
+  expect(numberField('Pivot X (%)')).toHaveValue(0);
+  expect(numberField('Pivot Y (%)')).toHaveValue(100);
+  fireEvent.change(numberField('Pivot X (%)'), { target: { value: '-25' } });
+  fireEvent.click(group.getByRole('button', { name: 'Save pivot' }));
+  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith('pivot', { x: -0.25, y: 1 }, null);
+  props.sprite.pivot = { x: -0.25, y: 1 };
+  rerender(<StudioSpriteInspector {...props} />);
+  await group.findByText('Sprite override');
+  fireEvent.click(group.getByRole('button', { name: 'Use default pivot' }));
+  expect(props.onUpdate).toHaveBeenLastCalledWith('pivot', null, props.sprite.pivot);
+  props.sprite.locked = true;
+  rerender(<StudioSpriteInspector {...props} />);
+  expect(preset).toBeDisabled();
+  expect(numberField('Pivot X (%)')).toBeDisabled();
+  expect(group.getByRole('button', { name: 'Use default pivot' })).toBeDisabled();
+});
+
 it('offers Matte on shapes and PNG artwork, independently of the geometry lock', () => {
   const props = fixture();
   const { rerender } = render(<StudioSpriteInspector {...props} />);

@@ -102,6 +102,12 @@ Select a linked sprite and choose **Locate node** in Inspector to open Charts at
 
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.
 
+**Move the registration point of an image.** In Cast, select a PNG, JPEG or WebP and choose the crosshair **Edit registration point**. In Inspector, click the image where it should stay fixed as it turns or scales. Use the arrow keys to nudge the crosshair one pixel, or hold **Shift** to move ten. You can also enter X and Y in original image pixels, measured from the top left. Choose **Save point**. The chosen image point now sits at the center of each sprite’s saved box. The sprite’s saved X and Y stay the same. Use **Reset registration point to center** to restore the original alignment.
+
+**Choose a different pivot for one sprite.** In **Sprite Inspector → Sprite appearance → Pivot**, choose one of the nine points or enter percentages. Choose **Save pivot**. The top left is 0%, 0% and the center is 50%, 50%. Values from −800% to 900% let you turn around a point outside the artwork. For example, to make the hand of a clock turn around its base, choose **Bottom center**. Unlock the sprite’s geometry before editing its pivot.
+
+An image sprite with its own pivot ignores changes to the shared registration point until you choose **Use Cast registration point**. For other sprites, the chosen point on the unrotated box stays in place during rotation and scaling. Choose **Use default pivot** to return to the center.
+
 **Click through a cutout.** Place a PNG over a button, select the image on Stage and turn on **Inspector → Sprite appearance → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
 
 On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, enable Matte on both. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
@@ -243,6 +249,17 @@ Choose **Probe** and allow **Check fit**. Start **Preview Stage → Play**. Move
 Stop playback, select **Tile** and clear **Matte** under **Sprite appearance**. Play again. The disc starts green because the full rectangle now counts, including the notch. Rotate the tile to see the test follow its edges.
 
 To inspect a result, pause and open **Window → Behavior diagnostics**. Expand **Sprite hits** on a handled **spriteMessage**, choose **Use event in trial**, change **Within** and select **Run isolated trial**. **Use saved positions** recomputes the pair from the original placements at their saved rotation and size. Animation, physics and script changes apply during playback.
+
+### Signal yard
+
+Choose **Preview Stage → Play**. Two signals rise as the train approaches, then return to horizontal after it passes. Each signal has its own rotation keys in Score. Both use the same **Signal arm** in Cast.
+
+1. In Score, preview frame **114**. The raised arms meet their masts at the round brass pins.
+2. Select **Signal arm** in Cast. Choose the crosshair **Edit registration point**. The point at **X 20, Y 20** is the center of the pin in the 200 × 40 image. The smaller arm uses the same source pixel.
+3. Choose **Reset registration point to center** and preview the same frame again. Both arms now turn around their centers. Choose **Undo** to restore the pins.
+4. To change only the smaller arm, select **East signal**, choose **Sprite appearance → Pivot → Center**, then **Save pivot**. Choose **Use Cast registration point** to restore it.
+
+[Place a third signal from a movie script](/help/visual-nerve-script/#place-a-cast-member-from-a-script) to compare a numbered runtime channel with the two saved Score channels.
 
 ### Map explorer
 

@@ -223,9 +223,13 @@ func addStudioSchemas(schemas object) {
 		"widthPx": positive, "heightPx": positive,
 	})
 	schemas["StudioShapeIntrinsicSize"].(object)["description"] = "Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults."
+	pointAxis := studioNumber(-8, 9)
+	registration := strictObject([]string{"x", "y"}, object{"x": pointAxis, "y": pointAxis})
+	registration["description"] = "Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement."
+	schemas["StudioRegistrationPoint"] = registration
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
-			studioShape("asset", []string{"assetId"}, object{"assetId": id}),
+			studioShape("asset", []string{"assetId"}, object{"assetId": id, "regPoint": ref("StudioRegistrationPoint")}),
 			studioShape("media", []string{"assetId"}, object{"assetId": id}),
 			studioShape("shape", []string{"shape"}, object{
 				"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle"),
@@ -254,6 +258,7 @@ func addStudioSchemas(schemas object) {
 	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "matte": matte,
+		"pivot":     ref("StudioRegistrationPoint"),
 		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
 		"color":     savedSpriteColor,
 		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
@@ -268,8 +273,12 @@ func addStudioSchemas(schemas object) {
 	spriteNodeChange := clone(id)
 	spriteNodeChange["nullable"] = true
 	spriteNodeChange["description"] = "Link this sprite to a saved Chart node. Null clears the link when the resulting Cast member is not Chart artwork. Omission preserves the link. Geometry, Score placements, keyframes and Behaviors stay with the sprite."
+	pivotChange := clone(registration)
+	pivotChange["nullable"] = true
+	pivotChange["description"] = "Set both coordinates to choose the point this sprite rotates and scales around. Null restores the Cast point or default geometry. Omission preserves the pivot, even when changing Cast members. Unlock the sprite before changing its pivot or include locked false in the same patch."
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
+		"pivot":    pivotChange,
 		"matte":    object{"type": "boolean", "description": "Enable or disable the mask on a shape or PNG placement. Omission preserves the setting unless the new Cast member does not support masks."},
 		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
 		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
@@ -472,7 +481,7 @@ func addStudioSchemas(schemas object) {
 	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
 		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
-		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "matte": matte,
+		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "matte": matte, "pivot": ref("StudioRegistrationPoint"),
 	})
 	placeAtPlayhead["description"] = "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT."
 	scheduleAtPlayhead := behaviorAction("sprite.scheduleAtPlayhead", []string{"spriteId", "sceneId", "frame", "spanId"}, object{
@@ -522,7 +531,7 @@ func addStudioSchemas(schemas object) {
 	setPhysicsLink["description"] = "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links."
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
-	upsertCast["description"] = "Create or edit shared Cast content by member UUID. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
+	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
 	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
@@ -532,7 +541,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
-		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID(), "matte": matte}),
+		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID(), "matte": matte, "pivot": ref("StudioRegistrationPoint")}),
 		placeAtPlayhead,
 		scheduleAtPlayhead,
 		updateSprite,
@@ -620,6 +629,7 @@ func addStudioSchemas(schemas object) {
 		"studioDrawings":           object{"type": "boolean", "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted."},
 		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
+		"studioSpriteRegistration": object{"type": "boolean", "description": "Image Cast members can define content.regPoint. Any visual sprite can set pivot. For images spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
 		"studioSpriteHits":         object{"type": "boolean", "description": "Studio v4 supports intersects(a, b) and within(a, b) for pairs of sprite UUIDs. Use event.spriteId or bound parameters. Trace and trial spriteHits record the observed pairs."},
 		"studioGeometryValues":     object{"type": "boolean", "description": "Studio v4 supports point and rect values, spriteLoc and spriteRect reads from spriteGeometry, and setting the event sprite's loc or rect."},
 		"studioMoveableSprites":    object{"type": "boolean", "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true."},

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioSpriteHit } from '../behaviors/language';
 import type { StudioProjectV1 } from './document';
+import { projectStudioSpriteProperties } from './sprite-properties';
 import { createSpriteHitTest } from './sprite-hits';
 
 export function StudioHitTrial({
@@ -73,13 +74,12 @@ export function StudioHitTrial({
                 onClick={() => {
                   try {
                     const test = createSpriteHitTest(project);
-                    replace(
-                      index,
-                      test(first.id, { transform: first.transform, scale: 1 }, second.id, {
-                        transform: second.transform,
-                        scale: 1,
-                      }),
-                    );
+                    const saved = (sprite: typeof first) =>
+                      projectStudioSpriteProperties(
+                        sprite,
+                        project.cast.find((member) => member.id === sprite.castId)!.content,
+                      )!;
+                    replace(index, test(first.id, saved(first), second.id, saved(second)));
                   } catch (e) {
                     setError(e instanceof Error ? e.message : 'Cannot compare saved sprites.');
                   }

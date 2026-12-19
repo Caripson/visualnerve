@@ -591,3 +591,96 @@ end`);
   expect(run.state().behaviors?.spritePosition).toBeUndefined();
   verify();
 });
+
+it('measures a rotated, scaled Cast pivot consistently across hits, edge writes and replay', () => {
+  const capture = fixture(`property location as point = point(0,0)
+property area as rect = rect(0,0,0,0)
+property covers as boolean = false
+on spriteActivated
+  set location to spriteLoc(actor)
+  set area to spriteRect(actor)
+  set covers to within(track,actor)
+  set puppet of sprite to true
+  set rect of sprite to rect(60,40,120,140)
+end`);
+  capture.project.cast[0].content = {
+    kind: 'asset',
+    assetId: 'bitmap',
+    regPoint: { x: 0, y: 0.5 },
+  };
+  capture.project.sprites[0].transform = {
+    xPx: 0,
+    yPx: 0,
+    widthPx: 40,
+    heightPx: 20,
+    rotationRad: Math.PI / 2,
+  };
+  capture.project.sprites[1].transform = {
+    xPx: 20,
+    yPx: 70,
+    widthPx: 10,
+    heightPx: 10,
+    rotationRad: 0,
+  };
+  capture.project.spans = [
+    { id: 'motion', channelId: 'controls', spriteId: actor, firstFrame: 0, endFrame: 12 },
+  ];
+  capture.project.tracks = [
+    {
+      id: 'enlarge',
+      spanId: 'motion',
+      property: 'scale',
+      keyframes: [{ id: 'start', frame: 0, value: 2 }],
+    },
+  ];
+  const { click, verify } = start(capture);
+  const first = click();
+  expect(first.behaviorFault).toBeUndefined();
+  expect(first.behaviors?.instanceProperties[0].values).toEqual({
+    location: { x: 20, y: 10 },
+    area: { left: 0, top: 10, right: 40, bottom: 90 },
+    covers: true,
+  });
+  const position = first.behaviors!.spritePosition![0];
+  expect(position.xPx).toBeCloseTo(65);
+  expect(position.yPx).toBeCloseTo(25);
+  expect(click().behaviors?.instanceProperties[0].values).toEqual({
+    location: { x: 90, y: 40 },
+    area: { left: 60, top: 40, right: 120, bottom: 140 },
+    covers: false,
+  });
+  verify();
+});
+
+it('constrains the per-placement pivot of a shape without moving the Cast original', () => {
+  const capture = fixture(`property location as point = point(0,0)
+property area as rect = rect(0,0,0,0)
+on spriteActivated
+  set location to spriteLoc(actor)
+  set area to spriteRect(actor)
+  set constraint of sprite to track
+  set loc of sprite to point(999,0)
+end`);
+  capture.project.sprites[0].transform = {
+    xPx: 10,
+    yPx: 20,
+    widthPx: 40,
+    heightPx: 20,
+    rotationRad: Math.PI / 2,
+  };
+  capture.project.sprites[0].pivot = { x: 1, y: 0.5 };
+  const { click, verify } = start(capture);
+  const first = click();
+  expect(first.behaviors?.instanceProperties[0].values).toEqual({
+    location: { x: 50, y: 30 },
+    area: { left: 40, top: -10, right: 60, bottom: 30 },
+  });
+  expect(first.behaviors?.spritePosition).toMatchObject([
+    { xPx: 70, yPx: 10, constraintId: track },
+  ]);
+  expect(click().behaviors?.instanceProperties[0].values).toEqual({
+    location: { x: 110, y: 20 },
+    area: { left: 100, top: -20, right: 120, bottom: 20 },
+  });
+  verify();
+});

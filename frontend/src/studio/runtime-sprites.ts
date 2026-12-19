@@ -61,7 +61,13 @@ export class RuntimeSprites {
   private readonly textMembers = new Set<string>();
   private reserved?: Set<string>;
   private sequence = 0;
-  constructor(private readonly project: StudioProjectV1) {}
+  readonly bitmapCasts: ReadonlyMap<string, Extract<CastContent, { kind: 'asset' }>>;
+  constructor(private readonly project: StudioProjectV1) {
+    const images = new Map<string, Extract<CastContent, { kind: 'asset' }>>();
+    for (const { id, content } of project.cast)
+      if (content.kind === 'asset') images.set(id, content);
+    this.bitmapCasts = images;
+  }
   issued(id: string) {
     if (!this.sequence || !id.startsWith(prefix) || id.length !== 36 || this.reserved?.has(id))
       return false;
@@ -134,12 +140,20 @@ export class RuntimeSprites {
           break;
       }
     }
-    // Reject unusable bounds before publishing the replacement. Both types of
-    // registration lie inside this same rotated box.
+    // The chosen pixel can be outside the artwork, so verify both the
+    // registration coordinates and the translated bounds before publishing.
+    const bitmap = after && this.bitmapCasts.get(after.castId);
     if (
       after &&
       (action.kind === 'placeSprite' || action.kind === 'setSpriteAngle') &&
-      !measureStudioSprite({ transform: runtimeTransform(after), scale: 1 }, false)
+      !measureStudioSprite(
+        {
+          transform: runtimeTransform(after),
+          scale: 1,
+          pivot: bitmap?.regPoint,
+        },
+        !!bitmap,
+      )
     )
       throw new Error(
         `The sprite and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,

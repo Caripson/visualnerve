@@ -250,7 +250,7 @@ function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
   position: StudioImagePosition,
-  { id = crypto.randomUUID(), name = cast.name, nodeId, matte }: StudioImagePlacement = {},
+  { id = crypto.randomUUID(), name = cast.name, nodeId, matte, pivot }: StudioImagePlacement = {},
 ): SpriteInstance {
   return {
     id,
@@ -258,6 +258,7 @@ function newImageSprite(
     name,
     ...(nodeId === undefined ? {} : { nodeId }),
     ...(matte === undefined ? {} : { matte }),
+    ...(pivot === undefined ? {} : { pivot: { ...pivot } }),
     opacity: 1,
     transform: studioPlacementTransform(
       position,
@@ -299,7 +300,9 @@ export function importStudioImage(
   };
 }
 
-type StudioImagePlacement = Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte'>>;
+type StudioImagePlacement = Partial<
+  Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'pivot'>
+>;
 
 export function placeStudioImage(
   graph: Graph,
@@ -342,7 +345,9 @@ export function replaceStudioCastImage(
   if (previous === asset.id) return { graph, assetId: asset.id };
   const members = studio.cast.map(
     (member): CastMember =>
-      member.id === cast.id ? { ...member, content: { kind: 'asset', assetId: asset.id } } : member,
+      member.id === cast.id && member.content.kind === 'asset'
+        ? { ...member, content: { ...member.content, assetId: asset.id } }
+        : member,
   );
   return {
     graph: withProject(graph, {

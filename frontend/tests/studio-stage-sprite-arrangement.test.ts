@@ -285,3 +285,25 @@ it('preserves exact near-square sprite dimensions, collider and orientation duri
   expect(grouped.sprites.slice(1).map(({ bodyId }) => bodyId)).toEqual([body.id, body.id]);
   expect(grouped.bodies![0]).toBe(angledBody);
 });
+
+it('aligns the visible centers of sprites with different pivots, including a scaled quarter turn', () => {
+  const { graph, spans, position } = fixture();
+  const project = getStudioProject(graph)!;
+  project.sprites[0].pivot = { x: 0, y: 0 };
+  const animated = addStudioKeyframe(withStudioProject(graph, project), spans[0].id, 'scale', {
+    frame: 0,
+    value: 2,
+  });
+  const align = (graph: Graph, operation: 'align-middle' | 'distribute-centers') =>
+    arrangeStudioStageSprites(graph, operation, targets(graph, position), position);
+  const result = align(align(animated, 'align-middle'), 'distribute-centers');
+  const centers = targets(result, position).map(({ transform: t }) => [
+    t.xPx + t.widthPx / 2,
+    t.yPx + t.heightPx / 2,
+  ]);
+  expect(centers[0][0]).toBeCloseTo(-10);
+  expect(centers[1][0]).toBeCloseTo(50);
+  expect(centers[2][0]).toBeCloseTo(110);
+  for (const [, y] of centers) expect(y).toBeCloseTo(55);
+  expect(getStudioProject(result)!.sprites[0].pivot).toEqual({ x: 0, y: 0 });
+});

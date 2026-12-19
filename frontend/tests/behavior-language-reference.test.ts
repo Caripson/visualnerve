@@ -43,6 +43,7 @@ const exampleVersions = {
   'draw-on-start': 4,
   'place-badge': 4,
   'turn-badge': 4,
+  'signal-hinge': 4,
   'hold-card': 4,
   'release-card': 4,
   'moveable-card': 4,
@@ -102,7 +103,8 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-clocks' ||
               id === 'draw-on-start' ||
               id === 'release-card' ||
-              id === 'place-badge'
+              id === 'place-badge' ||
+              id === 'signal-hinge'
             ? 'movie'
             : 'sprite';
   return version === 4
@@ -266,6 +268,23 @@ describe('published Visual Nerve Script reference', () => {
           : [],
       );
     }
+  });
+
+  it('places a third Signal yard arm from the documented movie script', () => {
+    expect(
+      execute('signal-hinge', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,
+    ).toMatchObject([
+      {
+        kind: 'placeSprite',
+        channel: 1,
+        member: 'Signal arm',
+        x: 300,
+        y: 70,
+        width: 200,
+        height: 40,
+      },
+      { kind: 'setSpriteAngle', channel: 1, angle: 25 },
+    ]);
   });
 
   it('places a badge at startup and turns it on Cast pointer input', () => {

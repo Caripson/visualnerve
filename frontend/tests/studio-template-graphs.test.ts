@@ -27,6 +27,7 @@ const keys = [
   'studio-moveable',
   'studio-minimap',
   'studio-matte',
+  'studio-semaphore',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

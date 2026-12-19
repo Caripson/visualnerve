@@ -80,6 +80,7 @@ import {
   type CastMember,
   type SpriteInstance,
   type StudioProjectExtension,
+  type StudioRegistrationPoint,
   type StudioStageFrame,
 } from '../studio/document';
 import { studioEnabled } from '../studio/feature';
@@ -1884,7 +1885,13 @@ export class Workspace {
     value: StudioSpritePropertyValues[Property],
     expected: StudioSpritePropertyValues[Property],
     expectedCastId: string,
-    expectedEditing: { member?: boolean; sprite?: boolean; matte?: boolean; assetId?: string },
+    expectedEditing: {
+      member?: boolean;
+      sprite?: boolean;
+      matte?: boolean;
+      assetId?: string;
+      regPoint?: StudioRegistrationPoint;
+    },
   ): Promise<void> {
     const workspaceIdentity = this.incarnation;
     const { updateStudioSpriteWithBody } = await import('../studio/physics-authoring');
@@ -1907,7 +1914,7 @@ export class Workspace {
         const project = getStudioProject(graph);
         const sprite = project?.sprites.find(({ id }) => id === spriteId);
         if (!sprite) throw new StorageError(409, 'The saved sprite was removed.');
-        const { transform, color, locked, nodeId, editable, matte, ...fields } = sprite;
+        const { transform, color, locked, nodeId, editable, matte, pivot, ...fields } = sprite;
         const values = {
           ...fields,
           ...transform,
@@ -1916,23 +1923,30 @@ export class Workspace {
           nodeId: nodeId ?? null,
           editable: editable ?? null,
           matte: !!matte,
+          pivot: pivot ?? null,
         };
         const content =
-          property === 'editable' || property === 'matte'
+          property === 'editable' || property === 'matte' || property === 'pivot'
             ? project?.cast.find(({ id }) => id === sprite.castId)?.content
             : undefined;
         if (
-          values[property] !== expected ||
+          (property === 'pivot'
+            ? stableJson(values.pivot) !== stableJson(expected)
+            : values[property] !== expected) ||
           ((property === 'color' ||
             property === 'nodeId' ||
             property === 'editable' ||
+            property === 'pivot' ||
             property === 'matte') &&
             sprite.castId !== expectedCastId) ||
           (property === 'castId' &&
             (editable !== expectedEditing.sprite || matte !== expectedEditing.matte)) ||
-          (property === 'matte' &&
+          ((property === 'matte' || property === 'pivot') &&
             (content?.kind === 'asset' ? content.assetId : undefined) !==
               expectedEditing.assetId) ||
+          (property === 'pivot' &&
+            stableJson(content?.kind === 'asset' ? content.regPoint : undefined) !==
+              stableJson(expectedEditing.regPoint)) ||
           (property === 'editable' &&
             (content?.kind !== 'text' || content.editable !== expectedEditing.member))
         )

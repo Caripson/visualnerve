@@ -1178,6 +1178,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
+	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
@@ -3200,6 +3201,12 @@ type StudioReadyReplacement struct {
 	SnapshotID    int64  `json:"snapshotId"`
 }
 
+// StudioRegistrationPoint. Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement.
+type StudioRegistrationPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
 // StudioReplayVerification. The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history.
 type StudioReplayVerification struct {
 	CommandCount int64 `json:"commandCount"`
@@ -3488,17 +3495,18 @@ type StudioSpanRangeEdit struct {
 }
 
 type StudioSprite struct {
-	BodyID    *string               `json:"bodyId,omitempty"`
-	CastID    string                `json:"castId"`
-	Color     *string               `json:"color,omitempty"`
-	Editable  *bool                 `json:"editable,omitempty"`
-	ID        string                `json:"id"`
-	Locked    *bool                 `json:"locked,omitempty"`
-	Matte     *bool                 `json:"matte,omitempty"`
-	Name      string                `json:"name"`
-	NodeID    *string               `json:"nodeId,omitempty"`
-	Opacity   float64               `json:"opacity"`
-	Transform StudioSpriteTransform `json:"transform"`
+	BodyID    *string                  `json:"bodyId,omitempty"`
+	CastID    string                   `json:"castId"`
+	Color     *string                  `json:"color,omitempty"`
+	Editable  *bool                    `json:"editable,omitempty"`
+	ID        string                   `json:"id"`
+	Locked    *bool                    `json:"locked,omitempty"`
+	Matte     *bool                    `json:"matte,omitempty"`
+	Name      string                   `json:"name"`
+	NodeID    *string                  `json:"nodeId,omitempty"`
+	Opacity   float64                  `json:"opacity"`
+	Pivot     *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Transform StudioSpriteTransform    `json:"transform"`
 }
 
 type StudioSpriteActivationInput string
@@ -3513,15 +3521,16 @@ type StudioSpriteBinding struct {
 }
 
 type StudioSpriteChanges struct {
-	CastID    *string                       `json:"castId,omitempty"`
-	Color     Nullable[string]              `json:"color,omitzero"`
-	Editable  Nullable[bool]                `json:"editable,omitzero"`
-	Locked    *bool                         `json:"locked,omitempty"`
-	Matte     *bool                         `json:"matte,omitempty"`
-	Name      *string                       `json:"name,omitempty"`
-	NodeID    Nullable[string]              `json:"nodeId,omitzero"`
-	Opacity   *float64                      `json:"opacity,omitempty"`
-	Transform *StudioSpriteChangesTransform `json:"transform,omitempty"`
+	CastID    *string                            `json:"castId,omitempty"`
+	Color     Nullable[string]                   `json:"color,omitzero"`
+	Editable  Nullable[bool]                     `json:"editable,omitzero"`
+	Locked    *bool                              `json:"locked,omitempty"`
+	Matte     *bool                              `json:"matte,omitempty"`
+	Name      *string                            `json:"name,omitempty"`
+	NodeID    Nullable[string]                   `json:"nodeId,omitzero"`
+	Opacity   *float64                           `json:"opacity,omitempty"`
+	Pivot     Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
+	Transform *StudioSpriteChangesTransform      `json:"transform,omitempty"`
 }
 
 type StudioSpriteGeometry struct {
@@ -3734,7 +3743,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
-// StudioActionCastUpsert. Create or edit shared Cast content by member UUID. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
+// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`
@@ -3774,31 +3783,33 @@ type StudioActionCastMediaReplace struct {
 }
 
 type StudioActionSpritePlace struct {
-	CastID   string          `json:"castId"`
-	Matte    *bool           `json:"matte,omitempty"`
-	Name     *string         `json:"name,omitempty"`
-	NodeID   *string         `json:"nodeId,omitempty"`
-	Position StudioPlacement `json:"position"`
-	SpriteID string          `json:"spriteId"`
-	Type     string          `json:"type"`
+	CastID   string                   `json:"castId"`
+	Matte    *bool                    `json:"matte,omitempty"`
+	Name     *string                  `json:"name,omitempty"`
+	NodeID   *string                  `json:"nodeId,omitempty"`
+	Pivot    *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Position StudioPlacement          `json:"position"`
+	SpriteID string                   `json:"spriteId"`
+	Type     string                   `json:"type"`
 }
 
 // StudioActionSpritePlaceAtPlayhead. Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT.
 type StudioActionSpritePlaceAtPlayhead struct {
-	CastID              string          `json:"castId"`
-	Frame               int64           `json:"frame"`
-	Matte               *bool           `json:"matte,omitempty"`
-	Moveable            *bool           `json:"moveable,omitempty"`
-	Name                *string         `json:"name,omitempty"`
-	NewChannelID        *string         `json:"newChannelId,omitempty"`
-	NodeID              *string         `json:"nodeId,omitempty"`
-	Position            StudioPlacement `json:"position"`
-	PreferredChannelID  *string         `json:"preferredChannelId,omitempty"`
-	SceneID             string          `json:"sceneId"`
-	SpanID              string          `json:"spanId"`
-	SpriteID            string          `json:"spriteId"`
-	StillDurationFrames *int64          `json:"stillDurationFrames,omitempty"`
-	Type                string          `json:"type"`
+	CastID              string                   `json:"castId"`
+	Frame               int64                    `json:"frame"`
+	Matte               *bool                    `json:"matte,omitempty"`
+	Moveable            *bool                    `json:"moveable,omitempty"`
+	Name                *string                  `json:"name,omitempty"`
+	NewChannelID        *string                  `json:"newChannelId,omitempty"`
+	NodeID              *string                  `json:"nodeId,omitempty"`
+	Pivot               *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Position            StudioPlacement          `json:"position"`
+	PreferredChannelID  *string                  `json:"preferredChannelId,omitempty"`
+	SceneID             string                   `json:"sceneId"`
+	SpanID              string                   `json:"spanId"`
+	SpriteID            string                   `json:"spriteId"`
+	StillDurationFrames *int64                   `json:"stillDurationFrames,omitempty"`
+	Type                string                   `json:"type"`
 }
 
 // StudioActionSpriteScheduleAtPlayhead. Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit.
@@ -5957,6 +5968,12 @@ func (value StudioSpriteBindingParametersValue) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioSpriteChangesPivot. Set both coordinates to choose the point this sprite rotates and scales around. Null restores the Cast point or default geometry. Omission preserves the pivot, even when changing Cast members. Unlock the sprite before changing its pivot or include locked false in the same patch.
+type StudioSpriteChangesPivot struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
 type StudioSpriteChangesTransform struct {
 	HeightPx    *float64 `json:"heightPx,omitempty"`
 	RotationRad *float64 `json:"rotationRad,omitempty"`
@@ -6082,8 +6099,9 @@ type StudioCastBindingParametersValueNumber float64
 type StudioCastBindingParametersValueBoolean bool
 
 type StudioCastMemberContentAsset struct {
-	AssetID string `json:"assetId"`
-	Kind    string `json:"kind"`
+	AssetID  string                   `json:"assetId"`
+	Kind     string                   `json:"kind"`
+	RegPoint *StudioRegistrationPoint `json:"regPoint,omitempty"`
 }
 
 type StudioCastMemberContentMedia struct {

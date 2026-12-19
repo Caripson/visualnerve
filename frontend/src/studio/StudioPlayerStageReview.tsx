@@ -10,6 +10,7 @@ import {
   type StudioTextStyle,
   type StudioTrack,
 } from './document';
+import { registeredTransform, spriteRegistration } from './sprite-registration';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
 import {
@@ -179,7 +180,10 @@ function StagePlacement({
 }) {
   const { sprite, layer, nodeTitle } = saved;
   const { xPx, yPx, widthPx, heightPx, rotationRad } = sprite.transform;
-  const outside = frame && !stageSpriteIntersectsFrame(frame, sprite.transform, 1);
+  const registration = spriteRegistration(sprite, artwork);
+  const outside =
+    frame &&
+    !stageSpriteIntersectsFrame(frame, registeredTransform(sprite.transform, 1, registration), 1);
   const shape = artwork?.kind === 'shape' ? artwork : undefined;
   const color = sprite.color ?? shape?.style?.fill;
   const { stroke, strokeWidthPx } = shape?.style ?? {};
@@ -204,6 +208,8 @@ function StagePlacement({
       </p>
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
+        {registration &&
+          ` · ${sprite.pivot ? 'Sprite pivot' : 'Cast registration'} ${opacityPercent.format(registration.point.x)}, ${opacityPercent.format(registration.point.y)}`}
       </p>
       {(stroke || strokeWidthPx !== undefined) && (
         <p>

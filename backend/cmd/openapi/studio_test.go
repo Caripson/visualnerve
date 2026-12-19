@@ -130,9 +130,11 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
 		if name == "sprite.place" || name == "sprite.placeAtPlayhead" {
-			saved := schemas["StudioSprite"].(object)["properties"].(object)["matte"]
-			if !reflect.DeepEqual(props["matte"], saved) || slices.Contains(action["required"].([]any), any("matte")) {
-				t.Errorf("%s must accept the same optional matte flag as a saved sprite", name)
+			for _, field := range []string{"matte", "pivot"} {
+				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
+				if !reflect.DeepEqual(props[field], saved) || slices.Contains(action["required"].([]any), any(field)) {
+					t.Errorf("%s must accept the same optional %s as a saved sprite", name, field)
+				}
 			}
 		}
 		if name == "sprite.placeAtPlayhead" || name == "sprite.scheduleAtPlayhead" {
@@ -147,7 +149,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 14 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 15 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -345,7 +347,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 9 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 5 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -758,6 +760,51 @@ func TestStudioPointerContract(t *testing.T) {
 	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPointerEvents"].(object)["type"] != "boolean" ||
 		!slices.Contains(schemas["StudioPointerPhase"].(object)["enum"].([]any), any("upOutside")) {
 		t.Error("Stage pointer support and phases must be discoverable")
+	}
+}
+
+func TestStudioSpriteRegistrationContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteRegistration"].(object)["type"] != "boolean" {
+		t.Fatal("Missing sprite registration capability")
+	}
+	point := schemas["StudioRegistrationPoint"].(object)
+	fields := properties("StudioRegistrationPoint")
+	if point["type"] != "object" || point["nullable"] == true || point["additionalProperties"] != false ||
+		!reflect.DeepEqual(point["required"], []any{"x", "y"}) || len(fields) != 2 {
+		t.Fatal("A saved registration point must have exactly two coordinates", point)
+	}
+	for _, axis := range []string{"x", "y"} {
+		if !reflect.DeepEqual(fields[axis], studioNumber(-8, 9)) {
+			t.Errorf("%s must allow fractional values including both endpoints", axis)
+		}
+	}
+	reference := ref("StudioRegistrationPoint")
+	if !reflect.DeepEqual(properties("StudioSprite")["pivot"], reference) || slices.Contains(schemas["StudioSprite"].(object)["required"].([]any), any("pivot")) {
+		t.Fatal("Sprite pivots must be optional registration points")
+	}
+	update := properties("StudioSpriteChanges")["pivot"].(object)
+	if update["type"] != "object" || update["nullable"] != true || update["additionalProperties"] != false ||
+		!reflect.DeepEqual(update["required"], point["required"]) || !reflect.DeepEqual(update["properties"], fields) {
+		t.Fatal("Only a sprite update can clear the pivot with null", update)
+	}
+	assetFound := false
+	for _, raw := range properties("StudioCastMember")["content"].(object)["oneOf"].([]any) {
+		schema := raw.(object)
+		props := schema["properties"].(object)
+		kind := props["kind"].(object)["enum"].([]any)[0].(string)
+		if kind == "asset" {
+			assetFound = true
+			if !reflect.DeepEqual(props["regPoint"], reference) || slices.Contains(schema["required"].([]any), any("regPoint")) {
+				t.Error("Image members must support an optional shared registration point")
+			}
+		} else if props["regPoint"] != nil {
+			t.Errorf("Unexpected regPoint on %s", kind)
+		}
+	}
+	if !assetFound {
+		t.Error("Missing image Cast member")
 	}
 }
 

@@ -26,6 +26,7 @@ export type StudioTemplateKey =
   | 'studio-moveable'
   | 'studio-minimap'
   | 'studio-matte'
+  | 'studio-semaphore'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -246,6 +247,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The disc turns orange at the edge and green once it fits on the tile.',
     edit: 'Turn off Matte on Tile. Play again to compare the rectangular bounds with the notch.',
+  },
+  {
+    key: 'studio-semaphore',
+    name: 'Signal yard',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Follow a train through two signals that swing around a shared hinge.',
+    assumptions:
+      'The two arms use the same Cast image at different sizes on separate Score channels.',
+    steps: [
+      'Choose Preview Stage and Play, or scrub the Score to frame 114.',
+      'Select Signal arm in Cast and choose Edit registration point.',
+    ],
+    result: 'Each red arm rotates around its brass pin as the train passes.',
+    edit: 'Reset the point to center. Restore the hinge at X 20 and Y 20 pixels.',
   },
   {
     key: 'studio-redundancy',

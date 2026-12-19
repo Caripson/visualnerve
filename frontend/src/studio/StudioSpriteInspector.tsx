@@ -24,6 +24,7 @@ import type {
 import { isHexColor, isStudioSpriteColorEditable, supportsStudioMatte } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
+import { StudioPointEditor } from './StudioPointEditor';
 import './sprite-inspector.css';
 
 export interface StudioSpriteInspectorProps {
@@ -775,6 +776,14 @@ export function StudioSpriteInspector({
           ))}
         </div>
         {geometry.map(({ field }) => propertySaveError(field))}
+        <StudioPointEditor
+          key={`${sprite.id}:${member.id}`}
+          bitmapId={member.content.kind === 'asset' ? member.content.assetId : undefined}
+          value={sprite.pivot}
+          inherited={member.content.kind === 'asset' ? member.content.regPoint : undefined}
+          disabled={disabled || locked || isSaving('castId') || isSaving('locked')}
+          onSave={(point) => onUpdate('pivot', point, sprite.pivot ?? null)}
+        />
         <EditField
           label="Opacity"
           value={sprite.opacity}

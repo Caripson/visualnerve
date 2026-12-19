@@ -6,6 +6,7 @@ import { projectStudioKeyframes } from './keyframes';
 import { studioSpriteResizeKeepsSquare, updateStudioSpriteWithBody } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
+import { spriteRegistration, type SpriteRegistration } from './sprite-registration';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { resizeStageSpriteTransform, type StageSpriteResizeEdge } from './stage-sprite-resize';
@@ -21,6 +22,7 @@ export type StageSpriteGeometryChange =
       rotationRad: number;
       scale: number;
       keepSquare: boolean;
+      registration?: SpriteRegistration;
     };
 
 export type StageSpriteGeometryReview = {
@@ -98,6 +100,8 @@ export function applyReviewedStageSpriteGeometry(
       !displayed ||
       displayed.transform.rotationRad !== change.rotationRad ||
       displayed.scale !== change.scale ||
+      stableJson(spriteRegistration(sprite, content) ?? null) !==
+        stableJson(change.registration ?? null) ||
       studioSpriteResizeKeepsSquare(project, sprite) !== change.keepSquare
     )
       throw new StorageError(

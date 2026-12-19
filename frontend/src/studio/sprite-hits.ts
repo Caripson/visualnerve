@@ -1,6 +1,7 @@
 import type { StudioSpriteHit } from '../behaviors/language';
 import type { StudioSpriteLayout } from './behavior-sprite-geometry';
 import type { StudioProjectV1 } from './document';
+import { spriteRotation } from './sprite-registration';
 import { studioMatte, type StudioMatte, type MatteRect } from './sprite-matte';
 
 // Center and half extents in continuous Stage coordinates. Pixel rounding for
@@ -23,8 +24,7 @@ function boxOf({ transform, scale }: StudioSpriteLayout): Box {
     y: yPx + heightPx / 2,
     w: (scale * widthPx) / 2,
     h: (scale * heightPx) / 2,
-    cos: Math.cos(rotationRad),
-    sin: Math.sin(rotationRad),
+    ...spriteRotation(rotationRad),
   };
 }
 

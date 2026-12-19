@@ -1,11 +1,13 @@
 import { isStudioSpriteGeometry, type StudioSpriteGeometry } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioRect } from '../behaviors/geometry-values';
-import type { SpriteInstance } from './document';
+import type { SpriteInstance, StudioRegistrationPoint } from './document';
+import { registrationShift, spriteRotation } from './sprite-registration';
 
 export interface StudioSpriteLayout {
   transform: SpriteInstance['transform'];
   scale: number;
+  pivot?: StudioRegistrationPoint;
 }
 
 interface Point {
@@ -17,8 +19,8 @@ interface Point {
 const pixel = (value: number) => Math.round(value) + 0;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-/** CSS and frame export scale and rotate around the center of the unscaled box.
- * Bitmap registration is that center. Other members register at their local top left. */
+/** Measure the visible edges, but keep position overrides in the saved coordinate
+ * system so a subsequent rotation or scale still pivots around the same point. */
 export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean, override?: Point) {
   const { transform, scale } = layout;
   const { widthPx, heightPx, rotationRad } = transform;
@@ -33,16 +35,25 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
     Math.abs(yPx) > limit
   )
     return;
-  const cx = xPx + widthPx / 2;
-  const cy = yPx + heightPx / 2;
+  const { pivot } = layout;
+  const shift = pivot && registrationShift(transform, scale, { point: pivot, bitmap });
+  const cx = xPx + widthPx / 2 + (shift?.xPx ?? 0);
+  const cy = yPx + heightPx / 2 + (shift?.yPx ?? 0);
   const a = (widthPx * scale) / 2;
   const b = (heightPx * scale) / 2;
-  const cos = Math.cos(rotationRad);
-  const sin = Math.sin(rotationRad);
+  const { cos, sin } = spriteRotation(rotationRad);
   const halfWidth = Math.abs(a * cos) + Math.abs(b * sin);
   const halfHeight = Math.abs(a * sin) + Math.abs(b * cos);
-  const offsetX = bitmap ? widthPx / 2 : widthPx / 2 - a * cos + b * sin;
-  const offsetY = bitmap ? heightPx / 2 : heightPx / 2 - b * cos - a * sin;
+  const offsetX = bitmap
+    ? widthPx / 2
+    : pivot
+      ? widthPx * pivot.x
+      : widthPx / 2 - a * cos + b * sin;
+  const offsetY = bitmap
+    ? heightPx / 2
+    : pivot
+      ? heightPx * pivot.y
+      : heightPx / 2 - b * cos - a * sin;
   const geometry = {
     x: pixel(xPx + offsetX),
     y: pixel(yPx + offsetY),
@@ -60,8 +71,9 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
 export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean, area: StudioRect) {
   const { transform, scale } = layout;
   const { rotationRad } = transform;
-  const cos = Math.abs(Math.cos(rotationRad));
-  const sin = Math.abs(Math.sin(rotationRad));
+  const rotation = spriteRotation(rotationRad);
+  const cos = Math.abs(rotation.cos);
+  const sin = Math.abs(rotation.sin);
   const width = (area.right - area.left) / scale;
   const height = (area.bottom - area.top) / scale;
   const det = cos * cos - sin * sin;
@@ -79,9 +91,12 @@ export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean,
   const max = 2 * BEHAVIOR_LIMITS.studioPointerCoordinate;
   if (!(widthPx > 0 && heightPx > 0 && widthPx <= max && heightPx <= max))
     throw new RangeError('The rectangle cannot be fitted at this rotation and scale.');
-  const xPx = (area.left + area.right - widthPx) / 2;
-  const yPx = (area.top + area.bottom - heightPx) / 2;
-  const resized = { scale, transform: { ...transform, xPx, yPx, widthPx, heightPx } };
+  const shift =
+    layout.pivot &&
+    registrationShift({ widthPx, heightPx, rotationRad }, scale, { bitmap, point: layout.pivot });
+  const xPx = (area.left + area.right - widthPx) / 2 - (shift?.xPx ?? 0);
+  const yPx = (area.top + area.bottom - heightPx) / 2 - (shift?.yPx ?? 0);
+  const resized = { ...layout, transform: { ...transform, xPx, yPx, widthPx, heightPx } };
   const current = measureStudioSprite(resized, bitmap);
   if (
     !current ||

@@ -9,6 +9,11 @@ import {
   type SpriteInstance,
   type StudioTrackProperty,
 } from './document';
+import {
+  registeredTransform,
+  spriteRegistration,
+  type SpriteRegistration,
+} from './sprite-registration';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioPhysicsBody, StudioPhysicsPose } from './physics-definition';
 import type { StudioBoundSpriteProperties } from './property-bindings';
@@ -22,17 +27,23 @@ export function projectStudioBodySprite(
   body: StudioPhysicsBody,
   pose: StudioPhysicsPose,
   pixelsPerMetre: number,
+  registration?: SpriteRegistration,
 ): Transform {
   const { xPx, yPx, widthPx, heightPx } = transform;
   const angle = body.pose.rotationRad - pose.rotationRad;
-  const offsetX = xPx + widthPx / 2 - body.pose.xM * pixelsPerMetre;
-  const offsetY = yPx + heightPx / 2 + body.pose.yM * pixelsPerMetre;
+  // Rotate the stored Stage anchor with the body. The artwork translation
+  // is applied once, using the resulting angle.
+  const point = registration && !registration.bitmap ? registration.point : undefined;
+  const anchorX = widthPx * (point?.x ?? 0.5);
+  const anchorY = heightPx * (point?.y ?? 0.5);
+  const offsetX = xPx + anchorX - body.pose.xM * pixelsPerMetre;
+  const offsetY = yPx + anchorY + body.pose.yM * pixelsPerMetre;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   return {
     ...transform,
-    xPx: pose.xM * pixelsPerMetre + offsetX * cos - offsetY * sin - widthPx / 2,
-    yPx: -pose.yM * pixelsPerMetre + offsetX * sin + offsetY * cos - heightPx / 2,
+    xPx: pose.xM * pixelsPerMetre + offsetX * cos - offsetY * sin - anchorX,
+    yPx: -pose.yM * pixelsPerMetre + offsetX * sin + offsetY * cos - anchorY,
     rotationRad: transform.rotationRad + angle,
   };
 }
@@ -77,8 +88,23 @@ function bindingSource(
   return binding && { kind: 'binding', id: binding.id };
 }
 
-/** Project the local sprite properties before editor overlays and scene-wide transitions. */
+/** The visible box used by Stage, Inspector, arrangement and frame export. */
 export function projectStudioSpriteProperties(
+  sprite: SpriteInstance,
+  content: CastContent,
+  inputs?: SpritePropertyInputs,
+) {
+  const rendered = resolveStudioSpriteProperties(sprite, content, inputs);
+  if (!rendered) return;
+  const registration = spriteRegistration(sprite, content);
+  if (registration)
+    rendered.transform = registeredTransform(rendered.transform, rendered.scale, registration);
+  return rendered;
+}
+
+/** Resolve authored coordinates before translating the artwork to its pivot.
+ * Behavior handlers may still override position or size in this space. */
+export function resolveStudioSpriteProperties(
   sprite: SpriteInstance,
   content: CastContent,
   {
@@ -94,7 +120,13 @@ export function projectStudioSpriteProperties(
   if (body && physics && !physics.bodyPose) return;
   const bodyTransform =
     body && physics?.bodyPose && physics.pixelsPerMetre !== undefined
-      ? projectStudioBodySprite(sprite.transform, body, physics.bodyPose, physics.pixelsPerMetre)
+      ? projectStudioBodySprite(
+          sprite.transform,
+          body,
+          physics.bodyPose,
+          physics.pixelsPerMetre,
+          spriteRegistration(sprite, content),
+        )
       : undefined;
   const bodySource: StudioSpritePropertySource | undefined =
     body && bodyTransform ? { kind: 'physics', id: body.id } : undefined;

@@ -252,7 +252,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `erase drawing name` | All Studio handlers | Remove a named drawing from Stage. |
 | `place sprite channel from member "member name" at x, y size width, height` | All Studio handlers | Place a Cast member on a numbered runtime channel. |
 | `remove sprite channel` | All Studio handlers | Clear one runtime channel. |
-| `set angle of sprite channel to angle` | All Studio handlers | Turn the sprite clockwise about its center by setting its angle in degrees. |
+| `set angle of sprite channel to angle` | All Studio handlers | Turn the sprite clockwise in degrees around the image registration point or the center of a shape or text box. |
 | `set visible of sprite channel to visible` | All Studio handlers | Show the sprite with `true` or hide it with `false`. |
 | `set layer of sprite channel to layer` | All Studio handlers | Change which sprites appear in front of one another. |
 | `set text of sprite channel to text` | All Studio handlers | Replace a text sprite’s value for this run. |
@@ -355,7 +355,17 @@ end
 
 **Reuse a channel.** Choose a number from 1 to 128. Place the same member on that channel again to move or resize it while keeping its angle, visibility, layer and text. Change the member to get a new, visible sprite with zero rotation. Use `remove sprite 1` to clear the channel. Removing an empty channel is harmless. Place a sprite before editing it. Only text members accept `set text`.
 
-**Stack and turn sprites.** Runtime sprites appear above saved sprites and below script drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise about the center. Hidden sprites can receive broadcasts but cannot receive clicks.
+**Place a hinge with a movie script.** In [Signal yard](/help/studio-templates/#signal-yard), the arm is 200 × 40 pixels. Choose **New movie script** in Cast to try a third copy. This script places its box at (300, 70). The gold pin at pixel (20, 20) on the original stays at Stage position (400, 90) as the arm turns. Clear the registration point in Cast to see the image turn around its center instead.
+
+<!-- vn-script: signal-hinge v4 -->
+```text
+on startMovie
+  place sprite 1 from member "Signal arm" at 300, 70 size 200, 40
+  set angle of sprite 1 to 25
+end
+```
+
+**Stack and turn sprites.** Runtime sprites appear above saved sprites and below script drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise. A shape or text box turns around its center. Images turn around the point you set in Cast. Hidden sprites can receive broadcasts but cannot receive clicks.
 
 **Find the current channel.** `spriteChannel(event.spriteId)` returns zero for a saved sprite, a background event or a sprite removed during event delivery. Check for a positive value before changing the channel. You can also use `spriteX(event.spriteId)`, `spriteY(event.spriteId)` and the bounds readers to measure a sprite at the start of the handler. Reset clears the runtime channels and leaves the saved Score and Cast unchanged.
 
@@ -935,7 +945,7 @@ on spriteMessage
 end
 ```
 
-**Read the Stage.** `spriteX(rail)` and `spriteY(rail)` give the registration point. For bitmaps this is the center. For other artwork it is the transformed top left. `spriteLeft(rail)`, `spriteRight(rail)`, `spriteTop(rail)` and `spriteBottom(rail)` give the edges of the rectangle that encloses the scaled, rotated artwork. Reads use rounded Stage pixels at the start of this handler. A later handler can see its changes. To reuse a new position within the same handler, keep it in a local variable.
+**Read the Stage.** `spriteX(rail)` and `spriteY(rail)` give the registration point. A bitmap uses its shared Cast registration point unless that placement has its own pivot. The image center is the default. Other artwork uses its transformed top left unless you set a pivot. [Try both signal arms](/help/studio-templates/#signal-yard) to see how this works. `spriteLeft(rail)`, `spriteRight(rail)`, `spriteTop(rail)` and `spriteBottom(rail)` give the edges of the rectangle that encloses the scaled, rotated artwork. Reads use rounded Stage pixels at the start of this handler. A later handler can see its changes. To reuse a new position within the same handler, keep it in a local variable.
 
 **Limit movement.** `constrainH(rail, event.x)` returns a number between the left and right edges. Use `constrainV(rail, event.y)` for the vertical axis. These functions leave the artwork in place until you set its position. For a two-dimensional drag, use `set constraint of sprite to rail` on press, `set position of sprite to event.x, event.y` on drag and `clear constraint of sprite` on release or cancellation. The limit applies to the registration point on assignment and each move. Moving the rail alone does not tow the sprite.
 

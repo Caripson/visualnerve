@@ -195,6 +195,17 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 	})
 }
 
+func TestStudioSpriteRegistrationMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioSpriteRegistration", "studio-semaphore (Signal yard)", "Signal arm", "content.regPoint", "changes.pivot", "sprite.placeAtPlayhead",
+		"spriteLoc", "cast.upsert", "cast.image.replace", "from -8 through 9", "transform center",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing sprite registration guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioSpriteHitsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioSpriteHits", "studio-matte (Matte lab)", "changes.matte", "intersects(event.spriteId, target)", "within(event.spriteId, target)",

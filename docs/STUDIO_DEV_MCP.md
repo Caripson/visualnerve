@@ -85,6 +85,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-moveable` | [Try Parcel sorting](#try-parcel-sorting). Drag one parcel freely and keep another within a scripted boundary. |
 | `studio-minimap` | [Try Map explorer](#try-map-explorer). Map points and rectangles between views. |
 | `studio-matte` | [Try Matte lab](#try-matte-lab). Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. |
+| `studio-semaphore` | [Try Signal yard](#try-signal-yard). Two sizes of the same signal arm rotate around their hinges. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -326,6 +327,16 @@ The 40 × 40 disc starts in a notch in the tile. [Send primary pointer observati
 
 Use the arrow keys to nudge the disc. A left press moves it 10 pixels. Pause and find a handled `spriteMessage` row for `"check"` in `state.behaviors.trace`. In its `spriteHits` entry, `firstId` identifies **Probe** and `secondId` identifies **Tile**. The blue position lies inside the tile's bounding box but outside its PNG mask. Disable Matte on **Tile** and start a fresh run to see the same starting position turn green. [Try a sprite hit test](#try-a-sprite-hit-test)
 
+### Try Signal yard
+
+Create a freeform **Signal yard** copy with `POST /diagrams` and `{"name":"Hinge test","template":"studio-semaphore"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteRegistration`. The **Signal arm** image in `project.cast` is 200 × 40 pixels. Its registration point `{"x":0.1,"y":0.5}` places the hinge at pixel (20, 20).
+
+1. [Start playback](#start-a-studio-run). **West signal** (200 × 40 pixels) and **East signal** (156 × 31.2 pixels) rotate on separate Score channels. Their hinges stay fixed at Stage points (157, 139) and (434, 191). For a direct comparison, use the **Both clear** marker at frame 114 as the start of each run. Both arms are raised there. This example needs no scripts.
+2. Stop the run. [Set the shared registration point](#set-a-registration-point) to the center by omitting `content.regPoint` from a full `cast.upsert` of **Signal arm**. Start a new run at the saved revision. Both arms now rotate around their centers.
+3. Stop and restore `content.regPoint` to `{"x":0.1,"y":0.5}` with the latest `baseVersion`. Play a fresh run to see both arms swing from their hinges again.
+
+In the Studio tab, select **Signal arm** in Cast and choose **Edit registration point**. Use **Reset registration point to center** for the second step. To restore the hinge, enter 20 for both X and Y in pixels and choose **Save registration point**. Inspector shows the same point as 10% and 50% on each sprite.
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across movies, scenes, frames, sprites and spans. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -398,6 +409,36 @@ To test the receiver, add `"payload":{"type":"number","value":2}` to a saved `sp
 Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or remove the sender attachment first, including disabled attachments with saved recipients. Copies remap the recipient ID.
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
+
+### Set a registration point
+
+Check `capabilities.studioSpriteRegistration` in `GET /diagrams/{diagramId}/studio`. Each point has two finite numbers, `x` and `y`, measured as fractions of the original width and height. The top left is `{"x":0,"y":0}`, the center is `{"x":0.5,"y":0.5}` and the bottom right is `{"x":1,"y":1}`. Values from −8 through 9 inclusive allow rotation around a point outside the artwork.
+
+For an image, copy the saved Cast member whose `content.kind` is `"asset"` and set `content.regPoint`. To place two copies with different fixed points, send these actions to `POST /diagrams/{diagramId}/studio/commands` with the current `baseVersion`. Use the saved image member for `member` and fresh sprite UUIDs for `first` and `second`.
+
+```js
+const actions = [
+  {
+    type: 'cast.upsert',
+    member: { ...member, content: { ...member.content, regPoint: { x: 0, y: 0 } } },
+  },
+  {
+    type: 'sprite.place', spriteId: first, castId: member.id,
+    position: { xPx: 80, yPx: 70, widthPx: 40, heightPx: 20 },
+  },
+  {
+    type: 'sprite.place', spriteId: second, castId: member.id,
+    position: { xPx: 200, yPx: 90, widthPx: 40, heightPx: 20 },
+    pivot: { x: 1, y: 0.5 },
+  },
+];
+```
+
+As the copies rotate or scale, the first image's top left stays at (100, 80) and the second image's right edge midpoint stays at (220, 100). Those are the saved transform centers, which `spriteLoc` reports for images. The artwork shifts to align the chosen point with that center. Use `spriteRect` to read the resulting bounds.
+
+A sprite's `pivot` overrides the shared point. Clear it with `{ type: 'sprite.update', spriteId: second, changes: { pivot: null } }` to use the current Cast setting. Omitting `regPoint` from a full `cast.upsert` resets the shared point to the center. Replacing the original via `cast.image.replace` preserves it.
+
+Other visual sprites accept `pivot` directly. They rotate and scale around the corresponding point on the unrotated box, and `spriteLoc` reports that point. Without a pivot, they rotate and scale around the center and `spriteLoc` reports the transformed top-left corner.
 
 ### Try a sprite hit test
 
@@ -700,6 +741,8 @@ Validate an ordered batch with `POST /studio/commands/validate` before committin
 
 Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx` and `rotationRad`. Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
 
+For any visual sprite, pass `pivot` to `sprite.place` or `sprite.placeAtPlayhead`. Edit the point with `changes.pivot` and use `null` to clear it. Omission retains it even when switching Cast members. Changing a locked sprite's pivot requires `changes.locked: false`. [Set a registration point](#set-a-registration-point)
+
 For a shape or PNG sprite, set `changes.matte` to `true` for the outline or `false` for the box. Omit the field to retain its current value on compatible artwork. A change to an unsupported Cast type clears the flag. New placements accept `matte` directly on `sprite.place` and `sprite.placeAtPlayhead`. The default is off. Leave the field out for other Cast types. [Try a sprite hit test](#try-a-sprite-hit-test)
 
 For a text sprite, use `changes.editable` to allow typing (`true`), prevent typing (`false`) or inherit from Cast (`null`). The saved override appears in `project.sprites[].editable`. Omit the change to retain it. Choosing a different Cast member clears the override unless the same patch supplies a new boolean. Changing the shared member's `editable` setting through `cast.upsert` clears every placement's override. Setting the flag on any one sprite makes all placements of that text member count toward the [64-field limit](STUDIO_DEV_CONTRACT.md#editable-stage-fields). Geometry locking stays independent.
@@ -888,7 +931,7 @@ Send one of these actions through the Studio batch endpoint. The fields listed f
 | Action `type` | Fields |
 | --- | --- |
 | `cast.image.import` | `castId` is a new UUID, `name` is the Cast display name, and `data` is the original image as base64. |
-| `cast.image.replace` | `castId` is an existing image member's UUID and `data` is the replacement original as base64. The Cast name and existing sprite IDs are retained. |
+| `cast.image.replace` | `castId` is an existing image member's UUID and `data` is the replacement original as base64. The Cast name, registration point and existing sprite IDs are retained. |
 
 Encode PNG, JPEG or WebP originals as bare, canonical RFC 4648 base64 using the standard alphabet and required `=` padding. Use a single string without line breaks. The browser detects the format from the bytes and verifies PNG chunk checksums. It then decodes the image and derives its dimensions and SHA-256 digest. The decoded byte limit is 2 MiB per original and 8 MiB for distinct saved originals in the project. Images can be up to 4096 pixels per side and 16 million decoded pixels. The full encoded request must fit the bridge's 32 MiB transport limit. [Browser image preparation](../frontend/src/studio/images.ts) · [Bridge request limits](../API.md#crud-and-graph-operations)
 

@@ -14,6 +14,7 @@ import {
 } from './document';
 import { removeStudioCastMatte, removeUnusedStudioAsset } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
+import { alignRegisteredBodies } from './sprite-registration';
 
 type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
 
@@ -75,7 +76,7 @@ function saveCastMember(
   const cast = [...project.cast];
   if (index < 0) cast.push(structuredClone(member));
   else cast[index] = structuredClone(member);
-  const next = { ...project, cast };
+  const next = alignRegisteredBodies(project, { ...project, cast }, member.id);
   const original = previous?.content;
   if (original?.kind === 'asset' || original?.kind === 'shape') {
     const content = member.content;
