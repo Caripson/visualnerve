@@ -153,6 +153,8 @@ export function copyStudioScoreSprites(
     }
     dependencies.set(key, { kind, id, ...(source ? { source: behaviorSourceKey(source) } : {}) });
   };
+  for (const span of spans)
+    for (const key of span.castFrames ?? []) remember('Cast member', key.castId);
   for (const { castId, bodyId, nodeId } of sprites) {
     remember('Cast member', castId);
     if (bodyId !== undefined) remember('physics body', bodyId);

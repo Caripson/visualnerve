@@ -1657,6 +1657,27 @@ func TestStudioGeometryValueContract(t *testing.T) {
 	}
 }
 
+func TestStudioCastFrameContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioCastFrames"].(object)["type"] != "boolean" {
+		t.Fatal("Score Cast frames must be discoverable")
+	}
+	frames := properties("StudioSpan")["castFrames"].(object)
+	if frames["type"] != "array" || frames["minItems"] != float64(0) || frames["maxItems"] != float64(256) ||
+		frames["uniqueItems"] != true || frames["items"].(object)["$ref"] != "#/components/schemas/StudioCastFrame" ||
+		slices.Contains(schemas["StudioSpan"].(object)["required"].([]any), any("castFrames")) {
+		t.Fatal("A span must allow omitting, clearing or replacing up to 256 image switches")
+	}
+	entry := schemas["StudioCastFrame"].(object)
+	fields := properties("StudioCastFrame")
+	if entry["additionalProperties"] != false || !reflect.DeepEqual(entry["required"], []any{"frame", "castId"}) ||
+		len(fields) != 2 || fields["castId"].(object)["format"] != "uuid" ||
+		fields["frame"].(object)["type"] != "integer" || fields["frame"].(object)["minimum"] != float64(0) {
+		t.Fatal("Each Cast frame requires a nonnegative frame and an image member UUID")
+	}
+}
+
 func TestStudioMoveableSpriteContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }

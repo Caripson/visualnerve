@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   BookOpen,
+  Brush,
   Check,
   Crosshair,
   Diamond,
@@ -84,6 +85,7 @@ import type { BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { studioScriptKind } from '../behaviors/studio-scripts';
 import {
+  emptyStudioProject,
   getStudioProject,
   getStudioStageLayerOrder,
   studioBodyOwnsTrack,
@@ -410,6 +412,7 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
 const StudioPaintPanel = lazy(() =>
   import('./StudioPaintPanel').then(({ StudioPaintPanel }) => ({ default: StudioPaintPanel })),
 );
@@ -804,6 +807,14 @@ function StudioWorkspaceView({
   const spriteScheduleWrite = useRef<StudioSpriteScheduleDraft>(undefined);
   const [stageImageDraft, setStageImageDraft] = useState<StudioStageImageDraft>();
   const stageImageWrite = useRef<StudioStageImageDraft>(undefined);
+  const [sequence, setSequence] = useState<{
+    documentSession: number;
+    workspaceIdentity: string | undefined;
+    version: number;
+    items: import('./image-sequence').SequenceSource[];
+    fromCast: boolean;
+    initialIndex: number;
+  }>();
   const [castAssetDraft, setCastAssetDraft] = useState<StudioCastAssetDraft>();
   const castAssetWrite = useRef<StudioCastAssetDraft>(undefined);
   const scoreSequenceWrite = useRef<StudioScoreSequenceDraft>(undefined);
@@ -1707,6 +1718,26 @@ function StudioWorkspaceView({
       : visibleCollider,
   );
   const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
+  const currentImage =
+    renderedSprite && stagePose?.get(renderedSprite.id)?.castId
+      ? project?.cast.find((member) => member.id === renderedSprite.castId)
+      : undefined;
+  const sequenceInfo = useMemo(() => {
+    if (!project || !selected || selectedMember?.content.kind !== 'asset') return;
+    const keys = project.spans
+      .filter((span) => span.spriteId === selected.id)
+      .flatMap((span) => span.castFrames ?? []);
+    if (!keys.length) return;
+    const png = new Set(
+      project.assets.filter((asset) => asset.mime === 'image/png').map((asset) => asset.id),
+    );
+    const eligible = new Set(
+      project.cast
+        .filter((member) => member.content.kind === 'asset' && png.has(member.content.assetId))
+        .map((member) => member.id),
+    );
+    return { canMatte: keys.every(({ castId }) => eligible.has(castId)) };
+  }, [project, selected, selectedMember]);
   const renderedContent =
     renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
   const renderedBody = renderedSprite?.bodyId
@@ -1799,7 +1830,9 @@ function StudioWorkspaceView({
     rememberSelection({ spriteId, ...(spanId ? { spanId } : {}) });
     const active = useEditor.getState().graph;
     const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
-    if (sprite) setCastId(sprite.castId);
+    const pose = stagePose?.get(spriteId);
+    if (sprite)
+      setCastId((!spanId || pose?.spanId === spanId ? pose?.castId : undefined) ?? sprite.castId);
   }
 
   function chooseStageSprite(id: string) {
@@ -2061,6 +2094,53 @@ function StudioWorkspaceView({
         throw new Error(studioCastOriginalChangedMessage);
       setCastId(id);
       return { castId: id, originalKey };
+    } finally {
+      operation?.dispose();
+      if (pending.current === cancel) pending.current = undefined;
+      if (!cancel.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function openSequence(source: File[] | string) {
+    if (pending.current || activeCastAsset || run || !editable) return;
+    const cancel = new AbortController();
+    pending.current = cancel;
+    let operation: WorkspaceOperation | undefined;
+    setBusy(true);
+    setError('');
+    try {
+      const capture = await workspace.captureStudioAssetAuthoringOperation(diagramId);
+      operation = capture.operation;
+      const signal = AbortSignal.any([operation.signal, cancel.signal]);
+      const { readStudioSequence, studioSequenceSources } = await import('./image-sequence');
+      const incoming =
+        typeof source === 'string' ? undefined : await readStudioSequence(source, signal);
+      // A pending save (such as a Stage resize) can finish while images decode.
+      // Take the revision and the originals together when the user can review them.
+      await workspace.settled();
+      await capture.check();
+      signal.throwIfAborted();
+      const state = useEditor.getState();
+      if (state.documentSession !== documentSession || state.graph?.diagram.id !== diagramId)
+        return;
+      const items =
+        incoming ?? studioSequenceSources(getStudioProject(state.graph) ?? emptyStudioProject());
+      const initialIndex =
+        typeof source === 'string'
+          ? items.findIndex((item) => 'castId' in item && item.castId === source)
+          : 0;
+      if (initialIndex < 0) throw new Error('Select an image in Cast.');
+      setSequence({
+        documentSession,
+        workspaceIdentity: capture.workspaceIdentity,
+        version: state.graph.diagram.version,
+        items,
+        fromCast: typeof source === 'string',
+        initialIndex,
+      });
+    } catch (error) {
+      if (!cancel.signal.aborted && !operation?.signal.aborted)
+        setError(error instanceof Error ? error.message : 'Cannot open the image sequence.');
     } finally {
       operation?.dispose();
       if (pending.current === cancel) pending.current = undefined;
@@ -3309,7 +3389,9 @@ function StudioWorkspaceView({
     chooseScoreScene(sceneId);
     if (span) chooseSprite(span.spriteId, span.id);
     chooseScoreChannel();
-    if (!run) changeEditorPreview({ sceneId, frame: placement.firstFrame });
+    const offset = span?.castFrames?.find((key) => key.castId === castId)?.frame;
+    if (offset !== undefined) setCastId(castId);
+    if (!run) changeEditorPreview({ sceneId, frame: placement.firstFrame + (offset ?? 0) });
     revealPanel('score', { ...target, sceneId });
   }
 
@@ -4602,6 +4684,7 @@ function StudioWorkspaceView({
       onSelect={setCastId}
       onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
+      onSequence={editable && !run ? (source) => void openSequence(source) : undefined}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
       assetSavePending={!!activeCastAsset}
       onPlace={(id) => startCastPlacement(id, { kind: 'untimed' }, 'cast')}
@@ -4715,10 +4798,29 @@ function StudioWorkspaceView({
               aria-label="Edit Cast registration point"
               title="Edit Cast registration point"
               disabled={!editable || !!run}
-              onClick={() => editCastContent(selectedMember.id)}
+              onClick={() => editCastContent(currentImage?.id ?? selectedMember.id)}
             >
               <Crosshair size={16} aria-hidden="true" />
             </button>
+            {currentImage && (
+              <>
+                <button
+                  type="button"
+                  className="studio-action-icon"
+                  aria-label="Edit current frame in Paint"
+                  title="Edit current frame in Paint"
+                  disabled={!editable || !!run || busy}
+                  onClick={() => {
+                    setCastId(currentImage.id);
+                    setPaintRequest({ documentSession, castId: currentImage.id });
+                    revealPanel('paint');
+                  }}
+                >
+                  <Brush size={16} aria-hidden="true" />
+                </button>
+                <span>Frame · {currentImage.name}</span>
+              </>
+            )}
           </div>
         )}
         {isEditableStudioCastContent(selectedMember.content) && (
@@ -4742,6 +4844,7 @@ function StudioWorkspaceView({
           imageAsset={
             selectedAssetId ? project.assets.find(({ id }) => id === selectedAssetId) : undefined
           }
+          sequenceInfo={sequenceInfo}
           alternateCastMembers={alternateCastMembers}
           disabled={!editable}
           spanPlayback={
@@ -6440,6 +6543,50 @@ function StudioWorkspaceView({
         <Modal title={`${template.name} guide`} close={() => setTemplateGuideOpen(false)}>
           <StudioTemplateInstructions template={template} />
         </Modal>
+      )}
+      {editable && !run && sequence?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Loading image sequence…</p>}>
+          <StudioImageSequence
+            items={sequence.items}
+            initialIndex={sequence.initialIndex}
+            fromCast={sequence.fromCast}
+            initialSceneId={scene?.id}
+            initialFrame={scorePlacementFrame}
+            project={project ?? emptyStudioProject()}
+            onCancel={() => setSequence(undefined)}
+            onSave={async (selection) => {
+              const placed = await workspace.saveStudioSequence(
+                { diagramId, documentSession, workspaceIdentity: sequence.workspaceIdentity },
+                sequence.version,
+                sequence.items,
+                selection,
+              );
+              if (useEditor.getState().documentSession !== documentSession) return;
+              setSequence(undefined);
+              revealStagePlacement(
+                placed,
+                placed.sceneId,
+                stagePlacementVisibility(placed.sceneId)?.soloChannelId,
+              );
+              applyStudioEditSelection({
+                ...placed,
+                openStage: !!placed.spanId,
+                behaviorScope: 'sprite',
+              });
+              if (placed.sceneId && placed.spanId && selection.placement) {
+                changeEditorPreview({
+                  sceneId: placed.sceneId,
+                  frame: selection.placement.firstFrame,
+                });
+                revealPanel('score', {
+                  kind: 'span',
+                  spanId: placed.spanId,
+                  sceneId: placed.sceneId,
+                });
+              }
+            }}
+          />
+        </Suspense>
       )}
       {editable && castCollectionsOpen && (
         <Suspense fallback={<p role="status">Loading Cast collections…</p>}>

@@ -128,7 +128,7 @@ export function windowMenu(page: Page) {
   return page.getByRole('button', { name: 'Window', exact: true });
 }
 
-export function button(parent: Locator, name: string) {
+export function button(parent: Locator | Page, name: string) {
   return parent.getByRole('button', { name, exact: true });
 }
 

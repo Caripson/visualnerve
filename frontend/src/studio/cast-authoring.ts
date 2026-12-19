@@ -85,7 +85,7 @@ function saveCastMember(
         ? project.assets.find(({ id }) => id === content.assetId)
         : undefined;
     if (!supportsStudioMatte(content, asset))
-      next.sprites = removeStudioCastMatte(project.sprites, member.id);
+      next.sprites = removeStudioCastMatte(project.sprites, member.id, project.spans);
   }
   if (
     original?.kind === 'text' &&
@@ -212,6 +212,11 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const { project, member } = castMember(graph, id);
   if (project.sprites.some(({ castId }) => castId === id))
     throw new StorageError(422, 'Remove the sprites that use this Cast member before deleting it.');
+  if (project.spans.some((span) => span.castFrames?.some((key) => key.castId === id)))
+    throw new StorageError(
+      422,
+      'Replace the Score frames that use this Cast image before deleting it.',
+    );
   if (project.audioClips?.some(({ castId }) => castId === id))
     throw new StorageError(
       422,

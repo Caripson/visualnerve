@@ -138,9 +138,17 @@ export function projectStudioStage(
     if (pose && scheduled.has(id) && !pose.has(id)) return false;
     return soloChannel ? shown.get(id) === true : shown.get(id) !== false;
   });
-  return ordered === project.sprites && sprites.length === project.sprites.length
-    ? project
-    : { ...project, sprites };
+  let projected = ordered !== project.sprites || sprites.length !== project.sprites.length;
+  if (pose) {
+    for (const [index, sprite] of sprites.entries()) {
+      const castId = pose.get(sprite.id)?.castId;
+      if (castId && castId !== sprite.castId) {
+        sprites[index] = { ...sprite, castId };
+        projected = true;
+      }
+    }
+  }
+  return projected ? { ...project, sprites } : project;
 }
 
 export function projectStudioStageEffects(

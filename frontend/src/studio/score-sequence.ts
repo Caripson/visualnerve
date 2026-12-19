@@ -117,10 +117,24 @@ export function reverseStudioSpanSequence(
 
   const first = Math.min(...[...selection.values()].map(({ firstFrame }) => firstFrame));
   const end = Math.max(...[...selection.values()].map(({ endFrame }) => endFrame));
+  const baseCast = new Map(studio.sprites.map((sprite) => [sprite.id, sprite.castId]));
   const reversedSpans = studio.spans.map((span) => {
     if (!selection.has(span.id)) return span;
     const firstFrame = first + (end - span.endFrame);
     const endFrame = first + (end - span.firstFrame);
+    if (span.castFrames?.length) {
+      // A held source ends at the next boundary, not at its own key.
+      const keys = span.castFrames.slice();
+      const base = baseCast.get(span.spriteId)!;
+      if (keys[0].frame > 0) keys.unshift({ frame: 0, castId: base });
+      const length = endFrame - firstFrame;
+      const castFrames = keys
+        .map(({ castId }, i) => ({ castId, frame: length - (keys[i + 1]?.frame ?? length) }))
+        .reverse();
+      if (castFrames.length > span.castFrames.length && castFrames[0].castId === base)
+        castFrames.shift();
+      return { ...span, firstFrame, endFrame, castFrames };
+    }
     return firstFrame === span.firstFrame ? span : { ...span, firstFrame, endFrame };
   });
   const tracks = studio.tracks?.map((track) => {

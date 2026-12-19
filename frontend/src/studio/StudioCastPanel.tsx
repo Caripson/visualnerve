@@ -6,6 +6,7 @@ import {
   CodeXml,
   Crosshair,
   FilePlus2,
+  Film,
   FolderOpen,
   Image,
   ImagePlus,
@@ -63,7 +64,7 @@ import {
   studioCastOriginalKey,
   type CastMember,
   type ScoreSpan,
-  type SpriteInstance,
+  studioCastSpriteUses,
   type StudioProjectV1,
 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
@@ -189,6 +190,7 @@ interface StudioCastPanelProps {
   stagePlacementToReveal?: { castId?: string; spanId: string };
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
+  onSequence?: (source: string | File[]) => void;
   onReplace: (id: string, file: File, media?: boolean) => void;
   assetSavePending?: boolean;
   onPlace: (id: string) => void;
@@ -263,6 +265,7 @@ export function StudioCastPanel({
   stagePlacementToReveal,
   onSelect,
   onImport,
+  onSequence,
   onReplace,
   assetSavePending,
   onPlace,
@@ -347,12 +350,7 @@ export function StudioCastPanel({
   const selectedMedia =
     selected?.content.kind === 'media' ? media.get(selected.content.assetId) : undefined;
   const isAudio = selectedMedia?.kind === 'audio';
-  const uses = new Map<string, SpriteInstance[]>();
-  for (const sprite of project?.sprites ?? []) {
-    const instances = uses.get(sprite.castId);
-    if (instances) instances.push(sprite);
-    else uses.set(sprite.castId, [sprite]);
-  }
+  const uses = useMemo(() => studioCastSpriteUses(project), [project]);
   const selectedUses = selected ? uses.get(selected.id) : undefined;
   const chartNodes = graph?.nodes;
   const chartNodeIds = useMemo(() => new Set(chartNodes?.map(({ id }) => id)), [chartNodes]);
@@ -389,6 +387,10 @@ export function StudioCastPanel({
     }
     return index;
   }, [projectSpans]);
+  const sequenceUsesMember = (spriteId: string) =>
+    spansBySprite
+      .get(spriteId)
+      ?.some((span) => span.castFrames?.some((key) => key.castId === selected?.id));
   const occupiedChannels = new Map<string, number>();
   for (const { castId } of runtimeSprites ?? [])
     occupiedChannels.set(castId, (occupiedChannels.get(castId) ?? 0) + 1);
@@ -493,7 +495,8 @@ export function StudioCastPanel({
   }
 
   function takeFileSelection(kind: CastFilePicker, input: HTMLInputElement) {
-    const file = input.files?.[0];
+    const files = Array.from(input.files ?? []);
+    const file = files[0];
     input.value = '';
     const request = fileRequests.current[kind];
     delete fileRequests.current[kind];
@@ -507,7 +510,16 @@ export function StudioCastPanel({
       return;
     }
     setDropError('');
-    return { file, castId: request?.castId };
+    return { file, files, castId: request?.castId };
+  }
+
+  function importImages(files: File[]) {
+    if (
+      onSequence &&
+      (files.length > 1 || files[0].type === 'image/gif' || /\.gif$/i.test(files[0].name))
+    )
+      onSequence(files);
+    else onImport(files[0]);
   }
 
   const acceptsDrop = (event: DragEvent) =>
@@ -559,6 +571,17 @@ export function StudioCastPanel({
         if (isWorkspaceFileDrag(event.dataTransfer)) return;
         claimDrop(event);
         if (fileControlsDisabled) return;
+        if (
+          onSequence &&
+          files.length > 1 &&
+          Array.from(files).every(
+            (file) => file.type.startsWith('image/') || /\.(gif|png|jpe?g|webp)$/i.test(file.name),
+          )
+        ) {
+          setDropError('');
+          importImages(Array.from(files));
+          return;
+        }
         if (files.length !== 1) {
           setDropError('Drop one file at a time.');
           return;
@@ -567,7 +590,7 @@ export function StudioCastPanel({
         const file = files[0];
         if (/^(audio|video)\//.test(file.type) || /\.(wav|mp4|webm)$/i.test(file.name))
           onImport(file, true);
-        else onImport(file);
+        else importImages([file]);
       }}
     >
       <header className="studio-cast-header">
@@ -615,7 +638,7 @@ export function StudioCastPanel({
             type="button"
             className="studio-action-icon"
             aria-label="Add image"
-            title="Add image"
+            title={onSequence ? 'Add an image, GIF or image sequence' : 'Add image'}
             disabled={fileControlsDisabled}
             onClick={() => openFilePicker('image', importInput.current)}
           >
@@ -623,14 +646,15 @@ export function StudioCastPanel({
           </button>
           <input
             aria-label="Import image to Cast"
-            accept={rasterImages}
+            multiple={!!onSequence}
+            accept={onSequence ? rasterImages + ',image/gif,.gif' : rasterImages}
             ref={importInput}
             type="file"
             disabled={fileControlsDisabled}
             hidden
             onChange={(event) => {
               const selection = takeFileSelection('image', event.currentTarget);
-              if (selection) onImport(selection.file);
+              if (selection) importImages(selection.files);
             }}
           />
           <button
@@ -855,8 +879,14 @@ export function StudioCastPanel({
             Used by {selectedUses.length} {selectedUses.length === 1 ? 'sprite' : 'sprites'}
           </summary>
           <ul role="list" aria-label="Sprites using this Cast member">
-            {selectedUses.flatMap(({ id, name, transform: { xPx, yPx } }) => {
-              const spans = spansBySprite.get(id);
+            {selectedUses.flatMap(({ id, castId, name, transform: { xPx, yPx } }) => {
+              const spans = spansBySprite
+                .get(id)
+                ?.filter(
+                  (span) =>
+                    castId === selected?.id ||
+                    span.castFrames?.some((key) => key.castId === selected?.id),
+                );
               return spans?.length
                 ? spans.map((span) => {
                     const channel = channels.get(span.channelId);
@@ -890,7 +920,9 @@ export function StudioCastPanel({
           </ul>
           {onDelete && (
             <p id={usageHelp}>
-              Remove these sprites in Inspector before deleting this Cast member.
+              {selectedUses.some((sprite) => sequenceUsesMember(sprite.id))
+                ? 'Replace the Score frames that use this image and change any sprite’s base image before deleting this Cast member.'
+                : 'Remove these sprites in Inspector before deleting this Cast member.'}
             </p>
           )}
         </details>
@@ -1058,6 +1090,18 @@ export function StudioCastPanel({
                 <CodeXml size={16} aria-hidden="true" />
               </button>
             )}
+          {onSequence && selected?.content.kind === 'asset' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Cast to Time"
+              title="Cast to Time · animate images on one Score channel"
+              disabled={fileControlsDisabled}
+              onClick={() => onSequence(selected.id)}
+            >
+              <Film size={16} aria-hidden="true" />
+            </button>
+          )}
           {onPaint && selected?.content.kind === 'asset' && (
             <button
               type="button"

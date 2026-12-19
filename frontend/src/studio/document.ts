@@ -185,7 +185,16 @@ export interface ScoreChannel {
   name: string;
 }
 
+export interface StudioCastFrame {
+  /** Offset from the start of the span, held until the next change. */
+  frame: number;
+  castId: UUID;
+}
+
+export const studioCastFrameLimit = 256;
+
 export interface ScoreSpan {
+  castFrames?: StudioCastFrame[];
   id: UUID;
   channelId: UUID;
   spriteId: UUID;
@@ -354,6 +363,28 @@ export interface StudioProjectV1 {
   physics?: StudioPhysicsSettings;
   bodies?: StudioPhysicsBody[];
   physicsScenarios?: StudioPhysicsScenario[];
+}
+
+/** Index once per sprite even when an original is held or repeated across spans. */
+export function studioCastSpriteUses(project?: Pick<StudioProjectV1, 'sprites' | 'spans'>) {
+  const uses = new Map<string, SpriteInstance[]>();
+  const sequenceUses = new Map<string, Set<string>>();
+  for (const span of project?.spans ?? []) {
+    if (!span.castFrames?.length) continue;
+    const ids = sequenceUses.get(span.spriteId) ?? new Set<string>();
+    for (const { castId } of span.castFrames) ids.add(castId);
+    sequenceUses.set(span.spriteId, ids);
+  }
+  for (const sprite of project?.sprites ?? []) {
+    const ids = sequenceUses.get(sprite.id) ?? new Set<string>();
+    ids.add(sprite.castId);
+    for (const id of ids) {
+      const instances = uses.get(id);
+      if (instances) instances.push(sprite);
+      else uses.set(id, [sprite]);
+    }
+  }
+  return uses;
 }
 
 export function studioBehaviorInstances(project: StudioBehaviorCollections) {
@@ -1071,7 +1102,7 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     value,
     path,
     ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame'],
-    ['mediaVolume', 'moveable'],
+    ['mediaVolume', 'moveable', 'castFrames'],
   );
   identity(item.id, `${path}.id`);
   identity(item.channelId, `${path}.channelId`);
@@ -1083,6 +1114,26 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     `${path}.endFrame`,
     'A span must end after it starts.',
   );
+  if (Object.hasOwn(item, 'castFrames')) {
+    const changes = item.castFrames;
+    const keyPath = path + '.castFrames';
+    requireValue(Array.isArray(changes), keyPath, 'Use an ordered list of Cast changes.');
+    if (changes.length > studioCastFrameLimit)
+      limit(keyPath, `Use at most ${studioCastFrameLimit} Cast changes per span.`);
+    let previous = -1;
+    for (const [index, entry] of changes.entries()) {
+      const at = keyPath + '.' + index;
+      const change = fields(entry, at, ['frame', 'castId']);
+      integer(change.frame, 0, at + '.frame');
+      requireValue(
+        change.frame > previous && change.frame < item.endFrame - item.firstFrame,
+        at + '.frame',
+        'Use increasing frame offsets within this span. Move or remove later Cast changes before shortening it.',
+      );
+      identity(change.castId, at + '.castId');
+      previous = change.frame;
+    }
+  }
   if (Object.hasOwn(item, 'mediaVolume'))
     validateStudioMediaVolume(item.mediaVolume, `${path}.mediaVolume`);
   if (Object.hasOwn(item, 'moveable'))
@@ -2339,6 +2390,34 @@ export function validateStudioProject(
     requireValue(row, `${path}.channelId`, 'Choose a Score channel in this project.');
     const sprite = sprites.get(item.spriteId);
     requireValue(sprite, `${path}.spriteId`, 'Choose a sprite in this project.');
+    if (item.castFrames?.length) {
+      requireValue(
+        cast.get(sprite.castId)?.content.kind === 'asset',
+        path + '.castFrames',
+        'Choose a bitmap sprite for a Cast sequence.',
+      );
+      for (const [i, change] of item.castFrames.entries()) {
+        const at = `${path}.castFrames.${i}.castId`;
+        const content = cast.get(change.castId)?.content;
+        requireValue(
+          content?.kind === 'asset',
+          at,
+          'Choose a Cast image from this project for each frame.',
+        );
+        if (sprite.matte !== undefined) {
+          const image = assets.get(content.assetId)!;
+          requireValue(
+            image.mime === 'image/png',
+            at,
+            'Matte requires PNG images throughout the sequence.',
+          );
+          if (sprite.matte) {
+            const error = studioMatteError(image);
+            if (error) requireValue(false, at, error);
+          }
+        }
+      }
+    }
     if (item.mediaVolume !== undefined)
       requireValue(
         mediaByMember.get(sprite.castId)?.kind === 'video',

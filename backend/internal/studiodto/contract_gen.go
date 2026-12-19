@@ -1156,6 +1156,7 @@ type StudioAuthoringCapabilities struct {
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioCastFrames                *bool    `json:"studioCastFrames,omitempty"`
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
@@ -2099,6 +2100,12 @@ type StudioCastCollectionSummary struct {
 	ID        string                         `json:"id"`
 	Members   []StudioCastCollectionMember   `json:"members"`
 	Name      string                         `json:"name"`
+}
+
+// StudioCastFrame. At a zero-based frame relative to the span start, show this project's bitmap Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId.
+type StudioCastFrame struct {
+	CastID string `json:"castId"`
+	Frame  int64  `json:"frame"`
 }
 
 type StudioCastMember struct {
@@ -3519,13 +3526,14 @@ type StudioShapeStyle struct {
 }
 
 type StudioSpan struct {
-	ChannelID   string   `json:"channelId"`
-	EndFrame    int64    `json:"endFrame"`
-	FirstFrame  int64    `json:"firstFrame"`
-	ID          string   `json:"id"`
-	MediaVolume *float64 `json:"mediaVolume,omitempty"`
-	Moveable    *bool    `json:"moveable,omitempty"`
-	SpriteID    string   `json:"spriteId"`
+	CastFrames  *[]StudioCastFrame `json:"castFrames,omitempty"`
+	ChannelID   string             `json:"channelId"`
+	EndFrame    int64              `json:"endFrame"`
+	FirstFrame  int64              `json:"firstFrame"`
+	ID          string             `json:"id"`
+	MediaVolume *float64           `json:"mediaVolume,omitempty"`
+	Moveable    *bool              `json:"moveable,omitempty"`
+	SpriteID    string             `json:"spriteId"`
 }
 
 type StudioSpanRangeEdit struct {
@@ -3929,14 +3937,14 @@ type StudioActionSpanUpsert struct {
 	Type string     `json:"type"`
 }
 
-// StudioActionSpanRangesUpdate. Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities and keyframe tracks. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges.
+// StudioActionSpanRangesUpdate. Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities, keyframe tracks and Cast frame offsets. Trimming a Cast frame out of range rejects the edit. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges.
 type StudioActionSpanRangesUpdate struct {
 	Edits   []StudioSpanRangeEdit `json:"edits"`
 	SceneID string                `json:"sceneId"`
 	Type    string                `json:"type"`
 }
 
-// StudioActionSpanRangesScale. Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing.
+// StudioActionSpanRangesScale. Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. Cast switches scale by the ratio of new span length to old span length, rounding ties up. If this would hide an image or two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing.
 type StudioActionSpanRangesScale struct {
 	Edits   []StudioSpanRangeEdit `json:"edits"`
 	SceneID string                `json:"sceneId"`
@@ -4150,7 +4158,7 @@ type StudioActionPhysicsGravityUpdate struct {
 	Type        string  `json:"type"`
 }
 
-// StudioActionSpanCopy. Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands.
+// StudioActionSpanCopy. Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, Cast frames, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands.
 type StudioActionSpanCopy struct {
 	ChannelID string   `json:"channelId"`
 	Frame     int64    `json:"frame"`
@@ -4159,7 +4167,7 @@ type StudioActionSpanCopy struct {
 	Type      string   `json:"type"`
 }
 
-// StudioActionSpanReverse. Mirror the selected span ranges across their combined time window and their keyframes across each span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID.
+// StudioActionSpanReverse. Mirror the selected span ranges across their combined time window and their keyframes across each span. Reverse held Cast images with their durations. The result must fit the limit of 256 Cast switches per span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID.
 type StudioActionSpanReverse struct {
 	SceneID string   `json:"sceneId"`
 	SpanIDs []string `json:"spanIds"`

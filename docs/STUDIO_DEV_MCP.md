@@ -803,15 +803,17 @@ The same check applies when `behavior.binding.remove` or `behavior.definition.re
 
 Use `span.ranges.update` to move or trim saved spans with one validation and Undo step. Supply the scene UUID as `sceneId` and 1–256 `edits` objects. Each edit has `spanId`, destination `channelId`, inclusive `firstFrame` and exclusive `endFrame`. Both the span's current channel and the destination must belong to the named scene. Use each span ID once. The validator checks the resulting timeline together, so two spans can exchange occupied ranges. The final ranges still need to fit the scene and be free of conflicts in the same channel or for the same sprite.
 
-The action returns the scene UUID as `id`. Span IDs, sprite links and relative keyframe offsets are preserved. A trim that leaves a keyframe outside its span returns 422 and rolls back the batch. An all-identical edit leaves the revision unchanged. Existing runs use their capture. Use `span.upsert` to create a span or to move a single existing span between scenes.
+The action returns the scene UUID as `id`. Span IDs, sprite links, relative keyframe offsets and Cast switches are preserved. A trim that leaves a keyframe or Cast switch outside its span returns 422 and rolls back the batch. An all-identical edit leaves the revision unchanged. Existing runs use their capture. Use `span.upsert` to create a span or to move a single existing span between scenes.
 
 Use `span.ranges.scale` with the same fields to update span lengths and retime their keyframes together. Each key maps between the old and new first and last included frames. The browser rounds each new offset to the nearest whole frame with ties rounded up. For example, expanding an 11-frame span to 21 frames maps offsets 0, 5 and 10 to 0, 10 and 20. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys on the same track would share a frame, both validation and save return 422 `STUDIO_KEYFRAME_COLLISION` at `actions.N.edits.M`. The current revision is retained.
 
-Use `span.copy {spanIds, sceneId, channelId, frame}` to copy 1–256 distinct saved spans from one source scene. The destination channel and zero-based frame align with the topmost source channel and earliest selected frame. Other spans keep their relative offsets, duration and keyframes. The destination may be in a different scene in the same project. An occupied range, insufficient channels or frames, or an unresolvable reference rejects the entire copy. `id` is the first new span and `spanIds` lists the new spans in frame and channel order. The browser generates these IDs at commit, and an identical retry with the retained operation ID returns the same IDs. Read the result before addressing the copies in another batch.
+Cast switches mark the start of each held image. Scale these offsets by the ratio of new span length to old span length and round ties up. For example, doubling a ten-frame span moves switches at 2 and 7 to 4 and 14. If rounding would make any held image disappear, validation and commit return 422 `STUDIO_KEYFRAME_COLLISION`.
+
+Use `span.copy {spanIds, sceneId, channelId, frame}` to copy 1–256 distinct saved spans from one source scene. The destination channel and zero-based frame align with the topmost source channel and earliest selected frame. Other spans keep their relative offsets, duration, keyframes and Cast switches. The destination may be in a different scene in the same project. An occupied range, insufficient channels or frames, or an unresolvable reference rejects the entire copy. `id` is the first new span and `spanIds` lists the new spans in frame and channel order. The browser generates these IDs at commit, and an identical retry with the retained operation ID returns the same IDs. Read the result before addressing the copies in another batch.
 
 Typed attachment parameters that target copied objects follow the new IDs. `rewrittenBehaviorCount` reports how many separate definitions were needed to retarget IDs written directly in source. Their copied attachments start disabled for review. The original source and attachments stay as authored. An ambiguous reference returns 409 `STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS` without saving the copy.
 
-Use `span.reverse {sceneId, spanIds}` to reverse 1–256 distinct spans in one scene. The earliest start and latest end define the reflection window. For example, ranges `[2, 6)` and `[9, 12)` become `[8, 12)` and `[2, 5)` on their existing channels. Keyframe offsets are reflected within each span, ease-in and ease-out exchange roles, and the original span, key and attachment IDs stay addressable. When present, `track.reversedSampling: true` makes the track hold its first key before that key and use the sprite's current authored value after its last key. A second reversal restores the first direction. Validate and save reject a range overlap as one atomic edit. `id` is the scene UUID. Captured runs retain their saved state and media clips play forward at their new placement.
+Use `span.reverse {sceneId, spanIds}` to reverse 1–256 distinct spans in one scene. The earliest start and latest end define the reflection window. For example, ranges `[2, 6)` and `[9, 12)` become `[8, 12)` and `[2, 5)` on their existing channels. The images in a Cast sequence reverse with their original durations. The result must fit the limit of 256 entries. Keyframe offsets are reflected within each span, ease-in and ease-out exchange roles, and the original span, key and attachment IDs stay addressable. When present, `track.reversedSampling: true` makes the track hold its first key before that key and use the sprite's current authored value after its last key. A second reversal restores the first direction. Validate and save reject a range overlap as one atomic edit. `id` is the scene UUID. Captured runs retain their saved state and media clips play forward at their new placement.
 
 Use `tempo.upsert` with a `point` containing a stable `id`, `sceneId`, zero-based `frame` and numeric `rate`. Choose 0.25, 0.5, 1, 1.25, 2 or 4 times normal Score speed. For example, a rate of 2 at frame 10 makes the first interval from frame 10 to 11 take 50 ticks instead of the default 100. It applies until the next point in the same scene. A duplicate scene and frame returns 422 `STUDIO_TEMPO_FRAME_IN_USE`. Remove a point with `tempo.remove` and `pointId`. `GET /studio` returns the points in `project.tempoPoints`, and `capabilities.authoringActions` advertises the two commands. An existing run keeps its captured points. Model and physics clocks keep their own rates.
 
@@ -872,6 +874,33 @@ If `cast.upsert` changes which image or media original a Cast member references,
 Use `sprite.group.update` with 2–256 distinct saved `spriteIds` and a `changes` object containing `opacity` from 0 to 1, `locked` as a boolean, or both. The saved sprite's base opacity can change when geometry is locked. If any selected sprite has a saved opacity binding or a Score opacity track, an opacity change returns `422 STUDIO_INVALID_ACTION` and names the sprite. A lock-only edit remains available. The action returns the diagram UUID. It applies the same edit as the group Inspector, preserves all geometry and attachments, and participates in the usual undoable batch. An unchanged value leaves the revision unchanged. Existing runs retain their captured values. Discover support in `capabilities.authoringActions`.
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
+### Switch Cast images on Score
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioCastFrames`. Choose a sprite whose base Cast member is an image. Use [individual image imports](#import-and-replace-cast-images) for any missing PNG, JPEG or WebP originals. Use **Import image sequence** in the encrypted Studio workspace to select several still images or split an animated GIF into PNG frames. You can edit them in **Paint** and assign them with **Cast to Time**. The bridge does not accept a GIF upload.
+
+Suppose the base image is blue. Use this action inside a Studio command batch, replacing the example UUIDs with the saved span, channel, sprite and image member IDs. The first `castId` is amber and the second is the original blue. Copy each member ID from `project.cast`.
+
+```json
+{
+  "type": "span.upsert",
+  "span": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "channelId": "00000000-0000-4000-8000-000000000002",
+    "spriteId": "00000000-0000-4000-8000-000000000003",
+    "firstFrame": 3,
+    "endFrame": 13,
+    "castFrames": [
+      { "frame": 2, "castId": "00000000-0000-4000-8000-000000000004" },
+      { "frame": 8, "castId": "00000000-0000-4000-8000-000000000005" }
+    ]
+  }
+}
+```
+
+[Export a saved Stage frame](#export-a-stage-frame) at scene frames 3, 5, 10 and 11. The sprite is blue at 3–4, amber at 5–10 and blue at 11–12. The end frame 13 is excluded. Disabling keyframe animation still shows the image selected by the Score frame.
+
+Supply up to 256 strictly increasing whole offsets in the span. Use PNG for the base and every replacement if the sprite has a Matte setting. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
 
 ### Place artwork at the Score playhead
 

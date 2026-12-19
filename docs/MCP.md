@@ -542,7 +542,9 @@ Use `stageLayerOrder.set` with `order: "score"` to draw active timed sprites in 
 
 Use `channel.move {channelId, index}` to reorder a channel within its own Score scene. The zero-based position uses that scene's channel order. The channel and its spans keep their IDs. On new runs, simultaneous sprite entry and exit events follow the new order. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Check `capabilities.studioCastFrames` before using `span.upsert` with `span.castFrames`. Each entry supplies a span-relative `frame` and a bitmap member's `castId`. Use up to 256 strictly increasing frame offsets. Omit the field to retain existing switches or pass `[]` to clear them. The same sprite changes images in Score, preview, export and Player. [Switch Cast images on Score](STUDIO_DEV_MCP.md#switch-cast-images-on-score)
+
+Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes and Cast switches. Use `span.ranges.scale` to retime switches when resizing a span and `span.reverse` to play the images in reverse order. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 If `capabilities.spanBehaviorBindings` is true, use `{spanId}` as the target of an authoring Behavior binding action to attach to a saved Score span. The binding is scoped to that span and retains its own parameters. [Behavior binding targets](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
@@ -645,6 +647,8 @@ When `capabilities.decimalPhysicsVectors` is true, Studio v4 scripts can use the
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. A playable package with queue-driven reserve closing requires enabled native Behaviors in Base and every published model scenario. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 To import or replace a Cast image, call `visual_nerve_request` with method `POST`, path `/diagrams/{diagramId}/studio/commands`, and `data: {baseVersion, actions}`. The batch action's own `data` field carries the original PNG, JPEG or WebP as bare, padded standard base64. Use `cast.image.import` with a new Cast UUID and name, or `cast.image.replace` with an existing image member's UUID. The browser checks PNG chunk checksums before decoding. Both actions report the Cast `id` and the stored `assetId` on commit. Reuse the same batch and operation ID on retry. [Image action fields, limits and batch example](STUDIO_DEV_MCP.md#import-and-replace-cast-images)
+
+To work from an animated GIF, import it in the encrypted Studio workspace and use **Cast to Time**. The resulting PNG frames are available to **Paint**. MCP accepts individual PNG, JPEG and WebP images.
 
 When the author saves in **Paint**, refresh the project and resolve the Cast image’s current `assetId` before editing. A selection copied to Cast has its own member ID. The editor keeps in-progress strokes private to the draft.
 

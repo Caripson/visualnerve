@@ -448,11 +448,13 @@ Use `channel.move {channelId, index}` to move a Score channel to a zero-based po
 
 Studio development batches accept `propertyBinding.upsert` with `binding` and `propertyBinding.remove` with `bindingId`. A saved binding maps a published Work metric or physics body value to one sprite property with clamping and interpolation. `GET /studio` returns `project.propertyBindings`. A conflicting animation track, physics transform or existing target binding returns `422 STUDIO_PROPERTY_BINDING_CONFLICT`. Saved changes apply to new captures and leave the live model and event journal unchanged. [Property binding fields and examples](docs/STUDIO_DEV_MCP.md#bind-a-sprite-property-to-a-run-value)
 
+With `capabilities.studioCastFrames`, use `span.upsert` with `span.castFrames` to change images on one Score sprite. Each of up to 256 entries contains a zero-based `frame` relative to the span start and a `castId` UUID for a bitmap member in this project. Supply strictly increasing offsets inside the span. Omit the list on update to retain it, replace it together with the range, or send `[]` to clear. The sprite uses its base image before the first switch. Matte requires PNG throughout. Replacing a referenced image with JPEG or WebP clears Matte on the affected sprites. [Switch Cast images on Score](docs/STUDIO_DEV_MCP.md#switch-cast-images-on-score)
+
 Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existing Score ranges in one saved batch action. The final state is validated together, which allows swaps across occupied ranges in one scene. Span and keyframe identities are preserved. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `sprite.remove`, `scene.remove`, `channel.remove` and `span.remove` protect saved event comparisons in Behaviors that survive the removal. A comparison that uses a removed sprite, scene, span or sender attachment ID returns 422 with the relevant `STUDIO_SPRITE_IN_USE`, `STUDIO_SCENE_IN_USE`, `STUDIO_CHANNEL_IN_USE` or `STUDIO_SPAN_IN_USE` code and identifies the affected saved item. A surviving message recipient reference also blocks sprite removal. Retarget or detach the named Behavior first. Both actions can be in one ordered batch. [Studio removal and dependency checks](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-`span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. If any two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+`span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. Cast switches scale by the ratio of new duration to old duration. If a switch would hide an image or two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use `span.copy` with `spanIds` and a destination `sceneId`, `channelId` and `frame` to copy a group of animated sprites as one saved edit. The copy keeps the Cast references, animation and relative ranges. The action returns the first copied span as `id` and all copied spans in `spanIds`. [Score copying fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
@@ -464,7 +466,7 @@ Use `sprite.arrange {operation, spriteIds, position?, animationsEnabled?}` to al
 
 Use `sprite.group.update {spriteIds, changes}` to set saved `opacity` or geometry `locked` on 2–256 distinct sprites. An opacity track or binding on any selected sprite rejects the whole opacity edit. The action returns the diagram UUID as `id` and preserves the sprites, their Cast references and Score spans. [Saved Studio actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as one saved edit. The selection keeps its overall time window, individual channels, durations and identities. Each animated track keeps its values and mirrors its timing and easing. A collision rejects the entire edit. The action returns the scene UUID. [Sequence reversal fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as one saved edit. The selection keeps its overall time window, individual channels, durations and identities. Each animated track keeps its values and mirrors its timing and easing. Held Cast images reverse with their durations, subject to the 256-entry limit. A collision rejects the entire edit. The action returns the scene UUID. [Sequence reversal fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
@@ -612,7 +614,7 @@ When `capabilities.stageFrameExport` is true, `POST /diagrams/{diagramId}/studio
 
 Choose `source.kind: "run"` to include visible runtime sprites above authored sprites, followed by script drawings, in SVG or PNG. A saved frame renders the authored artwork without running scripts.
 
-With `capabilities.stageFrameExportAnimationToggle`, set `animationsEnabled: false` to match Stage export with **Animate keyframes** off. Omission or `true` samples the keys. Both values use the specified frame and its active spans. The option applies to both formats and both source kinds. [Stage frame export options](docs/STUDIO_DEV_MCP.md#export-a-stage-frame)
+With `capabilities.stageFrameExportAnimationToggle`, set `animationsEnabled: false` to match Stage export with **Animate keyframes** off. Omission or `true` samples the keys. Both values use the specified frame, active spans and current Cast images. The option applies to both formats and both source kinds. [Stage frame export options](docs/STUDIO_DEV_MCP.md#export-a-stage-frame)
 
 With **Read + write**, `POST /diagrams/{diagramId}/studio/player-packages/prepare` prepares a ZIP for a selected saved revision in the connected tab. REST and MCP receive a receipt and compact package summary. For a playable package with queue-driven reserve closing, 422 names the scenario if Base or a published model scenario lacks enabled native Behaviors. The workspace owner opens **Window → Review prepared Player package** to inspect and download that exact archive. [Player preparation and result fields](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)
 
@@ -621,6 +623,8 @@ Optional `selection.nodeIds` and `selection.edgeIds` add saved Chart objects. A 
 Use `selection.scenarioIds` to offer additional model scenarios in **Free play** alongside the named `options.scenarioId` and Base. A selected Explain step can include a separate scenario for that step's Reset. [Scenario selection and review](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 Studio batches accept `cast.image.import` with `castId`, `name` and `data`, and `cast.image.replace` with `castId` and `data`. Supply the original PNG, JPEG or WebP as bare, canonical standard base64 with required padding. The browser validates PNG chunk checksums before decoding. Preflight and commit both validate the complete image. A successful commit returns the Cast ID as `id` and the stored original's `assetId`. A later `sprite.place` in the same batch can refer to the imported Cast ID. Replacing the image with `cast.image.replace` preserves its registration point. [Image limits and ordered batch example](docs/STUDIO_DEV_MCP.md#import-and-replace-cast-images)
+
+Use **Import image sequence** in the encrypted Studio workspace to select multiple originals or split an animated GIF into PNG images. Use **Cast to Time** to place them on Score. The API accepts individual PNG, JPEG and WebP originals.
 
 **Window → Paint** saves a complete PNG. A shared image update preserves the Cast ID. Read the current project revision for the resulting asset and registration point. Draft pixels stay in the editor.
 

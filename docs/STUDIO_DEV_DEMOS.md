@@ -122,6 +122,16 @@ Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
+## Byt bild på en sprite i Score
+
+1. Öppna **Blank Studio**. Klicka på **Add image** i **Cast** och välj [three-colors.gif](../frontend/tests/fixtures/studio/three-colors.gif). Spela upp de tre färgerna mot det rutiga underlaget. Välj **Cast to Time** med filens tider och start på bildruta 0.
+2. I Score syns en sprite på en ny kanal. Prova ruta 14, 15 och 30. Rektangeln är först röd, sedan grön och till sist blå. Kanten är genomskinlig i alla tre bilderna.
+3. Markera spannet och välj **Exchange Cast Member**. Ange ruta 9, välj den blå bilden, markera **This frame only** och välj **Apply exchange**. Klicka på ruta 8, 9 och 10. Bara 9 är blå.
+4. På ruta 15 väljer du penseln **Edit current frame in Paint** i Inspector. Fyll rektangeln med gult och välj **Update Cast image**. Nu är rutorna 15–29 gula. Prova **Undo**, **Redo**, PNG, SVG och uppspelning i Player.
+5. För att välja en stillbild ur GIF-filen, öppna den i Cast igen, välj en miniatyr, klicka på **Only this frame** och avmarkera **Place on Score**. Tryck på **Import to Cast**. För att använda redan sparade bilder, välj ett original i Cast och klicka på filmremsan **Cast to Time**.
+
+GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid början och använd **Loop to marker** i Score. Klockan följer Score. Vid 30 bilder per sekund får en bild som visas i 0,5 sekunder 15 rutor. En GIF-fördröjning på noll tolkas som 100 ms. Varje bild får minst en ruta.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

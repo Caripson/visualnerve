@@ -32,6 +32,7 @@ export interface StudioSpriteInspectorProps {
   member: CastMember;
   imageAsset?: Pick<StudioAssetV1, 'mime'>;
   alternateCastMembers?: readonly CastMember[];
+  sequenceInfo?: { canMatte: boolean };
   node?: GraphNode;
   chartNodes?: readonly GraphNode[];
   onUpdate: <Property extends keyof StudioSpritePropertyValues>(
@@ -513,6 +514,7 @@ export function StudioSpriteInspector({
   sprite,
   member,
   imageAsset,
+  sequenceInfo,
   alternateCastMembers,
   node,
   chartNodes,
@@ -635,7 +637,7 @@ export function StudioSpriteInspector({
       <section>
         <h3>Sprite appearance</h3>
         {castChoices ? (
-          <Field title="Cast member">
+          <Field title={sequenceInfo ? 'Base Cast member' : 'Cast member'}>
             <select
               value={member.id}
               disabled={disabled || isSaving('castId')}
@@ -653,12 +655,17 @@ export function StudioSpriteInspector({
           </Field>
         ) : (
           <dl className="studio-inspector-facts">
-            <dt>Cast member</dt>
+            <dt>{sequenceInfo ? 'Base Cast member' : 'Cast member'}</dt>
             <dd>{member.name}</dd>
           </dl>
         )}
         {propertySaveError('castId')}
-        {supportsStudioMatte(member.content, imageAsset) && (
+        {sequenceInfo && (
+          <p>
+            Score image changes override the base image. Use Exchange Cast Member to change a frame.
+          </p>
+        )}
+        {supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false && (
           <>
             <label className="check-field">
               <input

@@ -197,6 +197,17 @@ func TestStudioGeometryValuesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"spritePosition":[{"spriteId":`+sprite+`,"spanId":"","instanceId":`+instance+`,"xPx":-4,"yPx":0,"widthPx":13.5,"heightPx":2}],"globals":`+values+`,"instanceProperties":[{"instanceId":`+instance+`,"spriteId":`+sprite+`,"spanId":"","values":`+values+`}],"trace":[]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioCastFramesRoundTrip(t *testing.T) {
+	const ids = `"id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","channelId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const first = `{"frame":0,"castId":"9e41b120-1832-4414-9a5d-fad0392e844e"}`
+	const last = `{"frame":9,"castId":"45d7e87a-24fd-4fdb-ba67-cfdc6ca46a60"}`
+	for _, field := range []string{"", `,"castFrames":[]`, `,"castFrames":[` + first + `,` + last + `]`} {
+		span := `{` + ids + `,"firstFrame":10,"endFrame":20` + field + `}`
+		roundTrip(t, []byte(span), &StudioSpan{})
+		roundTrip(t, []byte(`{"type":"span.upsert","span":`+span+`}`), &StudioAction{})
+	}
+}
+
 func TestStudioMoveableSpritesRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const target = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

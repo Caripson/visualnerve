@@ -207,6 +207,7 @@ export function remapStudioGraph(
   for (const item of studio.spans) {
     item.channelId = remap('channels', item.channelId);
     item.spriteId = remap('sprites', item.spriteId);
+    for (const key of item.castFrames ?? []) key.castId = remap('cast', key.castId);
   }
   for (const item of studio.tracks ?? []) {
     item.spanId = remap('spans', item.spanId);

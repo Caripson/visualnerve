@@ -394,6 +394,8 @@ function checkStudioSources(
   const usedMembers = new Set(
     [...project.sprites, ...(project.audioClips ?? [])].map(({ castId }) => castId),
   );
+  for (const span of project.spans)
+    for (const key of span.castFrames ?? []) usedMembers.add(key.castId);
   const addPlacements = collectPlacedMembers(project, (id) => usedMembers.add(id));
   for (const entry of compiled) {
     const { source, program, parameters } = entry;
@@ -767,6 +769,7 @@ export function projectStudioPlayer(
     } else {
       for (const span of spansByScene.get(id) ?? []) {
         addSprite(span.spriteId);
+        for (const key of span.castFrames ?? []) addMember(key.castId);
         addBehaviorDependencies(behaviorsBySpan.get(span.id));
       }
       addBehaviorDependencies(behaviorsByScene.get(id));

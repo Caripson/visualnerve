@@ -545,6 +545,16 @@ button.studio-score-channel-name[aria-pressed='true'] {
   vertical-align: middle;
 }
 
+.studio-score-cast-mark {
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  transform: translateX(-50%) rotate(45deg);
+  background: currentColor;
+  pointer-events: none;
+}
+
 .studio-score-span button:hover,
 .studio-score-span[data-same-sprite='true'] button {
   border-color: var(--accent);

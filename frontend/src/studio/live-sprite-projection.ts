@@ -35,8 +35,7 @@ export function liveSpriteProjection(
   let values: ReturnType<typeof projectStudioPropertyBindings> | undefined;
   return (spriteId: string, spanId: string, atFrame: number) => {
     const sprite = sprites.get(spriteId);
-    const content = sprite && cast.get(sprite.castId);
-    if (!sprite || !content) return;
+    if (!sprite) return;
     if (spanId) {
       const sceneId = scenes.get(spanId);
       if (!sceneId) return;
@@ -48,6 +47,8 @@ export function liveSpriteProjection(
     }
     const pose = spanId ? animation?.get(sprite.id) : undefined;
     if (spanId && pose?.spanId !== spanId) return;
+    const content = cast.get(pose?.castId ?? sprite.castId);
+    if (!content) return;
     const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
     const hasBinding = bound.has(spriteId);
     if (body || hasBinding) {

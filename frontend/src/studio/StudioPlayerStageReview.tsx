@@ -27,7 +27,12 @@ type Placement = {
   channelRow?: number;
   tracks?: StudioTrack[];
 };
-type SavedStageLayer = { sprite: SpriteInstance; layer: number; nodeTitle?: string };
+type SavedStageLayer = {
+  sprite: SpriteInstance;
+  layer: number;
+  nodeTitle?: string;
+  spans?: Placement[];
+};
 type ChartNodeTitle = Pick<GraphNode, 'id' | 'title'>;
 
 const opacityPercent = new Intl.NumberFormat(undefined, {
@@ -62,39 +67,64 @@ function stagePlacements(project: StudioProjectV1, nodes: readonly ChartNodeTitl
       `${name} · ${scenes.get(sceneId) ?? sceneId} · Frame ${frame}`,
     ]),
   );
-  const sprites = new Map<string, SavedStageLayer[]>();
-  for (const [index, sprite] of project.sprites.entries()) {
-    const current = sprites.get(sprite.castId);
-    const placement = {
-      sprite,
-      layer: index + 1,
-      nodeTitle: sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined,
-    };
-    if (current) current.push(placement);
-    else sprites.set(sprite.castId, [placement]);
-  }
   const tracksBySpan = new Map<string, StudioTrack[]>();
   for (const track of project.tracks ?? []) {
     const current = tracksBySpan.get(track.spanId);
     if (current) current.push(track);
     else tracksBySpan.set(track.spanId, [track]);
   }
-  const positions = new Map<string, Placement[]>();
-  for (const { id, channelId, spriteId, firstFrame, endFrame } of project.spans) {
+  const savedMembers = new Map(project.sprites.map(({ id, castId }) => [id, castId]));
+  const positions = new Map<string, Map<string, Placement[]>>();
+  for (const { id, channelId, spriteId, firstFrame, endFrame, castFrames } of project.spans) {
     const channel = channels.get(channelId);
-    if (!channel) continue;
-    const item = {
-      id,
-      label: `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · Frames ${firstFrame}–${endFrame - 1}`,
-      firstFrame,
-      channelRow: rows.get(channelId),
-      tracks: tracksBySpan.get(id),
-    };
-    const current = positions.get(spriteId);
-    if (current) current.push(item);
-    else positions.set(spriteId, [item]);
+    const saved = savedMembers.get(spriteId);
+    if (!channel || !saved) continue;
+    // Keep repeated uses of one image together. Track times are relative
+    // to the original span even when this image first appears partway in.
+    const ranges = new Map<string, string[]>();
+    let active = saved,
+      from = firstFrame;
+    function record(until: number) {
+      const entries = ranges.get(active) ?? [];
+      if (from < until) entries.push(`${from}–${until - 1}`);
+      ranges.set(active, entries);
+    }
+    for (const change of castFrames ?? []) {
+      if (change.castId === active) continue;
+      record(firstFrame + change.frame);
+      active = change.castId;
+      from = firstFrame + change.frame;
+    }
+    record(endFrame);
+    const members = positions.get(spriteId) ?? new Map<string, Placement[]>();
+    positions.set(spriteId, members);
+    for (const [castId, intervals] of ranges) {
+      const when = intervals.length
+        ? 'Frames ' + intervals.join(', ')
+        : 'Base image replaced for this span';
+      const entries = members.get(castId) ?? [];
+      entries.push({
+        id,
+        label: `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · ${when}`,
+        firstFrame,
+        channelRow: rows.get(channelId),
+        tracks: tracksBySpan.get(id),
+      });
+      members.set(castId, entries);
+    }
   }
-  return { markers, sprites, positions };
+  const sprites = new Map<string, SavedStageLayer[]>();
+  for (const [index, sprite] of project.sprites.entries()) {
+    const layer = index + 1;
+    const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
+    const members = positions.get(sprite.id);
+    for (const castId of members?.keys() ?? [sprite.castId]) {
+      const current = sprites.get(castId) ?? [];
+      current.push({ sprite, layer, nodeTitle, spans: members?.get(castId) });
+      sprites.set(castId, current);
+    }
+  }
+  return { markers, sprites };
 }
 
 function keyframeValue(property: StudioTrack['property'], value: StudioKeyframe['value']) {
@@ -331,7 +361,7 @@ function StageMemberPlacements({
           key={placement.sprite.id}
           saved={placement}
           frame={frame}
-          spans={placements.positions.get(placement.sprite.id)}
+          spans={placement.spans}
           artwork={isArtworkMember(member) ? member.content : undefined}
         />
       ))}

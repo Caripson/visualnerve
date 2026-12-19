@@ -1483,6 +1483,29 @@ export class Workspace {
       return { graph: imported.graph, result: imported.memberIds };
     });
   }
+  async saveStudioSequence(
+    destination: StudioEditDestination & { workspaceIdentity: string | undefined },
+    version: number,
+    items: readonly import('../studio/image-sequence').SequenceSource[],
+    selection: import('../studio/StudioImageSequence').SequenceSelection,
+  ) {
+    const { applyStudioSequence } = await import('../studio/image-sequence');
+    return this.commitStudioGraphEdit(
+      destination,
+      {
+        label: selection.placement ? 'Cast to Time' : 'Import image sequence',
+        recovery: 'Review the sequence again.',
+        action: 'saving an image sequence',
+        conflict: 'The Score changed during import. Review the saved sequence.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(409, 'This project changed. Reopen the image sequence.');
+        return applyStudioSequence(graph, items, selection);
+      },
+    );
+  }
   async saveStudioCastAsset(
     destination: StudioEditDestination & { workspaceIdentity: string | undefined },
     asset: StudioPreparedCastAsset,

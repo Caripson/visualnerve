@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  ArrowRightLeft,
   Blend,
   Code2,
   Eye,
@@ -18,6 +19,8 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -82,6 +85,8 @@ import {
   type StudioTransitionPoint,
 } from './score-transitions';
 import './score.css';
+
+const StudioCastExchange = lazy(() => import('./StudioCastExchange'));
 
 type SpanEdge = 'start' | 'end';
 type DragMode = 'move' | SpanEdge;
@@ -951,6 +956,8 @@ function ScoreSpanDraftError({
 
 function ScoreRangeEditor({
   span,
+  bitmapProject,
+  currentFrame,
   channels,
   sceneId,
   frameCount,
@@ -961,6 +968,8 @@ function ScoreRangeEditor({
   busy,
 }: {
   span: ScoreSpan;
+  bitmapProject?: StudioProjectV1;
+  currentFrame: number;
   channels: ScoreChannel[];
   sceneId: string;
   frameCount: number;
@@ -980,6 +989,11 @@ function ScoreRangeEditor({
     volume: String((span.mediaVolume ?? 1) * 100),
   };
   const [draft, setDraft] = useState<typeof base>();
+  const [exchange, setExchange] = useState<{
+    project: StudioProjectV1;
+    span: ScoreSpan;
+    initialFrame: number;
+  }>();
   const fields = draft ?? base;
   const disabled = busy || saving;
   const range = {
@@ -990,7 +1004,9 @@ function ScoreRangeEditor({
   const volume = Number(fields.volume) / 100;
   const volumeChanged = video && volume !== (fields.original.mediaVolume ?? 1);
   const changed = !sameRange(fields.original, range) || volumeChanged;
-  const hasTrack = fields.tracks.some(({ keyframes }) => keyframes.length > 0);
+  const hasAnimation =
+    !!fields.original.castFrames?.length ||
+    fields.tracks.some(({ keyframes }) => keyframes.length > 0);
   const canScale =
     fields.firstFrame !== '' &&
     Number.isSafeInteger(range.firstFrame) &&
@@ -1091,18 +1107,40 @@ function ScoreRangeEditor({
         disabled={disabled}
         rangePending={changed}
       />
+      {bitmapProject && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          disabled={disabled || changed}
+          title={changed ? 'Apply the range first.' : 'Exchange Cast Member at a Score frame'}
+          onClick={() => setExchange({ project: bitmapProject, span, initialFrame: currentFrame })}
+        >
+          <ArrowRightLeft size={15} aria-hidden="true" />
+          Exchange Cast Member
+        </button>
+      )}
+      {exchange && (
+        <Suspense fallback={<span role="status">Opening…</span>}>
+          <StudioCastExchange
+            {...exchange}
+            sceneId={sceneId}
+            onEditSpans={onEditSpans}
+            close={() => setExchange(undefined)}
+          />
+        </Suspense>
+      )}
       <button
         type="submit"
         disabled={disabled || !changed}
-        title={hasTrack ? 'Change the span range and keep its keyframe offsets' : undefined}
+        title={hasAnimation ? 'Keep keyframe and Cast exchange offsets' : undefined}
       >
         Apply range
       </button>
-      {hasTrack && (
+      {hasAnimation && (
         <button
           type="button"
           disabled={disabled || !canScale}
-          title="Fit the keyframes to the new span duration"
+          title="Fit keyframes and Cast exchanges to the new span duration"
           onClick={() => commit('scale')}
         >
           Scale animation
@@ -1202,7 +1240,9 @@ function ScoreGroupEditor({
   }>();
   const fields = draft ?? { timeline, spans, tracks };
   const disabled = busy || saving;
-  const canScale = fields.tracks.some(({ keyframes }) => keyframes.length > 0);
+  const canScale =
+    fields.spans.some(({ castFrames }) => castFrames?.length) ||
+    fields.tracks.some(({ keyframes }) => keyframes.length > 0);
   function commit(kind: 'range' | 'scale', mode: DragMode, frames: number, rows = 0) {
     const edits =
       kind === 'scale'
@@ -2976,6 +3016,15 @@ export function StudioScore({
                         {span.moveable && <Move size={12} aria-hidden="true" />}
                         {name}
                       </span>
+                      {span.castFrames?.map(({ frame }) => (
+                        <i
+                          key={frame}
+                          className="studio-score-cast-mark"
+                          data-cast-frame={span.firstFrame + frame}
+                          aria-hidden="true"
+                          style={{ left: (frame + 0.5) * pixelsPerFrame }}
+                        />
+                      ))}
                     </button>
                     {canUpdateRanges && (
                       <>
@@ -3747,6 +3796,8 @@ export function StudioScore({
           <ScoreRangeEditor
             key={`${documentSession}/${selectedSpan.id}`}
             span={selectedSpan}
+            bitmapProject={selectedSpanCast?.content.kind === 'asset' ? project : undefined}
+            currentFrame={displayedFrame}
             channels={channels}
             sceneId={sceneId}
             frameCount={frameCount}

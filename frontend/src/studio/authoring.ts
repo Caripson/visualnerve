@@ -26,7 +26,10 @@ import type { StudioChannelVisibility } from './stage-projection';
 const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
-export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame' | 'moveable'>;
+export type ScoreRange = Pick<
+  ScoreSpan,
+  'channelId' | 'firstFrame' | 'endFrame' | 'moveable' | 'castFrames'
+>;
 export type StudioStageScoreTarget = {
   sceneId?: string;
   channelId?: string;
@@ -120,6 +123,8 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
     project.mediaAssets?.filter(({ kind }) => kind === 'video').map(({ id }) => id),
   );
   const spans = project.spans.filter(({ spriteId }) => spriteId === sprite.id);
+  if (spans.some((span) => span.castFrames?.length))
+    return project.cast.filter(({ content }) => content.kind === 'asset');
   const hasVideoVolume = spans.some(({ mediaVolume }) => mediaVolume !== undefined);
   const spanIds = new Set(spans.map(({ id }) => id));
   const hasColor =
@@ -600,11 +605,12 @@ function replaceStudioSpanRanges(
   const spans = studio.spans.map((span) => {
     const range = ranges.get(span.id);
     if (!range) return span;
-    const { channelId, firstFrame, endFrame, moveable } = range;
+    const { channelId, firstFrame, endFrame, moveable, castFrames } = range;
     if (
       span.channelId === channelId &&
       span.firstFrame === firstFrame &&
       span.endFrame === endFrame &&
+      (castFrames === undefined || castFrames === span.castFrames) &&
       (moveable === undefined || moveable === span.moveable)
     )
       return span;
@@ -614,6 +620,7 @@ function replaceStudioSpanRanges(
       channelId,
       firstFrame,
       endFrame,
+      ...(castFrames !== undefined && { castFrames }),
       ...(moveable !== undefined && { moveable }),
     };
   });
@@ -667,7 +674,15 @@ function readStudioSpanRangeGroup(
       invalidSpanRange(`${editPath}.spanId`, 'Edit each span once per group.');
     if (!channels.has(channelId))
       invalidSpanRange(`${editPath}.channelId`, 'Choose a destination channel in this scene.');
-    ranges.set(spanId, { span, editIndex, channelId, firstFrame, endFrame, moveable });
+    ranges.set(spanId, {
+      span,
+      editIndex,
+      channelId,
+      firstFrame,
+      endFrame,
+      moveable,
+      castFrames: edit.castFrames,
+    });
   }
   return { scene, ranges };
 }
@@ -716,6 +731,28 @@ export function scaleStudioSpanRanges(
         `${editPath}.endFrame`,
         'Choose an end frame after the start within the Score scene.',
       );
+  }
+  for (const range of ranges.values()) {
+    const original = range.span.castFrames;
+    if (!original?.length) continue;
+    // Scale exposures as half-open intervals. Rounding a boundary onto
+    // either neighbour would silently discard an original.
+    const before = BigInt(range.span.endFrame - range.span.firstFrame);
+    const after = BigInt(range.endFrame - range.firstFrame);
+    if (before === after) continue;
+    let last = -1;
+    range.castFrames = original.map(({ frame, castId }) => {
+      const shifted = Number((2n * BigInt(frame) * after + before) / (2n * before));
+      if (shifted <= last || (frame > 0 && shifted === 0) || shifted >= Number(after))
+        throw new StudioDocumentError(
+          422,
+          'STUDIO_KEYFRAME_COLLISION',
+          `${path}.edits.${range.editIndex}`,
+          'Scaling would hide a Cast frame. Choose a longer range.',
+        );
+      last = shifted;
+      return { frame: shifted, castId };
+    });
   }
   if (!studio.tracks) return replaceStudioSpanRanges(graph, studio, ranges);
   const tracks = studio.tracks.map((track) => {

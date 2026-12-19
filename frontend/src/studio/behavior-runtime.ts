@@ -70,6 +70,7 @@ import {
 } from './document';
 import { studioFieldCutKeys, studioFieldInsertKeys } from './field-input';
 import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
+import { studioSpanCastAt } from './keyframes';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type {
@@ -552,6 +553,7 @@ export class StudioBehaviorRuntime {
   private readonly untimedSteps: string[] = [];
   private readonly listeners = new Map<string, ActiveBinding[]>();
   private readonly castBySprite = new Map<string, string>();
+  private readonly sequenceSprites = new Set<string>();
   private readonly castListeners = new Map<string, ActiveBinding[]>();
   private readonly frameListeners = new Map<string, ActiveBinding[]>();
   private readonly movieListeners: ActiveBinding[] = [];
@@ -641,7 +643,7 @@ export class StudioBehaviorRuntime {
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.fields = new StudioFields(project);
-    this.spriteHit = createSpriteHitTest(project);
+    this.spriteHit = createSpriteHitTest(project, (id) => this.activeCast(id));
     this.runtimeSprites = new RuntimeSprites(project);
     this.runtimeBitmaps = new RuntimeBitmaps(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
@@ -754,6 +756,20 @@ export class StudioBehaviorRuntime {
     }
     if (this.primaryKeys.length || this.movieKeys.length || this.frameKeys.size)
       this.keyTargets.add('');
+    // Admission must cover the whole capture, including releases after a
+    // member has changed. Only the sampled member gets focus and delivery.
+    const sequenceKeys = new Set<string>();
+    const sequenceReaders = new Set<string>();
+    const sequencePointers = new Set<string>();
+    for (const { spriteId, castFrames } of project.spans) {
+      if (!castFrames?.length) continue;
+      this.sequenceSprites.add(spriteId);
+      for (const { castId } of castFrames) {
+        if (this.castKeys.has(castId)) sequenceKeys.add(spriteId);
+        if (this.castReaders.has(castId)) sequenceReaders.add(spriteId);
+        if (this.castPointers.has(castId)) sequencePointers.add(spriteId);
+      }
+    }
     if (
       this.fields.size ||
       this.spriteKeys.size ||
@@ -762,9 +778,18 @@ export class StudioBehaviorRuntime {
       this.castReaders.size
     ) {
       for (const { id, castId } of project.sprites) {
-        const target = this.fields.has(id) || this.spriteKeys.has(id) || this.castKeys.has(castId);
+        const target =
+          this.fields.has(id) ||
+          this.spriteKeys.has(id) ||
+          this.castKeys.has(castId) ||
+          sequenceKeys.has(id);
         if (target) this.keyTargets.add(id);
-        if (target || this.spriteReaders.has(id) || this.castReaders.has(castId))
+        if (
+          target ||
+          this.spriteReaders.has(id) ||
+          this.castReaders.has(castId) ||
+          sequenceReaders.has(id)
+        )
           this.keyPlacements.push(id);
       }
     }
@@ -773,7 +798,11 @@ export class StudioBehaviorRuntime {
       this.pointerTargets.add('');
     else if (this.spritePointers.size || this.castPointers.size) {
       for (const { id, castId } of project.sprites)
-        if (this.spritePointers.has(id) || this.castPointers.has(castId))
+        if (
+          this.spritePointers.has(id) ||
+          this.castPointers.has(castId) ||
+          sequencePointers.has(id)
+        )
           this.pointerTargets.add(id);
     }
     for (const { id, content } of project.cast) if (content.kind === 'text') this.textCasts.add(id);
@@ -785,6 +814,20 @@ export class StudioBehaviorRuntime {
           this.untimedListeners.push(id);
       }
     }
+  }
+
+  private activeCast(
+    spriteId: string,
+    spanId = this.activeSpans.get(spriteId),
+    frame = this.liveFrame,
+  ) {
+    const span = spanId && this.spans.get(spanId);
+    if (span && span.castFrames) {
+      const sample = this.puppets.get(spriteId)?.frame ?? frame;
+      const castId = studioSpanCastAt(span, sample - span.firstFrame);
+      if (castId) return castId;
+    }
+    return this.castBySprite.get(spriteId);
   }
 
   private updateRuntimeSprite(action: StudioPlacementAction, bitmapId?: string) {
@@ -839,7 +882,7 @@ export class StudioBehaviorRuntime {
       if (
         !this.spriteBodyAbsent(spriteId) &&
         (this.listeners.get(spriteId)?.some((entry) => matchesSpan(entry, spanId)) ||
-          this.castListeners.has(this.castBySprite.get(spriteId)!))
+          this.castListeners.has(this.activeCast(spriteId, spanId)!))
       )
         ids.add(spriteId);
     };
@@ -879,6 +922,19 @@ export class StudioBehaviorRuntime {
   }
 
   private pointerSnapshot(opening?: StudioScoreSnapshot) {
+    let targets = [...this.pointerTargets];
+    if (this.sequenceSprites.size && targets.length && !this.pointerTargets.has('')) {
+      const active = opening
+        ? new Map(opening.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]))
+        : this.activeSpans;
+      targets = targets.filter((id) => {
+        if (!this.sequenceSprites.has(id) || this.spritePointers.has(id)) return true;
+        const spanId = active.get(id);
+        return (
+          !!spanId && this.castPointers.has(this.activeCast(id, spanId, opening?.position.frame)!)
+        );
+      });
+    }
     const moveableSprites =
       opening && this.moveableTargets.size
         ? opening.activeSpanIds.flatMap((id) => {
@@ -887,9 +943,9 @@ export class StudioBehaviorRuntime {
           })
         : [...this.moveable].filter((id) => this.canMove(id));
     if (!moveableSprites.length)
-      return this.pointerTargets.size
+      return targets.length
         ? {
-            pointerTargets: [...this.pointerTargets],
+            pointerTargets: targets,
             pointerPhases: [...this.pointerPhases],
           }
         : {};
@@ -899,7 +955,7 @@ export class StudioBehaviorRuntime {
       moveableSprites,
       pointerTargets: this.pointerTargets.has('')
         ? ['']
-        : [...new Set([...this.pointerTargets, ...moveableSprites])],
+        : [...new Set([...targets, ...moveableSprites])],
       pointerPhases: [...phases],
     };
   }
@@ -970,7 +1026,7 @@ export class StudioBehaviorRuntime {
   }
 
   private measureSprite(spriteId: string) {
-    const castId = this.castBySprite.get(spriteId);
+    const castId = this.activeCast(spriteId);
     const spanId = this.activeSpans.get(spriteId);
     if (
       castId === undefined ||
@@ -1355,7 +1411,8 @@ export class StudioBehaviorRuntime {
       activeSpriteIds: activeSpanIds.map((id) => this.spans.get(id)!.spriteId),
     };
     this.liveSpanIds = activeSpanIds;
-    if (enteredSpanIds.length || exitedSpanIds.length) this.activeKeyPlacements = undefined;
+    if (enteredSpanIds.length || exitedSpanIds.length || this.sequenceSprites.size)
+      this.activeKeyPlacements = undefined;
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
       this.restoreSpan(span.spriteId);
@@ -1522,7 +1579,7 @@ export class StudioBehaviorRuntime {
         const spanId = active.get(id);
         if (this.spriteBodyAbsent(id) || (spanId === undefined && this.scheduledSprites.has(id)))
           continue;
-        const castId = this.castBySprite.get(id)!;
+        const castId = this.activeCast(id, spanId, opening?.position.frame)!;
         if (
           this.fields.has(id) ||
           this.castKeys.has(castId) ||
@@ -1606,7 +1663,7 @@ export class StudioBehaviorRuntime {
       arrivalOrdinal: score.arrivalOrdinal,
       spriteId,
       spanId: spanId ?? '',
-      castId: this.castBySprite.get(spriteId) ?? '',
+      castId: this.activeCast(spriteId, spanId, score.position.frame) ?? '',
       bodyId: this.bodyBySprite.get(spriteId) ?? '',
     };
   }
@@ -1802,7 +1859,7 @@ export class StudioBehaviorRuntime {
       senderSpriteId,
       senderBindingId,
     };
-    const castId = this.castBySprite.get(spriteId);
+    const castId = this.activeCast(spriteId, spanId, score.position.frame);
     const inactive =
       castId === undefined ||
       this.spriteBodyAbsent(spriteId) ||

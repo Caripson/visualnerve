@@ -40,6 +40,7 @@ import { StudioPaintCopy } from './StudioPaintCopy';
 import {
   studioAssetLimits,
   studioCastOriginalKey,
+  studioCastSpriteUses,
   type StudioProjectV1,
   type StudioRegistrationPoint,
 } from './document';
@@ -704,9 +705,8 @@ export function StudioPaintPanel({
       : 'Save to Cast';
   const saveDisabled = busy || !dirty || active;
   const caption = tools[tool][1];
-  const sharedCount = draft?.original
-    ? (project?.sprites.filter((sprite) => sprite.castId === draft.original!.castId).length ?? 0)
-    : 0;
+  const uses = useMemo(() => studioCastSpriteUses(project), [project]);
+  const sharedCount = draft?.original ? (uses.get(draft.original.castId)?.length ?? 0) : 0;
   return (
     <section
       data-studio-paint=""
@@ -1120,7 +1120,11 @@ export function StudioPaintPanel({
             </span>
             <span
               role="status"
-              title={image ? `Updating this image changes ${sharedCount} sprites` : undefined}
+              title={
+                image
+                  ? `Updating this image changes ${sharedCount} ${sharedCount === 1 ? 'sprite' : 'sprites'}`
+                  : undefined
+              }
             >
               <span>{saving ? 'Saving…' : dirty ? 'Unsaved' : notice || 'Saved'}</span>
               {image ? ` · ${sharedCount} ${sharedCount === 1 ? 'sprite' : 'sprites'}` : ''}

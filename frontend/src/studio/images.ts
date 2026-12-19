@@ -202,7 +202,7 @@ function withProject(graph: Graph, studio: StudioProjectV1): Graph {
   return next;
 }
 
-function attachAsset(assets: StudioAssetV1[], image: PreparedStudioImage) {
+export function attachAsset(assets: StudioAssetV1[], image: PreparedStudioImage) {
   if (image[verifiedImage] !== true || !Object.isFrozen(image))
     throw new StorageError(422, 'Read and verify a local image before importing it.');
   const { name: _name, [verifiedImage]: _verified, ...fields } = image;
@@ -330,9 +330,19 @@ export function placeStudioImage(
   };
 }
 
-export function removeStudioCastMatte(sprites: SpriteInstance[], castId: string) {
+export function removeStudioCastMatte(
+  sprites: SpriteInstance[],
+  castId: string,
+  spans: StudioProjectV1['spans'],
+) {
+  const otherFrames = new Set(
+    spans
+      .filter((span) => span.castFrames?.some((frame) => frame.castId === castId))
+      .map((span) => span.spriteId),
+  );
   return sprites.map((sprite) => {
-    if (sprite.castId !== castId || sprite.matte === undefined) return sprite;
+    if ((sprite.castId !== castId && !otherFrames.has(sprite.id)) || sprite.matte === undefined)
+      return sprite;
     const { matte, ...rest } = sprite;
     return rest;
   });
@@ -361,7 +371,9 @@ export function replaceStudioCastImage(
       ...studio,
       cast: members,
       sprites:
-        asset.mime === 'image/png' ? studio.sprites : removeStudioCastMatte(studio.sprites, castId),
+        asset.mime === 'image/png'
+          ? studio.sprites
+          : removeStudioCastMatte(studio.sprites, castId, studio.spans),
       assets: removeUnusedStudioAsset(assets, members, previous),
     }),
     assetId: asset.id,

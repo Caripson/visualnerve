@@ -16,6 +16,7 @@ import type {
 } from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
+import { createBitmap, encodeBitmapPng } from '../../src/studio/bitmap';
 import type {
   StudioEnvelope,
   StudioExplainStep,
@@ -525,6 +526,175 @@ end`;
     expect(replay.state?.behaviors).toEqual(state.behaviors);
     await rest(controls, 'POST', { kind: 'reset' });
     expect((await mcp<Run>(run)).state?.inputs).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP switch Cast frames on one Score sprite and export the active image', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const edits = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioCastFrames).toBe(true);
+    const image = (name: string, width: number, height: number, color: string) => ({
+      type: 'cast.image.import',
+      castId: randomUUID(),
+      name,
+      data: Buffer.from(encodeBitmapPng(createBitmap(width, height, color))).toString('base64'),
+    });
+    const blue = image('Blue', 3, 2, '#2244bb');
+    const amber = image('Amber', 2, 8, '#ffaa11');
+    const channelId = randomUUID();
+    const spriteId = randomUUID();
+    const span = { id: randomUUID(), spriteId, channelId, firstFrame: 2, endFrame: 12 };
+    const castFrames = [
+      { frame: 2, castId: amber.castId },
+      { frame: 8, castId: blue.castId },
+    ];
+    const position = { xPx: 160, yPx: 95, widthPx: 60, heightPx: 40 };
+    const created = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        blue,
+        amber,
+        { type: 'channel.upsert', channel: { id: channelId, sceneId, name: 'Stills' } },
+        { type: 'sprite.place', spriteId, castId: blue.castId, position, matte: true },
+        { type: 'span.upsert', span: { ...span, castFrames } },
+      ],
+    });
+    const moved = { ...span, firstFrame: 3, endFrame: 13 };
+    const write = (baseVersion: number, changes: object) => ({
+      baseVersion,
+      actions: [{ type: 'span.upsert', span: { ...moved, ...changes } }],
+    });
+    await rest<AuthoringResult>(edits, 'POST', write(created.baseVersion, {}));
+    const saved = await mcp<StudioDocument>(path);
+    expect(saved.capabilities.studioCastFrames).toBe(true);
+    expect(saved.project!.spans.find(({ id }) => id === span.id)).toEqual({ ...moved, castFrames });
+    expect(saved.project!.sprites.find(({ id }) => id === spriteId)).toMatchObject({
+      castId: blue.castId,
+      transform: position,
+    });
+    for (const changes of [
+      { endFrame: 8 },
+      { castFrames: [castFrames[0], { ...castFrames[1], frame: 2 }] },
+      { castFrames: [{ frame: 0, castId: randomUUID() }] },
+      { castFrames: [{ frame: 0, castId: initial.project!.cast[0].id }] },
+    ]) {
+      const batch = write(saved.baseVersion, changes);
+      const problem = await rest(edits + '/validate', 'POST', batch, 422);
+      expect(await mcp(edits, 'POST', batch, 422)).toEqual(problem);
+    }
+    const remove = { type: 'cast.remove', castId: amber.castId };
+    await rest(edits, 'POST', { baseVersion: saved.baseVersion, actions: [remove] }, 422);
+    const oversized = write(saved.baseVersion, {
+      endFrame: 260,
+      castFrames: Array.from({ length: 257 }, (_, frame) => ({ frame, castId: amber.castId })),
+    });
+    expect(await mcp(edits + '/validate', 'POST', oversized, 413)).toMatchObject({
+      code: 'STUDIO_LIMIT',
+      issues: [{ path: 'actions.0.span.castFrames' }],
+    });
+    expect(await rest(path)).toEqual(saved);
+
+    const preview = page.getByRole('form', { name: 'Preview Score position', exact: true });
+    const art = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"] img`);
+    const frameSource = async (frame: number) => {
+      await preview.getByLabel('Preview frame').fill(String(frame));
+      await preview.getByRole('button', { name: 'Preview', exact: true }).click();
+    };
+    const exports = path + '/frame-exports';
+    for (const [frame, active, animationsEnabled] of [
+      [3, blue, true],
+      [5, amber, true],
+      [10, amber, false],
+      [11, blue, true],
+    ] as const) {
+      await frameSource(frame);
+      const src = 'data:image/png;base64,' + active.data;
+      await expect(art).toHaveAttribute('src', src);
+      const source = {
+        kind: 'saved',
+        baseVersion: saved.baseVersion,
+        position: { sceneId, frame },
+      };
+      const { jobId } = await rest<StageFrameExportJobStatus>(
+        exports,
+        'POST',
+        { format: 'svg', source, animationsEnabled },
+        201,
+      );
+      const job = exports + '/' + jobId;
+      await expect
+        .poll(async () => (await mcp<StageFrameExportJobStatus>(job)).state)
+        .toBe('succeeded');
+      const result = await mcp<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+        job + '/result',
+      );
+      expect(result.complete).toBe(true);
+      const svg = Buffer.from(result.data, 'base64').toString('utf8');
+      expect(svg).toContain(src);
+      expect(svg).not.toContain(active === blue ? amber.data : blue.data);
+    }
+    await frameSource(moved.endFrame);
+    await expect(art).toHaveCount(0);
+    const shortened = { endFrame: 8, castFrames: [{ frame: 4, castId: amber.castId }] };
+    const batch = write(saved.baseVersion, shortened);
+    expect(await mcp(edits + '/validate', 'POST', batch)).toEqual(
+      await rest(edits + '/validate', 'POST', batch),
+    );
+    const updated = await rest<AuthoringResult>(edits, 'POST', batch);
+    expect(
+      (await mcp<StudioDocument>(path)).project!.spans.find(({ id }) => id === span.id),
+    ).toEqual({ ...moved, ...shortened });
+    const jpeg = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 4;
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    const replaced = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: updated.baseVersion,
+      actions: [{ type: 'cast.image.replace', castId: amber.castId, data: jpeg }],
+    });
+    const changed = (await rest<StudioDocument>(path)).project!;
+    expect(changed.sprites.find(({ id }) => id === spriteId)).not.toHaveProperty('matte');
+    expect(changed.spans.find(({ id }) => id === span.id)?.castFrames).toEqual(
+      shortened.castFrames,
+    );
+    await rest(
+      edits,
+      'POST',
+      {
+        baseVersion: replaced.baseVersion,
+        actions: [{ type: 'sprite.update', spriteId, changes: { matte: true } }],
+      },
+      422,
+    );
+    const clear = write(replaced.baseVersion, { endFrame: 4, castFrames: [] });
+    await mcp(edits, 'POST', { ...clear, actions: [...clear.actions, remove] });
+    const final = (await rest<StudioDocument>(path)).project!;
+    expect(final.spans.find(({ id }) => id === span.id)).toMatchObject({
+      endFrame: 4,
+      castFrames: [],
+    });
+    expect(final.cast.map(({ id }) => id)).not.toContain(amber.castId);
+    expect(final.sprites.find(({ id }) => id === spriteId)?.castId).toBe(blue.castId);
   } finally {
     await request.dispose();
   }

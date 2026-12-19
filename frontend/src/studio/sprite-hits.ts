@@ -223,19 +223,23 @@ function compare(a: Box, first: Shape, b: Box, second: Shape) {
   return { intersects, within: intersects && within };
 }
 
-export function createSpriteHitTest(project: Pick<StudioProjectV1, 'sprites' | 'assets' | 'cast'>) {
-  const shapes = new Map<string, Shape>();
-  if (project.sprites.some((s) => s.matte)) {
-    const members = new Map(project.cast.map((m) => [m.id, m.content]));
-    const assets = new Map(project.assets.map((a) => [a.id, a]));
-    for (const { id, castId, matte } of project.sprites) {
-      if (!matte) continue;
-      const member = members.get(castId);
-      if (member?.kind === 'shape') shapes.set(id, member.shape);
-      if (member?.kind === 'asset') {
-        const asset = assets.get(member.assetId);
-        if (asset) shapes.set(id, studioMatte(asset));
-      }
+export function createSpriteHitTest(
+  project: Pick<StudioProjectV1, 'sprites' | 'assets' | 'cast'>,
+  activeCast?: (spriteId: string) => string | undefined,
+) {
+  const matteSprites = new Map(project.sprites.filter((s) => s.matte).map((s) => [s.id, s.castId]));
+  const members = matteSprites.size && new Map(project.cast.map((m) => [m.id, m.content]));
+  const assets = matteSprites.size && new Map(project.assets.map((a) => [a.id, a]));
+  // Matte is a placement setting. Its outline belongs to the sampled member,
+  // which may change repeatedly while that same placement remains on Stage.
+  function shape(id: string): Shape | undefined {
+    const saved = matteSprites.get(id);
+    if (!saved || !members || !assets) return;
+    const member = members.get(activeCast?.(id) ?? saved);
+    if (member?.kind === 'shape') return member.shape;
+    if (member?.kind === 'asset') {
+      const asset = assets.get(member.assetId);
+      if (asset) return studioMatte(asset);
     }
   }
   return (
@@ -244,8 +248,8 @@ export function createSpriteHitTest(project: Pick<StudioProjectV1, 'sprites' | '
     secondId: string,
     second: StudioSpriteLayout,
   ): StudioSpriteHit => {
-    const a = shapes.get(firstId),
-      b = shapes.get(secondId);
+    const a = shape(firstId),
+      b = shape(secondId);
     const matte = !!a && !!b;
     const result = compare(
       boxOf(first),

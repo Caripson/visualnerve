@@ -26,7 +26,7 @@ func addStudioFrameExportSchemas(schemas object) {
 	schemas["StageFrameExportInput"] = strictObject([]string{"format", "source"}, object{
 		"format": format, "source": ref("StageFrameExportSource"),
 		"transparentBackground": object{"type": "boolean", "default": false, "description": "True omits the backdrop and preserves the artwork. Omission or false preserves the authored background."},
-		"animationsEnabled":     object{"type": "boolean", "default": true, "description": "True or omission samples Score keyframes. False uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame and captured run effects still apply."},
+		"animationsEnabled":     object{"type": "boolean", "default": true, "description": "True or omission samples Score keyframes. False uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame, active Cast image and captured run effects still apply."},
 	})
 	schemas["StageFrameExportJob"] = strictObject([]string{
 		"jobId", "diagramId", "source", "format", "state", "widthPx", "heightPx", "createdAt", "updatedAt",

@@ -22,6 +22,7 @@ import {
   type ScoreChannel,
   type ScoreSpan,
   type StudioAudioClip,
+  type StudioCastFrame,
   type StudioMarker,
   type StudioProjectV1,
   type StudioScoreCue,
@@ -64,7 +65,33 @@ export type StudioScoreSpanChange = {
   sceneId: string;
   originals: readonly ScoreSpan[];
   edits: readonly StudioSpanRangeEdit[];
-} & ({ kind: 'range'; mediaVolume?: number } | { kind: 'scale'; tracks: readonly StudioTrack[] });
+} & (
+  | { kind: 'range'; mediaVolume?: number; castReview?: string }
+  | { kind: 'scale'; tracks: readonly StudioTrack[] }
+);
+
+/** A span can stay unchanged while its base sprite or shared images are replaced. */
+export function reviewStudioCastExchange(
+  project: StudioProjectV1,
+  span: ScoreSpan,
+  next: readonly StudioCastFrame[],
+) {
+  const sprite = project.sprites.find(({ id }) => id === span.spriteId);
+  const ids = new Set([
+    sprite?.castId,
+    ...[...(span.castFrames ?? []), ...next].map(({ castId }) => castId),
+  ]);
+  const assets = new Map(project.assets.map((item) => [item.id, item.sha256]));
+  const originals = project.cast
+    .filter(({ id }) => ids.has(id))
+    .map(({ id, name, content }) => ({
+      id,
+      name,
+      content,
+      sha256: content.kind === 'asset' ? assets.get(content.assetId) : undefined,
+    }));
+  return stableJson({ originals, castId: sprite?.castId, matte: sprite?.matte });
+}
 
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
@@ -99,6 +126,20 @@ export function applyStudioScoreSpanEdit(graph: Graph, change: StudioScoreSpanCh
         'The saved keyframes changed. Discard the draft before scaling the animation.',
       );
     return scaleStudioSpanRanges(graph, change.sceneId, change.edits);
+  }
+  if (change.castReview !== undefined) {
+    const [edit] = change.edits;
+    const span = spans.get(edit?.spanId);
+    if (
+      change.edits.length !== 1 ||
+      !span ||
+      !edit.castFrames ||
+      change.castReview !== reviewStudioCastExchange(project, span, edit.castFrames)
+    )
+      throw new StorageError(
+        409,
+        'The sprite or a shared image changed. Reopen Exchange Cast Member.',
+      );
   }
   const changed = updateStudioSpanRanges(graph, change.sceneId, change.edits);
   if (change.mediaVolume === undefined) return changed;

@@ -176,6 +176,21 @@ Choose **Copy selection to Cast** for a separate bitmap. An optional **Alpha mas
 
 Each saved PNG can be up to 2 MiB, 4096 pixels per side and 16 million pixels in total. Paint keeps up to 32 draft edits, with fewer for large images. When you switch diagrams and come back, the unlocked tab keeps your latest unsaved bitmap and selection. Its draft undo history starts over. Save before locking, closing or reloading the workspace.
 
+## Animate images on one sprite
+
+1. Open **Blank Studio**. In **Cast**, choose **Add image** and select a GIF or several PNG, JPEG or WebP files. You can also drop the files on Cast. Numbered files start in natural order, so frame 2 precedes frame 10.
+2. In **Import image sequence**, play the preview. Click a thumbnail to inspect it. Use **Only this frame** to extract one image or **Select range** to pick a run. Skip, move or reverse images before saving.
+3. Choose **Timing**. Keep the GIF delays, set the number of Score frames per image or give a frame rate from 1 to 30. Studio rounds elapsed time to the 30 fps Score clock. Each image gets at least one frame. A missing or zero GIF delay uses 100 ms. Score tempo and holds affect playback.
+4. Choose a scene and start frame, then **Cast to Time**. A new channel holds one sprite. The first image sets the display size. With a fixed Stage, Studio centres the sprite and scales it down to fit if needed. A new scene fits the sequence. An existing scene grows when needed. One Undo removes the import and placement together.
+
+Clear **Place on Score** to save only the selected Cast originals. To animate images you already have, select the first image in Cast and click the filmstrip icon **Cast to Time**. The initial selection runs from that image forward in Cast order. You can reuse the same originals for another sprite.
+
+Select the span in **Score** and choose **Exchange Cast Member**. Pick a Score frame and image, then **Apply exchange**. The new image stays until the next change or the end of the span. Check **This frame only** for a single frame, such as a blink. **Remove exchange** deletes a change. The small ticks on the span show where images change. **Scale animation** adjusts their timing. **Reverse Sequence** reverses both the images and their durations.
+
+To repaint a frame, stop on it and use **Edit current frame in Paint** in Inspector, or double-click the image in Cast. **Update Cast image** changes every use of that original. To change only one use, save a copy and exchange that frame. If the art jumps, check the registration points on the images. Matte needs PNG images throughout the sequence.
+
+GIF import creates separate PNG originals, including transparent areas. Score controls playback. Use a **Loop to marker** cue to repeat a sequence. GIF loop metadata does not create a Score loop. GIF plain text blocks and interactive waits are unsupported. Each import accepts up to 256 images, 8 MiB of source files and 16 million pixels across the full frames. Each saved image can use up to 2 MiB. The project can hold 8 MiB of distinct image data. Identical images can share the stored bytes while remaining separate Cast members.
+
 ## Edit on Score, Stage and Cast
 
 To open a Score frame from a Chart node, select the node in Build and use **Inspector → Behaviors → On click**. Choose a saved marker or **Create marker at playhead…**. Name the marker and confirm its frame. **Add marker** saves the marker and links the node in one Undo step. Use **Preview interactions** and activate the node to try the jump.

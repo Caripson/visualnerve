@@ -4,6 +4,7 @@ import { collaborationPermissions } from '../src/collaboration/access';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { withStudioProject } from '../src/studio/authoring';
 import { removeStudioBehaviorDefinition } from '../src/studio/behavior-authoring';
+import { createBitmap, encodeBitmapPng } from '../src/studio/bitmap';
 import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
@@ -203,6 +204,157 @@ it('plans a timed Stage placement with fresh IDs and rejects invalid Score coord
     );
   }
   expect(getStudioProject(saved)).toEqual(before);
+});
+
+function imageAssets() {
+  return ['#223355', '#335566', '#445577'].map((color, index) => {
+    const bytes = encodeBitmapPng(createBitmap(1, 1, color));
+    return {
+      id: id(),
+      formatVersion: 1 as const,
+      encoding: 'base64' as const,
+      mime: 'image/png' as const,
+      byteLength: bytes.length,
+      widthPx: 1,
+      heightPx: 1,
+      sha256: String(index).repeat(64),
+      data: Buffer.from(bytes).toString('base64'),
+    };
+  });
+}
+
+function castFrameFixture() {
+  const { graph } = fixture();
+  const [first, second, third] = imageAssets();
+  const assets = [first, second, { ...third, mime: 'image/jpeg' as const }];
+  const cast = assets.map(({ id: assetId }, index) => ({
+    id: id(),
+    name: `Cel ${index}`,
+    content: { kind: 'asset' as const, assetId },
+  }));
+  const [base, replacement, jpeg] = cast;
+  const shape = {
+    id: id(),
+    name: 'Ball',
+    content: { kind: 'shape' as const, shape: 'ellipse' as const },
+  };
+  const scene = { id: id(), name: 'Motion', frameCount: 300 };
+  const channel = { id: id(), sceneId: scene.id, name: 'Art' };
+  const spriteId = id();
+  const span = { id: id(), spriteId, channelId: channel.id, firstFrame: 10, endFrame: 20 };
+  const send = (target: Graph, ...actions: unknown[]) =>
+    applyStudioBridgeCommands(target, { baseVersion: 9, actions }).graph;
+  const native = withStudioProject(graph, {
+    ...emptyStudioProject(),
+    assets,
+    cast: [...cast, shape],
+    scenes: [scene],
+    channels: [channel],
+  });
+  const placed = send(native, {
+    type: 'sprite.place',
+    spriteId,
+    castId: base.id,
+    position: { xPx: 10, yPx: 10, widthPx: 50, heightPx: 40 },
+  });
+  const write = (changes: object) => ({ type: 'span.upsert', span: { ...span, ...changes } });
+  const update = (changes: object) => ({ type: 'sprite.update', spriteId, changes });
+  return { send, placed, span, write, update, base, replacement, jpeg, shape };
+}
+
+it('preserves, replaces and clears Cast frames atomically with a span range', () => {
+  const { send, placed, span, write, base, replacement, jpeg } = castFrameFixture();
+  const castFrames = [
+    { frame: 0, castId: replacement.id },
+    { frame: 9, castId: jpeg.id },
+  ];
+  const initial = send(placed, write({ castFrames, moveable: true }));
+  const moved = send(initial, write({ firstFrame: 20, endFrame: 30 }));
+  expect(readStudioBridgeProjection(moved).project?.spans).toEqual([
+    { ...span, firstFrame: 20, endFrame: 30, castFrames, moveable: true },
+  ]);
+  expect(() => send(moved, write({ endFrame: 14 }))).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  const shortened = [{ frame: 3, castId: replacement.id }];
+  const resized = send(moved, write({ endFrame: 14, castFrames: shortened }));
+  expect(getStudioProject(resized)?.spans).toEqual([
+    { ...span, endFrame: 14, castFrames: shortened, moveable: true },
+  ]);
+  const cleared = send(resized, write({ endFrame: 11, castFrames: [] }));
+  expect(getStudioProject(cleared)?.spans[0].castFrames).toEqual([]);
+  expect(getStudioProject(cleared)?.sprites[0].castId).toBe(base.id);
+  expect(getStudioProject(initial)?.spans[0].castFrames).toEqual(castFrames);
+});
+
+it('retimes and reverses the number of frames each image is shown on Score', () => {
+  const { send, placed, span, write, base, replacement, jpeg } = castFrameFixture();
+  const castFrames = [
+    { frame: 2, castId: replacement.id },
+    { frame: 7, castId: jpeg.id },
+  ];
+  const initial = send(placed, write({ castFrames }));
+  const sceneId = getStudioProject(initial)!.scenes[0].id;
+  const range = (type: string, length: number) => ({
+    type,
+    sceneId,
+    edits: [{ spanId: span.id, channelId: span.channelId, firstFrame: 0, endFrame: length }],
+  });
+  const frames = (graph: Graph) => getStudioProject(graph)!.spans[0].castFrames;
+  expect(frames(send(initial, range('span.ranges.update', 20)))).toEqual(castFrames);
+  expect(frames(send(initial, range('span.ranges.scale', 20)))).toEqual([
+    { frame: 4, castId: replacement.id },
+    { frame: 14, castId: jpeg.id },
+  ]);
+  expect(() => send(initial, range('span.ranges.scale', 2))).toThrow(
+    expect.objectContaining({ status: 422, code: 'STUDIO_KEYFRAME_COLLISION' }),
+  );
+  const reverse = { type: 'span.reverse', sceneId, spanIds: [span.id] };
+  const flipped = send(initial, reverse);
+  expect(frames(flipped)).toEqual([
+    { frame: 0, castId: jpeg.id },
+    { frame: 3, castId: replacement.id },
+    { frame: 8, castId: base.id },
+  ]);
+  expect(frames(initial)).toEqual(castFrames);
+});
+
+it('validates Cast frame order, bounds, same-project image members and Matte compatibility', () => {
+  const { send, placed, write, update, base, replacement, jpeg, shape } = castFrameFixture();
+  const key = { frame: 2, castId: replacement.id };
+  const full = Array.from({ length: 256 }, (_, frame) => ({
+    frame,
+    castId: frame % 2 ? replacement.id : base.id,
+  }));
+  const saved = send(placed, write({ endFrame: 266, castFrames: full }));
+  expect(getStudioProject(saved)?.spans[0].castFrames).toEqual(full);
+  const invalid = expect.objectContaining({ status: 422 });
+  expect(() =>
+    send(saved, write({ endFrame: 267, castFrames: [...full, { ...key, frame: 256 }] })),
+  ).toThrow(expect.objectContaining({ status: 413, code: 'STUDIO_LIMIT' }));
+  for (const castFrames of [
+    null,
+    {},
+    [{ ...key, extra: true }],
+    [{ ...key, frame: -1 }],
+    [{ ...key, frame: 1.5 }],
+    [{ ...key, frame: 10 }],
+    [key, { ...key, castId: base.id }],
+    [key, { ...key, frame: 1 }],
+    [{ ...key, castId: id() }],
+    [{ ...key, castId: shape.id }],
+  ]) {
+    expect(() => send(saved, write({ castFrames })), JSON.stringify(castFrames)).toThrow(invalid);
+  }
+  expect(() => send(placed, update({ castId: shape.id }), write({ castFrames: [key] }))).toThrow(
+    invalid,
+  );
+  expect(() => send(saved, update({ castId: shape.id }))).toThrow(invalid);
+  const matte = send(placed, update({ matte: true }), write({ castFrames: [key] }));
+  const jpegSwitch = write({ castFrames: [{ ...key, castId: jpeg.id }] });
+  expect(() => send(matte, jpegSwitch)).toThrow(invalid);
+  expect(() => send(placed, jpegSwitch, update({ matte: true }))).toThrow(invalid);
+  expect(getStudioProject(placed)?.spans).toEqual([]);
 });
 
 it('schedules a moveable sprite and preserves or updates the flag on explicit span writes', () => {
@@ -767,6 +919,7 @@ describe('Studio bridge edits', () => {
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteRegistration: true,
+      studioCastFrames: true,
       studioPointerEvents: true,
       studioKeyboardEvents: true,
       studioEditableFields: true,
@@ -1059,6 +1212,7 @@ describe('Studio bridge edits', () => {
         studioGeometryValues: true,
         studioSpriteHits: true,
         studioSpriteRegistration: true,
+        studioCastFrames: true,
         studioPointerEvents: true,
         studioKeyboardEvents: true,
         studioEditableFields: true,
@@ -1384,17 +1538,7 @@ describe('Studio bridge edits', () => {
 
   it('releases only superseded Cast originals absent from the final ordered batch', () => {
     const { graph } = fixture();
-    const assets = ['AA==', 'AQ==', 'Ag=='].map((data, index) => ({
-      id: id(),
-      formatVersion: 1 as const,
-      encoding: 'base64' as const,
-      mime: 'image/png' as const,
-      byteLength: 1,
-      widthPx: 1,
-      heightPx: 1,
-      sha256: String(index).repeat(64),
-      data,
-    }));
+    const assets = imageAssets();
     const [first, second, unrelated] = assets;
     const cast = [first, second].map(({ id: assetId }, index) => ({
       id: id(),

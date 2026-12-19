@@ -48,6 +48,7 @@ import {
   isStudioStageLayerOrder,
   isStudioTrackProperty,
   studioAssetLimits,
+  studioCastFrameLimit,
   studioStageFrameFields,
   validateStudioCastContent,
   validateStudioExplainStep,
@@ -271,6 +272,7 @@ export interface StudioBridgeProjection {
     studioGeometryValues?: boolean;
     studioSpriteHits?: boolean;
     studioSpriteRegistration?: boolean;
+    studioCastFrames?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -465,6 +467,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteRegistration: true,
+      studioCastFrames: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -895,10 +898,24 @@ function applyAction(
         input.span,
         `${path}.span`,
         ['channelId', 'spriteId', 'firstFrame', 'endFrame'],
-        ['mediaVolume', 'moveable'],
+        ['mediaVolume', 'moveable', 'castFrames'],
       );
       if (Object.hasOwn(span, 'moveable') && typeof span.moveable !== 'boolean')
         invalid(`${path}.span.moveable`, 'Provide a boolean.');
+      if (Object.hasOwn(span, 'castFrames')) {
+        const framesPath = `${path}.span.castFrames`;
+        if (!Array.isArray(span.castFrames))
+          invalid(framesPath, 'Provide an array of Cast frames.');
+        if (span.castFrames.length > studioCastFrameLimit)
+          throw new StudioBridgeCommandError(
+            413,
+            'STUDIO_LIMIT',
+            framesPath,
+            `Use at most ${studioCastFrameLimit} Cast changes per span.`,
+          );
+        for (const [index, entry] of span.castFrames.entries())
+          fields(entry, `${framesPath}.${index}`, ['frame', 'castId']);
+      }
       const previous = project.spans.find(({ id }) => span.id === id);
       if (previous && previous.spriteId !== span.spriteId)
         throw new StudioBridgeCommandError(
@@ -913,6 +930,7 @@ function applyAction(
             firstFrame: span.firstFrame,
             endFrame: span.endFrame,
             moveable: span.moveable,
+            castFrames: span.castFrames,
           })
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
       const volume = Object.hasOwn(span, 'mediaVolume')

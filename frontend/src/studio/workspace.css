@@ -321,6 +321,10 @@
 }
 
 .studio-edit-cast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
   padding: 6px 12px 0;
 }
 
