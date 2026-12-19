@@ -215,3 +215,13 @@ it('keeps the selection intact when a pose cannot be combined', () => {
   expect(p.sprites).toHaveLength(3);
   expect(p.spans).toHaveLength(3);
 });
+
+it('retains matching flips and skew and flags incompatible poses', () => {
+  const { p, input, source } = poses();
+  p.sprites[1].transform.flipV = true;
+  expect(() => spaceToTimeStudioSpans(source(), input)).toThrow(/flip/);
+  for (const sprite of p.sprites) Object.assign(sprite.transform, { flipV: true, skewDeg: 24 });
+  expect(
+    getStudioProject(spaceToTimeStudioSpans(source(), input).graph)!.sprites[0].transform,
+  ).toMatchObject({ flipV: true, skewDeg: 24 });
+});

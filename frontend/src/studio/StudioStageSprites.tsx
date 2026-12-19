@@ -54,7 +54,13 @@ import { StudioStyledText } from './StudioStyledText';
 import { StudioVectorArtwork } from './StudioVectorArtwork';
 import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
-import { registeredTransform, spriteRegistration } from './sprite-registration';
+import {
+  isSpriteEdgeOn,
+  registeredTransform,
+  spriteMatrix,
+  spriteOrientation,
+  spriteRegistration,
+} from './sprite-registration';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
 import {
   resizeStageSpriteTransform,
@@ -65,6 +71,7 @@ import {
   stageButtonFontWeight,
   stageSpriteHighlightStrokePx,
   stageSpriteIntersectsFrame,
+  stageSpriteMatrix,
   stageSpritePaint,
 } from './stage-sprite-rendering';
 import './stage-sprites.css';
@@ -123,6 +130,13 @@ interface Drag {
 }
 
 const resizeEdges = ['right', 'bottom'] as const;
+function resizeCursor(handle: StageSpriteResizeHandle) {
+  const { a, b, c, d } = spriteMatrix(handle);
+  const direction = handle.edge === 'right' ? Math.atan2(b, a) : Math.atan2(d, c);
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][
+    (Math.round((direction * 4) / Math.PI) + 4) % 4
+  ];
+}
 const dragThresholdPx = 4;
 const arrowOffsets = {
   ArrowUp: { xPx: 0, yPx: -1 },
@@ -432,7 +446,8 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
               width: widthPx,
               height: heightPx,
               opacity,
-              transform: `rotate(${rotationRad}rad) scale(${scale})`,
+              transform:
+                stageSpriteMatrix(transform, scale) ?? `rotate(${rotationRad}rad) scale(${scale})`,
               clipPath:
                 sprite.matte && asset
                   ? `path("${studioMattePath(asset, widthPx, heightPx)}")`
@@ -641,6 +656,13 @@ export function StudioStageSprites({
       if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
+      const { flipH, flipV, skewDeg } = active.source.transform;
+      if (
+        sprite.transform.flipH !== flipH ||
+        sprite.transform.flipV !== flipV ||
+        sprite.transform.skewDeg !== skewDeg
+      )
+        return false;
       const pose = animation?.get(sprite.id);
       if (
         active.sizing &&
@@ -1004,13 +1026,14 @@ export function StudioStageSprites({
           if (!rendered) return null;
           const { transform, color, opacity, scale } = rendered;
           const registration = spriteRegistration(sprite, content);
-          const { xPx, yPx, widthPx, heightPx } = dragging
+          const bounds = dragging
             ? registeredTransform(
                 studioCastFrameTransform(
                   {
                     ...sprite.transform,
                     ...preview.position,
                     ...preview.size,
+                    ...spriteOrientation(transform),
                     rotationRad: transform.rotationRad,
                   },
                   pose,
@@ -1019,6 +1042,7 @@ export function StudioStageSprites({
                 registration,
               )
             : transform;
+          const { xPx, yPx, widthPx, heightPx, rotationRad } = bounds;
           const matteClip = !sprite.matte
             ? undefined
             : asset
@@ -1026,7 +1050,6 @@ export function StudioStageSprites({
               : content.kind === 'shape' && content.shape === 'ellipse'
                 ? 'ellipse(50% 50% at 50% 50%)'
                 : undefined;
-          const { rotationRad } = transform;
           const field =
             !interactive && content.kind === 'text' && fields?.values.has(sprite.id)
               ? fields
@@ -1042,14 +1065,10 @@ export function StudioStageSprites({
             ((button && content.action) || spriteActivationIds?.has(sprite.id))
               ? onActivateSprite
               : undefined;
+          const edgeOn = isSpriteEdgeOn(bounds);
           const offFrame =
-            audienceFrame &&
-            !stageSpriteIntersectsFrame(
-              audienceFrame,
-              { xPx, yPx, widthPx, heightPx, rotationRad },
-              scale,
-            );
-          const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
+            audienceFrame && !stageSpriteIntersectsFrame(audienceFrame, bounds, scale);
+          const invisible = edgeOn || !hasVisibleArtwork || offFrame || opacity <= 0;
           const pointerTarget =
             !interactive &&
             !fieldEditor &&
@@ -1069,6 +1088,7 @@ export function StudioStageSprites({
             canMovePosition(sprite) &&
             scale > 0
               ? {
+                  ...spriteOrientation(bounds),
                   rotationRad,
                   scale,
                   keepSquare: resizeKeepsSquare,
@@ -1077,7 +1097,7 @@ export function StudioStageSprites({
                   ...(registration && { registration }),
                 }
               : undefined;
-          const hiddenArtwork = audienceArtwork && invisible;
+          const hiddenArtwork = edgeOn || (audienceArtwork && invisible);
           const available = buttonAvailable?.(sprite.id) !== false;
           const inputVisible = !interactive && !invisible && available && scale > 0;
           const keyTarget = inputVisible && keyTargets?.has(sprite.id) ? sprite.id : undefined;
@@ -1087,7 +1107,9 @@ export function StudioStageSprites({
             top: yPx,
             width: widthPx,
             height: heightPx,
-            transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
+            transform:
+              stageSpriteMatrix(bounds, scale) ??
+              `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
           };
           if (
             showActionFocus &&
@@ -1134,6 +1156,9 @@ export function StudioStageSprites({
               data-stage-pointer-angle={
                 pointerTarget && content.kind === 'text' && rotationRad ? rotationRad : undefined
               }
+              data-stage-pointer-skew={
+                pointerTarget && content.kind === 'text' ? bounds.skewDeg : undefined
+              }
               data-sprite-id={sprite.id}
               data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
               data-span-id={pose?.spanId || undefined}
@@ -1178,6 +1203,8 @@ export function StudioStageSprites({
               }
               style={{
                 ...geometry,
+                // Keep media mounted for sound, even when the image is edge-on.
+                display: edgeOn ? 'none' : undefined,
                 opacity,
                 zIndex: orderedFields?.layers.get(sprite.id),
                 // In Build, leave resize handles and the selection outline outside the clip.
@@ -1299,6 +1326,7 @@ export function StudioStageSprites({
                       type="button"
                       className="studio-stage-resize-handle nodrag nopan"
                       data-resize-edge={edge}
+                      style={{ cursor: resizeCursor(handle) }}
                       aria-label={`Resize ${dimension} of ${sprite.name}`}
                       aria-keyshortcuts={shortcuts}
                       title={`Resize ${dimension}`}

@@ -2079,6 +2079,9 @@ export class Workspace {
         const values = {
           ...fields,
           ...transform,
+          flipH: transform.flipH ?? false,
+          flipV: transform.flipV ?? false,
+          skewDeg: transform.skewDeg ?? 0,
           color: color ?? null,
           locked: !!locked,
           nodeId: nodeId ?? null,
@@ -2115,9 +2118,15 @@ export class Workspace {
             409,
             'The saved sprite property changed. Discard this draft before editing the saved value.',
           );
-        const changes: StudioSpriteChanges = Object.hasOwn(transform, property)
-          ? { transform: { ...transform, [property]: value } }
-          : { [property]: value };
+        let changes: StudioSpriteChanges;
+        if (property === 'flipH' || property === 'flipV' || property === 'skewDeg') {
+          const updated = { ...transform, [property]: value };
+          if (!value) Reflect.deleteProperty(updated, property);
+          changes = { transform: updated };
+        } else
+          changes = Object.hasOwn(transform, property)
+            ? { transform: { ...transform, [property]: value } }
+            : { [property]: value };
         return { graph: updateStudioSpriteWithBody(graph, spriteId, changes), result: undefined };
       },
     );

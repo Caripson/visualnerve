@@ -157,6 +157,15 @@
   border-radius: 2px;
 }
 
+.studio-sprite-flips {
+  display: flex;
+  gap: 0.3rem;
+}
+.studio-sprite-flips button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: currentColor;
+}
 .studio-inspector-geometry {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

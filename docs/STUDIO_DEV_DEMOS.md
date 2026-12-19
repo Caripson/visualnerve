@@ -199,6 +199,14 @@ Klick på vänster vinge ska lämna båda kvar. Höger vinge ska försvinna vid 
 4. Klicka på den blå vingen så att båda följer **Wing** igen. Klicka på **Remove right wing** och sedan där vingen låg. Ingen ny kopia ska dyka upp förrän du väljer **Add right wing**.
 5. Klicka på höger vinge igen, pausa och välj **Verify replay**. Kontrollera spetsarna och färgerna i SVG och PNG. Prova samma klick i fristående Player. **Reset** tar bort körningens vingar. Trädgården finns kvar på Score.
 
+## Spegla och skeva en placering
+
+1. Öppna **Signal yard**. Förhandsvisa bildruta 114. Välj **East signal** i listan **Stage sprite**. Kom ihåg fästets läge.
+2. Klicka på speglingsikonerna under **Inspector → Sprite appearance**. Prova först **Flip horizontal** och sedan **Flip vertical**. Ändra **Skew (°)** till 30 och därefter −30. Bara höger arm ska ändras. Kontrollera fästet, även under uppspelning.
+3. Prova 90°. Armen står på kant och saknar klickyta. Ändra till 180° så syns den upp och ned i förhållande till föregående spegling. Återställ vinkeln till 0 och stäng av speglingarna. Prova ångra, gör om och öppna igen.
+4. Använd en asymmetrisk PNG med Matte över en knapp. Kontrollera att klick genom ett vitt urtag och ett genomskinligt hål når knappen på sina nya positioner i både Studio och Player. Jämför samma bildruta i SVG och PNG.
+5. För en spegelbild i vatten, placera samma **Film Loop** en gång till. Välj **Flip vertical** på kopian, ge den lägre opacitet och prova 16° skevning. Ge bilden och speglingen samma lokala startbild. Spegla rörelsens Y-position runt vattenlinjen och byt tecken på rotationsnycklarna.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

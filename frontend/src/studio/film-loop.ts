@@ -26,7 +26,7 @@ import {
   type StudioSpriteKeyframeProjection,
 } from './keyframes';
 import { projectStudioSpriteProperties } from './sprite-properties';
-import { spriteRotation } from './sprite-registration';
+import { isSpriteEdgeOn, spriteMatrix } from './sprite-registration';
 
 export interface StudioFilmLoopCapture {
   name: string;
@@ -123,10 +123,11 @@ export function studioFilmLoopBounds(
       };
       if (!animation.opacity) continue;
       const rendered = projectStudioSpriteProperties(sprite, content, { animation })!;
-      const { xPx, yPx, widthPx, heightPx, rotationRad } = rendered.transform;
-      const { cos, sin } = spriteRotation(rotationRad);
-      const hw = ((Math.abs(cos) * widthPx + Math.abs(sin) * heightPx) * rendered.scale) / 2;
-      const hh = ((Math.abs(sin) * widthPx + Math.abs(cos) * heightPx) * rendered.scale) / 2;
+      if (isSpriteEdgeOn(rendered.transform)) continue;
+      const { xPx, yPx, widthPx, heightPx } = rendered.transform;
+      const { a, b, c, d } = spriteMatrix(rendered.transform);
+      const hw = ((Math.abs(a) * widthPx + Math.abs(c) * heightPx) * rendered.scale) / 2;
+      const hh = ((Math.abs(b) * widthPx + Math.abs(d) * heightPx) * rendered.scale) / 2;
       const x = xPx + widthPx / 2,
         y = yPx + heightPx / 2;
       left = Math.min(left, x - hw);

@@ -18,7 +18,13 @@ import {
   type Ref,
 } from 'react';
 import { resizedCanvasViewport } from '../canvas/navigation';
-import type { SpriteInstance, StudioStageFrame } from './document';
+import {
+  isSpriteEdgeOn,
+  registeredTransform,
+  spriteRegistration,
+  spriteMatrix,
+} from './sprite-registration';
+import type { CastMember, SpriteInstance, StudioStageFrame } from './document';
 import type { StudioStageCollider } from './stage-projection';
 import { useStagePointers, type StagePointerRoute } from './stage-pointer';
 import { StudioStageMotionPath, type StudioStageMotionPathProps } from './StudioStageMotionPath';
@@ -30,7 +36,10 @@ export type StudioStageCoordinates = (point: { x: number; y: number }) => {
 };
 
 type StageSize = { width: number; height: number };
-export type StudioStageBounds = Omit<SpriteInstance['transform'], 'rotationRad'>;
+export type StudioStageBounds = Pick<
+  SpriteInstance['transform'],
+  'xPx' | 'yPx' | 'widthPx' | 'heightPx'
+>;
 type StageCamera = {
   automatic: boolean;
   size?: StageSize;
@@ -49,25 +58,38 @@ function editingBounds(
   sprites: readonly SpriteInstance[],
   frame?: StageSize,
   collider?: StudioStageCollider,
+  cast?: readonly CastMember[],
 ) {
   if (!sprites.length && !frame && !collider) return undefined;
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
-  const include = (x: number, y: number, width: number, height: number, rotationRad = 0) => {
-    const cos = Math.abs(Math.cos(rotationRad));
-    const sin = Math.abs(Math.sin(rotationRad));
-    const halfWidth = (width * cos + height * sin) / 2;
-    const halfHeight = (height * cos + width * sin) / 2;
+  const include = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    matrix = spriteMatrix({ rotationRad: 0 }),
+  ) => {
+    const { a, b, c, d } = matrix;
+    const halfWidth = (width * Math.abs(a) + height * Math.abs(c)) / 2;
+    const halfHeight = (width * Math.abs(b) + height * Math.abs(d)) / 2;
     left = Math.min(left, x - halfWidth);
     top = Math.min(top, y - halfHeight);
     right = Math.max(right, x + halfWidth);
     bottom = Math.max(bottom, y + halfHeight);
   };
-  for (const { transform } of sprites) {
-    const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
-    include(xPx + widthPx / 2, yPx + heightPx / 2, widthPx, heightPx, rotationRad);
+  const members = new Map(cast?.map((m) => [m.id, m.content]));
+  for (const sprite of sprites) {
+    if (isSpriteEdgeOn(sprite.transform)) continue;
+    const transform = registeredTransform(
+      sprite.transform,
+      1,
+      spriteRegistration(sprite, members.get(sprite.castId)),
+    );
+    const { xPx, yPx, widthPx, heightPx } = transform;
+    include(xPx + widthPx / 2, yPx + heightPx / 2, widthPx, heightPx, spriteMatrix(transform));
   }
   if (frame) include(frame.width / 2, frame.height / 2, frame.width, frame.height);
   if (collider)
@@ -76,8 +98,9 @@ function editingBounds(
       collider.centerY,
       collider.width,
       collider.height,
-      collider.kind === 'circle' ? 0 : collider.rotationRad,
+      spriteMatrix({ rotationRad: collider.kind === 'circle' ? 0 : collider.rotationRad }),
     );
+  if (left === Infinity) return undefined;
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
@@ -86,8 +109,9 @@ function fittedStageViewport(
   size: StageSize,
   frame?: StageSize,
   collider?: StudioStageCollider,
+  cast?: readonly CastMember[],
 ): Viewport {
-  const bounds = editingBounds(sprites, frame, collider);
+  const bounds = editingBounds(sprites, frame, collider, cast);
   return bounds
     ? getViewportForBounds(
         bounds,
@@ -158,6 +182,7 @@ export function StudioStageViewport({
   coordinates,
   pointers,
   sprites = emptySprites,
+  cast,
   focusSprite,
   stageOnly,
   drawing,
@@ -171,6 +196,7 @@ export function StudioStageViewport({
   coordinates: Ref<StudioStageCoordinates>;
   pointers?: StagePointerRoute;
   sprites?: readonly SpriteInstance[];
+  cast?: readonly CastMember[];
   focusSprite?: { spriteId: string };
   stageOnly: boolean;
   drawing: boolean;
@@ -187,7 +213,7 @@ export function StudioStageViewport({
   const stage = useRef<HTMLDivElement>(null);
   const focused = useRef<typeof focusSprite>(undefined);
   const camera = useRef<StageCamera>({ automatic: true });
-  const fitTargets = useRef({ sprites, collider });
+  const fitTargets = useRef({ sprites, collider, cast });
   const frameWidth = frame?.widthPx;
   const frameHeight = frame?.heightPx;
   const audience = !!frame && (presentation || stageOnly);
@@ -205,8 +231,8 @@ export function StudioStageViewport({
   );
 
   useLayoutEffect(() => {
-    fitTargets.current = { sprites, collider };
-  }, [sprites, collider]);
+    fitTargets.current = { sprites, collider, cast };
+  }, [sprites, collider, cast]);
 
   useLayoutEffect(() => {
     if (!width || !height || !flow.viewportInitialized) return;
@@ -220,7 +246,7 @@ export function StudioStageViewport({
       void flow.setViewport(
         audience && frameSize
           ? containedStageViewport(frameSize, nextSize)
-          : fittedStageViewport(targets.sprites, nextSize),
+          : fittedStageViewport(targets.sprites, nextSize, undefined, undefined, targets.cast),
       );
       return;
     }
@@ -258,7 +284,13 @@ export function StudioStageViewport({
     let viewport: Viewport;
     if (restored && !resized && !refit) viewport = restored;
     else if (state.automatic || !previousSize)
-      viewport = fittedStageViewport(targets.sprites, nextSize, frameSize, targets.collider);
+      viewport = fittedStageViewport(
+        targets.sprites,
+        nextSize,
+        frameSize,
+        targets.collider,
+        targets.cast,
+      );
     else viewport = resizedCanvasViewport(restored ?? flow.getViewport(), previousSize, nextSize);
 
     state.size = nextSize;
@@ -314,7 +346,7 @@ export function StudioStageViewport({
     camera.current.automatic = true;
     camera.current.size = size;
     camera.current.frame = frameSize;
-    void flow.setViewport(fittedStageViewport(sprites, size, frameSize, collider));
+    void flow.setViewport(fittedStageViewport(sprites, size, frameSize, collider, cast));
   };
 
   const useManualCamera = () => {

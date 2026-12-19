@@ -168,7 +168,7 @@ export function resolveStudioSpriteProperties(
     ? (bodyTransform ?? sprite.transform).rotationRad
     : (binding?.rotation?.value ?? animation?.rotationRad ?? sprite.transform.rotationRad);
 
-  const transform = { xPx, yPx, widthPx, heightPx, rotationRad };
+  const transform = { ...sprite.transform, xPx, yPx, widthPx, heightPx, rotationRad };
   return {
     // VNS set rect stores absolute dimensions and their own top-left corner.
     transform:

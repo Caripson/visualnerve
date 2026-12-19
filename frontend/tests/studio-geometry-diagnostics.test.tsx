@@ -238,6 +238,49 @@ it('binds a movement parameter from the Stage sprite picker by saved ID', () => 
   );
 });
 
+it('loads a saved vector at its registration point with the reflected and skewed Stage bounds', () => {
+  const { run, project } = fixture();
+  project.cast[0].content = {
+    kind: 'vector',
+    intrinsicSize: { widthPx: 120, heightPx: 40 },
+    regPoint: { x: 0, y: 0 },
+    fill: { kind: 'none' },
+    stroke: '#c07020',
+    strokeWidthPx: 2,
+    paths: [
+      {
+        closed: false,
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 120, y: 40 },
+        ],
+      },
+    ],
+  };
+  const sprite = project.sprites.find(({ id }) => id === track)!;
+  sprite.transform.flipH = true;
+  sprite.transform.skewDeg = (-Math.atan2(3, 4) * 180) / Math.PI;
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[source]}
+      run={run}
+      project={project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Use event in trial' }));
+  fireEvent.change(screen.getByLabelText('Load saved sprite · track'), {
+    target: { value: track },
+  });
+  expect(screen.getByLabelText('X · track')).toHaveValue(70);
+  expect(screen.getByLabelText('Y · track')).toHaveValue(40);
+  expect(screen.getByLabelText('Left · track')).toHaveValue(-50);
+  expect(screen.getByLabelText('Right · track')).toHaveValue(94);
+  expect(screen.getByLabelText('Top · track')).toHaveValue(40);
+  expect(screen.getByLabelText('Bottom · track')).toHaveValue(72);
+});
+
 it('replays captured geometry, edits it independently, and can load a saved sprite layout', () => {
   const { run, project } = fixture();
   render(

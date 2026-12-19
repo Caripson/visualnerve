@@ -80,7 +80,7 @@ import type {
   StudioScoreSnapshot,
   StudioScoreProjection,
 } from './score-runtime';
-import { registeredTransform } from './sprite-registration';
+import { isSpriteEdgeOn, registeredTransform } from './sprite-registration';
 import { studioCastFrameTransform } from './sprite-properties';
 import { createSpriteHitTest } from './sprite-hits';
 import { ScorePuppets, type StudioPuppetChannel } from './score-puppets';
@@ -622,6 +622,7 @@ export class StudioBehaviorRuntime {
   private readonly spriteHit: ReturnType<typeof createSpriteHitTest>;
   private readonly spritePivots = new Map<string, NonNullable<StudioSpriteLayout['pivot']>>();
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
+  private readonly edgeOnSprites = new Set<string>();
   private liveFrame = 0;
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   // Map keeps painting order stable when a handler redraws a named object.
@@ -657,6 +658,7 @@ export class StudioBehaviorRuntime {
     this.puppets = new ScorePuppets(project, this.spans);
     for (const span of project.spans) if (span.moveable) this.moveableTargets.add(span.spriteId);
     for (const { id, castId, bodyId, transform, pivot } of project.sprites) {
+      if (isSpriteEdgeOn(transform)) this.edgeOnSprites.add(id);
       if (pivot) this.spritePivots.set(id, pivot);
       this.castBySprite.set(id, castId);
       this.transforms.set(id, transform);
@@ -806,9 +808,8 @@ export class StudioBehaviorRuntime {
     else if (this.spritePointers.size || this.castPointers.size) {
       for (const { id, castId } of project.sprites)
         if (
-          this.spritePointers.has(id) ||
-          this.castPointers.has(castId) ||
-          sequencePointers.has(id)
+          !this.edgeOnSprites.has(id) &&
+          (this.spritePointers.has(id) || this.castPointers.has(castId) || sequencePointers.has(id))
         )
           this.pointerTargets.add(id);
     }
@@ -923,6 +924,7 @@ export class StudioBehaviorRuntime {
   private canMove(spriteId: string, spanId = this.activeSpans.get(spriteId)) {
     return (
       this.castBySprite.has(spriteId) &&
+      !this.edgeOnSprites.has(spriteId) &&
       !this.bodyBySprite.has(spriteId) &&
       !this.modelBoundProperties.has(`${spriteId}:position`) &&
       (!spanId ||
@@ -1271,6 +1273,7 @@ export class StudioBehaviorRuntime {
     const castId = this.castBySprite.get(spriteId);
     return (
       castId !== undefined &&
+      !this.edgeOnSprites.has(spriteId) &&
       this.runtimeSprites.get(spriteId)?.visible !== false &&
       (!textHit || this.textCasts.has(castId)) &&
       (this.pointerTargets.has('') ||

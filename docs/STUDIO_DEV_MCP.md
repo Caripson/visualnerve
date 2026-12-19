@@ -533,6 +533,35 @@ The closed path draws the flag. Its first segment has control points (18, 0) and
 
 To change both sprites, read the saved member, set `fill.kind` to `"radial"` and send a new `cast.upsert` with that complete member and its original ID. To edit only one sprite's artwork, save a copy under a new ID and point that sprite's `changes.castId` to the copy in the same batch. Read back `project.cast` for the editable paths and [export a Stage frame](#export-a-stage-frame) to check the result. In a Studio v4 movie handler, `place sprite 1 from member "Pennant" at 95, 10 size 80, 60` places a third copy when the member name is unique. [Vector path and gradient limits](STUDIO_DEV_CONTRACT.md#vector-artwork)
 
+### Reflect and skew a sprite
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteTransforms`. Choose a visual member from `project.cast` and a fresh sprite UUID. Replace the sample IDs and `baseVersion` below. Use the same sprite UUID in both actions. Send the batch to `POST /diagrams/{diagramId}/studio/commands/validate` to check both actions without saving. If validation succeeds, send the same batch to `POST /diagrams/{diagramId}/studio/commands` to save it.
+
+```json
+{
+  "baseVersion": 12,
+  "actions": [
+    {
+      "type": "sprite.place",
+      "castId": "00000000-0000-4000-8000-000000000001",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "position": { "xPx": 170, "yPx": 90, "widthPx": 80, "heightPx": 40 }
+    },
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": { "transform": { "flipH": true, "skewDeg": 30 } }
+    }
+  ]
+}
+```
+
+The new sprite faces the other way and its top edge leans right. Its Cast original stays unchanged. For a timed placement, follow `sprite.placeAtPlayhead` with the same update. For an existing sprite, send only the update. A locked sprite requires `"locked": false` alongside `transform` in `changes`.
+
+To add a vertical flip, send `{"flipV":true}` as the next `changes.transform`. This leaves the horizontal flip and skew unchanged. To reset all three, send `{"flipH":false,"flipV":false,"skewDeg":0}`. Use finite degrees from −21474836.48 through 21474836.47 for `skewDeg` and radians for `rotationRad`. At 90° the artwork becomes invisible. Use the sprite ID from `project.sprites` to change its skew again.
+
+For one Film Loop placement, update the outer sprite. For a layer shared by every placement, edit the local sprite's `transform` and provide the complete `changes.source` in [`filmLoop.update`](#update-or-restore-a-film-loop). [Transform order and limits](STUDIO_DEV_CONTRACT.md#sprite-flips-and-skew)
+
 ### Set a registration point
 
 Check `capabilities.studioSpriteRegistration` in `GET /diagrams/{diagramId}/studio`. Each point has two finite numbers, `x` and `y`, measured as fractions of the original width and height. The top left is `{"x":0,"y":0}`, the center is `{"x":0.5,"y":0.5}` and the bottom right is `{"x":1,"y":1}`. Values from −8 through 9 inclusive allow rotation around a point outside the artwork.
@@ -561,7 +590,7 @@ As the copies rotate or scale, the first image's top left stays at (100, 80) and
 
 A sprite's `pivot` overrides the shared point. Clear it with `{ type: 'sprite.update', spriteId: second, changes: { pivot: null } }` to use the current Cast setting. Omitting `regPoint` from a full `cast.upsert` resets the shared point to the center. Replacing the original via `cast.image.replace` preserves it.
 
-Other visual sprites accept `pivot` directly. They rotate and scale around the corresponding point on the unrotated box, and `spriteLoc` reports that point. Without a pivot, they rotate and scale around the center and `spriteLoc` reports the transformed top-left corner.
+Other visual sprites accept `pivot` directly. They flip, skew, rotate and scale around the corresponding point on the unrotated box, and `spriteLoc` reports that point. Without a pivot, they rotate and scale around the center and `spriteLoc` reports the transformed top-left corner.
 
 ### Try a sprite hit test
 
@@ -862,7 +891,7 @@ Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSIO
 
 Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
 
-Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx` and `rotationRad`. Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
+Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx`, `rotationRad` and the optional [`flipH`, `flipV` and `skewDeg`](#reflect-and-skew-a-sprite). Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
 
 For any visual sprite, pass `pivot` to `sprite.place` or `sprite.placeAtPlayhead`. Edit the point with `changes.pivot` and use `null` to clear it. Omission retains it even when switching Cast members. Changing a locked sprite's pivot requires `changes.locked: false`. [Set a registration point](#set-a-registration-point)
 

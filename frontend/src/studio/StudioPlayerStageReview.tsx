@@ -10,7 +10,7 @@ import {
   type StudioTextStyle,
   type StudioTrack,
 } from './document';
-import { registeredTransform, spriteRegistration } from './sprite-registration';
+import { isSpriteEdgeOn, registeredTransform, spriteRegistration } from './sprite-registration';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
 import {
@@ -235,6 +235,9 @@ function StagePlacement({
       </p>
       <p>
         Saved pose · X {xPx} px · Y {yPx} px · Rotation {rotationRad} rad
+        {sprite.transform.flipH && ' · Flip horizontal'}
+        {sprite.transform.flipV && ' · Flip vertical'}
+        {!!sprite.transform.skewDeg && ` · Skew ${sprite.transform.skewDeg}°`}
       </p>
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
@@ -248,7 +251,11 @@ function StagePlacement({
           {strokeWidthPx !== undefined && ` · ${strokeWidthPx} px`}
         </p>
       )}
-      {outside && <p>Saved position outside Stage frame</p>}
+      {isSpriteEdgeOn(sprite.transform) ? (
+        <p>Edge-on at this skew</p>
+      ) : (
+        outside && <p>Saved position outside Stage frame</p>
+      )}
       {spans ? (
         <ul>
           {spans.map((placement) => (

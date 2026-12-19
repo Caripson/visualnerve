@@ -307,3 +307,22 @@ it('aligns the visible centers of sprites with different pivots, including a sca
   for (const [, y] of centers) expect(y).toBeCloseTo(55);
   expect(getStudioProject(result)!.sprites[0].pivot).toEqual({ x: 0, y: 0 });
 });
+
+it('aligns the visible margins of oblique poses and skips a collapsed placement', () => {
+  const { graph, sprites, position } = fixture();
+  sprites[0].transform.skewDeg = 30;
+  sprites[0].transform.flipH = true;
+  sprites[1].transform.skewDeg = 60;
+  const result = arrangeStudioStageSprites(
+    graph,
+    'align-middle',
+    targets(graph, position),
+    position,
+  );
+  const [first, second, third] = getStudioProject(result)!.sprites;
+  // Top of the first is 5 − (20 + 10 sin 30°) / 2. Bottom of middle is 100 + 10 cos 60°.
+  for (const { transform: t } of [first, second, third])
+    expect(t.yPx + t.heightPx / 2).toBeCloseTo(48.75);
+  sprites[2].transform.skewDeg = 90;
+  expect(stageSpriteArrangementTarget(getStudioProject(graph)!, sprites[2].id)).toBeUndefined();
+});

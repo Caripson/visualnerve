@@ -1,6 +1,7 @@
 import type {
   CastContent,
   SpriteInstance,
+  SpriteOrientation,
   StudioProjectV1,
   StudioRegistrationPoint,
 } from './document';
@@ -41,23 +42,67 @@ export function spriteRotation(angle: number) {
   return { cos: Math.cos(angle), sin: Math.sin(angle) };
 }
 
+export interface SpriteMatrix {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+}
+
+type Orientation = SpriteOrientation & { rotationRad: number };
+
+export function spriteOrientation({ flipH, flipV, skewDeg }: SpriteOrientation): SpriteOrientation {
+  return {
+    ...(flipH !== undefined && { flipH }),
+    ...(flipV !== undefined && { flipV }),
+    ...(skewDeg !== undefined && { skewDeg }),
+  };
+}
+
+export function hasSpriteOrientation({ flipH, flipV, skewDeg = 0 }: SpriteOrientation) {
+  return !!(flipH || flipV || skewDeg % 360);
+}
+
+export function isSpriteEdgeOn({ skewDeg = 0 }: SpriteOrientation) {
+  return Math.abs(skewDeg % 180) === 90;
+}
+
+/** Columns are the projected local x and y axes. Flips act on the original
+ * first. Tilting the y axis preserves its length, so it flattens at 90° and
+ * reverses at 180°. The final rotation turns both axes about the same pin. */
+export function spriteMatrix(
+  { rotationRad, flipH, flipV, skewDeg = 0 }: Orientation,
+  scale = 1,
+): SpriteMatrix {
+  const { cos, sin } = spriteRotation(rotationRad);
+  const x = flipH ? -scale : scale;
+  const y = flipV ? -scale : scale;
+  const degrees = skewDeg % 360;
+  if (!degrees) return { a: x * cos, b: x * sin, c: -y * sin, d: y * cos };
+  const tilt = spriteRotation((degrees / 90) * (Math.PI / 2));
+  return {
+    a: x * cos,
+    b: x * sin,
+    c: -y * (sin * tilt.cos + cos * tilt.sin),
+    d: y * (cos * tilt.cos - sin * tilt.sin),
+  };
+}
+
 /** Keep the saved transform, position keys and VNS write offsets in a common space.
  * A bitmap or vector pins the chosen source point to the saved box center. Other artwork
  * pins its pivot to the same point on the unrotated box. The renderer still
  * rotates and scales around its own center, so translate that center first. */
 export function registrationShift(
-  { widthPx, heightPx, rotationRad }: Pick<Transform, 'widthPx' | 'heightPx' | 'rotationRad'>,
+  transform: Orientation & Pick<Transform, 'widthPx' | 'heightPx'>,
   scale: number,
   { point, bitmap }: SpriteRegistration,
 ) {
-  const dx = (point.x - 0.5) * widthPx;
-  const dy = (point.y - 0.5) * heightPx;
-  const rotation = spriteRotation(rotationRad);
-  const cos = rotation.cos * scale;
-  const sin = rotation.sin * scale;
+  const dx = (point.x - 0.5) * transform.widthPx;
+  const dy = (point.y - 0.5) * transform.heightPx;
+  const { a, b, c, d } = spriteMatrix(transform, scale);
   return {
-    xPx: (bitmap ? 0 : dx) - (dx * cos - dy * sin),
-    yPx: (bitmap ? 0 : dy) - (dx * sin + dy * cos),
+    xPx: (bitmap ? 0 : dx) - (dx * a + dy * c),
+    yPx: (bitmap ? 0 : dy) - (dx * b + dy * d),
   };
 }
 

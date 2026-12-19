@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { blankGraph } from '../src/model/types';
-import { getStudioProject, type SpriteInstance } from '../src/studio/document';
+import {
+  getStudioProject,
+  validateStudioProject,
+  type SpriteInstance,
+} from '../src/studio/document';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
@@ -12,9 +16,16 @@ import {
   studioCastFrameTransform,
 } from '../src/studio/sprite-properties';
 import { measureStudioSprite, fitStudioSpriteRect } from '../src/studio/behavior-sprite-geometry';
-import { resizeStageSpriteTransform } from '../src/studio/stage-sprite-resize';
+import {
+  resizeStageSpriteTransform,
+  stageSpriteResizeAmount,
+} from '../src/studio/stage-sprite-resize';
 import { applyReviewedStageSpriteGeometry } from '../src/studio/stage-sprite-geometry';
-import { registeredTransform } from '../src/studio/sprite-registration';
+import {
+  isSpriteEdgeOn,
+  registeredTransform,
+  spriteMatrix,
+} from '../src/studio/sprite-registration';
 import { createStudioSemaphoreExample } from '../src/studio/semaphore-example';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
 import { updateStudioCastContent } from '../src/studio/cast-authoring';
@@ -195,5 +206,92 @@ it('pins both signal arms to the same pixel in Cast on every frame of the film',
       expect(x).toBeCloseTo(index ? 434 : 157, 7);
       expect(y).toBeCloseTo(index ? 191 : 139, 7);
     }
+  }
+});
+
+it('preserves the pin and opposing edge when resizing a flipped and skewed Score exposure', () => {
+  const scale = 1.5;
+  const point = { x: -0.2, y: 0.8 };
+  for (const bitmap of [true, false]) {
+    for (const flipH of [true, false])
+      for (const flipV of [true, false]) {
+        for (const skewDeg of [-105, -30, 45, 145, 180, 405]) {
+          const transform = { ...origin, skewDeg, flipH, flipV };
+          const registration = { point, bitmap };
+          const projection = { ...transform, scale, registration, widthScale: 2, heightScale: 0.5 };
+          // Build expected corners by independently projecting both unit vectors.
+          function corner(base: Transform, u: number, v: number) {
+            const t = registeredTransform(
+              studioCastFrameTransform(base, projection),
+              scale,
+              registration,
+            );
+            const x = (u - 0.5) * t.widthPx * scale * (flipH ? -1 : 1);
+            const y = (v - 0.5) * t.heightPx * scale * (flipV ? -1 : 1);
+            const a = origin.rotationRad,
+              b = a + (skewDeg * Math.PI) / 180;
+            return [
+              t.xPx + t.widthPx / 2 + x * Math.cos(a) - y * Math.sin(b),
+              t.yPx + t.heightPx / 2 + x * Math.sin(a) + y * Math.cos(b),
+            ];
+          }
+          const pin = corner(transform, point.x, point.y);
+          expect(pin[0]).toBeCloseTo(
+            origin.xPx + origin.widthPx * (0.5 + (bitmap ? 0 : (point.x - 0.5) * 2)),
+          );
+          expect(pin[1]).toBeCloseTo(
+            origin.yPx + origin.heightPx * (0.5 + (bitmap ? 0 : (point.y - 0.5) * 0.5)),
+          );
+          for (const edge of ['right', 'bottom'] as const) {
+            const before = corner(transform, 0, 0);
+            const opposite = edge === 'right' ? corner(transform, 0, 1) : corner(transform, 1, 0);
+            const after = resizeStageSpriteTransform(transform, edge, 24, projection, false)!;
+            const updated = corner(after, 0, 0);
+            const other = edge === 'right' ? corner(after, 0, 1) : corner(after, 1, 0);
+            for (const i of [0, 1]) {
+              expect(updated[i]).toBeCloseTo(before[i], 8);
+              expect(other[i]).toBeCloseTo(opposite[i], 8);
+            }
+            const [x, y] = corner(transform, 1, 1);
+            const [x2, y2] = corner(after, 1, 1);
+            expect(stageSpriteResizeAmount(edge, { x: x2 - x, y: y2 - y }, projection)).toBeCloseTo(
+              24,
+              8,
+            );
+          }
+        }
+      }
+  }
+});
+it('preserves exact quarter turns, including angles past 90°, without a tangent singularity', () => {
+  const at = (skewDeg: number) => spriteMatrix({ skewDeg, rotationRad: 0 });
+  expect(at(30).c).toBeCloseTo(-0.5);
+  expect(at(-30).c).toBeCloseTo(0.5);
+  expect(at(180).d).toBe(-1);
+  expect(at(450).d).toBe(0);
+  expect(isSpriteEdgeOn({ skewDeg: -270 })).toBe(true);
+  expect(isSpriteEdgeOn({ skewDeg: 89.999 })).toBe(false);
+  expect(at(89.999).d).toBeGreaterThan(0);
+  expect(at(90.001).d).toBeLessThan(0);
+});
+it('validates the signed Score skew range and boolean flags on the transform', () => {
+  const graph = createStudioSemaphoreExample('Orientation');
+  const project = getStudioProject(graph)!;
+  const t = project.sprites[0].transform;
+  for (const skewDeg of [-21474836.48, 0, 90, 21474836.47]) {
+    Object.assign(t, { flipH: true, flipV: false, skewDeg });
+    expect(validateStudioProject(project, graph)).toBeDefined();
+  }
+  for (const change of [
+    { flipH: 1 },
+    { flipV: null },
+    { skewDeg: '30' },
+    { skewDeg: -21474836.49 },
+    { skewDeg: 21474836.48 },
+    { skewDeg: Infinity },
+  ]) {
+    const other = structuredClone(project);
+    Object.assign(other.sprites[0].transform, change);
+    expect(() => validateStudioProject(other, graph)).toThrow();
   }
 });

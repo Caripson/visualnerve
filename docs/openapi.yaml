@@ -39076,7 +39076,7 @@
               },
               "matte": {
                 "default": false,
-                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare transformed boxes.",
                 "type": "boolean"
               },
               "name": {
@@ -39129,7 +39129,7 @@
               },
               "matte": {
                 "default": false,
-                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+                "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare transformed boxes.",
                 "type": "boolean"
               },
               "moveable": {
@@ -41306,6 +41306,10 @@
           },
           "studioSpriteRegistration": {
             "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point.",
+            "type": "boolean"
+          },
+          "studioSpriteTransforms": {
+            "description": "Use sprite.update changes.transform with flipH, flipV or skewDeg for an individual sprite. Film Loop layers use the same transform. Physics body poses keep their original rigid format.",
             "type": "boolean"
           },
           "studioTextRuns": {
@@ -52779,7 +52783,7 @@
           },
           "matte": {
             "default": false,
-            "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes.",
+            "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare transformed boxes.",
             "type": "boolean"
           },
           "name": {
@@ -52802,13 +52806,28 @@
           },
           "transform": {
             "additionalProperties": false,
+            "description": "Saved sprite geometry, including Film Loop layers. Missing flip flags default to false and missing skew to zero. Flips and skew act about the registration point or pivot. The physics collider remains rigid.",
             "properties": {
+              "flipH": {
+                "description": "Reflect the artwork horizontally in local coordinates.",
+                "type": "boolean"
+              },
+              "flipV": {
+                "description": "Reflect the artwork vertically in local coordinates.",
+                "type": "boolean"
+              },
               "heightPx": {
                 "exclusiveMinimum": true,
                 "minimum": 0,
                 "type": "number"
               },
               "rotationRad": {
+                "type": "number"
+              },
+              "skewDeg": {
+                "description": "Skew angle in degrees after local flips and before rotation. Positive angles tilt the top to the right. At 90 degrees the artwork is edge-on, invisible and cannot be hit.",
+                "maximum": 21474836.47,
+                "minimum": -21474836.48,
                 "type": "number"
               },
               "widthPx": {
@@ -52971,14 +52990,29 @@
           },
           "transform": {
             "additionalProperties": false,
+            "description": "Update only the supplied transform fields. Set flipH or flipV to false to remove a reflection, and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.",
             "minProperties": 1,
             "properties": {
+              "flipH": {
+                "description": "Reflect the artwork horizontally in local coordinates.",
+                "type": "boolean"
+              },
+              "flipV": {
+                "description": "Reflect the artwork vertically in local coordinates.",
+                "type": "boolean"
+              },
               "heightPx": {
                 "exclusiveMinimum": true,
                 "minimum": 0,
                 "type": "number"
               },
               "rotationRad": {
+                "type": "number"
+              },
+              "skewDeg": {
+                "description": "Skew angle in degrees after local flips and before rotation. Positive angles tilt the top to the right. At 90 degrees the artwork is edge-on, invisible and cannot be hit.",
+                "maximum": 21474836.47,
+                "minimum": -21474836.48,
                 "type": "number"
               },
               "widthPx": {
@@ -53161,7 +53195,7 @@
             "type": "boolean"
           },
           "matte": {
-            "description": "True when both sprites enable masks. Otherwise the test uses rotated boxes.",
+            "description": "True when both sprites enable masks. Otherwise the test uses transformed boxes.",
             "type": "boolean"
           },
           "secondId": {

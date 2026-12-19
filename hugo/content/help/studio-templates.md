@@ -110,6 +110,14 @@ Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Spr
 
 An image sprite with its own pivot ignores changes to the shared registration point until you choose **Use Cast registration point**. For other sprites, the chosen point on the unrotated box stays in place during rotation and scaling. Choose **Use default pivot** to return to the center.
 
+**Mirror or tilt a sprite.** In **Inspector → Sprite appearance**, use the two mirror icons **Flip horizontal** and **Flip vertical**. Click an active icon again to undo that reflection. Use **Skew (°)** to tilt the top edge to the right for positive angles or to the left for negative angles. Enter 0 to straighten it. The original in Cast and other copies stay unchanged.
+
+- The sprite flips around its registration point or pivot before Studio applies skew and rotation. An image or vector without a custom point turns around the center.
+- The vertical sides keep their length as they tilt. At 90° the sprite turns edge-on and cannot receive pointer events. Select it from **Stage sprite** and change the angle to make it visible again. At 180° the image is upside down.
+- The outline, Matte cutout and click target follow the sprite. A physics collider keeps its rigid shape. The two flip settings and skew apply across the sprite's spans, including when rotation follows keyframes.
+
+Try **Signal yard** at frame 114. Select **East signal**. Click **Flip horizontal** and enter 30 in **Skew (°)**. The arm turns around the gold pin. The west arm still uses the original drawing. Preview the same frame and compare it with an exported PNG or SVG.
+
 **Click through a cutout.** Place a PNG over a button, select the image on Stage and turn on **Inspector → Sprite appearance → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
 
 On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, enable Matte on both. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.
@@ -202,7 +210,7 @@ Use this when you have laid out the steps of a movement side by side. For exampl
 
 The first channel keeps one animated sprite. Studio removes the other selected placements, keeps all Cast originals and channels, and extends the scene as needed. Its editable tracks can animate position, rotation, opacity, tint and proportional size. Different aspect ratios, custom pivots and outlined shapes use a size change at the start of each pose.
 
-Choose 2–256 unlocked still placements. Each needs its own sprite with a single span. Physics bodies, property bindings, previous Cast changes and animation tracks prevent conversion. Match the chart link, Matte, Moveable and pivot settings. For different tints, give every pose a solid tint or fill. Studio checks for overlapping spans and script references before saving. Move any sprite or span scripts you want to keep to the first placement.
+Choose 2–256 unlocked still placements. Each needs its own sprite with a single span. Physics bodies, property bindings, previous Cast changes and animation tracks prevent conversion. Match the chart link, Matte, Moveable, pivot, flip and skew settings. For different tints, give every pose a solid tint or fill. Studio checks for overlapping spans and script references before saving. Move any sprite or span scripts you want to keep to the first placement.
 
 ## Record sprite motion
 

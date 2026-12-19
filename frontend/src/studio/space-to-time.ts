@@ -164,6 +164,12 @@ export function spaceToTimeStudioSpans(
     if (!isStudioCastFrameContent(member.content)) invalid('Choose bitmap or shape sprites.');
     if (sprite.locked || sprite.bodyId) invalid('Choose unlocked sprites without physics bodies.');
     if (
+      !!sprite.transform.flipH !== !!base.transform.flipH ||
+      !!sprite.transform.flipV !== !!base.transform.flipV ||
+      (sprite.transform.skewDeg ?? 0) !== (base.transform.skewDeg ?? 0)
+    )
+      invalid('Match the horizontal flip, vertical flip and skew across all poses.');
+    if (
       sprite.nodeId !== base.nodeId ||
       !!sprite.matte !== !!base.matte ||
       sprite.pivot?.x !== base.pivot?.x ||

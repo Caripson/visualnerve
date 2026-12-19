@@ -253,6 +253,8 @@ export interface CastMember {
   content: CastContent;
 }
 
+export type SpriteOrientation = { flipH?: boolean; flipV?: boolean; skewDeg?: number };
+
 export interface SpriteInstance {
   id: UUID;
   castId: UUID;
@@ -265,7 +267,13 @@ export interface SpriteInstance {
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
   color?: string;
-  transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
+  transform: SpriteOrientation & {
+    xPx: number;
+    yPx: number;
+    widthPx: number;
+    heightPx: number;
+    rotationRad: number;
+  };
   opacity: number;
 }
 
@@ -1295,7 +1303,17 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
 
   const transformPath = `${path}.transform`;
   const keys = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
-  const transform = fields(item.transform, transformPath, keys);
+  const transform = fields(item.transform, transformPath, keys, ['flipH', 'flipV', 'skewDeg']);
+  for (const key of ['flipH', 'flipV'] as const) {
+    if (Object.hasOwn(transform, key))
+      requireValue(
+        typeof transform[key] === 'boolean',
+        transformPath + '.' + key,
+        'Choose on or off.',
+      );
+  }
+  if (Object.hasOwn(transform, 'skewDeg'))
+    validateStudioSkew(transform.skewDeg, transformPath + '.skewDeg');
   for (const key of keys) finite(transform[key], `${transformPath}.${key}`);
   for (const key of ['widthPx', 'heightPx'] as const)
     requireValue(
@@ -1303,6 +1321,17 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${transformPath}.${key}`,
       'Sprite dimensions must be positive.',
     );
+}
+
+// Director Score stores a signed 32-bit count of hundredths of a degree.
+export const studioSkewRange = { min: -21_474_836.48, max: 21_474_836.47 };
+export function validateStudioSkew(value: unknown, path: string): asserts value is number {
+  finite(value, path);
+  requireValue(
+    value >= studioSkewRange.min && value <= studioSkewRange.max,
+    path,
+    'Use a skew between −21474836.48° and 21474836.47°.',
+  );
 }
 
 function physicalValue(value: unknown, path: string, [min, max]: readonly [number, number]) {

@@ -4630,6 +4630,7 @@ function StudioWorkspaceView({
             coordinates={coordinates}
             pointers={stagePointers}
             sprites={livePlacements ? stageProject?.sprites : project?.sprites}
+            cast={livePlacements ? stageProject?.cast : project?.cast}
             focusSprite={stageFocus?.documentSession === documentSession ? stageFocus : undefined}
             stageOnly={stageOnly}
             frame={stageFrame}

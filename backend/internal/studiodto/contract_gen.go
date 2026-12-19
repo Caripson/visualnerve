@@ -1225,6 +1225,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
+	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
 	StudioVectorShapes              *bool    `json:"studioVectorShapes,omitempty"`
@@ -6664,12 +6665,16 @@ type StudioScoreTraceRowChartActivation struct {
 	NodeID    string `json:"nodeId"`
 }
 
+// StudioSpriteTransform. Saved sprite geometry, including Film Loop layers. Missing flip flags default to false and missing skew to zero. Flips and skew act about the registration point or pivot. The physics collider remains rigid.
 type StudioSpriteTransform struct {
-	HeightPx    float64 `json:"heightPx"`
-	RotationRad float64 `json:"rotationRad"`
-	WidthPx     float64 `json:"widthPx"`
-	XPx         float64 `json:"xPx"`
-	YPx         float64 `json:"yPx"`
+	FlipH       *bool    `json:"flipH,omitempty"`
+	FlipV       *bool    `json:"flipV,omitempty"`
+	HeightPx    float64  `json:"heightPx"`
+	RotationRad float64  `json:"rotationRad"`
+	SkewDeg     *float64 `json:"skewDeg,omitempty"`
+	WidthPx     float64  `json:"widthPx"`
+	XPx         float64  `json:"xPx"`
+	YPx         float64  `json:"yPx"`
 }
 
 type StudioSpriteBindingParametersValue struct {
@@ -6741,9 +6746,13 @@ type StudioSpriteChangesPivot struct {
 	Y float64 `json:"y"`
 }
 
+// StudioSpriteChangesTransform. Update only the supplied transform fields. Set flipH or flipV to false to remove a reflection, and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.
 type StudioSpriteChangesTransform struct {
+	FlipH       *bool    `json:"flipH,omitempty"`
+	FlipV       *bool    `json:"flipV,omitempty"`
 	HeightPx    *float64 `json:"heightPx,omitempty"`
 	RotationRad *float64 `json:"rotationRad,omitempty"`
+	SkewDeg     *float64 `json:"skewDeg,omitempty"`
 	WidthPx     *float64 `json:"widthPx,omitempty"`
 	XPx         *float64 `json:"xPx,omitempty"`
 	YPx         *float64 `json:"yPx,omitempty"`

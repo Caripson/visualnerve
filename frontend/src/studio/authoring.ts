@@ -110,7 +110,7 @@ export type StudioSpriteChanges = Partial<
 };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
-  SpriteInstance['transform'] & {
+  Required<SpriteInstance['transform']> & {
     locked: boolean;
     matte: boolean;
     color: string | null;

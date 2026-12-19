@@ -1,4 +1,4 @@
-import { spriteRotation } from './sprite-registration';
+import { hasSpriteOrientation, isSpriteEdgeOn, spriteMatrix } from './sprite-registration';
 import { topicInk } from '../ui/colors';
 import type { CastContent, SpriteInstance, StudioStageFrame } from './document';
 
@@ -36,27 +36,36 @@ export function stageSpritePaint(
   };
 }
 
+/** CSS and SVG use the same linear transform around the registered box center.
+ * Unoriented sprites keep their existing rotate/scale transforms. */
+export function stageSpriteMatrix(transform: SpriteInstance['transform'], scale: number) {
+  if (!hasSpriteOrientation(transform)) return;
+  const { a, b, c, d } = spriteMatrix(transform, scale);
+  return `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`;
+}
+
 export function stageSpriteIntersectsFrame(
   frame: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>,
-  { xPx, yPx, widthPx, heightPx, rotationRad }: SpriteInstance['transform'],
+  transform: SpriteInstance['transform'],
   scale: number,
 ) {
+  const { xPx, yPx, widthPx, heightPx } = transform;
   const frameX = frame.widthPx / 2;
   const frameY = frame.heightPx / 2;
   const spriteX = (widthPx * scale) / 2;
   const spriteY = (heightPx * scale) / 2;
-  if (spriteX <= 0 || spriteY <= 0) return false;
+  if (spriteX <= 0 || spriteY <= 0 || isSpriteEdgeOn(transform)) return false;
   const dx = xPx + widthPx / 2 - frameX;
   const dy = yPx + heightPx / 2 - frameY;
-  const { cos, sin } = spriteRotation(rotationRad);
-  const absCos = Math.abs(cos);
-  const absSin = Math.abs(sin);
+  const { a, b, c, d } = spriteMatrix(transform);
+  const det = Math.abs(a * d - b * c);
 
-  // Test for separation along both frame axes and both rotated sprite axes.
+  // Test the two frame axes and the normals of the two sprite edges.
+  // The normals no longer coincide with the other edge when skewed.
   return (
-    Math.abs(dx) < frameX + spriteX * absCos + spriteY * absSin &&
-    Math.abs(dy) < frameY + spriteX * absSin + spriteY * absCos &&
-    Math.abs(dx * cos + dy * sin) < spriteX + frameX * absCos + frameY * absSin &&
-    Math.abs(-dx * sin + dy * cos) < spriteY + frameX * absSin + frameY * absCos
+    Math.abs(dx) < frameX + spriteX * Math.abs(a) + spriteY * Math.abs(c) &&
+    Math.abs(dy) < frameY + spriteX * Math.abs(b) + spriteY * Math.abs(d) &&
+    Math.abs(dx * d - dy * c) < spriteX * det + frameX * Math.abs(d) + frameY * Math.abs(c) &&
+    Math.abs(dy * a - dx * b) < spriteY * det + frameX * Math.abs(b) + frameY * Math.abs(a)
   );
 }

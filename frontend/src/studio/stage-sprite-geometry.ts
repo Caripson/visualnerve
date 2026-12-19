@@ -6,7 +6,7 @@ import { projectStudioKeyframes } from './keyframes';
 import { studioSpriteResizeKeepsSquare, updateStudioSpriteWithBody } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
-import { spriteRegistration } from './sprite-registration';
+import { spriteRegistration, spriteOrientation } from './sprite-registration';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { resizeStageSpriteTransform, type StageSpriteResizeHandle } from './stage-sprite-resize';
@@ -93,6 +93,8 @@ export function applyReviewedStageSpriteGeometry(
       !savedSprite ||
       !displayed ||
       displayed.transform.rotationRad !== change.rotationRad ||
+      stableJson(spriteOrientation(displayed.transform)) !==
+        stableJson(spriteOrientation(change)) ||
       displayed.scale !== change.scale ||
       (animation?.widthScale ?? 1) !== (change.widthScale ?? 1) ||
       (animation?.heightScale ?? 1) !== (change.heightScale ?? 1) ||

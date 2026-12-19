@@ -278,7 +278,16 @@ interface SpriteInstance {
   matte?: boolean;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
-  transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
+  transform: {
+    xPx: number;
+    yPx: number;
+    widthPx: number;
+    heightPx: number;
+    rotationRad: number;
+    flipH?: boolean;
+    flipV?: boolean;
+    skewDeg?: number;
+  };
   opacity: number;
 }
 
@@ -785,13 +794,21 @@ For `fill.kind` use `none`, `solid` with `color`, or a `linear` or `radial` grad
 
 Use vectors in [Film Loops](#film-loops) and on runtime sprite channels. Vector sprites use box hit tests. Keep Matte, `span.castFrames`, sprite color overrides, color tracks and color bindings off vector placements. Update the shared stroke and fill in Cast.
 
+### Sprite flips and skew
+
+`capabilities.studioSpriteTransforms` covers the optional fields on `sprite.transform` in the saved project and each Film Loop’s local Score. `flipH` and `flipV` default to `false`. `skewDeg` defaults to zero and accepts finite numbers from −21474836.48 to 21474836.47 degrees inclusive. A partial `sprite.update` preserves omitted fields. Reset the flips with `false` and the angle with `0`. [Place and transform a sprite in one batch](STUDIO_DEV_MCP.md#reflect-and-skew-a-sprite).
+
+Studio flips the local horizontal and vertical axes first, then applies skew, then rotation and scale around the [registration point or pivot](#cast-registration-and-sprite-pivots). At skew angle θ, the local vertical unit projects to `(−sin θ, cos θ)`. Positive angles up to 90° move the top edge toward the right. At 90° or any odd multiple of 90°, the sprite turns edge-on, disappears and cannot be hit. At 180° it appears vertically inverted. `rotationRad` still uses radians. Compare *Director MX Lingo Dictionary*, pp. 243 and 605–606.
+
+These settings affect artwork and hit tests. A physics collider stays rigid. Its body pose still uses `xM`, `yM` and `rotationRad`. An off-center registration point can shift the visible center and the dedicated body that follows it.
+
 ### Cast registration and sprite pivots
 
 With `capabilities.studioSpriteRegistration`, an image or vector in Cast can set `content.regPoint`. A visual sprite can set its own `pivot` to override the Cast setting. Both store fractions of local width and height from −8 to 9, inclusive. The top left is `{x:0,y:0}` and the center is `{x:0.5,y:0.5}`. Values outside the artwork allow rotation around an external point. The Cast image editor displays native pixels. Vector Shape and Sprite Inspector display percentages. [Edit a shared point via REST or MCP](STUDIO_DEV_MCP.md#set-a-registration-point).
 
 - **Bitmaps and vectors.** The chosen point maps to the center of the placement box. Changing the shared point moves the artwork while preserving the saved transform, position keys and `spriteLoc`. An image’s Matte mask moves with it. Replacing image bytes retains the fractions. Omit `regPoint` on a full Cast replacement for the artwork center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images and vectors placed with `from member` use the shared point. An image placed with `from bitmap` uses its center.
-- **Other artwork.** A custom pivot fixes that point on the unrotated box through scaling and rotation. It also becomes the location read and written by scripts. With no override, rotation and scaling use the center and scripts retain the transformed top-left reference.
-- **Geometry.** Position bindings and keyframes supply the unrotated placement box. The visible center is the fixed Stage point plus the rotated, scaled vector from the selected local point to the image center. Inspector’s rendered position gives the translated box before the centered rotation and scale. Alignment uses the displayed centers. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
+- **Other artwork.** A custom pivot fixes that point on the unrotated box through flips, skew, scaling and rotation. It also becomes the location read and written by scripts. With no override, rotation and scaling use the center and scripts retain the transformed top-left reference.
+- **Geometry.** Position bindings and keyframes supply the unrotated placement box. The visible center is the fixed Stage point plus the transformed vector from the selected local point to the image center. Inspector’s rendered position gives the translated box before applying the visual transform around its center. Alignment uses the displayed centers. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
 
 In **Signal yard**, the same 200 × 40 bitmap appears on two channels. Its pixel (20, 20) gives `{x:0.1,y:0.5}`. At frame 114 both arms are at −36° around Stage positions (157, 139) and (434, 191). Compare *Director MX Lingo Dictionary*, pp. 152, 349 and 539.
 
@@ -811,7 +828,7 @@ At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibil
 
 With `capabilities.studioSpriteHits`, a Studio v4 handler can ask whether two active sprites overlap or touch using `intersects(a, b)`. The call `within(a, b)` checks whether the entire first sprite fits inside the second. Contact with the boundary counts. Either argument can be `event.spriteId` or a required text parameter bound to a Stage sprite UUID. Each test uses the pose at handler entry. A later handler can observe a move made during this one. [Try Matte lab](STUDIO_DEV_MCP.md#try-matte-lab) · [Isolated trial](STUDIO_DEV_MCP.md#try-a-sprite-hit-test)
 
-The default comparison uses each sprite’s rotated box at its current scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
+The default comparison uses each sprite’s box after flips, skew, rotation and scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
 
 Matte accepts shapes and static PNGs. Omit `matte` for other Cast types. A PNG must fit within 2 MiB, 4,096 pixels per side and 16 million pixels in total. The mask can contain up to 8,192 merged rectangles including holes. A single pair comparison stops with an error after 400,000 visits to nodes in the mask tree. Simplify the outline if enabling Matte or comparing two complex masks fails. An empty mask returns false for both tests.
 

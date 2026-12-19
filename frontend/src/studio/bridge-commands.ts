@@ -60,6 +60,7 @@ import {
   validateStudioPhysicsScenario,
   validateStudioPositionTween,
   validateStudioRegistrationPoint,
+  validateStudioSkew,
   validateStudioSpriteFilmLoop,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
@@ -302,6 +303,7 @@ export interface StudioBridgeProjection {
     studioGeometryValues?: boolean;
     studioSpriteHits?: boolean;
     studioSpriteRegistration?: boolean;
+    studioSpriteTransforms?: boolean;
     studioVectorShapes?: boolean;
     studioCastFrames?: boolean;
     studioTextRuns?: boolean;
@@ -581,6 +583,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteRegistration: true,
+      studioSpriteTransforms: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioTextRuns: true,
@@ -933,14 +936,30 @@ function applyAction(
       }
       if (Object.hasOwn(raw, 'transform')) {
         const transformPath = `${changesPath}.transform`;
-        const keys = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
-        const transform = fields(raw.transform, transformPath, [], keys);
+        const dimensions = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
+        const flips = ['flipH', 'flipV'] as const;
+        const transform = fields(
+          raw.transform,
+          transformPath,
+          [],
+          [...dimensions, ...flips, 'skewDeg'],
+        );
         if (!Object.keys(transform).length)
           invalid(transformPath, 'Provide at least one geometry change.');
         changes.transform = { ...sprite.transform };
-        for (const key of keys)
+        for (const key of dimensions)
           if (Object.hasOwn(transform, key))
             changes.transform[key] = number(transform[key], `${transformPath}.${key}`);
+        for (const key of flips) {
+          if (!Object.hasOwn(transform, key)) continue;
+          const value = transform[key];
+          if (typeof value !== 'boolean') invalid(`${transformPath}.${key}`, 'Choose on or off.');
+          changes.transform[key] = value;
+        }
+        if (Object.hasOwn(transform, 'skewDeg')) {
+          validateStudioSkew(transform.skewDeg, `${transformPath}.skewDeg`);
+          changes.transform.skewDeg = transform.skewDeg;
+        }
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);
     }

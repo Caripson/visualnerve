@@ -140,6 +140,20 @@ func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
 	})
 }
 
+func TestStudioSpriteTransformForwarding(t *testing.T) {
+	const batch = `{"baseVersion":3,"actions":[{"type":"sprite.update","spriteId":"00000000-0000-4000-8000-000000000033","changes":{"transform":{"flipH":true,"flipV":false,"skewDeg":-22.5}}}]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"sprite.update","id":"00000000-0000-4000-8000-000000000033"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, result, 200},
+	})
+	for _, term := range []string{"capabilities.studioSpriteTransforms is true", "changes.transform", "flipH", "flipV", "skewDeg", "-21474836.48", "21474836.47", "collider remains rigid"} {
+		if !strings.Contains(mcpAPIGuide, term) {
+			t.Errorf("Missing transform guidance for %q", term)
+		}
+	}
+}
+
 func TestStudioFilmLoopForwarding(t *testing.T) {
 	const batch = `{"baseVersion":3,"actions":[
 		{"type":"filmLoop.capture","name":"Flap","sceneId":"00000000-0000-4000-8000-000000000033","firstFrame":0,"endFrame":5,"spanIds":["00000000-0000-4000-8000-000000000051"]},
@@ -294,7 +308,7 @@ func TestStudioSpriteRegistrationMCPGuide(t *testing.T) {
 func TestStudioSpriteHitsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioSpriteHits", "studio-matte (Matte lab)", "changes.matte", "intersects(event.spriteId, target)", "within(event.spriteId, target)",
-		"spriteHits", "32 distinct ordered pairs", "firstId", "secondId", "rotated boxes", "spriteGeometry",
+		"spriteHits", "32 distinct ordered pairs", "firstId", "secondId", "transformed boxes", "spriteGeometry",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {
 			t.Errorf("Missing sprite hit guidance for %q", phrase)

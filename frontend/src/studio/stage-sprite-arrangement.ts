@@ -15,7 +15,12 @@ import {
 import { translateStudioSpritesWithBodies } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
-import { registeredTransform, spriteRegistration, spriteRotation } from './sprite-registration';
+import {
+  registeredTransform,
+  spriteRegistration,
+  spriteMatrix,
+  isSpriteEdgeOn,
+} from './sprite-registration';
 import { projectStudioSpriteProperties, studioCastFrameTransform } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 
@@ -57,7 +62,13 @@ export function stageSpriteArrangementTarget(
     animation: displayedPose?.get(spriteId),
     body: project.bodies?.find(({ id }) => id === sprite.bodyId),
   });
-  if (!properties || properties.opacity <= 0 || properties.scale <= 0) return;
+  if (
+    !properties ||
+    properties.opacity <= 0 ||
+    properties.scale <= 0 ||
+    isSpriteEdgeOn(properties.transform)
+  )
+    return;
   return { spriteId, spanId, transform: properties.transform, scale: properties.scale };
 }
 
@@ -190,9 +201,9 @@ export function arrangeStudioStageSprites(
     );
     const centerX = xPx + widthPx / 2;
     const centerY = yPx + heightPx / 2;
-    const { cos, sin } = spriteRotation(rotationRad);
+    const { b, d } = spriteMatrix(transform);
     const halfHeight =
-      Math.abs(sin) * ((widthPx / 2) * scale) + Math.abs(cos) * ((heightPx / 2) * scale);
+      Math.abs(b) * ((widthPx / 2) * scale) + Math.abs(d) * ((heightPx / 2) * scale);
     if (
       ![centerX, centerY, centerY - halfHeight, centerY + halfHeight].every(Number.isFinite) ||
       scale <= 0 ||

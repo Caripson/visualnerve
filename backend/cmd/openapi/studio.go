@@ -255,19 +255,26 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels. A Film Loop defaults to the width and height of its bounds."
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
+	transform["flipH"] = object{"type": "boolean", "description": "Reflect the artwork horizontally in local coordinates."}
+	transform["flipV"] = object{"type": "boolean", "description": "Reflect the artwork vertically in local coordinates."}
+	transform["skewDeg"] = studioNumber(-21474836.48, 21474836.47)
+	transform["skewDeg"].(object)["description"] = "Skew angle in degrees after local flips and before rotation. Positive angles tilt the top to the right. At 90 degrees the artwork is edge-on, invisible and cannot be hit."
+	savedTransform := strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform)
+	savedTransform["description"] = "Saved sprite geometry, including Film Loop layers. Missing flip flags default to false and missing skew to zero. Flips and skew act about the registration point or pivot. The physics collider remains rigid."
 	savedSpriteColor := clone(hexColor)
 	savedSpriteColor["description"] = "The saved fill or tint for this sprite. The current frame can use a color from a binding, animation or Behavior."
-	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare rotated boxes."}
+	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites enable matte, intersects and within use these masks. Otherwise they compare transformed boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "matte": matte,
 		"pivot":     ref("StudioRegistrationPoint"),
 		"filmLoop":  ref("StudioSpriteFilmLoop"),
 		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
 		"color":     savedSpriteColor,
-		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
+		"transform": savedTransform, "opacity": studioNumber(0, 1),
 	})
 	transformChanges := strictObject(nil, clone(transform))
 	transformChanges["minProperties"] = 1
+	transformChanges["description"] = "Update only the supplied transform fields. Set flipH or flipV to false to remove a reflection, and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch."
 	spriteColorChange := clone(hexColor)
 	spriteColorChange["nullable"] = true
 	spriteColorChange["description"] = "Set a saved per-sprite fill on a shape or tint on an image or video. Null clears the saved color and omission preserves it. This change leaves the shared Cast content intact."
@@ -708,6 +715,7 @@ func addStudioSchemas(schemas object) {
 		"studioRuntimeBitmaps":     object{"type": "boolean", "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
 		"studioSpriteRegistration": object{"type": "boolean", "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
+		"studioSpriteTransforms":   object{"type": "boolean", "description": "Use sprite.update changes.transform with flipH, flipV or skewDeg for an individual sprite. Film Loop layers use the same transform. Physics body poses keep their original rigid format."},
 		"studioVectorShapes":       object{"type": "boolean", "description": "Use cast.upsert with kind vector for reusable open and closed Bézier paths, a shared stroke and solid or gradient fills."},
 		"studioCastFrames":         object{"type": "boolean", "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork."},
 		"studioSpriteHits":         object{"type": "boolean", "description": "Studio v4 supports intersects(a, b) and within(a, b) for pairs of sprite UUIDs. Use event.spriteId or bound parameters. Trace and trial spriteHits record the observed pairs."},

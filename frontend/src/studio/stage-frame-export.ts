@@ -40,6 +40,7 @@ import {
   stageButtonFontWeight,
   stageSpriteHighlightStrokePx,
   stageSpriteIntersectsFrame,
+  stageSpriteMatrix,
   stageSpritePaint,
 } from './stage-sprite-rendering';
 import type { captureStudioStageTheme, StudioStageChart } from './stage-projection';
@@ -94,7 +95,10 @@ function spriteArtwork(
   const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = bounds;
   const cx = xPx + w / 2;
   const cy = yPx + h / 2;
-  const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
+  const axes =
+    stageSpriteMatrix(bounds, scale) ??
+    `rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale})`;
+  const transform = `translate(${cx} ${cy}) ${axes} translate(${-w / 2} ${-h / 2})`;
   return {
     sprite,
     content,

@@ -706,6 +706,151 @@ test('REST and MCP switch Cast frames on one Score sprite and export the active 
   }
 });
 
+test('REST and MCP preserve sprite flips across skew edits and export the projected image', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioSpriteTransforms).toBe(true);
+    const castId = randomUUID();
+    const spriteId = randomUUID();
+    const update = (transform: object) => ({
+      type: 'sprite.update',
+      spriteId,
+      changes: { transform },
+    });
+    const position = { xPx: 170, yPx: 90, widthPx: 80, heightPx: 40 };
+    const saved = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.upsert',
+          member: {
+            id: castId,
+            name: 'Corner',
+            content: {
+              kind: 'vector',
+              intrinsicSize: { widthPx: 80, heightPx: 40 },
+              paths: [
+                {
+                  closed: true,
+                  vertices: [
+                    { x: 0, y: 0 },
+                    { x: 80, y: 0 },
+                    { x: 0, y: 40 },
+                  ],
+                },
+              ],
+              fill: { kind: 'solid', color: '#ae3c55' },
+              stroke: '#ae3c55',
+              strokeWidthPx: 0,
+            },
+          },
+        },
+        {
+          type: 'sprite.placeAtPlayhead',
+          spriteId,
+          castId,
+          sceneId,
+          frame: 0,
+          spanId: randomUUID(),
+          position,
+        },
+        update({ flipH: true, skewDeg: 30 }),
+      ],
+    });
+    const read = await mcp<StudioDocument>(path);
+    expect(read.capabilities.studioSpriteTransforms).toBe(true);
+    const invalid = {
+      baseVersion: saved.baseVersion,
+      actions: [update({ flipV: true }), update({ skewDeg: 21_474_836.48 })],
+    };
+    const failure = await rest(commands + '/validate', 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.changes.transform.skewDeg' }] });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest<StudioDocument>(path)).toEqual(read);
+
+    const changed = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [update({ flipV: true })],
+    });
+    const result = await rest<StudioDocument>(path);
+    expect(result.project!.sprites.find((s) => s.id === spriteId)?.transform).toEqual({
+      ...position,
+      rotationRad: 0,
+      flipH: true,
+      flipV: true,
+      skewDeg: 30,
+    });
+    const artwork = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
+    await expect(artwork).toBeVisible();
+    const exports = path + '/frame-exports';
+    const { jobId } = await mcp<StageFrameExportJobStatus>(
+      exports,
+      'POST',
+      {
+        format: 'png',
+        source: {
+          kind: 'saved',
+          baseVersion: changed.baseVersion,
+          position: { sceneId, frame: 0 },
+        },
+      },
+      201,
+    );
+    const job = exports + '/' + jobId;
+    await expect
+      .poll(async () => (await rest<StageFrameExportJobStatus>(job)).state)
+      .toBe('succeeded');
+    const png = await rest<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+      job + '/result',
+    );
+    const pixels = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixel = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
+      return [pixel(235, 122), pixel(185, 98), pixel(246, 122)];
+    }, png.data);
+    // Both flips move the corner to bottom right. The tilt pulls that edge left.
+    const white = [255, 255, 255, 255];
+    expect(pixels).toEqual([[174, 60, 85, 255], white, white]);
+    await rest(commands, 'POST', {
+      baseVersion: changed.baseVersion,
+      actions: [update({ skewDeg: 90 })],
+    });
+    await expect(artwork).toBeHidden();
+    const edge = await mcp<StudioDocument>(path);
+    expect(edge.project!.sprites.find((s) => s.id === spriteId)?.transform).toMatchObject({
+      flipH: true,
+      flipV: true,
+      skewDeg: 90,
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP honor Cast registration and per-sprite pivots through rotation', async ({
   page,
   playwright,

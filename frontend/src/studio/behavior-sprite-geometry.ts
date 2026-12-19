@@ -2,7 +2,7 @@ import { isStudioSpriteGeometry, type StudioSpriteGeometry } from '../behaviors/
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioRect } from '../behaviors/geometry-values';
 import type { SpriteInstance, StudioRegistrationPoint } from './document';
-import { registrationShift, spriteRotation } from './sprite-registration';
+import { isSpriteEdgeOn, registrationShift, spriteMatrix } from './sprite-registration';
 
 export interface StudioSpriteLayout {
   transform: SpriteInstance['transform'];
@@ -39,21 +39,13 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
   const shift = pivot && registrationShift(transform, scale, { point: pivot, bitmap });
   const cx = xPx + widthPx / 2 + (shift?.xPx ?? 0);
   const cy = yPx + heightPx / 2 + (shift?.yPx ?? 0);
-  const a = (widthPx * scale) / 2;
-  const b = (heightPx * scale) / 2;
-  const { cos, sin } = spriteRotation(rotationRad);
-  const halfWidth = Math.abs(a * cos) + Math.abs(b * sin);
-  const halfHeight = Math.abs(a * sin) + Math.abs(b * cos);
-  const offsetX = bitmap
-    ? widthPx / 2
-    : pivot
-      ? widthPx * pivot.x
-      : widthPx / 2 - a * cos + b * sin;
-  const offsetY = bitmap
-    ? heightPx / 2
-    : pivot
-      ? heightPx * pivot.y
-      : heightPx / 2 - b * cos - a * sin;
+  const w = (widthPx * scale) / 2;
+  const h = (heightPx * scale) / 2;
+  const { a, b, c, d } = spriteMatrix(transform);
+  const halfWidth = Math.abs(w * a) + Math.abs(h * c);
+  const halfHeight = Math.abs(w * b) + Math.abs(h * d);
+  const offsetX = bitmap ? widthPx / 2 : pivot ? widthPx * pivot.x : widthPx / 2 - w * a - h * c;
+  const offsetY = bitmap ? heightPx / 2 : pivot ? heightPx * pivot.y : heightPx / 2 - h * d - w * b;
   const geometry = {
     x: pixel(xPx + offsetX),
     y: pixel(yPx + offsetY),
@@ -66,34 +58,43 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
   return { xPx, yPx, offsetX, offsetY, geometry };
 }
 
-/** Invert the centered scale and rotation used by Stage. The requested rectangle
- * describes the outside edges, not the unrotated Cast artwork. */
+/** The bounding box is the sum of the unsigned projections of the two axes.
+ * Invert that system, then undo the registration shift at the new size. */
 export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean, area: StudioRect) {
   const { transform, scale } = layout;
-  const { rotationRad } = transform;
-  const rotation = spriteRotation(rotationRad);
-  const cos = Math.abs(rotation.cos);
-  const sin = Math.abs(rotation.sin);
+  if (isSpriteEdgeOn(transform))
+    throw new RangeError('An edge-on sprite cannot be fitted to a Stage rectangle.');
+  const matrix = spriteMatrix(transform);
+  const a = Math.abs(matrix.a),
+    b = Math.abs(matrix.b);
+  const c = Math.abs(matrix.c),
+    d = Math.abs(matrix.d);
   const width = (area.right - area.left) / scale;
   const height = (area.bottom - area.top) / scale;
-  const det = cos * cos - sin * sin;
+  const det = a * d - b * c;
   let widthPx: number, heightPx: number;
   if (Math.abs(det) < 1e-10) {
-    // At 45 degrees only a square bounding box is possible. Keep the aspect ratio.
-    if (width !== height) throw new RangeError('This rotation requires a square Stage rectangle.');
-    const ratio = width / (cos * transform.widthPx + sin * transform.heightPx);
+    // Mirrored axes have the same absolute projection. Keep the aspect
+    // ratio if the requested bounds are achievable with a uniform resize.
+    const ratio = width / (a * transform.widthPx + c * transform.heightPx);
     widthPx = transform.widthPx * ratio;
     heightPx = transform.heightPx * ratio;
+    if (Math.abs(height - (b * widthPx + d * heightPx)) > 1e-9 * Math.max(width, height))
+      throw new RangeError(
+        Math.abs(a - b) < 1e-10
+          ? 'This rotation requires a square Stage rectangle.'
+          : 'The rectangle cannot be fitted at this rotation and skew.',
+      );
   } else {
-    widthPx = (width * cos - height * sin) / det;
-    heightPx = (height * cos - width * sin) / det;
+    widthPx = (width * d - height * c) / det;
+    heightPx = (height * a - width * b) / det;
   }
   const max = 2 * BEHAVIOR_LIMITS.studioPointerCoordinate;
   if (!(widthPx > 0 && heightPx > 0 && widthPx <= max && heightPx <= max))
     throw new RangeError('The rectangle cannot be fitted at this rotation and scale.');
   const shift =
     layout.pivot &&
-    registrationShift({ widthPx, heightPx, rotationRad }, scale, { bitmap, point: layout.pivot });
+    registrationShift({ ...transform, widthPx, heightPx }, scale, { bitmap, point: layout.pivot });
   const xPx = (area.left + area.right - widthPx) / 2 - (shift?.xPx ?? 0);
   const yPx = (area.top + area.bottom - heightPx) / 2 - (shift?.yPx ?? 0);
   const resized = { ...layout, transform: { ...transform, xPx, yPx, widthPx, heightPx } };

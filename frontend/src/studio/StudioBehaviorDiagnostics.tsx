@@ -760,7 +760,7 @@ function HandlerTrial({
         scale: 1,
         pivot: spriteRegistration(sprite, member?.content)?.point,
       },
-      member?.content.kind === 'asset',
+      member?.content.kind === 'asset' || member?.content.kind === 'vector',
     )?.geometry;
     const values = Object.fromEntries(
       trialGeometryFields.map((field) => [field, String(geometry?.[field] ?? '')]),

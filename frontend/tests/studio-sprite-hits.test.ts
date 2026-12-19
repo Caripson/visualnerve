@@ -8,9 +8,11 @@ import {
   studioBehaviorTraceTrialSeed,
 } from '../src/studio/behavior-diagnostics';
 import {
+  fitStudioSpriteRect,
   measureStudioSprite,
   type StudioSpriteLayout,
 } from '../src/studio/behavior-sprite-geometry';
+import { createBitmap, encodeBitmapPng, setPixel } from '../src/studio/bitmap';
 import { getStudioProject, type CastContent } from '../src/studio/document';
 import { createSpriteHitTest } from '../src/studio/sprite-hits';
 import { studioMatte, studioMatteError, studioMattePath } from '../src/studio/sprite-matte';
@@ -52,6 +54,172 @@ function compare(first: CastContent, second: CastContent, enableA = true, enable
 const clear = { intersects: false, within: false };
 const edge = { intersects: true, within: false };
 const inside = { intersects: true, within: true };
+
+it('measures flipped artwork about its center or an explicit off-canvas registration point', () => {
+  const saved = layout(16, 23, 12, 6, Math.PI / 2, 2);
+  Object.assign(saved.transform, { flipH: true, flipV: true, skewDeg: 180 });
+  // The local axes become (0,-2) and (-2,0) after the combined turn.
+  expect(measureStudioSprite(saved, false)?.geometry).toEqual({
+    x: 22,
+    y: 35,
+    left: 10,
+    top: 11,
+    right: 22,
+    bottom: 35,
+  });
+  const pinned = { ...saved, pivot: { x: -0.25, y: 1.5 } };
+  expect(measureStudioSprite(pinned, false)?.geometry).toEqual({
+    x: 7,
+    y: 29,
+    left: 13,
+    top: -1,
+    right: 25,
+    bottom: 23,
+  });
+  expect(measureStudioSprite(pinned, true)?.geometry).toEqual({
+    x: 16,
+    y: 23,
+    left: 22,
+    top: -7,
+    right: 34,
+    bottom: 17,
+  });
+});
+
+it('fits a non-square rect when the two unsigned axis projections coincide', () => {
+  const angle = Math.atan2(3, 4);
+  const saved = layout(40, 30, 30, 20, angle, 2);
+  // Axis vectors (0.8,0.6) and (-0.8,0.6) allow any 4:3 bounding box.
+  saved.transform.skewDeg = 90 - (2 * angle * 180) / Math.PI;
+  const rect = { left: 0, top: 0, right: 160, bottom: 120 };
+  const fit = fitStudioSpriteRect(saved, false, rect);
+  expect(fit.layout.transform.widthPx).toBeCloseTo(60);
+  expect(fit.layout.transform.heightPx).toBeCloseTo(40);
+  expect(fit.current.geometry).toMatchObject(rect);
+  expect(() => fitStudioSpriteRect(saved, false, { ...rect, right: 120 })).toThrow(/skew/);
+});
+
+// Positive local Y maps to (0.6,0.8), so x - 0.75*y measures local X.
+const tilt = (-Math.atan2(3, 4) * 180) / Math.PI;
+function skew(x: number, y: number, size: number) {
+  const box = layout(x, y, size);
+  box.transform.skewDeg = tilt;
+  return box;
+}
+
+it('compares projected edges of skewed boxes in both directions, including exact contact', () => {
+  const frame = skew(0, 0, 20);
+  const hit = compare(block, block, false, false);
+  for (const [x, expected] of [
+    [8.25, inside],
+    [8.26, edge],
+    [11.75, edge],
+    [11.76, clear],
+  ] as const) {
+    const marker = layout(x, 0, 2);
+    expect(hit(marker, frame)).toMatchObject(expected);
+    expect(hit(frame, marker).intersects).toBe(expected.intersects);
+  }
+  expect(hit(frame, frame)).toMatchObject(inside);
+});
+
+it('keeps tangencies and containment exact for Matte ellipses under skew and reflection', () => {
+  const frame = skew(0, 0, 20);
+  frame.transform.flipV = true;
+  const both = compare(disc, disc);
+  expect(both(skew(20, 0, 20), frame)).toMatchObject(edge);
+  expect(both(skew(20.001, 0, 20), frame)).toMatchObject(clear);
+  expect(both(skew(3, 4, 10), frame)).toMatchObject(inside);
+  expect(both(skew(3, 4.001, 10), frame)).toMatchObject(edge);
+  // The square's top edge is tangent to the ellipse at (6,8).
+  expect(compare(block, disc)(layout(6, 9, 2), frame)).toMatchObject(edge);
+  expect(compare(block, disc)(layout(6, 9.001, 2), frame)).toMatchObject(clear);
+  expect(compare(disc, block)(frame, layout(0, 0, 30, 16))).toMatchObject(inside);
+  expect(compare(disc, block)(frame, layout(0, 0, 30, 15.99))).toMatchObject(edge);
+});
+
+it('preserves narrow contact on either side of an edge-on tilt and at both skew limits', () => {
+  const discs = compare(disc, disc);
+  const boxes = compare(block, block);
+  for (const skewDeg of [-21474836.48, -90.01, 89.99, 90.01, 21474836.47]) {
+    const rotated = (distance: number) => {
+      const item = layout(
+        40 + distance * Math.cos(0.5),
+        20 + distance * Math.sin(0.5),
+        20,
+        10,
+        0.5,
+        1.5,
+      );
+      item.transform.skewDeg = skewDeg;
+      return item;
+    };
+    const a = rotated(0);
+    for (const hit of [discs, boxes]) {
+      expect(hit(a, a)).toMatchObject(inside);
+      expect(hit(a, rotated(30))).toMatchObject(edge);
+      expect(hit(a, rotated(30.01))).toMatchObject(clear);
+    }
+  }
+});
+
+it('maps Matte PNG ink and transparent holes through both flips, skew, rotation and scale', () => {
+  const image = createBitmap(2, 2);
+  setPixel(image, { x: 0, y: 0 }, '#cc4400');
+  const bytes = encodeBitmapPng(image);
+  const asset = {
+    ...fixture.assets[0],
+    widthPx: 2,
+    heightPx: 2,
+    data: Buffer.from(bytes).toString('base64'),
+    byteLength: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  const hit = createSpriteHitTest({
+    assets: [asset],
+    cast: [
+      { id: probe.castId, name: 'Disc', content: disc },
+      { id: tile.castId, name: 'Tile', content: { kind: 'asset', assetId: asset.id } },
+    ],
+    sprites: [
+      { ...probe, matte: true },
+      { ...tile, matte: true },
+    ],
+  });
+  const mask = layout(100, 100, 20, 20, Math.PI / 2, 2);
+  Object.assign(mask.transform, { flipH: true, flipV: true, skewDeg: tilt });
+  // The single ink pixel's center (-5,-5) lands at (-8,+16) in Stage coordinates.
+  for (const [x, y, expected] of [
+    [92, 116, inside],
+    [100, 100, edge],
+    [108, 84, clear],
+    [108, 104, clear],
+    [92, 96, clear],
+  ] as const) {
+    const marker = layout(x, y, 2);
+    expect(hit(probe.id, marker, tile.id, mask)).toMatchObject({ ...expected, matte: true });
+    expect(hit(tile.id, mask, probe.id, marker).intersects).toBe(expected.intersects);
+  }
+});
+
+it('treats a sprite seen edge-on as empty even when its projected bounds span both axes', () => {
+  const flat = layout(0, 0, 40, 40, Math.PI / 4);
+  for (const skewDeg of [-450, 90, 270]) {
+    flat.transform.skewDeg = skewDeg;
+    expect(measureStudioSprite(flat, false)?.geometry).toMatchObject({
+      left: -28,
+      right: 28,
+      top: -28,
+      bottom: 28,
+    });
+    expect(compare(disc, png)(flat, tileLayout)).toMatchObject({ ...clear, matte: true });
+    expect(compare(block, block, false, false)(layout(0, 0, 100), flat)).toMatchObject(clear);
+    expect(compare(disc, disc)(flat, flat)).toMatchObject(clear);
+    expect(() =>
+      fitStudioSpriteRect(flat, false, { left: 0, top: 0, right: 80, bottom: 80 }),
+    ).toThrow(/edge-on/);
+  }
+});
 it('separates slivers even when the rounded bounding boxes overlap, detects exact contact and measures full containment', () => {
   const hit = compare(block, block, false, false);
   const a = layout(0, 0, 120, 4, Math.PI / 4);

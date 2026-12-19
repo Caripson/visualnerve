@@ -1,13 +1,19 @@
-import { registrationShift, spriteRotation, type SpriteRegistration } from './sprite-registration';
-import type { SpriteInstance, StudioCastFrame } from './document';
+import {
+  isSpriteEdgeOn,
+  registrationShift,
+  spriteMatrix,
+  type SpriteRegistration,
+} from './sprite-registration';
+import type { SpriteInstance, SpriteOrientation, StudioCastFrame } from './document';
 
 export type StageSpriteResizeEdge = 'right' | 'bottom';
 type Transform = SpriteInstance['transform'];
-type ResizeProjection = Pick<StudioCastFrame, 'widthScale' | 'heightScale'> & {
-  rotationRad: number;
-  scale: number;
-  registration?: SpriteRegistration;
-};
+type ResizeProjection = Pick<StudioCastFrame, 'widthScale' | 'heightScale'> &
+  SpriteOrientation & {
+    rotationRad: number;
+    scale: number;
+    registration?: SpriteRegistration;
+  };
 export type StageSpriteResizeHandle = ResizeProjection & {
   edge: StageSpriteResizeEdge;
   keepSquare: boolean;
@@ -16,12 +22,11 @@ export type StageSpriteResizeHandle = ResizeProjection & {
 export function stageSpriteResizeAmount(
   edge: StageSpriteResizeEdge,
   delta: { x: number; y: number },
-  { rotationRad, scale }: ResizeProjection,
+  projection: ResizeProjection,
 ) {
-  const { cos, sin } = spriteRotation(rotationRad);
-  const projected =
-    edge === 'right' ? delta.x * cos + delta.y * sin : delta.y * cos - delta.x * sin;
-  return projected / scale;
+  const { a, b, c, d } = spriteMatrix(projection);
+  const projected = edge === 'right' ? delta.x * a + delta.y * b : delta.x * c + delta.y * d;
+  return projected / projection.scale;
 }
 
 export function resizeStageSpriteTransform(
@@ -48,14 +53,15 @@ export function resizeStageSpriteTransform(
   const halfHeightChange = (heightPx - origin.heightPx) / 2;
   const dx = halfWidthChange * widthScale,
     dy = halfHeightChange * heightScale;
-  const { cos, sin } = spriteRotation(rotationRad);
+  if (isSpriteEdgeOn(origin)) return;
+  const { a, b, c, d } = spriteMatrix({ ...origin, rotationRad }, scale);
   // Keep the opposite edge fixed in Stage space, then undo the change in
   // center translation caused by scaling the local registration coordinates.
-  let xPx = origin.xPx + scale * (dx * cos - dy * sin) - halfWidthChange;
-  let yPx = origin.yPx + scale * (dx * sin + dy * cos) - halfHeightChange;
+  let xPx = origin.xPx + (dx * a + dy * c) - halfWidthChange;
+  let yPx = origin.yPx + (dx * b + dy * d) - halfHeightChange;
   if (registration) {
     const shift = registrationShift(
-      { widthPx: 2 * dx, heightPx: 2 * dy, rotationRad },
+      { ...origin, widthPx: 2 * dx, heightPx: 2 * dy, rotationRad },
       scale,
       registration,
     );

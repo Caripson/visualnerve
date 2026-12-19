@@ -234,6 +234,19 @@ func TestStudioScorePuppetsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"puppetChannels":[`+pin+`]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioSpriteTransformsRoundTrip(t *testing.T) {
+	const id = `"00000000-0000-4000-8000-000000000033"`
+	for _, fields := range []string{
+		`"flipH":true,"flipV":false,"skewDeg":-21474836.48`,
+		`"skewDeg":21474836.47`,
+		`"flipV":true`,
+		`"flipH":false,"skewDeg":0`,
+	} {
+		roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+id+`,"changes":{"transform":{`+fields+`}}}`), &StudioAction{})
+		roundTrip(t, []byte(`{"id":`+id+`,"castId":"00000000-0000-4000-8000-000000000044","name":"Panel","opacity":1,"transform":{"xPx":0,"yPx":0,"widthPx":120,"heightPx":50,"rotationRad":0,`+fields+`}}`), &StudioSprite{})
+	}
+}
+
 func TestStudioRuntimeVectorsRoundTrip(t *testing.T) {
 	for _, effect := range []string{
 		`"kind":"createVector","width":4096,"height":120`,

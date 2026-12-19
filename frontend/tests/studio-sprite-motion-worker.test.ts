@@ -592,6 +592,110 @@ end`);
   verify();
 });
 
+it('keeps mirrored Cast registration, skewed bounds and hit results in sync across rect and loc writes', () => {
+  const capture = fixture(`property position as point = point(0,0)
+property area as rect = rect(0,0,0,0)
+property covers as boolean = false
+property step as number = 0
+on spriteActivated
+  set position to spriteLoc(actor)
+  set area to spriteRect(actor)
+  set covers to within(track,actor)
+  if step == 0 then
+    set rect of sprite to rect(60,40,190,80)
+  else
+    set loc of sprite to point(170,50)
+  end if
+  set step to step + 1
+end`);
+  capture.project.cast[0].content = { kind: 'asset', assetId: 'bitmap', regPoint: { x: 0, y: 0 } };
+  capture.project.sprites[0].transform = {
+    xPx: 0,
+    yPx: 0,
+    widthPx: 40,
+    heightPx: 20,
+    rotationRad: 0,
+    flipH: true,
+    skewDeg: (-Math.atan2(3, 4) * 180) / Math.PI,
+  };
+  capture.project.sprites[1].transform = {
+    xPx: 123,
+    yPx: 58,
+    widthPx: 4,
+    heightPx: 4,
+    rotationRad: 0,
+  };
+  const { click, verify } = start(capture);
+  const first = click();
+  expect(first.behaviorFault).toBeUndefined();
+  expect(first.behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 20, y: 10 },
+    area: { left: -20, top: 10, right: 32, bottom: 26 },
+    covers: false,
+  });
+  const resized = first.behaviors!.spritePosition![0];
+  expect(resized.xPx).toBeCloseTo(110);
+  expect(resized.yPx).toBeCloseTo(15);
+  expect(resized.widthPx).toBeCloseTo(100);
+  expect(resized.heightPx).toBeCloseTo(50);
+  expect(click().behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 160, y: 40 },
+    area: { left: 60, top: 40, right: 190, bottom: 80 },
+    covers: true,
+  });
+  expect(click().behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 170, y: 50 },
+    area: { left: 70, top: 50, right: 200, bottom: 90 },
+    covers: true,
+  });
+  verify();
+});
+
+it('excludes edge-on sprites from pointer and drag targets while recording a miss in script queries', () => {
+  const capture = fixture(`property hit as boolean = true
+on spriteStep
+  set hit to intersects(actor,track)
+end
+on spritePointer
+  set opacity of sprite to 50
+end`);
+  const sprite = capture.project.sprites[0];
+  sprite.transform = { ...capture.project.sprites[1].transform, skewDeg: 90 };
+  capture.project.spans = [
+    {
+      id: 'slot',
+      spriteId: actor,
+      channelId: 'controls',
+      firstFrame: 0,
+      endFrame: 12,
+      moveable: true,
+    },
+  ];
+  const { run, verify } = start(capture);
+  run.advance(0);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.behaviors?.instanceProperties[0].values).toEqual({ hit: false });
+  expect(state.behaviors?.moveableSprites ?? []).not.toContain(actor);
+  expect(state.behaviors?.pointerTargets ?? []).not.toContain(actor);
+  expect(() =>
+    run.input({
+      kind: 'stage-pointer',
+      phase: 'down',
+      button: 'primary',
+      pointerType: 'mouse',
+      spriteId: actor,
+      x: 60,
+      y: 40,
+      ctrl: false,
+      shift: false,
+      meta: false,
+      alt: false,
+    }),
+  ).toThrow(/pointer target/);
+  verify();
+});
+
 it('measures a rotated, scaled Cast pivot consistently across hits, edge writes and replay', () => {
   const capture = fixture(`property location as point = point(0,0)
 property area as rect = rect(0,0,0,0)

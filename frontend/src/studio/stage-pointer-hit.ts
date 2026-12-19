@@ -1,4 +1,5 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-registration';
 
 /** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
@@ -31,11 +32,16 @@ export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
   const label = content?.textContent;
   if (!content || !label || label.length > BEHAVIOR_LIMITS.studioPointerCoordinate) return;
   const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-  const angle = Number(sprite.dataset.stagePointerAngle ?? 0);
+  const rotationRad = Number(sprite.dataset.stagePointerAngle ?? 0);
+  const skewDeg = Number(sprite.dataset.stagePointerSkew ?? 0);
+  if (isSpriteEdgeOn({ skewDeg })) return;
+  // A flip reverses an axis without changing the centered glyph hit area.
+  // The actual glyph centers already reflect that reversal in the DOM.
+  const matrix = spriteMatrix({ rotationRad, skewDeg });
   let offset = 0;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text;
-    const local = hitCharacter(text, x, y, angle);
+    const local = hitCharacter(text, x, y, matrix);
     if (local !== undefined) {
       const charIndex = offset + local + 1;
       // Director's mouseLine counts explicit breaks, independent of wrapping or zoom.
@@ -51,31 +57,40 @@ export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
   }
 }
 
-function hitCharacter(text: Text, x: number, y: number, angle: number) {
+function hitCharacter(text: Text, x: number, y: number, { a, b, c, d }: SpriteMatrix) {
   if (!text.length) return;
   const range = text.ownerDocument.createRange();
   if (!range.getClientRects) return;
-  const sin = Math.sin(angle),
-    cos = Math.cos(angle);
-  // Range rectangles are axis-aligned even when the sprite rotates. A collapsed
-  // caret in the same font gives the scaled glyph height without guessing the zoom.
-  // Width + height scales by |sin| + |cos|, including at a 45 degree rotation.
-  const factor = Math.abs(sin) + Math.abs(cos);
-  let height = 0;
-  if (angle) {
+  // Range rectangles bound the projected text, not its individual slanted edges.
+  // Measure a collapsed caret to recover the height at the current zoom, even
+  // at 45 degrees where the two rectangle dimensions alone are ambiguous.
+  const oblique = (b !== 0 || c !== 0) && (a !== 0 || d !== 0);
+  const horizontal = Math.abs(a) + Math.abs(b);
+  const vertical = Math.abs(c) + Math.abs(d);
+  const determinant = Math.abs(a * d - b * c);
+  const projectedDet = Math.abs(a * d) - Math.abs(b * c);
+  let caretHeight = 0;
+  if (oblique) {
     range.setStart(text, 0);
     range.setEnd(text, 0);
     const caret = range.getClientRects()[0];
-    if (caret) height = (caret.width + caret.height) / factor;
+    if (caret) caretHeight = (caret.width + caret.height) / vertical;
   }
   const contains = (rect: DOMRect) => {
     if (!(rect.left <= x && x < rect.right && rect.top <= y && y < rect.bottom)) return false;
-    if (!height) return true;
+    if (!oblique) return true;
+    const height =
+      caretHeight ||
+      (Math.abs(projectedDet) > 1e-6
+        ? (Math.abs(a) * rect.height - Math.abs(b) * rect.width) / projectedDet
+        : 0);
+    if (height <= 0) return true;
     const dx = x - (rect.left + rect.right) / 2;
     const dy = y - (rect.top + rect.bottom) / 2;
-    const width = (rect.width + rect.height) / factor - height;
+    const width = (rect.width + rect.height - height * vertical) / horizontal;
     return (
-      Math.abs(dx * cos + dy * sin) * 2 <= width && Math.abs(dy * cos - dx * sin) * 2 <= height
+      Math.abs(dx * d - dy * c) * 2 <= width * determinant &&
+      Math.abs(dy * a - dx * b) * 2 <= height * determinant
     );
   };
   const hits = (start: number, end: number) => {

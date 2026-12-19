@@ -210,7 +210,7 @@ export function StudioPointEditor({
         <p>
           {bitmapId
             ? 'This point stays at the center of the saved box.'
-            : 'Rotate and scale around this point.'}
+            : 'Rotate, flip, skew and scale around this point.'}
         </p>
       )}
       {stale ? (

@@ -1,4 +1,13 @@
-import { Eraser, LocateFixed, Plus, RotateCw, Trash2, X } from 'lucide-react';
+import {
+  Eraser,
+  FlipHorizontal2,
+  FlipVertical2,
+  LocateFixed,
+  Plus,
+  RotateCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   useEffect,
   useId,
@@ -21,7 +30,13 @@ import type {
   StudioBehaviorInstance,
   StudioTrackProperty,
 } from './document';
-import { isHexColor, isStudioSpriteColorEditable, supportsStudioMatte } from './document';
+import { isSpriteEdgeOn } from './sprite-registration';
+import {
+  studioSkewRange,
+  isHexColor,
+  isStudioSpriteColorEditable,
+  supportsStudioMatte,
+} from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
 import { StudioPointEditor } from './StudioPointEditor';
@@ -161,7 +176,7 @@ function renderedValue(property: StudioTrackProperty, properties: StudioRendered
 }
 
 const geometry: readonly {
-  field: keyof SpriteInstance['transform'];
+  field: 'xPx' | 'yPx' | 'widthPx' | 'heightPx' | 'rotationRad';
   label: string;
   step: number;
   positive?: boolean;
@@ -781,8 +796,54 @@ export function StudioSpriteInspector({
               }
             />
           ))}
+          <EditField<number>
+            key={`skewDeg:${locked}`}
+            label="Skew (°)"
+            value={sprite.transform.skewDeg ?? 0}
+            disabled={disabled || locked}
+            saving={isSaving('skewDeg')}
+            step={1}
+            {...studioSkewRange}
+            invalid="Use an angle between −21474836.48° and 21474836.47°."
+            parse={({ valueAsNumber: n }) =>
+              n >= studioSkewRange.min && n <= studioSkewRange.max ? n : undefined
+            }
+            onCommit={(value, original) =>
+              changeProperty('skewDeg', 'Skew (°)', value, original ?? 0)
+            }
+          />
         </div>
         {geometry.map(({ field }) => propertySaveError(field))}
+        {propertySaveError('skewDeg')}
+        <div className="studio-sprite-flips" role="group" aria-label="Flip sprite">
+          {(
+            [
+              ['flipH', 'Flip horizontal', FlipHorizontal2],
+              ['flipV', 'Flip vertical', FlipVertical2],
+            ] as const
+          ).map(([field, label, Icon]) => {
+            const active = !!sprite.transform[field];
+            return (
+              <button
+                type="button"
+                className="studio-action-icon"
+                key={field}
+                aria-pressed={active}
+                aria-label={label}
+                title={label}
+                disabled={disabled || locked || isSaving(field)}
+                onClick={() => changeProperty(field, label, !active, active, active ? 'Off' : 'On')}
+              >
+                <Icon size={16} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+        {propertySaveError('flipH')}
+        {propertySaveError('flipV')}
+        {isSpriteEdgeOn(sprite.transform) && (
+          <p role="status">Edge-on. Change Skew to see this sprite on Stage.</p>
+        )}
         <StudioPointEditor
           key={`${sprite.id}:${member.id}`}
           bitmapId={

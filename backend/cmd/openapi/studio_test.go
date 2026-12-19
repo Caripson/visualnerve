@@ -365,7 +365,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 8 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -778,6 +778,39 @@ func TestStudioPointerContract(t *testing.T) {
 	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPointerEvents"].(object)["type"] != "boolean" ||
 		!slices.Contains(schemas["StudioPointerPhase"].(object)["enum"].([]any), any("upOutside")) {
 		t.Error("Stage pointer support and phases must be discoverable")
+	}
+}
+
+func TestStudioSpriteTransformContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteTransforms"].(object)["type"] != "boolean" {
+		t.Fatal("Missing sprite transform capability")
+	}
+	saved := properties("StudioSprite")["transform"].(object)
+	patch := properties("StudioSpriteChanges")["transform"].(object)
+	if !reflect.DeepEqual(saved["required"], []any{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}) ||
+		!reflect.DeepEqual(saved["properties"], patch["properties"]) || patch["required"] != nil {
+		t.Fatal("Existing sprite transforms must remain valid and all fields independently patchable")
+	}
+	fields := saved["properties"].(object)
+	for _, name := range []string{"flipH", "flipV", "skewDeg"} {
+		field := fields[name].(object)
+		if field["nullable"] == true || field["default"] != nil {
+			t.Errorf("Omitted %s must preserve the current value", name)
+		}
+		if name == "skewDeg" {
+			if field["type"] != "number" || field["minimum"] != -21474836.48 || field["maximum"] != 21474836.47 {
+				t.Fatal("Invalid skew angle range", field)
+			}
+		} else if field["type"] != "boolean" {
+			t.Errorf("%s must be a boolean", name)
+		}
+		for _, schema := range []string{"StudioSprite", "StudioSpriteChanges", "StudioPlacement", "StudioBodyPose"} {
+			if properties(schema)[name] != nil {
+				t.Errorf("%s belongs inside a sprite transform, not on %s", name, schema)
+			}
+		}
 	}
 }
 

@@ -1,3 +1,4 @@
+import { offlinePlayback } from './offline-playback';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator } from '@playwright/test';
@@ -202,4 +203,140 @@ test('sets a shared bitmap registration point and a sprite pivot with rotation, 
     await viewer.close();
     await hosting.close();
   }
+});
+
+test('flips and tilts one Tile around the Cast pin, including the Matte cutout, without editing its twin', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110_000);
+  const { envelope, first, second } = fixture();
+  const project = authored(envelope);
+  const content = project.cast[0].content;
+  if (content.kind !== 'asset') throw Error('Missing Tile');
+  content.regPoint = { x: 0.25, y: 0.625 };
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'tilt.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const title = page.getByRole('heading', {
+    name: envelope.graph.diagram.name,
+    level: 1,
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  const stage = page.locator('.studio-dock-stage');
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const sprite = (view: Locator, id: string) => view.locator('[data-sprite-id="' + id + '"]');
+  const tile = sprite(stage, first);
+  const h = button(inspector, 'Flip horizontal'),
+    v = button(inspector, 'Flip vertical');
+  const skew = inspector.getByRole('spinbutton', { name: 'Skew (°)', exact: true });
+  async function tilt(angle: number) {
+    await skew.fill(String(angle));
+    await skew.press('Enter');
+  }
+  const top = async (el: Locator) => el.evaluate((node) => parseFloat(getComputedStyle(node).top));
+  await picker.selectOption(first);
+  await expect(h).toHaveAttribute('aria-pressed', 'false');
+  await h.click();
+  await expect(h).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile).toHaveCSS('top', '80px');
+  await expect(tile).toHaveCSS('left', '90px');
+  await v.click();
+  await expect(tile).toHaveCSS('left', '70px');
+  await tilt(90);
+  await expect(tile).toBeHidden();
+  await expect(inspector.getByRole('status').filter({ hasText: 'Edge-on' })).toBeVisible();
+  await tilt(30);
+  await expect(tile).toBeVisible();
+  await expect.poll(() => top(tile)).toBeCloseTo(75);
+  await button(page, 'Undo').click();
+  await expect(tile).toBeHidden();
+  await button(page, 'Redo').click();
+  await expect.poll(() => top(tile)).toBeCloseTo(75);
+  const lock = inspector.getByRole('checkbox', { name: 'Lock geometry' });
+  await lock.click();
+  await expect(lock).toBeChecked();
+  await expect(h).toBeDisabled();
+  await expect(skew).toBeDisabled();
+  await lock.click();
+  await expect(lock).not.toBeChecked();
+  await expect(v).toBeEnabled();
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toEqual(project.cast);
+  expect(saved.sprites[1]).toEqual(project.sprites[1]);
+  expect(saved.sprites[0].transform).toEqual({
+    ...project.sprites[0].transform,
+    flipH: true,
+    flipV: true,
+    skewDeg: 30,
+  });
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  await picker.selectOption(first);
+  await expect(skew).toHaveValue('30');
+  await expect(v).toHaveAttribute('aria-pressed', 'true');
+  async function check(view: Locator) {
+    const drawn = sprite(view, first);
+    await expect(drawn).toHaveCSS('clip-path', /^path\(/);
+    const pin = await drawn.evaluate((node) => {
+      const css = getComputedStyle(node);
+      const m = new DOMMatrixReadOnly(css.transform);
+      const dx = -20,
+        dy = 10;
+      return {
+        x: parseFloat(css.left) + 40 + m.a * dx + m.c * dy,
+        y: parseFloat(css.top) + 40 + m.b * dx + m.d * dy,
+        axes: [m.a, m.b, m.c, m.d],
+      };
+    });
+    // Firefox rounds computed left/top to units of 1/60 of a CSS pixel.
+    expect(Math.abs(pin.x - 120)).toBeLessThan(1 / 60);
+    expect(Math.abs(pin.y - 140)).toBeLessThan(1 / 60);
+    [0, -1, Math.sqrt(0.75), 0.5].forEach((value, i) => expect(pin.axes[i]).toBeCloseTo(value));
+    await expect(sprite(view, second)).toHaveCSS('left', '330px');
+    await expect(sprite(view, second)).toHaveCSS('top', '105px');
+  }
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByLabel('Preview frame', { exact: true }).fill('12');
+  await button(controls, 'Preview').click();
+  await check(stage);
+  await button(controls, 'Return to live Score').click();
+  await button(stage, 'Preview Stage').click();
+  await button(controls, 'Play').click();
+  await check(stage);
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  const svg = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(svg).toContain('matrix(');
+  expect(svg.match(/clip-path="url\(#matte-0\)"/g)).toHaveLength(2);
+  const png = await exportFrame(page, 'png');
+  const colors = await page.evaluate(async (data) => {
+    const i = new Image();
+    i.src = 'data:image/png;base64,' + data;
+    await i.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 480;
+    canvas.height = 300;
+    const c = canvas.getContext('2d')!;
+    c.drawImage(i, 0, 0);
+    return [
+      [94, 80],
+      [85, 130],
+      [111, 115],
+    ].map(([x, y]) => [...c.getImageData(x, y, 1, 1).data]);
+  }, png.toString('base64'));
+  expect(colors).toEqual([
+    [220, 68, 32, 255],
+    [255, 248, 221, 255],
+    [255, 248, 221, 255],
+  ]);
+  await button(controls, 'Stop run').click();
+  await offlinePlayback(page, browser, check);
 });

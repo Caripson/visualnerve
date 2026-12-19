@@ -692,6 +692,43 @@ function filmLoopFixture() {
   };
 }
 
+it('preserves local reflections and skew in Film Loop layer replacements and restored sprites', () => {
+  const { graph, loop, update, restore, place, send } = filmLoopFixture();
+  const source = structuredClone(loop.source);
+  const appearance = { flipH: true, flipV: false, skewDeg: -28.5 };
+  Object.assign(source.sprites[0].transform, appearance);
+  const saved = send(
+    graph,
+    { ...update, changes: { source } },
+    place,
+    {
+      type: 'sprite.update',
+      spriteId: place.spriteId,
+      changes: { transform: { flipV: true, skewDeg: 180 } },
+    },
+    restore,
+  );
+  const project = readStudioBridgeProjection(saved.graph).project!;
+  const span = project.spans.find((s) => s.id === saved.results.at(-1)!.id)!;
+  expect(project.sprites.find((s) => s.id === span.spriteId)?.transform).toEqual(
+    source.sprites[0].transform,
+  );
+  expect(project.sprites.find((s) => s.id === place.spriteId)?.transform).toMatchObject({
+    flipV: true,
+    skewDeg: 180,
+  });
+  expect(loop.source.sprites[0].transform).not.toHaveProperty('flipH');
+  source.sprites[0].transform.skewDeg = 21_474_836.48;
+  expect(() => send(graph, { ...update, changes: { source } })).toThrow(
+    expect.objectContaining({
+      status: 422,
+      issues: [
+        expect.objectContaining({ path: 'actions.0.changes.source.sprites.0.transform.skewDeg' }),
+      ],
+    }),
+  );
+});
+
 it('captures a local Score shared by two Film Loop sprites and restores editable placements', () => {
   const { source, graph, send, cast, capture, member, loop, place, update, playback, restore } =
     filmLoopFixture();
@@ -1415,6 +1452,70 @@ describe('Studio bridge edits', () => {
     expect(flags(changed)).toEqual([true, false]);
   });
 
+  it('patches just the requested transform axes and keeps a centered physics collider rigid', () => {
+    const { graph, actions, ball } = fixture();
+    const original = applyStudioBridgeCommands(graph, {
+      baseVersion: 9,
+      actions: [
+        ...actions,
+        { type: 'sprite.update', spriteId: ball, changes: { transform: { rotationRad: 0.5 } } },
+      ],
+    }).graph;
+    const before = getStudioProject(original)!;
+    const command = (source: Graph, ...patches: object[]) =>
+      applyStudioBridgeCommands(source, {
+        baseVersion: 9,
+        actions: patches.map((changes) => ({ type: 'sprite.update', spriteId: ball, changes })),
+      }).graph;
+    const locked = command(original, { locked: true });
+    expect(() => command(locked, { transform: { flipH: true } })).toThrow(/Unlock/);
+    const skewed = command(
+      locked,
+      { locked: false, transform: { flipH: true, skewDeg: -21_474_836.48 } },
+      { transform: { flipV: true } },
+    );
+    const read = (source: Graph) =>
+      getStudioProject(source)!.sprites.find((s) => s.id === ball)!.transform;
+    expect(read(skewed)).toEqual({
+      ...read(original),
+      flipH: true,
+      flipV: true,
+      skewDeg: -21_474_836.48,
+    });
+    expect(getStudioProject(skewed)!.bodies).toEqual(before.bodies);
+    const reflected = command(skewed, { transform: { skewDeg: 21_474_836.47, flipH: false } });
+    expect(read(reflected)).toEqual({
+      ...read(original),
+      flipH: false,
+      flipV: true,
+      skewDeg: 21_474_836.47,
+    });
+    const reset = command(reflected, { transform: { skewDeg: 0, flipV: false } });
+    expect(read(reset)).toEqual({ ...read(original), flipH: false, flipV: false, skewDeg: 0 });
+    for (const [field, value] of [
+      ['flipH', 1],
+      ['flipV', null],
+      ['flipV', 'false'],
+      ['skewDeg', '45'],
+      ['skewDeg', Infinity],
+      ['skewDeg', NaN],
+      ['skewDeg', -21_474_836.49],
+      ['skewDeg', 21_474_836.48],
+    ] as const) {
+      expect(() => command(skewed, { opacity: 0.2 }, { transform: { [field]: value } })).toThrow(
+        expect.objectContaining({
+          status: 422,
+          issues: [expect.objectContaining({ path: `actions.1.changes.transform.${field}` })],
+        }),
+      );
+    }
+    expect(() => command(skewed, { flipV: true })).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(getStudioProject(skewed)!.sprites.find((s) => s.id === ball)!.opacity).toBe(1);
+    expect(read(original)).not.toHaveProperty('skewDeg');
+  });
+
   it('updates addressed sprite fields through the same locked and physics-aware editor command', () => {
     const { graph, actions, ball } = fixture();
     const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
@@ -1534,6 +1635,7 @@ describe('Studio bridge edits', () => {
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteRegistration: true,
+      studioSpriteTransforms: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioPointerEvents: true,
@@ -1829,6 +1931,7 @@ describe('Studio bridge edits', () => {
         studioGeometryValues: true,
         studioSpriteHits: true,
         studioSpriteRegistration: true,
+        studioSpriteTransforms: true,
         studioVectorShapes: true,
         studioCastFrames: true,
         studioPointerEvents: true,

@@ -6,6 +6,7 @@ import { blankGraph } from '../src/model/types';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { createBitmap, encodeBitmapPng } from '../src/studio/bitmap';
 import { emptyStudioProject, type StudioFilmLoop } from '../src/studio/document';
+import { studioFilmLoopBounds } from '../src/studio/film-loop';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
 import { projectStudioMedia } from '../src/studio/media-projection';
 import {
@@ -336,6 +337,62 @@ it.each([
     expect(svg).not.toContain('<ellipse');
   },
 );
+
+it('captures oriented Film Loop bounds and preserves both the inner and outer transforms in Player and SVG', () => {
+  const { graph, project, film, position, publish } = fixture();
+  const [label, disc] = film.source.sprites;
+  label.transform.skewDeg = 90;
+  disc.transform.skewDeg = 30;
+  disc.transform.flipH = true;
+  project.sprites[0].transform = { ...project.sprites[0].transform, flipV: true };
+  // The leftmost point is the scaled, registered image on the third frame.
+  // The second frame's ellipse extends furthest right. The caption has no area.
+  film.bounds = studioFilmLoopBounds(film.source, project.cast);
+  expect(film.bounds).toEqual({
+    xPx: expect.closeTo(-24),
+    yPx: expect.closeTo(41 - 3 * Math.sqrt(3)),
+    widthPx: expect.closeTo(42),
+    heightPx: expect.closeTo(12 * Math.sqrt(3)),
+  });
+  const opened = validateStudioPlayerContent(publish().content);
+  const capture = createStudioPlayerCapture(opened, id());
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  while (!run.advance(400)) {}
+  run.pause();
+  const state = run.state();
+  const { container } = render(
+    <PlayerStage
+      graph={opened.graph}
+      project={capture.project}
+      state={state}
+      position={state.score.position}
+      enabled
+      onActivate={vi.fn()}
+      spriteActivationIndex={{ bySprite: new Map(), scheduledSprites: new Set() }}
+    />,
+  );
+  expect(container.querySelectorAll('[data-film-layer]')).toHaveLength(1);
+  const host = container.querySelector<HTMLElement>('[data-film-frame="2"]')!;
+  const layer = host.querySelector<HTMLElement>('[data-film-layer]')!;
+  expect(host.style.transform).toBe('matrix(0, 1, 1, 0, 0, 0)');
+  expect(
+    layer.style.transform
+      .match(/matrix\((.+)\)/)?.[1]
+      .split(',')
+      .map(Number),
+  ).toEqual([-1, 0, expect.closeTo(-0.5), expect.closeTo(Math.sqrt(3) / 2), 0, 0]);
+  expect(layer.style.clipPath).toContain('path(');
+  const saved = stageFrameExportAt(graph, { kind: 'saved', position: position(4) });
+  const animation = projectStudioKeyframes(project, position(4), true, undefined, true);
+  const svg = studioStageFrameSVG({ ...saved, animation });
+  expect(svg).toContain(host.style.transform);
+  expect(svg).toContain(layer.style.transform);
+  expect(svg).toContain('clip-path="url(#matte-0)"');
+  expect(svg).not.toContain('>Hi</tspan>');
+  disc.transform.skewDeg = -90;
+  expect(() => studioFilmLoopBounds(film.source, project.cast)).toThrow(/visible artwork/);
+});
 
 it('advances in a reopened Player, holds the live image when paused and uses the opening phase for previews', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

@@ -30,6 +30,7 @@ import {
   type StudioMotionPlan,
   type StudioMotionPoint,
 } from './motion-recording';
+import { stageSpriteMatrix } from './stage-sprite-rendering';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, projectStudioStageEffects } from './stage-projection';
 import { StudioStageSprites } from './StudioStageSprites';
@@ -416,6 +417,7 @@ function Session({
           frame={project.stageFrame}
           stageOnly={false}
           sprites={stage.sprites}
+          cast={stage.cast}
           drawing={false}
         >
           <StudioStageSprites
@@ -454,7 +456,9 @@ function Session({
                       top: yPx,
                       width: widthPx,
                       height: heightPx,
-                      transform: 'rotate(' + rotationRad + 'rad) scale(' + pose.scale + ')',
+                      transform:
+                        stageSpriteMatrix(pose.transform, pose.scale) ??
+                        'rotate(' + rotationRad + 'rad) scale(' + pose.scale + ')',
                       outlineWidth: 2 / zoom / pose.scale,
                       outlineOffset: 2 / zoom / pose.scale,
                     }}

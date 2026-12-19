@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { interactiveExample } from '../../src/studio/interactive-example';
 import type { StudioEnvelope } from '../../src/studio/document';
+import { offlinePackage } from './offline-playback';
 import { stageMouse } from './stage-mouse';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -266,4 +267,71 @@ test('rotated PNG Matte passes clicks through white and transparent pixels in St
     await viewer.close();
     await hosting.close();
   }
+});
+
+test('a reflected skewed PNG sends clicks through its two transformed openings in Studio and Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110000);
+  const { envelope, front, buttonId, definitions } = fixture();
+  const cutout = authored(envelope).sprites[1];
+  cutout.matte = true;
+  cutout.transform.flipH = true;
+  cutout.transform.skewDeg = 30;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'reflected.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1, exact: true }),
+  ).toBeVisible();
+  await approveScriptedStageSource(page, { spriteId: front, definition: definitions[0] }, 'Cutout');
+  await approveScriptedStageSource(
+    page,
+    { spriteId: buttonId, definition: definitions[1] },
+    'Behind',
+  );
+  async function check(stage: Locator, controls: Locator) {
+    await button(controls, 'Play').click();
+    const tile = stage.locator('[data-stage-matte]').filter({ has: stage.page().locator('img') });
+    await expect(tile).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    await tile.scrollIntoViewIfNeeded();
+    const move = await stageMouse(stage.page(), stage, 480, 300);
+    const hit = async (x: number, y: number) => {
+      await move(x, y);
+      await stage.page().mouse.down();
+      await stage.page().mouse.up();
+    };
+    const through = stage.locator('[data-drawing="Through"]');
+    const filled = stage.locator('[data-drawing="Filled"]');
+    // Rotate the reflected local x axis to 225° and the tilted y axis to 165°.
+    // The white notch has moved from (240,79) to the lower right.
+    await hit(324, 172);
+    await expect(through).toHaveAttribute('width', '10');
+    await hit(240, 150);
+    await expect(through).toHaveAttribute('width', '20');
+    await expect(filled).toHaveCount(0);
+    await hit(240, 100);
+    await expect(filled).toBeVisible();
+    await expect(through).toHaveAttribute('width', '20');
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  await button(stage, 'Preview Stage').click();
+  await check(stage, controls);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version } of definitions) {
+      await sources.getByText(name + ' · v' + version, { exact: true }).click();
+      await button(sources, 'Allow ' + name).click();
+    }
+    await check(player.getByRole('region', { name: 'Stage', exact: true }), player);
+  });
 });
