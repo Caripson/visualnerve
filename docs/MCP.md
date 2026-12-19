@@ -576,6 +576,8 @@ Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MC
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+Check `capabilities.studioMessageBroadcast` for active listeners and `capabilities.studioMessageArguments` for multiple typed values. [Try a broadcast](STUDIO_DEV_MCP.md#try-a-broadcast) with `listenerSpriteIds` and compare the `spriteBroadcast` effect with the individual deliveries in a real run.
+
 Check `capabilities.studioMessageGroups` and `capabilities.studioMessagePayloads` independently. Bind each group recipient and pass one optional typed value, for example `send "bump" to sprites [left, right] with 2`. [Inspect delivery and try an event](STUDIO_DEV_MCP.md#inspect-a-sprite-message).
 
 When `capabilities.studioMessages` is available, use `behavior.binding.upsert` to bind a v4 sprite send to a saved recipient UUID. Authorized playback of the reviewed sender source schedules the message. Read the resulting `spriteMessage` event and message sequence, timing and outcome from the same Studio run projection. [Author and inspect a sprite message](STUDIO_DEV_MCP.md#inspect-a-sprite-message)

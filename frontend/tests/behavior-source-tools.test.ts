@@ -200,15 +200,15 @@ property scores as list of number = []
 on spriteMessage
   send "bump" to `;
     const options = (tail: string) => suggestions(source + tail, 4);
-    expect(options('')).toEqual(['sprite', 'sprites']);
+    expect(options('')).toEqual(['sprite', 'sprites', 'all sprites']);
     expect(options('sprite ')).toEqual(['left', 'right']);
     expect(options('sprites ')).toEqual(['[']);
     expect(options('sprites [')).toEqual(['left', 'right']);
     expect(options('sprites [left, ')).toEqual(['left', 'right']);
     expect(options('sprites [left, ri')).toEqual(['right']);
     expect(options('sprites [' + 'left, '.repeat(16))).toEqual([]);
-    expect(options('sprites [left, right] ')).toEqual(['with', 'after']);
-    expect(options('sprite right ')).toEqual(['with', 'after']);
+    expect(options('sprites [left, right] ')).toEqual(['with', 'after', 'into']);
+    expect(options('sprite right ')).toEqual(['with', 'after', 'into']);
     expect(options('sprite right with ')).toEqual(
       expect.arrayContaining([
         '0',
@@ -225,16 +225,64 @@ on spriteMessage
     );
     expect(options('sprite right with ')).not.toContain('scores');
     expect(options('sprites [left, right] with count(sc')).toEqual(['scores']);
-    expect(options('sprites [left, right] with count(scores) + 2 ')).toEqual(['after']);
+    expect(options('sprites [left, right] with count(scores) + 2 ')).toEqual([
+      ',',
+      'after',
+      'into',
+    ]);
     expect(options('sprite right with "done" after event.')).toContain('event.tick');
     expect(options('sprite left with 2 after 10 ')).toEqual(['ticks']);
     expect(options('sprites [left] after 10 ')).toEqual(['ticks']);
-    expect(options('sprites [left] with true after 10 ticks ')).toEqual([]);
+    expect(options('sprites [left] with true after 10 ticks ')).toEqual(['into']);
     const highlighted = highlightBehaviorSource(source + 'sprites [left, right] with false', 4).at(
       -1,
     );
     expect(highlighted).toContainEqual({ kind: 'keyword', text: 'sprites' });
     expect(highlighted).toContainEqual({ kind: 'keyword', text: 'with' });
+  });
+
+  it('suggests broadcasts, ordered arguments, message readers and writable listener results', () => {
+    const handler = `parameter recipient as text
+parameter immutable as boolean
+global shared as boolean = false
+property heard as boolean = false
+on spriteMessage
+  local accepted as boolean = false
+  send "bump" to `;
+    const options = (tail: string) => suggestions(handler + tail, 4);
+    expect(options('all ')).toEqual(['sprites']);
+    expect(options('all sprites ')).toEqual(['with', 'after', 'into']);
+    expect(options('all sprites with 2, "hi", ')).toContain('true');
+    expect(options('all sprites with 2, "hi", boole')).toEqual(['booleanArgument()']);
+    expect(options('all sprites with 2, concat("a", te')).toContain('textArgument()');
+    expect(options('all sprites with numberArgument(')).toContain('1');
+    expect(options('all sprites with numberArgument(')).not.toContain('0');
+    expect(options('all sprites with ' + '1, '.repeat(16))).toEqual([]);
+    expect(options('all sprites with ' + '1, '.repeat(15) + '1 ')).toEqual(['after', 'into']);
+    expect(options('all sprites with 2, "hi", true after 5 ticks into ')).toEqual([
+      'shared',
+      'heard',
+      'accepted',
+    ]);
+    expect(options('sprite recipient into he')).toEqual(['heard']);
+    expect(options('sprites [recipient] with 1, event.arg')).toEqual(['event.argumentCount']);
+    expect(options('all sprites after 1 ticks into heard ')).toEqual([]);
+    expect(suggestions('on spriteEntered\n  local n as number = numberArg', 4)).toEqual([]);
+    expect(suggestions('on spriteMessage\n  local n as number = numberArg', 4)).toEqual([
+      'numberArgument()',
+    ]);
+    expect(
+      suggestions(
+        'function numberArgument(n as number) as text\n  return "n"\nend function\non spriteMessage\n  local n as number = numberArg',
+        4,
+      ),
+    ).toEqual([]);
+    const highlighted = highlightBehaviorSource(
+      handler + 'all sprites with 2, true into heard',
+      4,
+    ).at(-1);
+    for (const text of ['all', 'sprites', 'with', 'into'])
+      expect(highlighted).toContainEqual({ kind: 'keyword', text });
   });
 
   it('preserves contextual Studio names, syntax, whitespace and matching event scopes', () => {

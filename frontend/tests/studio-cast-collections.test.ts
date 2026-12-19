@@ -325,6 +325,29 @@ end`,
   ]);
 });
 
+it('distinguishes dynamic message references from explicit recipients in Cast previews', () => {
+  const caller = {
+    id: 'relay',
+    name: 'Relay',
+    version: 4,
+    source: `on spriteMessage
+  remove body textArgument(2)
+  send "ready" to all sprites with 1, "hello", event.spanId
+end`,
+  };
+  const graph = setBehaviorLibrary(blankGraph('Broadcast'), {
+    definitions: [caller],
+    bindings: [],
+  });
+  const selection = { memberIds: [], behaviorIds: [caller.id] };
+  const collection = createStudioCastCollection(graph, 'Shared', selection);
+  const preview = previewStudioCastCollectionImport(graph, collection, selection);
+  expect(preview.behaviors[0].references).toEqual([
+    { kind: 'body', name: 'Computed value' },
+    { kind: 'span', name: 'Computed value' },
+  ]);
+});
+
 it('flags computed global references when previewing Cast scripts', () => {
   const caller = {
     id: 'caller',

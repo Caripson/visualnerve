@@ -6,6 +6,8 @@ import {
   createBehaviorGlobalState,
   createBehaviorInstanceState,
   isBehaviorMessageName,
+  isStudioMessageArguments,
+  isStudioMessageListenerList,
   isStudioMessagePayload,
   runBehavior,
   validateBehaviorBindings,
@@ -32,6 +34,7 @@ export interface StudioBehaviorTrialInput {
   scope: BehaviorStudioScope;
   event: unknown;
   parameters?: unknown;
+  listenerSpriteIds?: unknown;
 }
 
 export interface StudioBehaviorTrialSeed {
@@ -41,6 +44,7 @@ export interface StudioBehaviorTrialSeed {
   revision: number;
   event: BehaviorStudioEvent;
   parameters: BehaviorBindings;
+  listenerSpriteIds?: readonly string[];
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
@@ -61,6 +65,7 @@ export function studioBehaviorTraceTrialSeed(
     revision,
     event: row.event,
     parameters,
+    ...(row.listenerSpriteIds && { listenerSpriteIds: row.listenerSpriteIds }),
   };
 }
 
@@ -69,6 +74,7 @@ export type StudioBehaviorTrialResult =
       ok: true;
       event: BehaviorStudioEvent;
       parameters: BehaviorBindings;
+      listenerSpriteIds?: readonly string[];
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
       initialGlobals?: BehaviorInstanceState;
@@ -149,9 +155,24 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
-function eventPayload(input: unknown) {
+/** Read ordinary dense arrays without evaluating indexed getters in untrusted trial data. */
+function readList(input: unknown, path: string, limit: number) {
+  if (!Array.isArray(input)) throw new TrialInputError(path, 'Enter a list.');
+  if (input.length > limit)
+    throw new TrialInputError(path, `Use at most ${limit} entries.`, 'limit');
+  if (Reflect.ownKeys(input).length !== input.length + 1)
+    throw new TrialInputError(path, 'Use only contiguous list entries.');
+  return Array.from({ length: input.length }, (_, index): unknown => {
+    const item = Object.getOwnPropertyDescriptor(input, index);
+    if (!item?.enumerable || !('value' in item))
+      throw new TrialInputError(path, 'Use only ordinary list entries.');
+    return item.value;
+  });
+}
+
+function eventPayload(input: unknown, path: string) {
   if (input && typeof input === 'object') {
-    const payload = readObject(input, 'event.payload');
+    const payload = readObject(input, path);
     if (isStudioMessagePayload(payload)) return payload;
     if (
       payload.type === 'text' &&
@@ -159,15 +180,49 @@ function eventPayload(input: unknown) {
       payload.value.length > BEHAVIOR_LIMITS.sourceLength
     )
       throw new TrialInputError(
-        'event.payload',
+        path,
         `Use at most ${BEHAVIOR_LIMITS.sourceLength} characters for a text payload.`,
         'limit',
       );
   }
   throw new TrialInputError(
-    'event.payload',
+    path,
     'Choose a matching payload type and value. Numbers must be safe integers and decimals must be finite.',
   );
+}
+
+function messageArguments(record: Record<string, unknown>) {
+  const single = Object.hasOwn(record, 'payload');
+  if (!Object.hasOwn(record, 'args'))
+    return single ? { payload: eventPayload(record.payload, 'event.payload') } : {};
+  if (single)
+    throw new TrialInputError(
+      'event.args',
+      'Use payload for one argument or args for multiple arguments.',
+    );
+  const args = readList(record.args, 'event.args', BEHAVIOR_LIMITS.spriteMessageArguments).map(
+    (item, index) => eventPayload(item, `event.args.${index}`),
+  );
+  if (args.length < 2)
+    throw new TrialInputError(
+      'event.args',
+      'Supply at least two arguments or use payload for one.',
+    );
+  if (!isStudioMessageArguments(args))
+    throw new TrialInputError(
+      'event.args',
+      `Use at most ${BEHAVIOR_LIMITS.sourceLength} text characters across all arguments.`,
+      'limit',
+    );
+  return { args };
+}
+
+function listenerList(input: unknown) {
+  if (input === undefined) return [];
+  const listeners = readList(input, 'listenerSpriteIds', BEHAVIOR_LIMITS.spriteMessageListeners);
+  if (!isStudioMessageListenerList(listeners))
+    throw new TrialInputError('listenerSpriteIds', 'Enter one unique sprite UUID per listener.');
+  return listeners;
 }
 
 export function studioBehaviorEventScope(kind: StudioBehaviorTrialEventKind): BehaviorStudioScope {
@@ -227,7 +282,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     throw new TrialInputError('event.kind', `Choose a Studio event for ${scope} scope.`, 'context');
   const shape = defaultStudioBehaviorTrialEvent(kind);
   for (const field of Object.keys(record)) {
-    if (kind === 'spriteMessage' && field === 'payload') continue;
+    if (kind === 'spriteMessage' && (field === 'payload' || field === 'args')) continue;
     if (!Object.hasOwn(shape, field))
       throw new TrialInputError(`event.${field}`, `The ${kind} event has no ${field} field.`);
   }
@@ -263,7 +318,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
       ...sprite,
       kind,
       message: record.message,
-      ...(Object.hasOwn(record, 'payload') && { payload: eventPayload(record.payload) }),
+      ...messageArguments(record),
       senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
       senderBindingId: eventText(record.senderBindingId, 'senderBindingId'),
     };
@@ -366,8 +421,10 @@ export function evaluateStudioBehaviorTrial(
     };
 
   let parameters: BehaviorBindings;
+  let listeners: string[];
   try {
     parameters = readParameters(input.parameters);
+    listeners = listenerList(input.listenerSpriteIds);
   } catch (error) {
     if (!(error instanceof TrialInputError)) throw error;
     return { ok: false, stage: 'parameters', diagnostic: error.diagnostic, path: error.path };
@@ -383,6 +440,7 @@ export function evaluateStudioBehaviorTrial(
     state: initialProperties,
     globals: initialGlobals,
     globalDeclarations: program.globals,
+    spriteMessageListeners: () => listeners,
     budget: createBehaviorBudget(),
   });
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
@@ -390,6 +448,7 @@ export function evaluateStudioBehaviorTrial(
     ok: true,
     event,
     parameters: resolved.bindings,
+    ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
     initialProperties,
     properties: result.state ?? initialProperties,
     ...(initialGlobals && { initialGlobals, globals: result.globals ?? initialGlobals }),

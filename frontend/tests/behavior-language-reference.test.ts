@@ -17,6 +17,10 @@ import {
   studioBehaviorLanguageContract,
 } from '../src/behaviors/language-contract';
 import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
+import {
+  defaultStudioBehaviorTrialEvent,
+  evaluateStudioBehaviorTrial,
+} from '../src/studio/behavior-diagnostics';
 import quiz from '../src/studio/template-fixtures/quiz.json';
 import { getDrawingLayer } from '../src/drawing/types';
 import { blankGraph, newNode } from '../src/model/types';
@@ -37,6 +41,8 @@ const exampleVersions = {
   'receive-result-message': 4,
   'send-group': 4,
   'receive-group': 4,
+  'broadcast-highlight': 4,
+  'receive-highlight': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -298,6 +304,70 @@ describe('published Visual Nerve Script reference', () => {
     }
   });
 
+  it('broadcasts the documented arguments in trial order and uses the matching numeric reader', () => {
+    const listeners = [
+      '00000000-0000-4000-8000-000000000034',
+      '00000000-0000-4000-8000-000000000033',
+    ];
+    const request = {
+      scope: 'sprite' as const,
+      source: examples.find(({ id }) => id === 'broadcast-highlight')!,
+      event: defaultStudioBehaviorTrialEvent('spriteActivated'),
+    };
+    const sent = evaluateStudioBehaviorTrial({ ...request, listenerSpriteIds: listeners });
+    expect(sent).toMatchObject({
+      ok: true,
+      properties: { heard: true },
+      effects: [
+        {
+          kind: 'spriteBroadcast',
+          spriteIds: listeners,
+          name: 'flash',
+          delayTicks: 1500,
+          args: [
+            { type: 'number', value: 65 },
+            { type: 'text', value: '#e59a28' },
+            { type: 'boolean', value: true },
+          ],
+        },
+      ],
+    });
+    expect(evaluateStudioBehaviorTrial(request)).toMatchObject({
+      ok: true,
+      properties: { heard: false },
+      effects: [{ kind: 'spriteBroadcast', spriteIds: [] }],
+    });
+    if (!sent.ok || sent.effects[0].kind !== 'spriteBroadcast')
+      throw new Error('Expected broadcast');
+    const message = sent.effects[0];
+    const receiver = examples.find(({ id }) => id === 'receive-highlight')!;
+    const delivery = {
+      scope: 'sprite' as const,
+      source: receiver,
+      event: {
+        ...defaultStudioBehaviorTrialEvent('spriteMessage'),
+        message: message.name,
+        args: message.args,
+      },
+    };
+    expect(evaluateStudioBehaviorTrial(delivery)).toMatchObject({
+      ok: true,
+      effects: [
+        { kind: 'setSpriteOpacity', percent: 65 },
+        { kind: 'highlightSprite', color: '#e59a28', durationTicks: 1500 },
+      ],
+    });
+    expect(
+      evaluateStudioBehaviorTrial({
+        ...delivery,
+        source: {
+          ...receiver,
+          source: receiver.source.replace('numberArgument(1)', 'numberArgument(2)'),
+        },
+      }),
+    ).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { code: 'type', line: 4 } });
+  });
+
   it('executes the Studio highlight example with its documented color and duration', () => {
     const spriteId = 'result-artwork';
     const activation: BehaviorStudioEvent = {
@@ -421,6 +491,10 @@ describe('published Visual Nerve Script reference', () => {
       'Sends per run': integer(limits.messagesPerRun),
       'Properties in versions 2 and 3': integer(development.properties!.limit),
       'Globals per Studio run': integer(limits.globals),
+      'Named recipients per Studio group': integer(limits.spriteMessageTargets),
+      'Arguments per Studio message': integer(limits.spriteMessageArguments),
+      'Combined text per Studio message': `${integer(limits.sourceLength)} UTF-16 code units`,
+      'Recipients per Studio broadcast': integer(limits.messagesPerTime),
       'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
       'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });

@@ -319,6 +319,20 @@ end`;
   );
 });
 
+it('copies a broadcast without pinning recipients and blocks span IDs in later arguments', () => {
+  const { graph, selection, target, definition, behavior } = fixture();
+  const studio = getStudioProject(graph)!;
+  studio.behaviorInstances!.find(({ id }) => id === behavior.id)!.parameters = {};
+  const sender = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definition.id)!;
+  sender.source = 'on spriteActivated\n  send "ready" to all sprites with 2, "step"\nend';
+  const clipboard = copyStudioScoreSprites(graph, selection);
+  expect(clipboard.dependencies.some(({ kind }) => kind === 'referenced sprite')).toBe(false);
+  expect(pasteStudioScoreSprites(graph, clipboard, target).rewrittenBehaviorCount).toBe(0);
+  sender.source = sender.source.replace('"step"', 'event.spanId');
+  const ambiguous = copyStudioScoreSprites(graph, selection);
+  expect(() => pasteStudioScoreSprites(graph, ambiguous, target)).toThrow(/computed ID/);
+});
+
 it('retains shared scripts and rejects stale nested imports, ancestors and drafts on paste', () => {
   const { graph, selection, target, definition, moving } = fixture();
   const library = getBehaviorLibrary(graph);

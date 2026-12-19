@@ -1,3 +1,4 @@
+import { Plus, X } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
@@ -41,6 +42,7 @@ type Inspection = {
 type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
 type PayloadType = StudioMessagePayload['type'] | 'none';
+type ArgumentDraft = { type: StudioMessagePayload['type']; value: string };
 const payloadDefaults: Record<PayloadType, string> = {
   none: '',
   number: '0',
@@ -147,16 +149,21 @@ function trialParameterType(type: BehaviorParameterType): TrialValueType {
 function PayloadFields({
   type,
   value,
+  index,
+  multiple,
   onChange,
 }: {
   type: PayloadType;
   value: string;
+  index: number;
+  multiple: boolean;
   onChange: (type: PayloadType, value: string) => void;
 }) {
+  const label = index ? `Argument ${index + 1}` : 'Payload';
   return (
-    <>
+    <div className="studio-diagnostics-fields">
       <label>
-        Payload type
+        {label} type
         <select
           value={type}
           onChange={(event) => {
@@ -164,14 +171,16 @@ function PayloadFields({
             onChange(next, payloadDefaults[next]);
           }}
         >
-          {Object.keys(payloadDefaults).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
+          {Object.keys(payloadDefaults)
+            .filter((name) => !multiple || name !== 'none')
+            .map((name) => (
+              <option key={name}>{name}</option>
+            ))}
         </select>
       </label>
       {type !== 'none' && (
         <label>
-          Payload value
+          {label} value
           {type === 'text' ? (
             <textarea
               rows={2}
@@ -194,7 +203,84 @@ function PayloadFields({
           )}
         </label>
       )}
+      {multiple && (
+        <button
+          type="button"
+          className="studio-action-icon"
+          aria-label={`Remove argument ${index + 1}`}
+          title={`Remove argument ${index + 1}`}
+          onClick={() => onChange('none', '')}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ArgumentFields({
+  values,
+  onChange,
+}: {
+  values: ArgumentDraft[];
+  onChange: (items: ArgumentDraft[]) => void;
+}) {
+  return (
+    <>
+      {Array.from({ length: Math.max(1, values.length) }, (_, index) => (
+        <PayloadFields
+          key={index}
+          index={index}
+          multiple={values.length > 1}
+          type={values[index]?.type ?? 'none'}
+          value={values[index]?.value ?? ''}
+          onChange={(type, value) => {
+            const next = values.slice();
+            if (type === 'none') next.splice(index, 1);
+            else next[index] = { type, value };
+            onChange(next);
+          }}
+        />
+      ))}
+      <div className="studio-diagnostics-tabs">
+        <button
+          type="button"
+          aria-label="Add argument"
+          title="Add argument"
+          className="studio-action-icon"
+          disabled={values.length >= BEHAVIOR_LIMITS.spriteMessageArguments}
+          onClick={() => onChange([...values, { type: 'number', value: '0' }])}
+        >
+          <Plus size={15} aria-hidden="true" />
+        </button>
+        <small>
+          {values.length} / {BEHAVIOR_LIMITS.spriteMessageArguments} arguments
+        </small>
+      </div>
     </>
+  );
+}
+
+function TraceArguments({
+  message,
+  incoming,
+}: {
+  message: { payload?: StudioMessagePayload; args?: readonly StudioMessagePayload[] };
+  incoming?: boolean;
+}) {
+  if (message.args)
+    return message.args.map(({ type, value }, index) => (
+      <small key={index}>
+        {incoming ? 'Event argument' : 'Argument'} {index + 1} · {type} · {JSON.stringify(value)}
+      </small>
+    ));
+  return (
+    message.payload && (
+      <small>
+        {incoming ? 'Event payload' : 'Payload'} · {message.payload.type} ·{' '}
+        {JSON.stringify(message.payload.value)}
+      </small>
+    )
   );
 }
 
@@ -321,7 +407,17 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
       )}
       <details>
         <summary>Resolved trial inputs</summary>
-        <pre>{JSON.stringify({ event: result.event, parameters: result.parameters }, null, 2)}</pre>
+        <pre>
+          {JSON.stringify(
+            {
+              event: result.event,
+              parameters: result.parameters,
+              listenerSpriteIds: result.listenerSpriteIds,
+            },
+            null,
+            2,
+          )}
+        </pre>
       </details>
     </section>
   );
@@ -361,6 +457,8 @@ function HandlerTrial({
   );
   const [eventEdits, setEventEdits] = useState<Record<string, string>>({});
   const [parameterEdits, setParameterEdits] = useState<Record<string, string>>({});
+  const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
+  const [listenerEdits, setListenerEdits] = useState<string>();
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
   const fromCapture = sourceId === 'captured' ? seed : undefined;
   const source = fromCapture?.source ?? definitions.find(({ id }) => `saved:${id}` === sourceId);
@@ -380,20 +478,24 @@ function HandlerTrial({
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
   const eventFields = Object.entries(initialEvent ?? {})
-    .filter(([name]) => name !== 'kind' && name !== 'payload')
+    .filter(([name]) => name !== 'kind' && name !== 'payload' && name !== 'args')
     .map(([name, value]) => ({
       name,
       type: typeof value === 'number' ? ('number' as const) : ('text' as const),
       value: eventEdits[name] ?? String(value ?? ''),
     }));
-  const initialPayload = initialEvent?.kind === 'spriteMessage' ? initialEvent.payload : undefined;
-  const payloadType = (eventEdits.payloadType ?? initialPayload?.type ?? 'none') as PayloadType;
-  const payloadValue = eventEdits.payloadValue ?? String(initialPayload?.value ?? '');
+  const message = initialEvent?.kind === 'spriteMessage' ? initialEvent : undefined;
+  const initialArgs = message?.args ?? (message?.payload ? [message.payload] : []);
+  const argumentValues =
+    argumentEdits ?? initialArgs.map(({ type, value }) => ({ type, value: String(value) }));
+  const listeners = listenerEdits ?? fromCapture?.listenerSpriteIds?.join('\n') ?? '';
   const initialParameters = fromCapture?.parameters ?? {};
   const resetInputs = () => {
     setHandlerKind('');
     setEventEdits({});
     setParameterEdits({});
+    setArgumentEdits(undefined);
+    setListenerEdits(undefined);
     setResult(undefined);
   };
   return (
@@ -406,6 +508,12 @@ function HandlerTrial({
         const values = Object.fromEntries(
           eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
         );
+        const args = message
+          ? argumentValues.map(({ type, value }) => ({
+              type,
+              value: trialValue(value, trialParameterType(type)),
+            }))
+          : [];
         const parameters = Object.fromEntries(
           program.parameters.flatMap(({ name, type }) => {
             const raw = parameterEdits[name];
@@ -425,15 +533,14 @@ function HandlerTrial({
             event: {
               kind,
               ...values,
-              ...(kind === 'spriteMessage' &&
-                payloadType !== 'none' && {
-                  payload: {
-                    type: payloadType,
-                    value: trialValue(payloadValue, trialParameterType(payloadType)),
-                  },
-                }),
+              ...(args.length === 1 && { payload: args[0] }),
+              ...(args.length > 1 && { args }),
             },
             parameters,
+            listenerSpriteIds: listeners
+              .split(/\r\n|\r|\n/u)
+              .map((id) => id.trim())
+              .filter(Boolean),
           }),
         );
       }}
@@ -500,6 +607,7 @@ function HandlerTrial({
             onChange={(event) => {
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
               setEventEdits({});
+              setArgumentEdits(undefined);
               setResult(undefined);
             }}
           >
@@ -535,17 +643,16 @@ function HandlerTrial({
                 }}
               />
             ))}
-            {kind === 'spriteMessage' && (
-              <PayloadFields
-                type={payloadType}
-                value={payloadValue}
-                onChange={(payloadType, payloadValue) => {
-                  setEventEdits((before) => ({ ...before, payloadType, payloadValue }));
-                  setResult(undefined);
-                }}
-              />
-            )}
           </div>
+          {message && (
+            <ArgumentFields
+              values={argumentValues}
+              onChange={(next) => {
+                setArgumentEdits(next);
+                setResult(undefined);
+              }}
+            />
+          )}
         </fieldset>
       )}
       {!!program?.parameters.length && (
@@ -568,6 +675,28 @@ function HandlerTrial({
             ))}
           </div>
         </fieldset>
+      )}
+      {kind && (
+        <details>
+          <summary>Simulated listeners</summary>
+          <div className="studio-diagnostics-fields">
+            <label>
+              Listener sprite IDs
+              <textarea
+                rows={3}
+                value={listeners}
+                onChange={(event) => {
+                  setListenerEdits(event.currentTarget.value);
+                  setResult(undefined);
+                }}
+              />
+            </label>
+          </div>
+          <small>
+            Enter up to {BEHAVIOR_LIMITS.spriteMessageListeners} unique UUIDs, one per line in
+            delivery order. Leave blank for no listeners.
+          </small>
+        </details>
       )}
       <button type="submit" className="primary" disabled={!source || !kind}>
         Run isolated trial
@@ -787,10 +916,10 @@ export function StudioBehaviorDiagnostics({
                 {matching.slice(0, limit).map((entry) => {
                   const { key, row, target, scene, source, parameters, recipient } = entry;
                   const { event } = row;
-                  const incoming = event.kind === 'spriteMessage' ? event.payload : undefined;
+                  const incoming = event.kind === 'spriteMessage' ? event : undefined;
                   const sending =
                     row.message?.outcome === 'queued' || row.message?.outcome === 'beyond-horizon';
-                  const payload = row.message?.payload ?? (sending ? undefined : incoming);
+                  const message = row.message ?? incoming;
                   const saved = savedTargets?.get(row.instanceId);
                   const canOpenTarget = saved?.definitionId === row.definitionId;
                   const seed: TrialSeed | undefined =
@@ -832,15 +961,10 @@ export function StudioBehaviorDiagnostics({
                           Sequence {row.message.sequence} · Due tick {row.message.dueTick}
                         </small>
                       )}
-                      {payload && (
-                        <small>
-                          Payload · {payload.type} · {JSON.stringify(payload.value)}
-                        </small>
-                      )}
-                      {sending && incoming && (
-                        <small>
-                          Event payload · {incoming.type} · {JSON.stringify(incoming.value)}
-                        </small>
+                      {message && <TraceArguments message={message} />}
+                      {sending && incoming && <TraceArguments message={incoming} incoming />}
+                      {row.listenerSpriteIds && (
+                        <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
                       {event.kind === 'spriteMessage' && (
                         <small>Sender binding {event.senderBindingId}</small>

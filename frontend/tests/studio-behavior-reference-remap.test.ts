@@ -416,28 +416,47 @@ end`;
     expect(() => remapStudioGraph(shared, new Map(), { clone: true })).toThrow(/computed ID/);
   });
 
-  it('protects IDs read through a text payload and allows ordinary message text', () => {
-    const saved = definition(`on spriteMessage
-  local target as text = event.textValue
+  it('tracks event identities in every broadcast argument without creating fixed recipients', () => {
+    const saved = definition(`property heard as boolean = false
+on frameEntered
+  local id as text = event.sceneId
+  send "ready" to all sprites with 2, id, true after 5 ticks into heard
+end`);
+    const result = compileStudioBehavior(saved.source, 4, 'frame');
+    if (!result.ok) throw new Error(result.error.message);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, { scenes: maps.scenes })).toThrow(
+      /computed ID/,
+    );
+    expect(remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites })).toBe(saved);
+    const graph = boundFrame(saved.source, {});
+    expect(() => removeStudioSprite(graph, original)).not.toThrow();
+  });
+
+  it.each(['event.textValue', 'textArgument(2)'])(
+    'protects ID targets read through %s and allows ordinary message text',
+    (argument) => {
+      const saved = definition(`on spriteMessage
+  local target as text = ${argument}
   if target == event.senderSpriteId then
     signal score "again"
   end if
   remove body target
   set control target to false
 end`);
-    const result = compileStudioBehavior(saved.source, 4, 'sprite');
-    if (!result.ok) throw new Error(result.error.message);
-    expect(studioBehaviorTargetsBody(result.program, {}, body)).toBe(true);
-    expect(studioBehaviorTargetsExploreControl(result.program, {}, control)).toBe(true);
-    for (const domain of [
-      { sprites: maps.sprites },
-      { bodies: maps.bodies },
-      { exploreControls: maps.exploreControls },
-    ])
-      expect(() => remapStudioBehaviorDefinitionReferences(saved, domain)).toThrow(/computed ID/);
-    const label = definition('on spriteMessage\n  signal score event.textValue\nend');
-    expect(remapStudioBehaviorDefinitionReferences(label, maps)).toBe(label);
-  });
+      const result = compileStudioBehavior(saved.source, 4, 'sprite');
+      if (!result.ok) throw new Error(result.error.message);
+      expect(studioBehaviorTargetsBody(result.program, {}, body)).toBe(true);
+      expect(studioBehaviorTargetsExploreControl(result.program, {}, control)).toBe(true);
+      for (const domain of [
+        { sprites: maps.sprites },
+        { bodies: maps.bodies },
+        { exploreControls: maps.exploreControls },
+      ])
+        expect(() => remapStudioBehaviorDefinitionReferences(saved, domain)).toThrow(/computed ID/);
+      const label = definition(`on spriteMessage\n  signal score ${argument}\nend`);
+      expect(remapStudioBehaviorDefinitionReferences(label, maps)).toBe(label);
+    },
+  );
 
   it('rejects a copied sprite target that also supplies a saved Score signal', () => {
     const graph = boundFrame(

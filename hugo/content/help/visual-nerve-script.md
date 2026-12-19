@@ -150,6 +150,10 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Sends per run | 4,096 |
 | Properties in versions 2 and 3 | 16 |
 | Globals per Studio run | 16 |
+| Named recipients per Studio group | 16 |
+| Arguments per Studio message | 16 |
+| Combined text per Studio message | 16,384 UTF-16 code units |
+| Recipients per Studio broadcast | 128 |
 | Repeat count in versions 2 and 3 | 0–32 |
 | Delay in seconds in versions 2 and 3 | 0–86,400 |
 
@@ -183,7 +187,7 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on spriteStep` | Sprite or Score span | Active sprite on each Score arrival | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteExited` | Sprite or Score span | Active span exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteActivated` | Sprite or Score span | Sprite activated in Stage preview or Player | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.input` (text) |
-| `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean) |
+| `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number) |
 | `on spriteContact` | Sprite or Score span | Legacy name for a contact begin | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactBegin` | Sprite or Score span | Shapes start touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactImpact` | Sprite or Score span | Impact meets the solver threshold | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
@@ -214,7 +218,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 <!-- vn-registry: studio-actions -->
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
-| `send "message name" to sprite target [with value] [after delay ticks]` | All Studio handlers | Send a name and optional value. For a group use `to sprites [left, right]`. Bind each required text parameter to a saved sprite. |
+| `send "message name" to sprite target [with value, ...] [after delay ticks] [into heard]` | All Studio handlers | Queue a message for one sprite, a group with `to sprites [left, right]` or active listeners with `to all sprites`. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
@@ -302,17 +306,59 @@ end
 
 After reviewing and enabling the scripts, click the button. Half a second later, each active counter gains 2. Open **Window → Behavior diagnostics** and choose **Use event in trial** on a handled message. Change **Payload value** to 5 and run the isolated trial. The trial starts from zero and shows 5. The running counters keep their values.
 
-For a single recipient use `send "bump" to sprite left with 2`. A group contains 1–16 parameter names. A repeated name schedules another delivery. Studio evaluates the value and delay once and sends in the written order. Each recipient counts toward the handler's action and message limits.
+For a single recipient use `send "bump" to sprite left with 2`. A group contains 1–16 required text parameters without defaults. Bind each to a saved sprite. A repeated name schedules another delivery. Studio evaluates the arguments and delay once and sends in the written order. Each explicit recipient counts toward the handler's action and message limits.
 
-| Value after `with` | `event.payloadType` | Read with |
+| First value after `with` | `event.payloadType` | Read with |
 | --- | --- | --- |
 | `2` | `"number"` | `event.numberValue` |
 | `2.0` | `"decimal"` | `event.decimalValue` |
 | `"correct"` | `"text"` | `event.textValue` |
 | `false` | `"boolean"` | `event.booleanValue` |
-| Omit `with` | `"none"` | Only the message name and regular event fields are available. |
+| Omit `with` | `"none"` | `event.argumentCount` is 0. |
 
-Check the type before reading a value. A mismatched field stops the handler and reports the source line. A message carries one scalar. Lists and maps stay in script state.
+The fields above read the first argument even when several arrive together. A message accepts up to 16 scalar arguments. All text arguments together can contain 16,384 UTF-16 code units. Lists and maps stay in script state.
+
+## Broadcast typed arguments to active sprites
+
+Attach this sender to a button. It asks every active listener to change opacity to 65 percent and briefly show an orange outline. The three arguments give the opacity, color and whether to show the outline.
+
+<!-- vn-script: broadcast-highlight v4 -->
+```text
+property heard as boolean = false
+on spriteActivated
+  send "flash" to all sprites with 65, "#e59a28", true after 1500 ticks into heard
+end
+```
+
+Attach this receiver to two shapes. Review the saved sources, enable the attachments and start playback. Click the button while both shapes are active. After half a second, each shape changes opacity and its outline appears for another half second.
+
+<!-- vn-script: receive-highlight v4 -->
+```text
+on spriteMessage
+  if event.message == "flash" and event.argumentCount == 3 then
+    if argumentType(1) == "number" and argumentType(2) == "text" and argumentType(3) == "boolean" then
+      set opacity of sprite to numberArgument(1)
+      if booleanArgument(3) then
+        highlight sprite with textArgument(2) for 1500 ticks
+      end if
+    end if
+  end if
+end
+```
+
+Use positions 1–16 inside `on spriteMessage`. Check `event.argumentCount` and `argumentType(i)` before reading. An unused position within that range has type `"none"`. Read the matching type with `numberArgument(i)`, `decimalArgument(i)`, `textArgument(i)` or `booleanArgument(i)`. A missing value or a type mismatch stops the handler and identifies the failing read. In this example, `numberArgument(2)` would fail because the second argument is text. A decimal such as `2.0` also requires the decimal reader, even when its value is a whole number.
+
+### Which sprites receive the message?
+
+Studio takes a snapshot of active listeners when the sender runs. An enabled `on spriteMessage` handler on the sprite or its current span makes it a listener. A broadcast queues one delivery per listening sprite, first in Score channel order and then in project order for sprites without spans. A sprite with multiple matching attachments appears once. A broadcast uses one action and a message slot for each recipient. Studio stops the handler if more than 128 sprites qualify.
+
+For any send, `with`, `after` and `into` are independently optional in that order. Declare the variable after `into` as a boolean local, property or global. Studio sets it to `true` if at least one intended recipient has an active listener when the message is sent. Otherwise it sets it to `false`. A handler can still ignore the message name.
+
+Delivery is deferred until the next tick or the requested delay. A named recipient can become active before delivery even if `heard` was false. A broadcast keeps its original recipients. If a recipient goes inactive, the trace records that outcome. Use **Trace** to check delivery. Studio currently routes messages to sprites and matching spans only. Automatic forwarding to Cast members, frames and the movie is still pending.
+
+### Try the sender without changing playback
+
+Open **Window → Behavior diagnostics → Handler trial**. Select the sender and `spriteActivated`. Expand **Simulated listeners** and enter one unique sprite UUID per line in **Listener sprite IDs**. Click **Run isolated trial**. Check **Resulting properties** for `heard` set to `true` and inspect the proposed recipients in the order you entered them. Clear the list and run again to see `false`. Trials simulate listeners without delivering messages. **Use event in trial** can restore the listener list captured in the trace.
 
 ## Studio functions and collections
 

@@ -177,6 +177,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       } else if (current.kind === 'global') {
         // Other attachments can replace the value between any two handler calls.
         result.computed ??= current;
+      } else if (current.kind === 'messageArgument') {
+        result.computed ??= current;
+        pending.push(current.index);
       } else if (current.kind === 'call') {
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
@@ -227,7 +230,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
       case 'spriteSend':
         for (const target of statement.targets) targets.set(target, 'sprites');
-        if (statement.payload) recordSharedValue(statement.payload);
+        for (const argument of statement.args) recordSharedValue(argument);
         break;
       case 'gotoScoreMarker':
         targets.set(statement.target, 'markers');
@@ -441,6 +444,7 @@ function* ordinaryTextOperands({
     if (
       (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') &&
       statement.value.kind !== 'call' &&
+      statement.value.kind !== 'messageArgument' &&
       statement.value.kind !== 'arithmetic'
     )
       continue;

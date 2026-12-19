@@ -44,7 +44,8 @@ export function studioBehaviorTrialCommand(
     source: selected,
     event,
     parameters,
-  } = record(input, 'body', ['source', 'event', 'parameters']);
+    listenerSpriteIds,
+  } = record(input, 'body', ['source', 'event', 'parameters', 'listenerSpriteIds']);
   const { kind } = record(selected, 'source');
   if (kind === 'saved' || event !== undefined) record(event, 'event');
   if (parameters !== undefined) record(parameters, 'parameters');
@@ -84,6 +85,7 @@ export function studioBehaviorTrialCommand(
         scope,
         event,
         parameters,
+        listenerSpriteIds,
       }),
     };
   }
@@ -150,6 +152,8 @@ export function studioBehaviorTrialCommand(
       scope: seed.scope,
       event: event === undefined ? seed.event : event,
       parameters: parameters === undefined ? seed.parameters : parameters,
+      listenerSpriteIds:
+        listenerSpriteIds === undefined ? seed.listenerSpriteIds : listenerSpriteIds,
     }),
   };
 }

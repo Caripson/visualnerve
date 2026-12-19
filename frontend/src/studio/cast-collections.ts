@@ -395,7 +395,12 @@ function behaviorReferences(
           ? program.properties?.find(({ name }) => name === target.name)?.initialValue
           : undefined;
         report(target.name, typeof initial === 'string' ? initial : undefined);
-      } else if (target.kind === 'local' || target.kind === 'call' || target.kind === 'global')
+      } else if (
+        target.kind === 'local' ||
+        target.kind === 'call' ||
+        target.kind === 'global' ||
+        target.kind === 'messageArgument'
+      )
         report('Computed value');
       else if (target.kind === 'field' && destinations) report(target.name);
     };

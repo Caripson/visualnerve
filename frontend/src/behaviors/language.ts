@@ -6,6 +6,7 @@ import {
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioMessageReaders,
   type BehaviorActionKind,
   type BehaviorComparison,
   type BehaviorContext,
@@ -122,6 +123,30 @@ export function isStudioMessagePayload(input: unknown): input is StudioMessagePa
   }
 }
 
+// A single value uses the original payload field. Never send both fields.
+export function isStudioMessageArguments(value: unknown): value is StudioMessagePayload[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    value.length > BEHAVIOR_LIMITS.spriteMessageArguments
+  )
+    return false;
+  let length = 0;
+  for (const entry of value) {
+    if (!isStudioMessagePayload(entry)) return false;
+    if (entry.type === 'text') length += entry.value.length;
+  }
+  return length <= BEHAVIOR_LIMITS.sourceLength;
+}
+
+const studioId = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export function isStudioMessageListenerList(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > BEHAVIOR_LIMITS.spriteMessageListeners) return false;
+  for (const entry of value) if (typeof entry !== 'string' || !studioId.test(entry)) return false;
+  return new Set(value).size === value.length;
+}
+
 export type BehaviorStudioEvent =
   | (StudioEventPosition & { kind: StudioPositionEventKind })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
@@ -130,6 +155,7 @@ export type BehaviorStudioEvent =
       kind: 'spriteMessage';
       message: string;
       payload?: StudioMessagePayload;
+      args?: StudioMessagePayload[];
       senderSpriteId: string;
       senderBindingId: string;
     })
@@ -188,6 +214,15 @@ export type BehaviorStudioAction = BehaviorLocation &
         name: string;
         spriteId: string;
         payload?: StudioMessagePayload;
+        args?: StudioMessagePayload[];
+        delayTicks?: number;
+      }
+    | {
+        kind: 'spriteBroadcast';
+        name: string;
+        spriteIds: string[];
+        payload?: StudioMessagePayload;
+        args?: StudioMessagePayload[];
         delayTicks?: number;
       }
     | { kind: 'gotoScoreMarker'; markerId: string }
@@ -210,6 +245,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   state?: BehaviorInstanceState;
   globals?: BehaviorInstanceState;
   globalDeclarations?: readonly BehaviorProperty[];
+  spriteMessageListeners?: () => readonly string[];
   allocateNodeId?: () => string;
 }
 
@@ -230,6 +266,12 @@ type Operand = BehaviorLocation & { type: ExpressionType } & (
 type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
 type Expression =
   | Operand
+  | (BehaviorLocation & {
+      kind: 'messageArgument';
+      name: keyof typeof studioMessageReaders;
+      index: Expression;
+      type: (typeof studioMessageReaders)[keyof typeof studioMessageReaders];
+    })
   | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] })
   | (BehaviorLocation & {
       kind: 'arithmetic';
@@ -291,8 +333,10 @@ type Statement = BehaviorLocation &
     | {
         kind: 'spriteSend';
         targets: StudioBindingTarget[];
+        broadcast?: true;
         message: string;
-        payload?: Expression;
+        args: Expression[];
+        result?: { kind: 'local'; slot: number } | { kind: 'property' | 'global'; name: string };
         delayTicks?: Expression;
       }
     | { kind: 'openReserve'; resource: Expression }
@@ -573,11 +617,7 @@ function physicsBodyId(value: BehaviorValue, where: BehaviorLocation): string {
 }
 
 function studioBindingId(value: BehaviorValue, where: BehaviorLocation, message: string): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
-  )
-    fail('type', where, message);
+  if (typeof value !== 'string' || !studioId.test(value)) fail('type', where, message);
   return value;
 }
 
@@ -1350,28 +1390,40 @@ class Parser {
   }
 
   private parseSpriteSend(line: SourceLine, event: BehaviorEvent['kind'], start: Token): Statement {
-    const args = this.actionArguments('spriteSend', event, start);
+    const signature = this.actionArguments('spriteSend', event, start);
     const message = messageName(line.take());
     line.expect('to');
-    const group = line.accept('sprites');
-    if (group) line.expect('[');
-    else line.expect('sprite');
+    const broadcast = line.accept('all');
     const targets: StudioBindingTarget[] = [];
-    do {
-      if (targets.length >= BEHAVIOR_LIMITS.spriteMessageTargets)
-        fail('limit', line.peek(), 'Too many sprite message targets.');
-      targets.push(
-        this.studioBindingTarget(this.parseExpression(line, event, args.target), 'sprite'),
-      );
-    } while (group && line.accept(','));
-    if (group) line.expect(']');
-    const payload = line.accept('with') ? this.parseExpression(line, event) : undefined;
-    if (payload && isCollectionType(payload.type))
-      fail(
-        'type',
-        payload,
-        'A sprite message carries a single text, number, decimal or boolean value.',
-      );
+    if (broadcast) line.expect('sprites');
+    else {
+      const group = line.accept('sprites');
+      if (group) line.expect('[');
+      else line.expect('sprite');
+      do {
+        if (targets.length >= BEHAVIOR_LIMITS.spriteMessageTargets)
+          fail('limit', line.peek(), 'Too many sprite message targets.');
+        targets.push(
+          this.studioBindingTarget(this.parseExpression(line, event, signature.target), 'sprite'),
+        );
+      } while (group && line.accept(','));
+      if (group) line.expect(']');
+    }
+    const args: Expression[] = [];
+    if (line.accept('with')) {
+      do {
+        if (args.length >= BEHAVIOR_LIMITS.spriteMessageArguments)
+          fail('limit', line.peek(), 'Too many sprite message arguments.');
+        const argument = this.parseExpression(line, event);
+        if (isCollectionType(argument.type))
+          fail(
+            'type',
+            argument,
+            'A sprite message argument must be text, number, decimal or boolean.',
+          );
+        args.push(argument);
+      } while (line.accept(','));
+    }
     let delayTicks: Expression | undefined;
     const maxDelay = this.contract.delayedSpriteSendTicks;
     const delayType = this.contract.actions.spriteSend?.optionalArguments?.delay;
@@ -1381,13 +1433,31 @@ class Parser {
         integerInRange(delayTicks.value, maxDelay, delayTicks, 'Sprite message delay in ticks');
       line.expect('ticks');
     }
+    let result: Extract<Statement, { kind: 'spriteSend' }>['result'];
+    if (line.accept('into')) {
+      const name = line.take();
+      const local = this.locals.get(name.text);
+      const property = this.readProperty(name, event);
+      const global = this.globals.get(name.text);
+      if ((local ?? property ?? global)?.type !== 'boolean')
+        fail(
+          'type',
+          name,
+          'Store the listener result in a declared boolean local, property or global.',
+        );
+      result = local
+        ? { kind: 'local', slot: local.slot }
+        : { kind: global ? 'global' : 'property', name: name.text };
+    }
     line.finish();
     return {
       ...location(start),
       kind: 'spriteSend',
       message,
       targets,
-      ...(payload && { payload }),
+      args,
+      ...(broadcast && { broadcast: true as const }),
+      ...(result && { result }),
       ...(delayTicks ? { delayTicks } : {}),
     };
   }
@@ -1699,7 +1769,11 @@ class Parser {
     if (
       operations.every(({ operator }) => operator === '+') &&
       terms.every(
-        (term) => term.kind !== 'call' && term.kind !== 'arithmetic' && term.kind !== 'sum',
+        (term) =>
+          term.kind !== 'call' &&
+          term.kind !== 'arithmetic' &&
+          term.kind !== 'sum' &&
+          term.kind !== 'messageArgument',
       )
     )
       return { ...location(first), kind: 'sum', type: 'number', terms };
@@ -1763,6 +1837,29 @@ class Parser {
     }
     if (definition && definition.args.length !== args.length)
       fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
+    if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
+      if (this.currentFunction || event !== 'spriteMessage')
+        fail('context', token, 'Read message arguments only in a spriteMessage handler.');
+      const name = token.text as keyof typeof studioMessageReaders;
+      if (args.length !== 1 || args[0].type !== 'number')
+        fail('type', token, `${name} expects one integer argument index.`);
+      const index = args[0];
+      if (index.kind === 'literal')
+        integerInRange(
+          index.value,
+          BEHAVIOR_LIMITS.spriteMessageArguments,
+          index,
+          'Argument index',
+          1,
+        );
+      return {
+        ...location(token),
+        kind: 'messageArgument',
+        name,
+        type: studioMessageReaders[name],
+        index,
+      };
+    }
     let type = definition?.result;
     if (!type) {
       try {
@@ -2058,7 +2155,11 @@ export function createBehaviorBudget(): BehaviorBudget {
   return new BehaviorBudget();
 }
 
-function eventFields(event: BehaviorEvent): BehaviorBindings {
+function eventFields(
+  event: BehaviorEvent,
+  messageArgs: readonly StudioMessagePayload[],
+): BehaviorBindings {
+  const first = messageArgs[0];
   switch (event.kind) {
     case 'run':
       return {};
@@ -2119,8 +2220,9 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
               'event.message': event.message,
               'event.senderSpriteId': event.senderSpriteId,
               'event.senderBindingId': event.senderBindingId,
-              'event.payloadType': event.payload?.type ?? 'none',
-              ...(event.payload && { [`event.${event.payload.type}Value`]: event.payload.value }),
+              'event.payloadType': first?.type ?? 'none',
+              ...(first && { [`event.${first.type}Value`]: first.value }),
+              'event.argumentCount': messageArgs.length,
             }
           : {}),
       };
@@ -2204,6 +2306,7 @@ export function runBehavior(
   actions: BehaviorAction[];
   state?: BehaviorInstanceState;
   globals?: BehaviorInstanceState;
+  listenerSpriteIds?: readonly string[];
 }> {
   const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
@@ -2251,19 +2354,27 @@ export function runBehavior(
     if (!copied.ok) return copied;
     stagedGlobals = copied.state;
   }
+  // Capture once, before the host applies any effects from this handler. Trials
+  // can reproduce both the recipient order and the result of an "into" clause.
+  let listenerSpriteIds: string[] | undefined;
+  function listeners() {
+    return (listenerSpriteIds ??= Array.from(options.spriteMessageListeners?.() ?? []));
+  }
   function success(actions: BehaviorAction[]) {
     return {
       ok: true as const,
       actions,
       ...(stagedState ? { state: stagedState } : {}),
       ...(stagedGlobals && { globals: stagedGlobals }),
+      ...(listenerSpriteIds && { listenerSpriteIds }),
     };
   }
   if (!handler) return success([]);
   if (
     event.kind === 'spriteMessage' &&
-    event.payload !== undefined &&
-    !isStudioMessagePayload(event.payload)
+    ((event.payload !== undefined &&
+      (!isStudioMessagePayload(event.payload) || event.args !== undefined)) ||
+      (event.args !== undefined && !isStudioMessageArguments(event.args)))
   )
     return {
       ok: false,
@@ -2272,7 +2383,9 @@ export function runBehavior(
   const resolved = validateBehaviorBindings(program, bindings, options);
   if (!resolved.ok) return resolved;
   const actions: BehaviorAction[] = [];
-  const fields = eventFields(event);
+  const messageArgs =
+    event.kind === 'spriteMessage' ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
+  const fields = eventFields(event, messageArgs);
   let locals = new Map<number, StudioValue>();
   const depth = options.depth ?? 0;
   let instructions = 0;
@@ -2371,6 +2484,25 @@ export function runBehavior(
 
   function evaluate(expression: Expression): StudioValue {
     if (expression.kind === 'call') return call(expression);
+    if (expression.kind === 'messageArgument') {
+      chargeCall(expression);
+      const position = integerInRange(
+        read(expression.index),
+        BEHAVIOR_LIMITS.spriteMessageArguments,
+        expression.index,
+        'Argument index',
+        1,
+      );
+      const arg = messageArgs[position - 1];
+      if (expression.name === 'argumentType') return arg?.type ?? 'none';
+      if (arg?.type !== expression.type)
+        fail(
+          'type',
+          expression,
+          `Message argument ${position} must be ${expression.type}. Check argumentType(${position}) before reading it.`,
+        );
+      return arg.value;
+    }
     if (expression.kind === 'arithmetic') {
       let total = read(expression.first) as number;
       let integer = expression.first.type === 'number';
@@ -2667,19 +2799,33 @@ export function runBehavior(
             fail('limit', where, 'Too many actions in one handler.');
           // Resolve the group once in source order. The payload and delay may
           // call stateful methods and must run only once, even for repeated targets.
-          const recipients = statement.targets.map((target) =>
-            studioBindingId(
-              read(target),
-              target,
-              'A sprite message target must be a saved sprite UUID.',
-            ),
-          );
-          const payload = statement.payload && {
-            type: statement.payload.type,
-            value: read(statement.payload),
-          };
-          if (payload && !isStudioMessagePayload(payload))
-            fail('type', statement.payload!, 'Invalid sprite message payload.');
+          const recipients = statement.broadcast
+            ? listeners()
+            : statement.targets.map((target) =>
+                studioBindingId(
+                  read(target),
+                  target,
+                  'A sprite message target must be a saved sprite UUID.',
+                ),
+              );
+          if (statement.broadcast && recipients.length > limits.messagesPerTime)
+            fail(
+              'limit',
+              where,
+              `Too many active recipients. A broadcast allows up to ${limits.messagesPerTime} sprites.`,
+            );
+          const args = statement.args.map((argument) => {
+            const payload = { type: argument.type, value: read(argument) };
+            if (!isStudioMessagePayload(payload))
+              fail('type', argument, 'Invalid sprite message payload.');
+            return payload;
+          });
+          if (args.length > 1 && !isStudioMessageArguments(args))
+            fail(
+              'limit',
+              where,
+              `A message can carry up to ${limits.sourceLength} text characters across all arguments.`,
+            );
           const delay = statement.delayTicks;
           const ticks = delay
             ? integerInRange(
@@ -2689,15 +2835,26 @@ export function runBehavior(
                 'Sprite message delay in ticks',
               )
             : 0;
-          for (const spriteId of recipients)
-            actions.push({
-              ...where,
-              kind: 'spriteSend',
-              name: statement.message,
-              spriteId,
-              ...(payload && { payload }),
-              ...(ticks ? { delayTicks: ticks } : {}),
-            });
+          const message = {
+            ...where,
+            name: statement.message,
+            ...(args.length === 1 ? { payload: args[0] } : args.length > 1 ? { args } : {}),
+            ...(ticks ? { delayTicks: ticks } : {}),
+          };
+          if (statement.broadcast)
+            actions.push({ ...message, kind: 'spriteBroadcast', spriteIds: recipients });
+          else
+            for (const spriteId of recipients)
+              actions.push({ ...message, kind: 'spriteSend', spriteId });
+          const result = statement.result;
+          if (result) {
+            const heard = statement.broadcast
+              ? recipients.length > 0
+              : recipients.some((id) => listeners().includes(id));
+            if (result.kind === 'local') locals.set(result.slot, heard);
+            else if (result.kind === 'property') stagedState![result.name] = heard;
+            else stagedGlobals![result.name] = heard;
+          }
           break;
         }
         case 'gotoScoreMarker':
@@ -2729,9 +2886,14 @@ export function runBehavior(
         depth,
       );
     if ('tick' in event) {
-      const messages = actions.filter(
-        (action) => action.kind === 'signalScore' || action.kind === 'spriteSend',
-      );
+      // One broadcast is one action but spends one message slot per delivery.
+      const messages: (BehaviorLocation & { kind: 'signalScore' | 'spriteSend' })[] = [];
+      for (const action of actions) {
+        if (action.kind === 'signalScore' || action.kind === 'spriteSend') messages.push(action);
+        else if (action.kind === 'spriteBroadcast')
+          for (let index = 0; index < action.spriteIds.length; index++)
+            messages.push({ ...location(action), kind: 'spriteSend' });
+      }
       if (messages.length)
         (options.budget ?? createBehaviorBudget()).chargeStudioMessages(
           messages,

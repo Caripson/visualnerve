@@ -181,6 +181,26 @@ function through(run: StudioWorkerRun, tick: number) {
   throw new Error(`Studio did not complete tick ${tick} within the expected slices.`);
 }
 
+function activateSender(run: StudioWorkerRun, spriteId: string) {
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  through(run, 0);
+  const tick = history.apply(run, {
+    kind: 'studio-input',
+    intent: { kind: 'sprite-activate', spriteId, input: 'keyboard' },
+  });
+  return { history, tick };
+}
+
+function verifyMessageReplay(history: StudioReplayHistory, run: StudioWorkerRun) {
+  history.apply(run, { kind: 'studio-pause' });
+  const replay = history.prepare(run);
+  let verified = false;
+  for (let i = 0; i < 40 && !verified; i++) verified = replay.advance();
+  expect(verified).toBe(true);
+  expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+}
+
 it('retains the second group recipient and delivers its delayed payload in the reopened Player', async () => {
   const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
   const project = getStudioProject(graph)!;
@@ -220,13 +240,7 @@ end`;
   );
   expect(getStudioProject(content.graph)?.scenes).toEqual(project.scenes);
   for (const run of [editor, player]) {
-    const history = new StudioReplayHistory();
-    history.apply(run, { kind: 'studio-play' });
-    through(run, 0);
-    const tick = history.apply(run, {
-      kind: 'studio-input',
-      intent: { kind: 'sprite-activate', spriteId: send.spriteId, input: 'keyboard' },
-    });
+    const { history, tick } = activateSender(run, send.spriteId);
     through(run, tick);
     history.apply(run, { kind: 'studio-input', intent: { kind: 'goto', markerId } });
     expect(through(run, tick + 9).behaviors?.spriteOpacity).toEqual([]);
@@ -235,12 +249,88 @@ end`;
       { spriteId: left.spriteId, percent: 42 },
       { spriteId: right.spriteId, percent: 42 },
     ]);
-    history.apply(run, { kind: 'studio-pause' });
-    const replay = history.prepare(run);
-    let verified = false;
-    for (let i = 0; i < 40 && !verified; i++) verified = replay.advance();
-    expect(verified).toBe(true);
-    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+    verifyMessageReplay(history, run);
+  }
+  expect(player.state().behaviors).toEqual(editor.state().behaviors);
+});
+
+it('broadcasts typed arguments to selected active spans then untimed sprites without publishing other scenes', async () => {
+  const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const [send, untimed, timed] = project.behaviorInstances!;
+  const definitions = graph.diagram.settings.behaviors!.definitions;
+  const sender = definitions.find(({ id }) => id === send.definitionId)!;
+  const listener = definitions.find(({ id }) => id === untimed.definitionId)!;
+  const hidden = definitions.find(({ id }) => id === timed.definitionId)!;
+  sender.source = `property heard as boolean = false
+on spriteActivated
+  send "show" to all sprites with 42, "hello", true after 10 ticks into heard
+end`;
+  listener.source = `on spriteMessage
+  if event.argumentCount == 3 and textArgument(2) == "hello" and booleanArgument(3) then
+    set opacity of sprite to numberArgument(1)
+  end if
+end`;
+  hidden.source = 'on spriteMessage\n  set opacity of sprite to 1\nend';
+  send.parameters = {};
+  untimed.parameters = {};
+  timed.definitionId = listener.id;
+  const [selected] = project.scenes;
+  const omitted = { id: crypto.randomUUID(), name: 'Private scene', frameCount: 20 };
+  project.scenes.push(omitted);
+  const extra = { ...project.sprites[0], id: crypto.randomUUID(), name: 'Private sprite' };
+  project.sprites.push(extra);
+  function place(sceneId: string, spriteId: string) {
+    const channelId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    project.channels.push({ id: channelId, sceneId, name: id });
+    project.spans.push({ id, channelId, spriteId, firstFrame: 0, endFrame: 20 });
+    return id;
+  }
+  timed.spanId = place(selected.id, timed.spriteId);
+  // The omitted scene has both a second span on a published sprite and its own sprite.
+  for (const spriteId of [timed.spriteId, extra.id]) {
+    const spanId = place(omitted.id, spriteId);
+    project.behaviorInstances!.push({
+      ...timed,
+      id: crypto.randomUUID(),
+      spriteId,
+      spanId,
+      definitionId: hidden.id,
+    });
+  }
+  const { editor, player, content } = await comparableRuns(
+    graph,
+    { seed: 1, durationSeconds: 1 },
+    selected.id,
+  );
+  const published = getStudioProject(content.graph)!;
+  expect(published.scenes).toEqual([selected]);
+  expect(published.sprites).not.toContainEqual(extra);
+  expect(published.spans.map(({ id }) => id)).toEqual([timed.spanId]);
+  expect(content.graph.diagram.settings.behaviors!.definitions.map(({ id }) => id)).toEqual(
+    definitions.filter(({ id }) => id !== hidden.id).map(({ id }) => id),
+  );
+  const args = [
+    { type: 'number', value: 42 },
+    { type: 'text', value: 'hello' },
+    { type: 'boolean', value: true },
+  ];
+  for (const run of [editor, player]) {
+    const { history, tick } = activateSender(run, send.spriteId);
+    const queued = through(run, tick).behaviors!;
+    expect(queued.instanceProperties).toMatchObject([
+      { instanceId: send.id, values: { heard: true } },
+    ]);
+    expect(queued.trace.filter(({ message }) => message?.outcome === 'queued')).toMatchObject(
+      [timed, untimed].map(({ spriteId }) => ({ message: { recipientSpriteId: spriteId, args } })),
+    );
+    expect(through(run, tick + 9).behaviors?.spriteOpacity).toEqual([]);
+    const delivered = through(run, tick + 10).behaviors!;
+    expect(delivered.spriteOpacity).toMatchObject(
+      [timed, untimed].map(({ spriteId }) => ({ spriteId, percent: 42 })),
+    );
+    verifyMessageReplay(history, run);
   }
   expect(player.state().behaviors).toEqual(editor.state().behaviors);
 });

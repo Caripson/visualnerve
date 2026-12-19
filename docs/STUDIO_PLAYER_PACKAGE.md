@@ -124,6 +124,8 @@ An active sprite with a saved activation can receive a click, tap, Enter or Spac
 
 A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
 
+A broadcast targets active listeners within the published project. Selecting a scene does not add other scenes solely because they contain a possible broadcast listener. Check which spans are included before publishing. The offline Player preserves the order and types of all message arguments, including a decimal with an integer value.
+
 For a group send, verify the bindings of every listed recipient. Player schedules one delivery per occurrence in the script and preserves the payload type, including whole-valued decimals, through pause and replay.
 
 The export also retains recipients bound by enabled sprite message senders, including the authored scenes and spans that determine when the recipient is active. Check referenced scenes during package review. Player delivers pending messages on the simulation clock, including while Score waits. Exact source approval applies to the sender and any published receiving handler. [Sprite message example](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)

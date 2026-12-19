@@ -219,6 +219,102 @@ end`,
     ).toMatchObject({ ok: false, path: 'event.payload' });
   });
 
+  it('preserves ordered message arguments and captures listeners only when the handler needs them', () => {
+    const args = [
+      { type: 'number', value: 2 },
+      { type: 'text', value: 'ready' },
+      { type: 'boolean', value: false },
+    ];
+    const listenerSpriteIds = ['00000000-0000-4000-8000-000000000033', marker];
+    const request = {
+      scope: 'sprite' as const,
+      source: {
+        version: 4,
+        source: `property heard as boolean = false
+on spriteMessage
+  if event.argumentCount == 3 then
+    send "bump" to all sprites with event.numberValue, textArgument(2), booleanArgument(3) after 5 ticks into heard
+  end if
+end`,
+      },
+      event: { ...defaultStudioBehaviorTrialEvent('spriteMessage'), args },
+    };
+    const trial = evaluateStudioBehaviorTrial({ ...request, listenerSpriteIds });
+    expect(trial).toMatchObject({
+      ok: true,
+      event: { args },
+      listenerSpriteIds,
+      properties: { heard: true },
+      effects: [
+        {
+          kind: 'spriteBroadcast',
+          spriteIds: listenerSpriteIds,
+          name: 'bump',
+          args,
+          delayTicks: 5,
+        },
+      ],
+    });
+    expect(evaluateStudioBehaviorTrial(request)).toMatchObject({
+      ok: true,
+      listenerSpriteIds: [],
+      properties: { heard: false },
+    });
+    const skipped = evaluateStudioBehaviorTrial({
+      ...request,
+      listenerSpriteIds,
+      event: defaultStudioBehaviorTrialEvent('spriteMessage'),
+    });
+    expect(skipped).toMatchObject({ ok: true, effects: [] });
+    expect(skipped).not.toHaveProperty('listenerSpriteIds');
+  });
+
+  it('validates argument and listener arrays before a trial without reading accessors', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteMessage');
+    const payload = { type: 'text', value: 'x' };
+    const read = vi.fn();
+    const wrapped = Object.defineProperty([payload, payload], '1', { enumerable: true, get: read });
+    const maximum = Array.from({ length: BEHAVIOR_LIMITS.spriteMessageArguments }, () => payload);
+    expect(parseStudioBehaviorTrialEvent({ ...event, args: maximum }, 'sprite')).toMatchObject({
+      ok: true,
+    });
+    for (const fields of [
+      { args: [] },
+      { args: [payload] },
+      { args: [payload, payload], payload },
+      { args: [...maximum, payload] },
+      { args: wrapped },
+      { args: [payload, { type: 'text', value: 'x'.repeat(BEHAVIOR_LIMITS.sourceLength) }] },
+    ])
+      expect(parseStudioBehaviorTrialEvent({ ...event, ...fields }, 'sprite')).toMatchObject({
+        ok: false,
+        path: 'event.args',
+      });
+    expect(
+      parseStudioBehaviorTrialEvent(
+        { ...event, args: [payload, { type: 'number', value: '1' }] },
+        'sprite',
+      ),
+    ).toMatchObject({ ok: false, path: 'event.args.1' });
+    const source = { version: 4, source: 'on spriteMessage\nend' };
+    for (const listenerSpriteIds of [
+      null,
+      '[]',
+      [marker, marker],
+      ['bad-id'],
+      wrapped,
+      Array(BEHAVIOR_LIMITS.spriteMessageListeners + 1).fill(marker),
+    ])
+      expect(
+        evaluateStudioBehaviorTrial({ scope: 'sprite', event, source, listenerSpriteIds }),
+      ).toMatchObject({
+        ok: false,
+        stage: 'parameters',
+        path: 'listenerSpriteIds',
+      });
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('previews ordered group deliveries with the same typed payload and delay for each occurrence', () => {
     const left = '00000000-0000-4000-8000-000000000033';
     const right = '00000000-0000-4000-8000-000000000044';

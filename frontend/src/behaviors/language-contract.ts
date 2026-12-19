@@ -4,6 +4,14 @@ export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
 export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
+export const studioMessageReaders = {
+  argumentType: 'text',
+  numberArgument: 'number',
+  decimalArgument: 'decimal',
+  textArgument: 'text',
+  booleanArgument: 'boolean',
+} as const;
+export const BEHAVIOR_BINDING_LIMIT = 500;
 export const STUDIO_FUNCTION_LIMITS = {
   imports: 16,
   expressionDepth: 16,
@@ -15,6 +23,8 @@ export const STUDIO_FUNCTION_LIMITS = {
 export const BEHAVIOR_LIMITS = {
   globals: 16,
   spriteMessageTargets: 16,
+  spriteMessageArguments: 16,
+  spriteMessageListeners: BEHAVIOR_BINDING_LIMIT,
   sourceLength: 16_384,
   lines: 256,
   parameters: 16,
@@ -425,6 +435,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
         'event.decimalValue': 'decimal',
         'event.textValue': 'text',
         'event.booleanValue': 'boolean',
+        'event.argumentCount': 'number',
       },
     },
     spriteContact: {
@@ -471,7 +482,8 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   },
   actions: {
     spriteSend: {
-      syntax: 'send "message name" to sprite target [with value] [after delay ticks]',
+      syntax:
+        'send "message name" to sprite target [with value, ...] [after delay ticks] [into heard]',
       events: studioEvents,
       arguments: { message: 'text', target: 'text' },
       optionalArguments: { delay: 'number' },

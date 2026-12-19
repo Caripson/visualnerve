@@ -368,12 +368,14 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   event: BehaviorStudioEvent;
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
+  listenerSpriteIds?: readonly string[];
   message?: StudioSpriteMessageTrace;
 }
 
 interface StudioSpriteMessage {
   name: string;
   payload?: StudioMessagePayload;
+  args?: StudioMessagePayload[];
   recipientSpriteId: string;
   senderSpriteId: string;
   senderBindingId: string;
@@ -389,7 +391,8 @@ export interface StudioSpriteMessageTrace extends StudioSpriteMessage {
 export interface StudioSpriteMessageProposal {
   name: string;
   payload?: StudioMessagePayload;
-  recipientSpriteId: string;
+  args?: StudioMessagePayload[];
+  recipientSpriteIds: readonly string[];
   senderSpriteId: string;
   delayTicks: number;
   depth: number;
@@ -444,6 +447,8 @@ export class StudioBehaviorRuntime {
   private readonly activations = new Map<string, ActiveBinding[]>();
   private readonly steps = new Map<string, ActiveBinding[]>();
   private readonly untimedSteps: string[] = [];
+  private readonly listeners = new Map<string, ActiveBinding[]>();
+  private readonly untimedListeners: string[] = [];
   private readonly movie: ActiveBinding[] = [];
   private readonly scenes = new Map<string, ActiveBinding[]>();
   private readonly framePreparations = new Map<string, ActiveBinding[]>();
@@ -475,9 +480,9 @@ export class StudioBehaviorRuntime {
     private readonly applyPhysics?: (command: StudioPhysicsCommand, contactDepth?: number) => void,
     private readonly applyMarker?: (markerId: string) => void,
     initiallyInactiveBodyIds?: readonly string[],
-    private readonly sendSpriteMessage?: (
+    private readonly sendSpriteMessages?: (
       proposal: StudioSpriteMessageProposal,
-    ) => StudioSpriteMessageTrace,
+    ) => StudioSpriteMessageTrace[],
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
@@ -522,6 +527,8 @@ export class StudioBehaviorRuntime {
           register(this.activations, spriteId, active);
         if (program.handlers.some(({ kind }) => kind === 'spriteStep'))
           register(this.steps, spriteId, active);
+        if (program.handlers.some(({ kind }) => kind === 'spriteMessage'))
+          register(this.listeners, spriteId, active);
       } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
         const key = frameKey(sceneId, frame);
@@ -534,10 +541,28 @@ export class StudioBehaviorRuntime {
       else this.movie.push(active);
       if (program.properties?.length) this.propertyBindings.push(active);
     }
-    if (this.steps.size) {
-      for (const { id } of project.sprites)
-        if (!this.scheduledSprites.has(id) && this.steps.has(id)) this.untimedSteps.push(id);
+    if (this.steps.size || this.listeners.size) {
+      for (const { id } of project.sprites) {
+        if (this.scheduledSprites.has(id)) continue;
+        if (this.steps.has(id)) this.untimedSteps.push(id);
+        if (this.listeners.has(id)) this.untimedListeners.push(id);
+      }
     }
+  }
+
+  /** Score channel order first, then untimed sprites in authored order. */
+  private messageListeners(activeSpanIds: readonly string[]) {
+    const ids = new Set<string>();
+    const include = (spriteId: string, spanId?: string) => {
+      if (
+        !this.spriteBodyAbsent(spriteId) &&
+        this.listeners.get(spriteId)?.some((entry) => matchesSpan(entry, spanId))
+      )
+        ids.add(spriteId);
+    };
+    for (const id of activeSpanIds) include(this.spans.get(id)!.spriteId, id);
+    for (const id of this.untimedListeners) include(id);
+    return [...ids];
   }
 
   snapshot(tick = this.previousTick): StudioBehaviorSnapshot {
@@ -626,6 +651,7 @@ export class StudioBehaviorRuntime {
       },
       0,
       [],
+      score.activeSpanIds,
       { activationIntents: scoreIntents },
     );
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
@@ -658,7 +684,9 @@ export class StudioBehaviorRuntime {
       kind: StudioPositionEventKind,
       bindings: ActiveBinding[] | undefined,
       visit = context,
-    ) => bindings && this.dispatch(bindings, { ...visit, kind }, depth, signals, { contactCause });
+    ) =>
+      bindings &&
+      this.dispatch(bindings, { ...visit, kind }, depth, signals, activeSpanIds, { contactCause });
     const spriteEvent = (
       kind: 'spriteEntered' | 'spriteExited' | 'spriteStep',
       spriteId: string,
@@ -671,6 +699,7 @@ export class StudioBehaviorRuntime {
         { ...context, kind, spriteId, spanId, bodyId: this.bodyBySprite.get(spriteId) ?? '' },
         depth,
         signals,
+        activeSpanIds,
         { contactCause },
       );
     };
@@ -744,9 +773,16 @@ export class StudioBehaviorRuntime {
         { ...context, kind: 'frameExited' },
         0,
         [],
+        score.activeSpanIds,
       ) ??
-      this.dispatch(this.scenes.get(sceneId), { ...context, kind: 'sceneExited' }, 0, []) ??
-      this.dispatch(this.movie, { ...context, kind: 'movieStopped' }, 0, [])
+      this.dispatch(
+        this.scenes.get(sceneId),
+        { ...context, kind: 'sceneExited' },
+        0,
+        [],
+        score.activeSpanIds,
+      ) ??
+      this.dispatch(this.movie, { ...context, kind: 'movieStopped' }, 0, [], score.activeSpanIds)
     );
   }
 
@@ -801,6 +837,7 @@ export class StudioBehaviorRuntime {
             },
             0,
             contactSignals,
+            score.activeSpanIds,
             { contactCause: cause },
           );
           if (fault) return { signals: [], fault };
@@ -828,6 +865,7 @@ export class StudioBehaviorRuntime {
       bodyId: this.bodyBySprite.get(spriteId) ?? '',
       message: name,
       ...(message.payload && { payload: message.payload }),
+      ...(message.args && { args: message.args }),
       senderSpriteId,
       senderBindingId,
     };
@@ -839,7 +877,10 @@ export class StudioBehaviorRuntime {
     const signals: string[] = [];
     const fault = inactive
       ? undefined
-      : this.dispatch(this.sprites.get(spriteId), event, depth, signals, { contactCause, message });
+      : this.dispatch(this.listeners.get(spriteId), event, depth, signals, score.activeSpanIds, {
+          contactCause,
+          message,
+        });
     if (this.handlersAtTick === before) {
       const outcome = inactive ? 'inactive' : 'unhandled';
       this.trace.push({
@@ -866,6 +907,7 @@ export class StudioBehaviorRuntime {
     received: BehaviorStudioEvent,
     depth: number,
     signals: string[],
+    activeSpanIds: readonly string[],
     {
       activationIntents,
       contactCause,
@@ -887,6 +929,7 @@ export class StudioBehaviorRuntime {
       if (!handler) continue;
       const { name, id: definitionId } = entry.source;
       const identity = { instanceId: entry.binding.id, definitionId, name };
+      let listenerSpriteIds: readonly string[] | undefined;
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
@@ -895,6 +938,7 @@ export class StudioBehaviorRuntime {
       ) => {
         const row: StudioBehaviorTrace = {
           ...identity,
+          ...(listenerSpriteIds && { listenerSpriteIds }),
           event,
           outcome,
           line,
@@ -927,10 +971,12 @@ export class StudioBehaviorRuntime {
         state: entry.state,
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
+        spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
         budget: this.budget,
         depth,
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
+      listenerSpriteIds = evaluation.listenerSpriteIds;
       const evaluated = record('handled', handler);
       for (const effect of evaluation.actions) {
         if (effect.kind === 'signalScore') {
@@ -941,7 +987,8 @@ export class StudioBehaviorRuntime {
           effect.kind === 'setExploreControl' ||
           effect.kind === 'physics' ||
           effect.kind === 'gotoScoreMarker' ||
-          effect.kind === 'spriteSend'
+          effect.kind === 'spriteSend' ||
+          effect.kind === 'spriteBroadcast'
         ) {
           try {
             if (effect.kind === 'setExploreControl') {
@@ -967,26 +1014,34 @@ export class StudioBehaviorRuntime {
                 effect,
                 `Physics ${effect.command.kind} for body ${effect.command.bodyId}.`,
               );
-            } else if (effect.kind === 'spriteSend') {
-              if (!this.sendSpriteMessage)
+            } else if (effect.kind === 'spriteSend' || effect.kind === 'spriteBroadcast') {
+              const recipientSpriteIds =
+                effect.kind === 'spriteSend' ? [effect.spriteId] : effect.spriteIds;
+              if (!recipientSpriteIds.length) {
+                record('applied', effect, `Sprite message “${effect.name}”: no active listeners.`);
+                continue;
+              }
+              if (!this.sendSpriteMessages)
                 throw new Error('The active run has no sprite message host.');
               const { line, column } = effect;
-              const message = this.sendSpriteMessage({
+              const messages = this.sendSpriteMessages({
                 name: effect.name,
                 ...(effect.payload && { payload: effect.payload }),
-                recipientSpriteId: effect.spriteId,
+                ...(effect.args && { args: effect.args }),
+                recipientSpriteIds,
                 senderSpriteId: 'spriteId' in event ? event.spriteId : '',
                 delayTicks: effect.delayTicks ?? 0,
                 depth: depth + 1,
                 contactCause,
                 source: { ...identity, event, line, column },
               });
-              record(
-                'applied',
-                effect,
-                `Sprite message “${effect.name}”: ${message.outcome}.`,
-                message,
-              );
+              for (const message of messages)
+                record(
+                  'applied',
+                  effect,
+                  `Sprite message “${effect.name}”: ${message.outcome}.`,
+                  message,
+                );
             } else {
               if (!activationIntents)
                 throw new Error('Score marker jumps require sprite activation.');

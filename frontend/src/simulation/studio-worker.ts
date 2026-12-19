@@ -723,51 +723,60 @@ export class StudioWorkerRun {
           throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
       },
       active ? project.bodies?.map(({ id }) => id).filter((id) => !active.has(id)) : undefined,
-      (proposal) => this.queueSpriteMessage(proposal),
+      (proposal) => this.queueSpriteMessages(proposal),
     );
   }
 
-  private queueSpriteMessage({
+  private queueSpriteMessages({
     name,
     payload,
-    recipientSpriteId,
+    args,
+    recipientSpriteIds,
     senderSpriteId,
     delayTicks,
     depth,
     contactCause,
     source,
-  }: StudioSpriteMessageProposal): StudioSpriteMessageTrace {
+  }: StudioSpriteMessageProposal): StudioSpriteMessageTrace[] {
     const sentTick = source.event.tick;
     const dueTick = sentTick + Math.max(1, delayTicks);
-    const message = {
-      name,
-      ...(payload && { payload }),
-      recipientSpriteId,
-      senderSpriteId,
-      senderBindingId: source.instanceId,
-      sequence: ++this.spriteMessageSequence,
-      sentTick,
-      dueTick,
-    };
-    if (dueTick > this.horizonTick) return { ...message, outcome: 'beyond-horizon' };
-    if (this.spriteMessages.length >= limits.pendingSpriteMessages)
-      throw new Error(
-        `Studio has ${limits.pendingSpriteMessages} sprite messages waiting for delivery.`,
-      );
-    if (
-      this.spriteMessages.filter(({ message }) => message.dueTick === dueTick).length >=
-      BEHAVIOR_LIMITS.messagesPerTime
-    )
-      throw new Error(
-        `Studio exceeded ${BEHAVIOR_LIMITS.messagesPerTime} sprite messages due at tick ${dueTick}.`,
-      );
-    this.spriteMessages.push({ message, source, depth, contactCause });
+    const queued = dueTick <= this.horizonTick;
+    // Reserve the entire broadcast before assigning any sequence numbers or recording sends.
+    if (queued) {
+      if (this.spriteMessages.length + recipientSpriteIds.length > limits.pendingSpriteMessages)
+        throw new Error(
+          `Studio allows up to ${limits.pendingSpriteMessages} sprite messages waiting for delivery.`,
+        );
+      const alreadyDue = this.spriteMessages.filter(
+        ({ message }) => message.dueTick === dueTick,
+      ).length;
+      if (alreadyDue + recipientSpriteIds.length > BEHAVIOR_LIMITS.messagesPerTime)
+        throw new Error(
+          `Studio exceeded ${BEHAVIOR_LIMITS.messagesPerTime} sprite messages due at tick ${dueTick}.`,
+        );
+    }
+    const traces = recipientSpriteIds.map((recipientSpriteId): StudioSpriteMessageTrace => {
+      const message = {
+        name,
+        ...(payload && { payload }),
+        ...(args && { args }),
+        recipientSpriteId,
+        senderSpriteId,
+        senderBindingId: source.instanceId,
+        sequence: ++this.spriteMessageSequence,
+        sentTick,
+        dueTick,
+      };
+      if (queued) this.spriteMessages.push({ message, source, depth, contactCause });
+      return { ...message, outcome: queued ? 'queued' : 'beyond-horizon' };
+    });
+    if (!queued) return traces;
     this.spriteMessages.sort(
       (left, right) =>
         left.message.dueTick - right.message.dueTick ||
         left.message.sequence - right.message.sequence,
     );
-    return { ...message, outcome: 'queued' };
+    return traces;
   }
 
   private nextSpriteMessageTick() {

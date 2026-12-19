@@ -542,7 +542,9 @@ export function projectStudioPlayer(
   const markerParameters = new Map(
     [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
   );
-  const messageParameters = new Map(
+  // Only explicit recipients extend the scene selection. A broadcast discovers
+  // handlers on active spans and untimed sprites within the published project.
+  const directMessageParameters = new Map(
     [...spritePrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
       ([id, program]) => [id, studioMessageTargetParameters(program)],
     ),
@@ -639,7 +641,7 @@ export function projectStudioPlayer(
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
-      for (const name of messageParameters.get(definitionId) ?? []) {
+      for (const name of directMessageParameters.get(definitionId) ?? []) {
         const spriteId = parameters[name];
         requireValue(
           typeof spriteId === 'string' && sprites.has(spriteId),

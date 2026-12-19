@@ -337,6 +337,151 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('broadcasts typed arguments to active Score listeners and reproduces the audience in trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.source = `property heard as boolean = false
+on spriteActivated
+  send "paint" to all sprites with 48, "show", true, 1.0 after 150 ticks into heard
+end
+on spriteMessage
+  if event.argumentCount == 4 and textArgument(2) == "show" and booleanArgument(3) and argumentType(4) == "decimal" then
+    set opacity of sprite to numberArgument(1)
+  end if
+end`;
+  // The listening sprite in a future span must stay out of the captured audience.
+  project.behaviorInstances = project.behaviorInstances!.map((binding) => ({
+    ...binding,
+    parameters: {},
+  }));
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const doc = await rest<StudioDocument>(path);
+    expect(doc.capabilities).toMatchObject({
+      studioMessageBroadcast: true,
+      studioMessageArguments: true,
+    });
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: doc.baseVersion, durationSeconds: 20 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    await rest(run + '/controls', 'POST', { kind: 'play' });
+    await expect.poll(async () => (await rest<Run>(run)).state?.score.started).toBe(true);
+    await mcp(run + '/controls', 'POST', { kind: 'sprite-activate', spriteId: fixture.spriteId });
+    const art = page.locator(`.studio-stage-viewport [data-sprite-id="${fixture.spriteId}"]`);
+    await expect(art).toHaveCSS('opacity', '0.48');
+    await rest(run + '/controls', 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const trace = paused.state!.behaviors!.trace;
+    const listenerSpriteIds = [fixture.spriteId, fixture.offstageId];
+    const args = [
+      { type: 'number', value: 48 },
+      { type: 'text', value: 'show' },
+      { type: 'boolean', value: true },
+      { type: 'decimal', value: 1 },
+    ];
+    const index = trace.findIndex(
+      (row) => row.event.kind === 'spriteActivated' && row.outcome === 'handled',
+    );
+    expect(trace[index].listenerSpriteIds).toEqual(listenerSpriteIds);
+    expect(trace.filter((row) => row.message?.outcome === 'handled')).toMatchObject(
+      listenerSpriteIds.map((spriteId) => ({
+        event: { kind: 'spriteMessage', args, spriteId },
+        message: { args, recipientSpriteId: spriteId },
+      })),
+    );
+    const trials = path + '/behavior-trials';
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: index,
+    };
+    const captured = await mcp(trials, 'POST', { source });
+    expect(captured).toMatchObject({
+      result: {
+        ok: true,
+        listenerSpriteIds,
+        properties: { heard: true },
+        effects: [{ kind: 'spriteBroadcast', spriteIds: listenerSpriteIds, args }],
+      },
+    });
+    expect(await rest(trials, 'POST', { source })).toEqual(captured);
+    expect(await rest(trials, 'POST', { source, listenerSpriteIds: [] })).toMatchObject({
+      result: {
+        ok: true,
+        properties: { heard: false },
+        effects: [{ kind: 'spriteBroadcast', spriteIds: [] }],
+      },
+    });
+    const receiver = {
+      ...source,
+      traceIndex: trace.findIndex((row) => row.message?.outcome === 'handled'),
+    };
+    const inbound = await rest(trials, 'POST', { source: receiver });
+    expect(inbound).toMatchObject({
+      result: { ok: true, event: { args }, effects: [{ kind: 'setSpriteOpacity', percent: 48 }] },
+    });
+    expect(await mcp(trials, 'POST', { source: receiver })).toEqual(inbound);
+
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const diagnostics = page.getByRole('region', {
+      name: 'Behavior diagnostics panel',
+      exact: true,
+    });
+    const activation = diagnostics.locator(
+      '[data-event="spriteActivated"][data-outcome="handled"]',
+    );
+    await expect(activation).toContainText('Active listeners · 2');
+    await activation.getByRole('button', { name: 'Use event in trial' }).click();
+    await diagnostics.getByText('Simulated listeners', { exact: true }).click();
+    const listeners = diagnostics.getByRole('textbox', { name: 'Listener sprite IDs' });
+    await expect(listeners).toHaveValue(listenerSpriteIds.join('\n'));
+    await listeners.fill('');
+    const tryIt = diagnostics.getByRole('button', { name: 'Run isolated trial', exact: true });
+    await tryIt.click();
+    const result = diagnostics.getByRole('region', { name: 'Trial result', exact: true });
+    await expect(result).toContainText('"spriteIds": []');
+    await diagnostics.getByRole('button', { name: 'Trace', exact: true }).click();
+    const incoming = diagnostics
+      .locator('[data-event="spriteMessage"][data-message-outcome="handled"]')
+      .first();
+    await expect(incoming).toContainText('Argument 2 · text · "show"');
+    await incoming.getByRole('button', { name: 'Use event in trial' }).click();
+    await expect(diagnostics.getByRole('textbox', { name: 'Argument 2 value' })).toHaveValue(
+      'show',
+    );
+    await expect(diagnostics.getByRole('combobox', { name: 'Argument 4 type' })).toHaveValue(
+      'decimal',
+    );
+    await diagnostics.getByRole('spinbutton', { name: 'Payload value' }).fill('61');
+    await tryIt.click();
+    await expect(result).toContainText('"percent": 61');
+    await expect(art).toHaveCSS('opacity', '0.48');
+    expect((await rest<Run>(run)).state!.behaviors).toEqual(paused.state!.behaviors);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('delivers an activated sprite message through REST and MCP while Score is held', async ({
   page,
   playwright,

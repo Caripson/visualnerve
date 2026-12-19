@@ -1159,6 +1159,8 @@ type StudioAuthoringCapabilities struct {
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
+	StudioMessageArguments          *bool    `json:"studioMessageArguments,omitempty"`
+	StudioMessageBroadcast          *bool    `json:"studioMessageBroadcast,omitempty"`
 	StudioMessageGroups             *bool    `json:"studioMessageGroups,omitempty"`
 	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
@@ -1168,6 +1170,7 @@ type StudioAuthoringCapabilities struct {
 }
 
 type StudioBehaviorEvent struct {
+	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
@@ -1200,15 +1203,16 @@ type StudioBehaviorFault struct {
 }
 
 type StudioBehaviorMessageTrace struct {
-	DueTick           int64                 `json:"dueTick"`
-	Name              string                `json:"name"`
-	Outcome           string                `json:"outcome"`
-	Payload           *StudioMessagePayload `json:"payload,omitempty"`
-	RecipientSpriteID string                `json:"recipientSpriteId"`
-	SenderBindingID   string                `json:"senderBindingId"`
-	SenderSpriteID    string                `json:"senderSpriteId"`
-	SentTick          int64                 `json:"sentTick"`
-	Sequence          int64                 `json:"sequence"`
+	Args              *StudioMessageArguments `json:"args,omitempty"`
+	DueTick           int64                   `json:"dueTick"`
+	Name              string                  `json:"name"`
+	Outcome           string                  `json:"outcome"`
+	Payload           *StudioMessagePayload   `json:"payload,omitempty"`
+	RecipientSpriteID string                  `json:"recipientSpriteId"`
+	SenderBindingID   string                  `json:"senderBindingId"`
+	SenderSpriteID    string                  `json:"senderSpriteId"`
+	SentTick          int64                   `json:"sentTick"`
+	Sequence          int64                   `json:"sequence"`
 }
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
@@ -1481,6 +1485,7 @@ func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()   
 func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant() {}
 func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()   {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
@@ -1491,6 +1496,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "controlId", "value"}, path: []string{"kind"}, values: []string{"setExploreControl"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "signal"}, path: []string{"kind"}, values: []string{"signalScore"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "spriteId"}, path: []string{"kind"}, values: []string{"spriteSend"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "spriteIds"}, path: []string{"kind"}, values: []string{"spriteBroadcast"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "markerId"}, path: []string{"kind"}, values: []string{"gotoScoreMarker"}},
 }
 
@@ -1516,6 +1522,8 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 6:
 		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 7:
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+	case 8:
 		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1542,8 +1550,10 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 5
 	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 6
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 7
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
+		expected = 8
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -1561,8 +1571,9 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts an optional typed payload. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts a typed payload or an ordered args array. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
 type StudioBehaviorTrialEvent struct {
+	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
@@ -1593,9 +1604,10 @@ type StudioBehaviorTrialFailure struct {
 
 // StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides.
 type StudioBehaviorTrialInput struct {
-	Event      *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
-	Parameters *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
-	Source     StudioBehaviorTrialInputSource                      `json:"source"`
+	Event             *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
+	ListenerSpriteIDs *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
+	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
+	Source            StudioBehaviorTrialInputSource                      `json:"source"`
 }
 
 type StudioBehaviorTrialLocation struct {
@@ -1690,6 +1702,7 @@ type StudioBehaviorTrialSuccess struct {
 	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
 	InitialGlobals    *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
 	InitialProperties StudioBehaviorProperties                             `json:"initialProperties"`
+	ListenerSpriteIDs *StudioMessageListeners                              `json:"listenerSpriteIds,omitempty"`
 	Ok                bool                                                 `json:"ok"`
 	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
 	Properties        StudioBehaviorProperties                             `json:"properties"`
@@ -2224,6 +2237,12 @@ func (value StudioMediaAssetMetadata) MarshalJSON() ([]byte, error) {
 
 // StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.
 type StudioMediaData string
+
+// StudioMessageArguments. Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument.
+type StudioMessageArguments []StudioMessagePayload
+
+// StudioMessageListeners. Active listener UUIDs at handler entry in delivery order. Saved trials default to an empty list. Captured trials reuse the recorded list unless overridden.
+type StudioMessageListeners []string
 
 type StudioMessagePayload struct{ Value StudioMessagePayloadVariant }
 
@@ -3631,15 +3650,16 @@ type StudioBehaviorRunProjectionSpriteOpacityItem struct {
 }
 
 type StudioBehaviorRunProjectionTraceItem struct {
-	Column       int64                       `json:"column"`
-	DefinitionID string                      `json:"definitionId"`
-	Detail       *string                     `json:"detail,omitempty"`
-	Event        StudioBehaviorEvent         `json:"event"`
-	InstanceID   string                      `json:"instanceId"`
-	Line         int64                       `json:"line"`
-	Message      *StudioBehaviorMessageTrace `json:"message,omitempty"`
-	Name         string                      `json:"name"`
-	Outcome      string                      `json:"outcome"`
+	Column            int64                       `json:"column"`
+	DefinitionID      string                      `json:"definitionId"`
+	Detail            *string                     `json:"detail,omitempty"`
+	Event             StudioBehaviorEvent         `json:"event"`
+	InstanceID        string                      `json:"instanceId"`
+	Line              int64                       `json:"line"`
+	ListenerSpriteIDs *StudioMessageListeners     `json:"listenerSpriteIds,omitempty"`
+	Message           *StudioBehaviorMessageTrace `json:"message,omitempty"`
+	Name              string                      `json:"name"`
+	Outcome           string                      `json:"outcome"`
 }
 
 type StudioBehaviorScalarString string
@@ -3828,13 +3848,25 @@ type StudioBehaviorTrialEffectSignalScore struct {
 }
 
 type StudioBehaviorTrialEffectSpriteSend struct {
-	Column     int64                 `json:"column"`
-	DelayTicks *int64                `json:"delayTicks,omitempty"`
-	Kind       string                `json:"kind"`
-	Line       int64                 `json:"line"`
-	Name       string                `json:"name"`
-	Payload    *StudioMessagePayload `json:"payload,omitempty"`
-	SpriteID   string                `json:"spriteId"`
+	Args       *StudioMessageArguments `json:"args,omitempty"`
+	Column     int64                   `json:"column"`
+	DelayTicks *int64                  `json:"delayTicks,omitempty"`
+	Kind       string                  `json:"kind"`
+	Line       int64                   `json:"line"`
+	Name       string                  `json:"name"`
+	Payload    *StudioMessagePayload   `json:"payload,omitempty"`
+	SpriteID   string                  `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectSpriteBroadcast struct {
+	Args       *StudioMessageArguments `json:"args,omitempty"`
+	Column     int64                   `json:"column"`
+	DelayTicks *int64                  `json:"delayTicks,omitempty"`
+	Kind       string                  `json:"kind"`
+	Line       int64                   `json:"line"`
+	Name       string                  `json:"name"`
+	Payload    *StudioMessagePayload   `json:"payload,omitempty"`
+	SpriteIDs  []string                `json:"spriteIds"`
 }
 
 type StudioBehaviorTrialEffectGotoScoreMarker struct {

@@ -2,6 +2,14 @@ package main
 
 const studioBehaviorTrialPath = studioPath + "/behavior-trials"
 
+func withStudioMessageData(schema object) object {
+	fields := schema["properties"].(object)
+	fields["payload"] = ref("StudioMessagePayload")
+	fields["args"] = ref("StudioMessageArguments")
+	schema["not"] = object{"required": []string{"payload", "args"}}
+	return schema
+}
+
 func addStudioBehaviorTrialSchemas(schemas object) {
 	id, revision, count, ordinal := studioUUID(), behaviorInteger(1), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
@@ -21,18 +29,20 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		payloadVariant("decimal", number),
 		payloadVariant("boolean", boolean),
 	}}
+	schemas["StudioMessageArguments"] = object{"type": "array", "minItems": 2, "maxItems": 16, "items": ref("StudioMessagePayload"), "description": "Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument."}
+	schemas["StudioMessageListeners"] = object{"type": "array", "maxItems": 500, "uniqueItems": true, "items": id, "description": "Active listener UUIDs at handler entry in delivery order. Saved trials default to an empty list. Captured trials reuse the recorded list unless overridden."}
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
-	schemas["StudioBehaviorTrialEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+	schemas["StudioBehaviorTrialEvent"] = withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
 		"spriteId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
-		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID, "payload": ref("StudioMessagePayload"),
+		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
-	})
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts an optional typed payload. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
+	}))
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts a typed payload or an ordered args array. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -42,7 +52,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values,
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
 
@@ -73,7 +83,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),
 		effect("setExploreControl", []string{"controlId", "value"}, object{"controlId": text, "value": object{"oneOf": []any{boolean, number}}}),
 		effect("signalScore", []string{"signal"}, object{"signal": signal}),
-		effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal, "payload": ref("StudioMessagePayload")}),
+		withStudioMessageData(effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal})),
+		withStudioMessageData(effect("spriteBroadcast", []string{"name", "spriteIds"}, object{"name": signal, "spriteIds": object{"type": "array", "uniqueItems": true, "maxItems": 128, "items": id}, "delayTicks": ordinal})),
 		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
@@ -82,7 +93,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
-		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
+		"listenerSpriteIds": ref("StudioMessageListeners"),
+		"initialGlobals":    ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
 	})
 	schemas["StudioBehaviorTrialFailure"] = strictObject([]string{"ok", "stage", "diagnostic"}, object{

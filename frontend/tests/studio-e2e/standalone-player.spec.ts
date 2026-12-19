@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
 import { blankGraph, newEdge, newNode } from '../../src/model/types';
@@ -4055,13 +4062,32 @@ test('delivers a delayed sprite message while Score waits in an offline Player Z
   browser,
   page,
 }) => {
+  await checkOfflineMessage(browser, page, false);
+});
+
+test('broadcasts multiple typed arguments to a waiting offline Player and verifies replay', async ({
+  browser,
+  page,
+}) => {
+  await checkOfflineMessage(browser, page, true);
+});
+
+async function checkOfflineMessage(browser: Browser, page: Page, broadcast: boolean) {
   const fixture = scriptedStageFixture();
   const { graph } = fixture.envelope;
   const project = authored(fixture.envelope);
   const sender = {
     ...fixture.definition,
     name: 'Send result message',
-    source: `parameter recipient as text
+    source: broadcast
+      ? `property heard as boolean = false
+on spriteActivated
+  send "show-result" to all sprites with 60, "show", true after 4500 ticks into heard
+  if heard then
+    set opacity of sprite to 90
+  end if
+end`
+      : `parameter recipient as text
 on spriteActivated
   set opacity of sprite to 90
   send "show-result" to sprite recipient with 60 after 4500 ticks
@@ -4071,7 +4097,13 @@ end`,
     id: crypto.randomUUID(),
     name: 'Reveal result artwork',
     version: 4,
-    source: `on spriteMessage
+    source: broadcast
+      ? `on spriteMessage
+  if event.message == "show-result" and event.argumentCount == 3 and textArgument(2) == "show" and booleanArgument(3) then
+    set opacity of sprite to numberArgument(1)
+  end if
+end`
+      : `on spriteMessage
   if event.message == "show-result" and event.payloadType == "number" then
     set opacity of sprite to event.numberValue
   end if
@@ -4096,10 +4128,12 @@ end`,
   const editor = page.getByRole('region', { name: `Sprite Behaviors for ${actor}`, exact: true });
   const attachment = editor.getByRole('group', { name: sender.name, exact: true });
   const enabled = attachment.getByRole('checkbox', { name: 'Enabled', exact: true });
-  await expect(enabled).toBeDisabled();
-  await attachment
-    .getByRole('combobox', { name: /Message recipient.*recipient/ })
-    .selectOption({ label: futureActor });
+  if (!broadcast) {
+    await expect(enabled).toBeDisabled();
+    await attachment
+      .getByRole('combobox', { name: /Message recipient.*recipient/ })
+      .selectOption({ label: futureActor });
+  }
   await enabled.click();
   await expect(enabled).toBeChecked();
 
@@ -4112,7 +4146,11 @@ end`,
   expect(published.spans).toContainEqual(span);
   expect(published.behaviorInstances).toEqual(
     expect.arrayContaining([
-      { ...senderBinding, enabled: true, parameters: { recipient: fixture.futureId } },
+      {
+        ...senderBinding,
+        enabled: true,
+        parameters: broadcast ? {} : { recipient: fixture.futureId },
+      },
       receiverBinding,
     ]),
   );
@@ -4176,7 +4214,7 @@ end`,
     await viewer.close();
     await hosting.close();
   }
-});
+}
 
 test('publishes the Stage bounce and runs the extracted player offline after exact source review', async ({
   browser,

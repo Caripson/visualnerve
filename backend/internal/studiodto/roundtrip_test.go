@@ -140,6 +140,13 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 
+func TestStudioBroadcastTrialRoundTrip(t *testing.T) {
+	const args = `[{"type":"number","value":-2},{"type":"text","value":""},{"type":"decimal","value":1},{"type":"boolean","value":false}]`
+	const event = `{"kind":"spriteMessage","sceneId":"test","spriteId":"test-sprite","spanId":"","bodyId":"","message":"update","senderSpriteId":"","senderBindingId":"sender","frame":0,"tick":42,"arrivalOrdinal":1,"args":` + args + `}`
+	roundTrip(t, []byte(`{"source":{"kind":"saved","baseVersion":7,"definitionId":"test-source","scope":"sprite"},"event":`+event+`,"listenerSpriteIds":[]}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"listenerSpriteIds":[],"initialProperties":{},"properties":{},"effects":[{"kind":"spriteBroadcast","name":"relay","spriteIds":[],"args":`+args+`,"line":2,"column":3}],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
+}
+
 func TestStudioBehaviorCollectionsRoundTrip(t *testing.T) {
 	const values = `{"scores":[-5,0,10],"answers":{"1":"42","__proto__":"A"},"flags":[false,true],"rates":{"a":1.5},"attempt":2,"passed":true,"label":"Quiz"}`
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"trace":[],"instanceProperties":[{"instanceId":"254178ca-7c27-4403-a151-3a7be7459b0a","values":`+values+`}]}`), &StudioBehaviorRunProjection{})

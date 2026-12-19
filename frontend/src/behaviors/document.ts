@@ -1,6 +1,7 @@
 import type { Graph } from '../model/types';
 import type { Scenario } from '../simulation/types';
 import { StorageError } from '../model/errors';
+import { BEHAVIOR_BINDING_LIMIT } from './language-contract';
 import { compileBehavior, validateBehaviorBindings, type BehaviorParameter } from './language';
 
 export interface BehaviorDefinition {
@@ -29,7 +30,7 @@ export interface BehaviorLibrary {
 const emptyLibrary: BehaviorLibrary = { definitions: [], bindings: [] };
 export const behaviorDocumentLimits = {
   definitions: 50,
-  bindings: 500,
+  bindings: BEHAVIOR_BINDING_LIMIT,
   name: 120,
   source: 32_768,
   parameters: 32,

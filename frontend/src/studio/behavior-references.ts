@@ -99,7 +99,7 @@ export function studioMessageTargetParameters(program: BehaviorProgram): Readonl
   const names = new Set<string>();
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
-      if (statement.kind === 'spriteSend')
+      if (statement.kind === 'spriteSend' && !statement.broadcast)
         for (const target of statement.targets) names.add(target.name);
   return names;
 }
@@ -295,6 +295,7 @@ function studioBehaviorTargets(
   for (const value of operands) {
     switch (value.kind) {
       case 'global':
+      case 'messageArgument':
       case 'call':
         // A runtime result could select any member of this command's target collection.
         return true;

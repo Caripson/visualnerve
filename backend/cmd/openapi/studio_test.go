@@ -686,7 +686,7 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 func TestStudioMessagePayloadSchema(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
-	for _, flag := range []string{"studioMessagePayloads", "studioMessageGroups"} {
+	for _, flag := range []string{"studioMessagePayloads", "studioMessageGroups", "studioMessageArguments", "studioMessageBroadcast"} {
 		if capabilities["properties"].(object)[flag].(object)["type"] != "boolean" || slices.Contains(capabilities["required"].([]any), any(flag)) {
 			t.Errorf("expected optional %s flag", flag)
 		}
@@ -699,21 +699,41 @@ func TestStudioMessagePayloadSchema(t *testing.T) {
 	if !reflect.DeepEqual(tags, map[string]any{"text": "string", "number": "integer", "decimal": "number", "boolean": "boolean"}) {
 		t.Fatalf("unexpected payload tags: %v", tags)
 	}
+	arguments := schemas["StudioMessageArguments"].(object)
+	if arguments["minItems"] != float64(2) || arguments["maxItems"] != float64(16) || arguments["items"].(object)["$ref"] != "#/components/schemas/StudioMessagePayload" {
+		t.Fatalf("unexpected argument list schema: %v", arguments)
+	}
+	for _, name := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess"} {
+		if schemas[name].(object)["properties"].(object)["listenerSpriteIds"].(object)["$ref"] != "#/components/schemas/StudioMessageListeners" {
+			t.Errorf("%s must support simulated listeners", name)
+		}
+	}
 	check := func(name string, schema object) {
 		if schema["properties"].(object)["payload"].(object)["$ref"] != "#/components/schemas/StudioMessagePayload" || slices.Contains(schema["required"].([]any), "payload") {
 			t.Errorf("%s must accept optional typed message data", name)
+		}
+		if schema["properties"].(object)["args"].(object)["$ref"] != "#/components/schemas/StudioMessageArguments" || !reflect.DeepEqual(schema["not"].(object)["required"], []any{"payload", "args"}) {
+			t.Errorf("%s must support args and forbid using both forms", name)
 		}
 	}
 	for _, name := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent", "StudioBehaviorMessageTrace"} {
 		check(name, schemas[name].(object))
 	}
+	missing := map[string]bool{"spriteSend": true, "spriteBroadcast": true}
 	for _, variant := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
-		if variant.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0] == "spriteSend" {
-			check("spriteSend", variant.(object))
-			return
+		fields := variant.(object)["properties"].(object)
+		kind := fields["kind"].(object)["enum"].([]any)[0].(string)
+		if missing[kind] {
+			check(kind, variant.(object))
+			if kind == "spriteBroadcast" && fields["spriteIds"].(object)["maxItems"] != float64(128) {
+				t.Error("broadcast trial effects must respect the delivery limit")
+			}
+			delete(missing, kind)
 		}
 	}
-	t.Fatal("missing spriteSend trial effect")
+	if len(missing) > 0 {
+		t.Errorf("missing trial effects %v", missing)
+	}
 }
 
 func TestStudioInheritanceAndGlobalValues(t *testing.T) {

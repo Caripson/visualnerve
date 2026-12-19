@@ -252,6 +252,23 @@ Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or 
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
 
+### Try a broadcast
+
+Check `capabilities.studioMessageBroadcast` and `capabilities.studioMessageArguments`. Save this v4 sprite definition and try `spriteActivated`.
+
+```text
+property heard as boolean = false
+on spriteActivated
+  send "paint" to all sprites with 48, "show", true, 1.0 after 150 ticks into heard
+end
+```
+
+Include `"listenerSpriteIds":["11111111-2222-4333-8444-555555555555"]` next to `source` and `event` in the trial request. Check `result.properties.heard` and the `spriteBroadcast` effect's ordered `spriteIds`. Repeat with an empty list. The result changes from true to false. No live messages are sent. A captured trial defaults to the audience from the selected trace row.
+
+Test a receiver with `"args":[{"type":"number","value":48},{"type":"text","value":"show"},{"type":"boolean","value":true},{"type":"decimal","value":1}]` on a `spriteMessage` event. Use `event.argumentCount` and `argumentType(2)` before reading `textArgument(2)`. Indices start at 1. The first value also populates the original scalar fields. Use `payload` for one argument, `args` for 2–16, or omit both. Combined text cannot exceed 16,384 UTF-16 units.
+
+During playback the selected audience follows Score channel order, then untimed sprites in project order. Only active sprites with a matching enabled `on spriteMessage` handler are included. The optional `into` clause reports whether at least one recipient has such a handler at send time. A handler's own name or argument checks can still ignore the message. Inspect `state.behaviors.trace[].message` for the actual delivery outcome. No new listeners join a delayed broadcast. An empty audience records a detail and queues nothing.
+
 ## Inspect a Stage highlight
 
 `GET /studio` advertises `capabilities.spriteHighlights`. Save and bind a v4 sprite source that uses `highlight sprite with "#e59a28" for 1500 ticks`. Review the saved source before activating the binding. While the outline is active, GET the run and read `state.behaviors.spriteHighlights` for the sprite, active span, attachment, color, and exclusive `untilTick`. A later highlight on that sprite replaces its earlier outline. The existing Behavior trace identifies the applied handler and source location. [Language and lifetime](BEHAVIOR_LANGUAGE_CONTRACT.md#highlight-the-event-sprite)

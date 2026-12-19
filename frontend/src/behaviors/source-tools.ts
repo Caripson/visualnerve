@@ -2,6 +2,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioMessageReaders,
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
@@ -117,11 +118,19 @@ export function highlightBehaviorSource(source: string, version: number) {
       if (head?.text === 'instance' && content[3]?.text === 'new') commandWords.add(content[3]);
       if (head?.text === 'send' && content[2]?.text === 'to') {
         const target = content[3];
-        if (target?.text === 'sprite' || target?.text === 'sprites') {
+        if (target?.text === 'sprite' || target?.text === 'sprites' || target?.text === 'all') {
           commandWords.add(target);
+          if (target.text === 'all' && content[4]?.text === 'sprites') commandWords.add(content[4]);
           const suffix =
-            target.text === 'sprite' ? 5 : content.findIndex(({ text }) => text === ']') + 1;
+            target.text === 'sprites' ? content.findIndex(({ text }) => text === ']') + 1 : 5;
           if (content[suffix]?.text === 'with') commandWords.add(content[suffix]);
+          const into = content.at(-2);
+          if (
+            into?.text === 'into' &&
+            content.length >= suffix + 2 &&
+            content.at(-1)?.kind === 'word'
+          )
+            commandWords.add(into);
         }
       }
       if (head?.text === 'end' && second?.text === 'function') commandWords.add(second);
@@ -416,9 +425,15 @@ function typeChoices(
 
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
-  return declared
-    ? [{ args: [...declared.args.values()], result: declared.result }]
-    : studioBuiltinSignatures(name);
+  if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (scope.event === 'spriteMessage' && Object.hasOwn(studioMessageReaders, name))
+    return [
+      {
+        args: ['number' as const],
+        result: studioMessageReaders[name as keyof typeof studioMessageReaders],
+      },
+    ];
+  return studioBuiltinSignatures(name);
 }
 
 /** Match the unfinished call nearest the caret, ignoring commas in nested expressions. */
@@ -448,7 +463,8 @@ function argumentTypes(
     const types = overloads
       .filter(({ args }) => previous.every((type, i) => !type || type === args[i]))
       .flatMap(({ args }) => args.slice(previous.length, previous.length + 1));
-    return { types, builtin: !scope.functions.has(name) };
+    const builtin = !scope.functions.has(name);
+    return { types, builtin, oneBased: builtin && Object.hasOwn(studioMessageReaders, name) };
   }
 }
 
@@ -524,21 +540,30 @@ function completePattern(
   return [];
 }
 
-/** Studio messages accept either target form, then independently optional payload and delay. */
+/** Studio messages accept a target, a group or all listeners, then optional arguments, delay and result. */
 function spriteSendChoices(
   tokens: BehaviorSourceToken[],
   scope: Scope,
   contract: SourceContract,
   operands: (type?: SourceType) => Candidate[],
+  assignable: ReadonlyMap<string, SourceType>,
 ) {
   if (!tokens[1]) return [messageChoice];
   if (tokens[1].kind !== 'string') return [];
   if (!tokens[2]) return [choice('to')];
   if (tokens[2].text !== 'to') return [];
-  if (!tokens[3]) return [choice('sprite'), choice('sprites', 'Ordered list of sprite parameters')];
+  if (!tokens[3])
+    return [
+      choice('sprite'),
+      choice('sprites', 'Ordered list of sprite parameters'),
+      choice('all sprites', 'All active listeners'),
+    ];
   const targets = scope.bindingTargets.map((name) => choice(name, 'Required text parameter'));
   let index = 4;
-  if (tokens[3].text === 'sprites') {
+  if (tokens[3].text === 'all') {
+    if (!tokens[index]) return [choice('sprites')];
+    if (tokens[index++].text !== 'sprites') return [];
+  } else if (tokens[3].text === 'sprites') {
     if (!tokens[index]) return [choice('[')];
     if (tokens[index++].text !== '[') return [];
     for (let count = 1; ; count++) {
@@ -554,15 +579,39 @@ function spriteSendChoices(
     if (!tokens[index]) return targets;
     if (tokens[index++].kind !== 'word') return [];
   }
-  if (!tokens[index])
-    return [choice('with', 'Typed message payload'), choice('after', 'Delay in ticks')];
+  const after = choice('after', 'Delay in ticks');
+  const into = choice('into', 'Store whether a listener was found');
+  if (!tokens[index]) return [choice('with', 'Typed message arguments'), after, into];
+  if (tokens[index].text === 'with') {
+    index++;
+    for (let count = 1; ; count++) {
+      if (!tokens[index]) return contract.parameterTypes.flatMap(operands);
+      index = afterTerm(tokens, index);
+      if (index < 0) return;
+      while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+        if (!tokens[++index]) return;
+        index = afterTerm(tokens, index);
+        if (index < 0) return;
+      }
+      const full = count >= contract.limits.spriteMessageArguments;
+      if (!tokens[index]) return full ? [after, into] : [choice(',', 'Next argument'), after, into];
+      if (tokens[index].text !== ',') break;
+      if (full) return [];
+      index++;
+    }
+  }
   const last = tokens.at(-1)!.text;
-  // Let the normal expression completer handle a nested argument or an unfinished sum.
+  // Let the normal expression completer handle a nested argument or an unfinished delay.
   if (last === '(' || last === ',' || arithmeticOperators.includes(last)) return;
   const pattern: (string | SyntaxValue)[] = [];
-  if (tokens[index].text === 'with')
-    pattern.push('with', { type: 'number', alternatives: ['decimal', 'text', 'boolean'] });
-  pattern.push('after', { type: 'number' }, 'ticks');
+  if (tokens[index].text === 'after') pattern.push('after', { type: 'number' }, 'ticks');
+  pattern.push('into', {
+    type: 'boolean',
+    identifier: true,
+    preferred: [...assignable].flatMap(([name, type]) =>
+      type === 'boolean' ? [choice(name, 'Boolean result')] : [],
+    ),
+  });
   return completePattern(tokens.slice(index), pattern, operands, true);
 }
 
@@ -717,6 +766,7 @@ function candidateList(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
+  if (event === 'spriteMessage') calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
     ...fields
       .filter(([, value]) => !type || value === type)
@@ -770,7 +820,7 @@ function candidateList(
   }
 
   if (studio && currentEvent && first === 'send') {
-    const suggestions = spriteSendChoices(tokens, scope, contract, operands);
+    const suggestions = spriteSendChoices(tokens, scope, contract, operands, assignable);
     if (suggestions) return suggestions;
   }
   if (studio && currentEvent && (first === 'call' || first === 'callAncestor')) {
@@ -782,6 +832,7 @@ function candidateList(
     if (!args) return operands();
     return args.types
       .flatMap(operands)
+      .map((item) => (args.oneBased && item.label === '0' ? choice('1', 'First argument') : item))
       .filter(({ label }) => !args.builtin || (label !== '[]' && label !== '{}'));
   }
   const beforeOperator = tokens.at(-2);
