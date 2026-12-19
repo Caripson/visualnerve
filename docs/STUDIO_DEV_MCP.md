@@ -82,6 +82,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
+| `studio-moveable` | [Try Parcel sorting](#try-parcel-sorting). Drag one parcel freely and keep another within a scripted boundary. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -263,6 +264,27 @@ end
 ```
 
 In a sprite event, `set puppet of sprite to true` targets the event sprite's placement. Both forms return `kind: "puppetSprite"`, `enabled`, `line` and `column` in trials. Only the numbered form supplies `scoreChannel`. Runtime sprites use a separate `channel` field. [Pin lifetime, scene changes and scrubbing](STUDIO_DEV_CONTRACT.md#pinned-score-channels)
+
+### Try Parcel sorting
+
+Create a freeform **Parcel sorting** copy with `POST /diagrams` and `{"name":"Dispatch","template":"studio-moveable"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioMoveableSprites`. Find **Free parcel**, **Rail parcel** and **Rail** in `project.sprites`. The two parcels share a Cast member and each has a Score span with `moveable: true`. Review and allow **Confirm delivery** on **Rail parcel** and [start playback](#start-a-studio-run).
+
+1. Read `GET /diagrams/{diagramId}/studio/runs/{runId}`. Both parcel IDs appear in `state.behaviors.moveableSprites`. In `state.behaviors.spritePosition`, the lower parcel's `constraintId` points to **Rail**.
+2. [Send primary pointer observations](#inspect-a-stage-pointer-event) to **Free parcel** with `down` at (118, 126), then `drag` and `up` at (520, 126). Its top-left position becomes (472, 88) with `instanceId: ""`. This placement works without a script.
+3. Use **Rail parcel** for `down` at (118, 262), then `drag` and `up` at (500, 262). On release, the script clears the constraint, centers the parcel at (520, 262) and draws a check mark. Its top-left position becomes (472, 224). Only the free parcel remains in `moveableSprites`.
+4. Pause and [try the captured release](#try-a-studio-behavior-handler). The `spritePointer` row retains `moveable: true` and the rail's `constraintId` in `spriteGeometry` from before delivery. The trial proposes `setSpriteMoveable` with `enabled: false`. Replay restores the same result. Reset restores the two saved placements.
+
+To let a viewer drag a sprite inside a different rectangle, bind this VNS 4 script to the sprite and set `rail` to the rectangle's sprite UUID.
+
+```text
+parameter rail as text
+on spriteEntered
+  set constraint of sprite to rail
+  set moveableSprite of sprite to true
+end
+```
+
+In another handler, use `moveableSprite(event.spriteId)` and `spriteConstraint(event.spriteId)` to inspect the effective setting and limit. Use `set moveableSprite of channel 2 to false` to disable dragging on the second saved Score channel. [Moveable sprites and position ownership](STUDIO_DEV_CONTRACT.md#moveable-sprites)
 
 ## Start a Studio run
 
@@ -705,6 +727,8 @@ Use `sprite.placeAtPlayhead` with fresh `spriteId` and `spanId`, an existing `ca
 Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video uses its source duration. Audio stays on the named audio track through `audioClip.upsert`.
 
 The new sprite fits behind higher active Score channels in the saved back-to-front order, keeping the relative order of existing sprites. The result `id` is the sprite UUID and includes `spanId` and the actual `channelId`. A fresh ID conflict returns `409 STUDIO_ID_CONFLICT`. The command, any new channel and other actions in the batch save as one undoable edit. Preflight uses the same placement rules. Discover support in `capabilities.authoringActions`.
+
+With `capabilities.studioMoveableSprites`, set `moveable: true` on either `sprite.placeAtPlayhead` or `sprite.scheduleAtPlayhead` to enable direct dragging for the new span. The default is false. When supplying an explicit range with `span.upsert`, put the flag inside `span`. Omit it to preserve the value on an existing span or pass `false` to disable dragging. [Try Parcel sorting](#try-parcel-sorting)
 
 For **Add to Score** on a saved sprite, use `sprite.scheduleAtPlayhead` with `spriteId`, a fresh `spanId`, `sceneId` and `frame`. The same optional `preferredChannelId`, `newChannelId` and `stillDurationFrames` apply. With `capabilities.scheduleAdditionalSpan`, set `allowAdditionalSpan: true` to place a timed sprite again, including in another scene. Studio preserves its existing placements, layer order, Cast, transform and sprite attachments. An unknown sprite, a timed sprite without that opt-in or a frame already occupied by the same sprite in the selected scene returns 422. Additional still spans default to 30 frames and end at the next placement of the sprite or channel or at scene end, whichever comes first. Video keeps its source-duration cap. Use `span.upsert` for explicit ranges. The result identifies the saved sprite, the new span and the actual channel. Discover the action through `capabilities.authoringActions`.
 

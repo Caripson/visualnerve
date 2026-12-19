@@ -271,6 +271,7 @@ export class StudioWorkerRun {
       ...(this.behaviors?.runtimeSprites.revision && {
         runtimeSpriteSequence: this.behaviors.runtimeSprites.revision,
       }),
+      ...(this.behaviors?.drag && { spriteDrag: structuredClone(this.behaviors.drag) }),
       timers: this.behaviors?.timers.replayProjection(),
       pressureHigh: this.pressureHigh,
       pausedExploreThrough: this.pausedExploreThrough,
@@ -766,6 +767,7 @@ export class StudioWorkerRun {
       }
     }
     this.releaseStageKeys();
+    this.behaviors?.cancelDrag();
     this.releasePhysicsForces('pause');
     this.status = 'paused';
   }
@@ -852,6 +854,7 @@ export class StudioWorkerRun {
   finalize() {
     if (this.terminal || this.behaviorFault) return;
     this.releaseStageKeys();
+    this.behaviors?.cancelDrag();
     const fault = this.behaviors?.finalize(this.tick, this.score.snapshot());
     this.behaviors?.timers.stop();
     this.engine.stop();
@@ -1028,7 +1031,8 @@ export class StudioWorkerRun {
       !project.cast.some(
         ({ content }) => content.kind === 'text' && content.editable !== undefined,
       ) &&
-      !project.sprites.some(({ editable }) => editable !== undefined)
+      !project.sprites.some(({ editable }) => editable !== undefined) &&
+      !project.spans.some(({ moveable }) => moveable)
     )
       return;
     const active = initialBodyIds === undefined ? undefined : new Set(initialBodyIds);

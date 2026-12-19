@@ -157,6 +157,7 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 If an audio placement fails, use **Retry audio placement** to try again at the original frame. If an edit or removal fails, the clip editor keeps your draft open. When another tab has saved changes to the same clip, close the dialog and reopen the saved clip to edit it again.
 
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.
+- **Let the audience drag a sprite.** Select one span in Score and check **Moveable** there or under **Sprite Inspector → Score playback**. A four-way arrow marks that span. Choose **Preview Stage → Play** and drag the sprite. Its other placements keep their own settings. [How Moveable works during playback](/help/presentations/#let-viewers-drag-a-sprite)
 - **Adjust saved sprite order.** Under **Inspector → Stage layer order** for the selected sprite, use the arrows to move it one layer. The arrows with a bar bring the sprite to the front or send it to the back.
 - **Recover a layer change.** Stage shows layer moves and changes to the order mode after the encrypted save. If the save fails, use **Retry Stage layer order** or **Discard Stage layer order**. If the layers involved in the move have changed, select the sprite and choose the move again.
 - **Set the presentation frame.** Open **Stage settings** and enter the width, height and background in Inspector. Preview and export use the saved frame. Use the trash icon, **Remove frame**, to clear the frame settings and keep the sprites on Stage. If a save fails, your draft stays open so you can try again. When another tab has updated the saved frame, use the circular arrow, **Discard Stage frame draft**, to load the new values.
@@ -230,6 +231,17 @@ Pause and choose **Verify replay**. **Reset** returns the handle to the middle. 
 In Inspector, review **Digits only** on **Postal code** and choose **Allow saved source**. Select **Preview Stage → Play**. Type `12A3` in Postal code, press Tab or Enter and enter a city. Postal code keeps `123`. Shift+Tab goes back. Each field keeps its own value until Reset. Pause and choose **Verify replay** to check your edits.
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
+
+### Parcel sorting
+
+Two sprites share the **Parcel** Cast member. Both spans have [Moveable](/help/presentations/#let-viewers-drag-a-sprite) turned on. Only the bottom parcel has a script.
+
+1. Choose **Rail parcel** in the Stage sprite selector. In Inspector, review **Confirm delivery** and choose **Allow saved source**. Select **Preview Stage → Play**.
+2. Drag the top parcel by one corner. It follows the pointer without snapping its center to your hand. Try leaving it between the two belts.
+3. Drag the lower parcel toward the green dock. Its center stays on the rail. Drop it in the dock to stamp the parcel and lock it. The upper parcel still moves freely.
+4. Choose **Pause → Verify replay**, then **Reset** to put both parcels back.
+
+To make only the lower copy move, stop the run, select the **Free parcel** span in Score and clear **Moveable**. [How to limit a drag and lock on release](/help/visual-nerve-script/#drag-a-card-and-lock-it-on-release)
 
 ### Score handoff
 

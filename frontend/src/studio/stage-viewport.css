@@ -94,3 +94,15 @@
   height: var(--studio-stage-frame-height);
   clip-path: inset(0);
 }
+
+.studio-stage-sprite[data-stage-moveable],
+.studio-stage-sprite[data-stage-moveable] [data-stage-activation] {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.studio-stage-sprite[data-stage-moveable]:active,
+.studio-stage-sprite[data-stage-moveable] [data-stage-activation]:active {
+  cursor: grabbing;
+}

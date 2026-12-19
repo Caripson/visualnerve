@@ -545,13 +545,10 @@ function signatures(scope: Scope, name: string) {
     const signature = studioStateReaders[name as keyof typeof studioStateReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
-  if (scope.event && Object.hasOwn(studioGeometryReaders, name))
-    return [
-      {
-        args: [...studioGeometryReaders[name as keyof typeof studioGeometryReaders]],
-        result: 'number' as const,
-      },
-    ];
+  if (scope.event && Object.hasOwn(studioGeometryReaders, name)) {
+    const signature = studioGeometryReaders[name as keyof typeof studioGeometryReaders];
+    return [{ args: [...signature.args], result: signature.result }];
+  }
   if (isStudioMessageEvent(scope.event) && Object.hasOwn(studioMessageReaders, name))
     return [
       {
@@ -1137,7 +1134,10 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
-      if (entry === contract.actions.puppetSprite && !second)
+      if (
+        (entry === contract.actions.puppetSprite && !second) ||
+        (entry === contract.actions.setChannelMoveable && last === 'channel')
+      )
         return options.map((item) =>
           item.label === '0' ? choice('1', 'First saved Score channel') : item,
         );

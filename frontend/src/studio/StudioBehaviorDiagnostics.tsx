@@ -63,7 +63,14 @@ type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
 type PayloadType = StudioMessagePayload['type'] | 'none';
 type ArgumentDraft = { type: StudioMessagePayload['type']; value: string };
-type GeometryDraft = Partial<Record<(typeof trialGeometryFields)[number] | 'channel', string>>;
+type GeometryDraft = Partial<
+  Record<(typeof trialGeometryFields)[number] | 'channel' | 'moveable' | 'constraintId', string>
+>;
+
+function geometryFieldType(field: string): TrialValueType {
+  if (field === 'moveable') return 'boolean';
+  return field === 'constraintId' ? 'text' : 'number';
+}
 const payloadDefaults: Record<PayloadType, string> = {
   none: '',
   number: '0',
@@ -719,7 +726,8 @@ function HandlerTrial({
     name,
     spriteId: parameterEdits[name] ?? initialParameters[name],
   }));
-  if (eventSpriteId) geometryTargets.push({ name: 'event.spriteId', spriteId: eventSpriteId });
+  if (eventSpriteId !== undefined)
+    geometryTargets.push({ name: 'event.spriteId', spriteId: eventSpriteId });
   for (const { name, spriteId } of geometryTargets) {
     if (!isStudioSpriteId(spriteId) || geometryRows.has(spriteId)) continue;
     const captured = fromCapture?.spriteGeometry?.find((entry) => entry.spriteId === spriteId);
@@ -728,6 +736,10 @@ function HandlerTrial({
       values[field] = geometryEdits[spriteId]?.[field] ?? String(captured?.[field] ?? '');
     if (program?.eventSpriteChannel || captured?.channel !== undefined)
       values.channel = geometryEdits[spriteId]?.channel ?? String(captured?.channel ?? '');
+    if (program?.usesMoveableSprite || captured?.moveable !== undefined)
+      values.moveable = geometryEdits[spriteId]?.moveable ?? String(captured?.moveable ?? '');
+    if (program?.usesSpriteConstraint || captured?.constraintId !== undefined)
+      values.constraintId = geometryEdits[spriteId]?.constraintId ?? captured?.constraintId ?? '';
     geometryRows.set(spriteId, { name, values });
   }
   const loadSavedSprite = (name: string, spriteId: string) => {
@@ -741,8 +753,13 @@ function HandlerTrial({
     const values = Object.fromEntries(
       trialGeometryFields.map((field) => [field, String(geometry?.[field] ?? '')]),
     );
-    setParameterEdits((before) => ({ ...before, [name]: spriteId }));
-    setGeometryEdits((before) => ({ ...before, [spriteId]: values }));
+    if (name === 'event.spriteId') setEventEdits((before) => ({ ...before, spriteId }));
+    else setParameterEdits((before) => ({ ...before, [name]: spriteId }));
+    // A saved layout has no runtime channel, effective drag permission or active constraint.
+    setGeometryEdits((before) => ({
+      ...before,
+      [spriteId]: { ...values, channel: '', moveable: '', constraintId: '' },
+    }));
     setResult(undefined);
   };
   const resetInputs = () => {
@@ -807,8 +824,14 @@ function HandlerTrial({
                       spriteId,
                       ...Object.fromEntries(
                         Object.entries(values)
-                          .filter(([field, value]) => field !== 'channel' || !!value)
-                          .map(([field, value]) => [field, trialValue(value, 'number')]),
+                          .filter(
+                            ([field, value]) =>
+                              !!value || trialGeometryFields.some((key) => key === field),
+                          )
+                          .map(([field, value]) => [
+                            field,
+                            trialValue(value, geometryFieldType(field)),
+                          ]),
                       ),
                     },
                   ]
@@ -1089,7 +1112,7 @@ function HandlerTrial({
           </div>
         </fieldset>
       )}
-      {(geometryParameters.length > 0 || !!eventSpriteId) && (
+      {geometryTargets.length > 0 && (
         <fieldset>
           <legend>Simulated sprite geometry</legend>
           <small>
@@ -1098,10 +1121,13 @@ function HandlerTrial({
             pixels for the registration point and bounds. Leave all fields blank to simulate
             unavailable geometry.{' '}
             {program?.eventSpriteChannel && 'Channel 0 represents a saved sprite.'}
+            {program?.usesMoveableSprite && ' Leave Moveable blank to simulate a locked sprite.'}
+            {program?.usesSpriteConstraint &&
+              ' Enter the constraining sprite UUID or leave Constraint ID blank for no constraint.'}
           </small>
           {!!project?.sprites.length && (
             <div className="studio-diagnostics-fields">
-              {geometryParameters.map((name) => (
+              {geometryTargets.map(({ name }) => (
                 <label key={name}>
                   Load saved sprite · {name}
                   <select
@@ -1126,8 +1152,8 @@ function HandlerTrial({
               {(Object.keys(values) as (keyof GeometryDraft)[]).map((field) => (
                 <ValueField
                   key={field}
-                  label={`${field[0].toUpperCase()}${field.slice(1)} · ${name}`}
-                  type="number"
+                  label={`${field === 'constraintId' ? 'Constraint ID' : field[0].toUpperCase() + field.slice(1)} · ${name}`}
+                  type={geometryFieldType(field)}
                   value={values[field] ?? ''}
                   onChange={(value) => {
                     setGeometryEdits((before) => ({

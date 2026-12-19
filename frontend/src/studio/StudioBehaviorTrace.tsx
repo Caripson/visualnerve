@@ -9,11 +9,17 @@ export function GeometryTraceDetails({
   return (
     <details>
       <summary>Sprite geometry ({entries.length})</summary>
-      {entries.map(({ spriteId, x, y, left, right, top, bottom }) => (
-        <small key={spriteId}>
-          {spriteId} · Registration ({x}, {y}) px · Bounds ({left}, {top}) to ({right}, {bottom}) px
-        </small>
-      ))}
+      {entries.map(
+        ({ spriteId, x, y, left, right, top, bottom, channel, moveable, constraintId }) => (
+          <small key={spriteId}>
+            {spriteId} · Registration ({x}, {y}) px · Bounds ({left}, {top}) to ({right}, {bottom})
+            px
+            {channel !== undefined && ` · Channel ${channel}`}
+            {moveable !== undefined && ` · Moveable ${moveable}`}
+            {constraintId && ` · Constraint ${constraintId}`}
+          </small>
+        ),
+      )}
     </details>
   );
 }

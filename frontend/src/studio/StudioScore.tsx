@@ -9,6 +9,7 @@ import {
   Gauge,
   ListMinus,
   ListPlus,
+  Move,
   Pencil,
   Plus,
   SquareDashedMousePointer,
@@ -63,6 +64,7 @@ import {
   useScoreDraftSave,
 } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
+import { StudioSpanMoveable } from './StudioSpanMoveable';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import { readStudioStillSpanDuration } from './placement-preferences';
 import {
@@ -1082,6 +1084,13 @@ function ScoreRangeEditor({
           />
         </label>
       )}
+      <StudioSpanMoveable
+        span={span}
+        sceneId={sceneId}
+        onEditSpans={onEditSpans}
+        disabled={disabled}
+        rangePending={changed}
+      />
       <button
         type="submit"
         disabled={disabled || !changed}
@@ -2946,7 +2955,7 @@ export function StudioScore({
                       aria-describedby={shortcuts}
                       aria-keyshortcuts={spanShortcuts}
                       data-studio-request-focus={usageSpanId === span.id ? 'cast-usage' : undefined}
-                      title={`${name} · Frames ${span.firstFrame}–${span.endFrame - 1}${canUpdateRanges ? ' · Drag the right edge to resize or use Extend Sprite (Ctrl/⌘ B)' : ''}`}
+                      title={`${name} · Frames ${span.firstFrame}–${span.endFrame - 1}${span.moveable ? ' · Moveable during playback' : ''}${canUpdateRanges ? ' · Drag the right edge to resize or use Extend Sprite (Ctrl/⌘ B)' : ''}`}
                       onClick={(event) => channelEvents.current.clickSpan(event, span)}
                       onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
                       onContextMenu={
@@ -2963,7 +2972,10 @@ export function StudioScore({
                         else channelEvents.current.moveOnKey(event, span);
                       }}
                     >
-                      <span>{name}</span>
+                      <span>
+                        {span.moveable && <Move size={12} aria-hidden="true" />}
+                        {name}
+                      </span>
                     </button>
                     {canUpdateRanges && (
                       <>

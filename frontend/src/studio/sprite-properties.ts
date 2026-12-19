@@ -41,7 +41,7 @@ export type StudioSpriteOpacityOverride = StudioSpriteOpacity;
 export type StudioSpriteColorOverride = StudioSpriteColor;
 
 interface StudioSpritePropertySource {
-  readonly kind: 'static' | 'animation' | 'behavior' | 'physics' | 'binding';
+  readonly kind: 'static' | 'animation' | 'behavior' | 'physics' | 'binding' | 'drag';
   readonly id?: string;
 }
 
@@ -131,7 +131,9 @@ export function projectStudioSpriteProperties(
         ? (bodySource ?? staticSource)
         : (bindingSource(binding?.position) ??
           (positionEffect
-            ? { kind: 'behavior', id: positionEffect.instanceId }
+            ? positionEffect.instanceId
+              ? { kind: 'behavior', id: positionEffect.instanceId }
+              : { kind: 'drag' }
             : animationSource(position))),
       rotation: body
         ? (bodySource ?? staticSource)

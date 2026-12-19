@@ -199,6 +199,10 @@ export interface StudioPointerData {
 export interface StudioSpriteGeometry {
   /** Zero or omitted for authored sprites, one-based for runtime placements. */
   channel?: number;
+  /** Effective drag permission at handler entry. */
+  moveable?: boolean;
+  /** UUID of the sprite constraining the registration point, when present. */
+  constraintId?: string;
   x: number;
   y: number;
   left: number;
@@ -211,6 +215,8 @@ export function isStudioSpriteGeometry(value: unknown): value is StudioSpriteGeo
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const data = value as StudioSpriteGeometry;
   return (
+    (!Object.hasOwn(data, 'moveable') || typeof data.moveable === 'boolean') &&
+    (!Object.hasOwn(data, 'constraintId') || isStudioSpriteId(data.constraintId)) &&
     (!Object.hasOwn(data, 'channel') ||
       (typeof data.channel === 'number' &&
         Number.isInteger(data.channel) &&
@@ -541,6 +547,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | StudioDrawingAction
     | StudioPlacementAction
     | { kind: 'puppetSprite'; scoreChannel?: number; enabled: boolean }
+    | { kind: 'setSpriteMoveable'; scoreChannel?: number; enabled: boolean }
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
@@ -730,7 +737,7 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | StudioPlacement<Expression, Expression, Expression>
-    | { kind: 'puppetSprite'; scoreChannel?: Expression; enabled: Expression }
+    | { kind: 'puppetSprite' | 'setSpriteMoveable'; scoreChannel?: Expression; enabled: Expression }
     | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
     | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
     | { kind: 'eraseDrawing'; name: Expression }
@@ -843,6 +850,8 @@ export interface BehaviorProgram {
   readonly spriteGeometryParameters?: readonly string[];
   readonly eventSpriteGeometry?: true;
   readonly eventSpriteChannel?: true;
+  readonly usesMoveableSprite?: true;
+  readonly usesSpriteConstraint?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1166,6 +1175,8 @@ class Parser {
   private readonly spriteGeometryParameters = new Set<string>();
   private eventSpriteGeometry = false;
   private eventSpriteChannel = false;
+  private usesMoveableSprite = false;
+  private usesSpriteConstraint = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1306,6 +1317,8 @@ class Parser {
       }),
       ...(this.eventSpriteGeometry && { eventSpriteGeometry: true as const }),
       ...(this.eventSpriteChannel && { eventSpriteChannel: true as const }),
+      ...(this.usesMoveableSprite && { usesMoveableSprite: true as const }),
+      ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -2302,6 +2315,30 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'moveableSprite' && line.peek(1).text === 'of') {
+        line.take();
+        line.take();
+        const target = line.take();
+        if (target.text === 'channel') {
+          const args = this.actionArguments('setChannelMoveable', event, start);
+          const scoreChannel = this.stageArgument(
+            line,
+            event,
+            args.scoreChannel,
+            scoreChannelIndex,
+          );
+          line.expect('to');
+          const enabled = this.parseExpression(line, event, args.enabled);
+          line.finish();
+          return { ...location(start), kind: 'setSpriteMoveable', scoreChannel, enabled };
+        }
+        if (target.text !== 'sprite') fail('syntax', target, 'Expected sprite or channel.');
+        const args = this.actionArguments('setSpriteMoveable', event, start);
+        line.expect('to');
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...location(start), kind: 'setSpriteMoveable', enabled };
+      }
       if (property === 'puppet' && line.peek(1).text === 'of') {
         const args = this.actionArguments('setSpritePuppet', event, start);
         line.take();
@@ -2794,14 +2831,16 @@ class Parser {
       if (this.currentFunction)
         fail('context', token, 'Read Stage sprite geometry only in a Studio event handler.');
       const name = token.text as keyof typeof studioGeometryReaders;
-      const signature = studioGeometryReaders[name];
+      const { args: signature, result } = studioGeometryReaders[name];
       if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
         fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
+      if (name === 'moveableSprite') this.usesMoveableSprite = true;
+      if (name === 'spriteConstraint') this.usesSpriteConstraint = true;
       if (args[0].kind === 'field' && args[0].name === 'event.spriteId') {
         this.eventSpriteGeometry = true;
         if (name === 'spriteChannel') this.eventSpriteChannel = true;
       } else args[0] = this.geometryTarget(args[0], 'Stage sprite');
-      return { ...location(token), kind: 'call', spriteGeometry: true, type: 'number', name, args };
+      return { ...location(token), kind: 'call', spriteGeometry: true, type: result, name, args };
     }
     if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
       if (this.currentFunction || !isStudioMessageEvent(event))
@@ -3485,7 +3524,7 @@ export function runBehavior(
   // Effects are applied after the handler returns. Keep every read of the same
   // placement on its entry snapshot, including reads through different parameters.
   let geometryById: Map<string, StudioSpriteGeometry | null> | undefined;
-  function geometryCall(expression: Extract<Expression, { kind: 'call' }>): number {
+  function geometryCall(expression: Extract<Expression, { kind: 'call' }>): BehaviorValue {
     const [target, value] = expression.args;
     const raw = read(target);
     const eventTarget = target.kind === 'field' && target.name === 'event.spriteId';
@@ -3501,8 +3540,7 @@ export function runBehavior(
       else {
         if (!isStudioSpriteGeometry(current))
           fail('binding', target, 'The Stage sprite has invalid geometry for this event.');
-        const { x, y, left, right, top, bottom, channel } = current;
-        geometry = { x, y, left, right, top, bottom, channel: channel ?? 0 };
+        geometry = { ...current };
       }
       geometryById.set(id, geometry);
     }
@@ -3512,6 +3550,10 @@ export function runBehavior(
       fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
     }
     switch (expression.name as keyof typeof studioGeometryReaders) {
+      case 'moveableSprite':
+        return geometry.moveable === true;
+      case 'spriteConstraint':
+        return geometry.constraintId ?? '';
       case 'spriteChannel':
         return geometry.channel ?? 0;
       case 'spriteX':
@@ -3898,6 +3940,7 @@ export function runBehavior(
             targetId: read(statement.target) as string,
           });
           break;
+        case 'setSpriteMoveable':
         case 'puppetSprite': {
           const target = statement.scoreChannel;
           if (!target && (!('spriteId' in event) || !event.spriteId))
@@ -3908,7 +3951,7 @@ export function runBehavior(
             fail('type', statement.enabled, 'Score channel control requires a boolean.');
           actions.push({
             ...where,
-            kind: 'puppetSprite',
+            kind: statement.kind,
             ...(scoreChannel !== undefined && { scoreChannel }),
             enabled,
           });

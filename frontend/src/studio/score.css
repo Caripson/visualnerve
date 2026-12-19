@@ -519,7 +519,8 @@ button.studio-score-channel-name[aria-pressed='true'] {
   height: 100%;
   min-height: 0;
   padding: 0;
-  overflow: hidden;
+  /* Clip the grip area without creating a separate scroll container. */
+  overflow: clip;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: inherit;
   background: var(--accent-bg);
@@ -530,10 +531,18 @@ button.studio-score-channel-name[aria-pressed='true'] {
 }
 
 .studio-score-span button span {
+  /* Keep the sprite name and Moveable icon visible as a long span scrolls. */
+  position: sticky;
+  left: var(--score-channel-width);
   min-width: 0;
   padding: 0 0.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.studio-score-span button span svg {
+  margin-inline-end: 0.25rem;
+  vertical-align: middle;
 }
 
 .studio-score-span button:hover,
@@ -667,8 +676,16 @@ button.studio-score-channel-name[aria-pressed='true'] {
   font-size: 0.7rem;
 }
 
+.studio-score-range label.check-field {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  min-height: 1.875rem;
+  color: var(--text);
+}
+
 .studio-score-range select,
-.studio-score-range input {
+.studio-score-range input[type='number'] {
   width: 8.5rem;
   max-width: 100%;
   min-height: 1.875rem;
@@ -721,7 +738,7 @@ button.studio-score-channel-name[aria-pressed='true'] {
   overflow-wrap: anywhere;
 }
 
-.studio-score-range input {
+.studio-score-range input[type='number'] {
   width: 5.25rem;
   font-variant-numeric: tabular-nums;
 }

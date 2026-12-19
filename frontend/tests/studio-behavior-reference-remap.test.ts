@@ -6,6 +6,7 @@ import { removeStudioSprite, withStudioProject } from '../src/studio/authoring';
 import { studioEventComparisonRemovalMessage } from '../src/studio/behavior-event-usage';
 import {
   remapStudioBehaviorDefinitionReferences,
+  remapStudioBehaviorParameter,
   StudioBehaviorReferenceRemapError,
   studioBehaviorParameterUses,
   studioFieldDependencies,
@@ -95,6 +96,33 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('updates constraint comparisons while keeping drag permission and unrelated text intact', () => {
+    const source = `on spritePointer
+  local rail as text = spriteConstraint(event.spriteId)
+  if moveableSprite(event.spriteId) and rail == "${original}" then
+    set moveableSprite of sprite to false
+    signal score "${original}"
+  end if
+end`;
+    const copy = remapStudioBehaviorDefinitionReferences(definition(source, source), maps);
+    expect(copy.source).toBe(source.replace(original, sprite));
+    expect(copy.draftSource).toBe(copy.source);
+  });
+
+  it('remaps both a geometry source and a parameter compared with its constraint', () => {
+    const compiled = compileStudioBehavior(`parameter card as text
+parameter rail as text
+on frameEntered
+  if moveableSprite(card) and spriteConstraint(card) == rail then
+    set moveableSprite of channel 1 to false
+  end if
+end`);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const uses = studioBehaviorParameterUses(compiled.program);
+    for (const name of ['card', 'rail'])
+      expect(remapStudioBehaviorParameter(original, uses.get(name), undefined, maps)).toBe(sprite);
+  });
+
   it('updates literal field IDs, focus comparisons and aliases without rewriting the field contents', () => {
     const source = `property destination as text = "${original}"
 on spriteEntered

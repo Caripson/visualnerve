@@ -43,6 +43,7 @@ export interface StudioSpriteInspectorProps {
   instances?: readonly StudioBehaviorInstance[];
   definitions?: readonly BehaviorDefinition[];
   stageLayers?: ReactNode;
+  spanPlayback?: ReactNode;
   behaviorEditor?: ReactNode;
   propertyBindings?: ReactNode;
   renderedProperties?: StudioRenderedSpriteProperties | null;
@@ -70,6 +71,7 @@ const sourceLabels: Record<
   string
 > = {
   static: 'Static',
+  drag: 'Moveable',
   animation: 'Animation',
   behavior: 'Behavior',
   physics: 'Physics',
@@ -518,6 +520,7 @@ export function StudioSpriteInspector({
   instances,
   definitions,
   stageLayers,
+  spanPlayback,
   behaviorEditor,
   propertyBindings,
   renderedProperties,
@@ -569,6 +572,7 @@ export function StudioSpriteInspector({
           </button>
         )}
       </header>
+      {spanPlayback}
       {renderedProperties !== undefined && <RenderedProperties properties={renderedProperties} />}
       {propertyBindings}
       <section>

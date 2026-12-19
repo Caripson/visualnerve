@@ -35,17 +35,21 @@ export const studioFieldReaders = {
   fieldFocus: { args: [], result: 'text' },
 } as const;
 export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
-/** Each geometry reader takes a saved sprite binding or event.spriteId and returns a number. */
+const spriteNumber = { args: ['text'], result: 'number' } as const;
+const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
+/** Each geometry reader takes a saved sprite binding or event.spriteId. */
 export const studioGeometryReaders = {
-  spriteChannel: ['text'],
-  spriteX: ['text'],
-  spriteY: ['text'],
-  spriteLeft: ['text'],
-  spriteRight: ['text'],
-  spriteTop: ['text'],
-  spriteBottom: ['text'],
-  constrainH: ['text', 'number'],
-  constrainV: ['text', 'number'],
+  spriteChannel: spriteNumber,
+  spriteX: spriteNumber,
+  spriteY: spriteNumber,
+  spriteLeft: spriteNumber,
+  spriteRight: spriteNumber,
+  spriteTop: spriteNumber,
+  spriteBottom: spriteNumber,
+  constrainH: constrainedNumber,
+  constrainV: constrainedNumber,
+  moveableSprite: { args: ['text'], result: 'boolean' },
+  spriteConstraint: { args: ['text'], result: 'text' },
 } as const;
 export const BEHAVIOR_BINDING_LIMIT = 500;
 export const STUDIO_FUNCTION_LIMITS = {
@@ -214,6 +218,8 @@ export type BehaviorActionKind =
   | 'setSpriteText'
   | 'puppetSprite'
   | 'setSpritePuppet'
+  | 'setSpriteMoveable'
+  | 'setChannelMoveable'
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpritePosition'
@@ -288,6 +294,8 @@ interface ActionArguments {
   setSpriteText: 'channel' | 'text';
   puppetSprite: 'scoreChannel' | 'enabled';
   setSpritePuppet: 'enabled';
+  setSpriteMoveable: 'enabled';
+  setChannelMoveable: 'scoreChannel' | 'enabled';
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpritePosition: 'x' | 'y';
@@ -867,6 +875,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { enabled: 'boolean' },
       unavailable: 'Controlling the event sprite requires a sprite event.',
+    },
+    setSpriteMoveable: {
+      syntax: 'set moveableSprite of sprite to enabled',
+      events: studioSpriteEvents,
+      arguments: { enabled: 'boolean' },
+      unavailable: 'Changing whether the event sprite can be dragged requires a sprite event.',
+    },
+    setChannelMoveable: {
+      syntax: 'set moveableSprite of channel scoreChannel to enabled',
+      events: studioEvents,
+      arguments: { scoreChannel: 'number', enabled: 'boolean' },
+      unavailable: 'Changing whether a Score sprite can be dragged requires a Studio event.',
     },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',

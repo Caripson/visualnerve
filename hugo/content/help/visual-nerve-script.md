@@ -257,6 +257,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set text of sprite channel to text` | All Studio handlers | Replace a text sprite’s value for this run. |
 | `puppetSprite scoreChannel, enabled` | All Studio handlers | Take or release control of a saved Score channel in the current scene. |
 | `set puppet of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Take or release control of the saved sprite receiving the event. |
+| `set moveableSprite of sprite to enabled` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Enable or disable dragging the event sprite during playback. |
+| `set moveableSprite of channel scoreChannel to enabled` | All Studio handlers | Enable or disable dragging the current sprite on a saved Score channel. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
 | `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
 | `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
@@ -383,6 +385,37 @@ When the timer fires, the channel shows whatever belongs at the current frame. T
 **Choose a target.** Use `puppetSprite 1, true` from any Studio handler when the first saved channel is occupied. Count saved Score channels from 1 in the current scene. The channel number accepts an integer expression from 1 to 1,000,000. The separate channels created by `place sprite` keep their own numbering. In a saved sprite’s handler, you can use `set puppet of sprite to true` and `set puppet of sprite to false` without counting channels.
 
 **Change the held sprite.** During control, a script can change its position, color and opacity even when the Score normally animates them. Physics and presentation bindings still control their own properties. Releasing a text field restores its default editability and keeps edits to its text.
+
+### Drag a card and lock it on release
+
+Select a span in the Score and turn on **Moveable** to let viewers drag the sprite during playback. For a card that can move only inside a tray and locks in place on release, attach this version 4 script to the card. Bind `tray` to a second sprite that stays on Stage throughout the drag. The script turns on dragging when the card appears.
+
+<!-- vn-script: moveable-card v4 -->
+```text
+parameter tray as text
+on spriteEntered
+  set constraint of sprite to tray
+  set moveableSprite of sprite to true
+end
+on spritePointer
+  if event.button == "primary" and moveableSprite(event.spriteId) and spriteConstraint(event.spriteId) == tray then
+    if event.phase == "up" then
+      set moveableSprite of sprite to false
+    end if
+    if event.phase == "upOutside" then
+      set moveableSprite of sprite to false
+    end if
+  end if
+end
+```
+
+Press **Play** and drag the card. It keeps the offset from where you pressed. The tray limits the card’s registration point, so part of the card can extend beyond the tray. Both `up` and `upOutside` apply the final position before the handler locks the card. A `cancel` returns the card to its starting position and leaves it draggable.
+
+**Change a saved channel.** From any Studio handler, use `set moveableSprite of channel 2 to true` to unlock the sprite currently on the second saved channel of this scene. The channel must be occupied. Each new span starts with its saved **Moveable** setting.
+
+**Check the current state.** `moveableSprite(event.spriteId)` tells you whether a viewer can drag the sprite. Physics, a position binding or editable text takes priority. A span with position keyframes also needs [script control](#hold-a-sprite-while-the-score-advances) before it can move freely. `spriteConstraint(event.spriteId)` returns the limiting sprite’s UUID or `""` when unconstrained. Both functions can also read a saved sprite selected through a required text parameter. They see the state at the start of the handler.
+
+**Try a captured drag.** In **Behavior diagnostics → Trace**, choose **Use event in trial**. Under **Simulated sprite geometry**, change **Moveable** or **Constraint ID** and run the trial. A blank permission means locked and a blank ID means unconstrained.
 
 ### Highlight a sprite
 

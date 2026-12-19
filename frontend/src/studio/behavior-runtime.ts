@@ -481,6 +481,7 @@ export interface StudioBehaviorSnapshot {
   drawings?: StudioDrawing[];
   runtimeSprites?: RuntimeSprite[];
   puppetChannels?: StudioPuppetChannel[];
+  moveableSprites?: string[];
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
   spritePosition?: StudioSpritePositionOverride[];
@@ -585,6 +586,18 @@ export class StudioBehaviorRuntime {
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
   private readonly color = new Map<string, StudioSpriteColor>();
   private readonly positions = new Map<string, StudioSpritePositionOverride>();
+  private readonly moveable = new Set<string>();
+  private readonly moveableTargets = new Set<string>();
+  drag?: {
+    spriteId: string;
+    spanId: string;
+    pointerType: StudioPointerData['pointerType'];
+    startX: number;
+    startY: number;
+    xPx: number;
+    yPx: number;
+    before?: StudioSpritePositionOverride;
+  };
   private readonly bitmapCasts = new Set<string>();
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private liveFrame = 0;
@@ -617,6 +630,7 @@ export class StudioBehaviorRuntime {
     this.runtimeSprites = new RuntimeSprites(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     this.puppets = new ScorePuppets(project, this.spans);
+    for (const span of project.spans) if (span.moveable) this.moveableTargets.add(span.spriteId);
     for (const { id, content } of project.cast)
       if (content.kind === 'asset') this.bitmapCasts.add(id);
     for (const { id, castId, bodyId, transform } of project.sprites) {
@@ -748,10 +762,7 @@ export class StudioBehaviorRuntime {
         if (this.spritePointers.has(id) || this.castPointers.has(castId))
           this.pointerTargets.add(id);
     }
-    if (this.pointerTargets.size || this.castPointers.size) {
-      for (const { id, content } of project.cast)
-        if (content.kind === 'text') this.textCasts.add(id);
-    }
+    for (const { id, content } of project.cast) if (content.kind === 'text') this.textCasts.add(id);
     if (this.steps.size || this.listeners.size || this.castListeners.size) {
       for (const { id, castId } of project.sprites) {
         if (this.scheduledSprites.has(id)) continue;
@@ -764,9 +775,17 @@ export class StudioBehaviorRuntime {
 
   private updateRuntimeSprite(action: StudioPlacementAction) {
     const { before, after } = this.runtimeSprites.apply(action);
+    if (
+      before &&
+      this.drag?.spriteId === before.spriteId &&
+      (before.spriteId !== after?.spriteId || !after?.visible || action.kind === 'placeSprite')
+    )
+      this.drag = undefined;
     if (before && (before.spriteId !== after?.spriteId || action.kind === 'placeSprite'))
       this.positions.delete(before.spriteId);
     if (before && before.spriteId !== after?.spriteId) {
+      this.moveable.delete(before.spriteId);
+      this.moveableTargets.delete(before.spriteId);
       this.opacity.delete(before.spriteId);
       this.color.delete(before.spriteId);
       this.highlights.delete(before.spriteId);
@@ -827,6 +846,49 @@ export class StudioBehaviorRuntime {
     return [...ids];
   }
 
+  private canMove(spriteId: string, spanId = this.activeSpans.get(spriteId)) {
+    return (
+      this.castBySprite.has(spriteId) &&
+      !this.bodyBySprite.has(spriteId) &&
+      !this.modelBoundProperties.has(`${spriteId}:position`) &&
+      (!spanId ||
+        !this.keyframedProperties.get('position')?.has(spanId) ||
+        !!this.puppets.get(spriteId)) &&
+      this.runtimeSprites.get(spriteId)?.visible !== false &&
+      !(this.fields.has(spriteId) && this.fields.editable(spriteId))
+    );
+  }
+
+  private isMoveable(spriteId: string) {
+    return this.moveable.has(spriteId) && this.canMove(spriteId);
+  }
+
+  private pointerSnapshot(opening?: StudioScoreSnapshot) {
+    const moveableSprites =
+      opening && this.moveableTargets.size
+        ? opening.activeSpanIds.flatMap((id) => {
+            const span = this.spans.get(id)!;
+            return span.moveable && this.canMove(span.spriteId, id) ? [span.spriteId] : [];
+          })
+        : [...this.moveable].filter((id) => this.canMove(id));
+    if (!moveableSprites.length)
+      return this.pointerTargets.size
+        ? {
+            pointerTargets: [...this.pointerTargets],
+            pointerPhases: [...this.pointerPhases],
+          }
+        : {};
+    const phases = new Set(this.pointerPhases);
+    for (const phase of ['down', 'drag', 'up', 'upOutside', 'cancel'] as const) phases.add(phase);
+    return {
+      moveableSprites,
+      pointerTargets: this.pointerTargets.has('')
+        ? ['']
+        : [...new Set([...this.pointerTargets, ...moveableSprites])],
+      pointerPhases: [...phases],
+    };
+  }
+
   snapshot(tick = this.previousTick, opening?: StudioScoreSnapshot): StudioBehaviorSnapshot {
     const spriteHighlights = this.highlights.size
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
@@ -841,10 +903,7 @@ export class StudioBehaviorRuntime {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
       }),
-      ...(this.pointerTargets.size > 0 && {
-        pointerTargets: [...this.pointerTargets],
-        pointerPhases: [...this.pointerPhases],
-      }),
+      ...this.pointerSnapshot(opening),
       ...this.timers.snapshot(),
       spriteColor: structuredClone([...this.color.values()]),
       ...(this.positions.size > 0 && {
@@ -917,6 +976,87 @@ export class StudioBehaviorRuntime {
     if (current) return { current, layout, bitmap };
   }
 
+  private setLivePoint(spriteId: string, point: { xPx: number; yPx: number }) {
+    const live = this.runtimeSprites.get(spriteId);
+    if (!live) return;
+    live.x = point.xPx;
+    live.y = point.yPx;
+    this.transforms.set(spriteId, runtimeTransform(live));
+  }
+
+  cancelDrag() {
+    const active = this.drag;
+    if (!active) return;
+    this.drag = undefined;
+    if (active.before) this.positions.set(active.spriteId, active.before);
+    else this.positions.delete(active.spriteId);
+    this.setLivePoint(active.spriteId, active);
+  }
+
+  // Capture the offset in Stage coordinates. Browser motion, replay and bridge
+  // input all take this path. Never transfer a press to a new span.
+  private dragPointer(input: StudioPointerData & { spriteId: string }, spanId: string) {
+    const { spriteId, button, phase, x, y, pointerType } = input;
+    if (phase === 'down' && button === 'primary') {
+      this.cancelDrag();
+      if (!this.isMoveable(spriteId)) return;
+      const source = this.measureSprite(spriteId);
+      if (!source) return;
+      const { xPx, yPx } = source.current;
+      this.drag = {
+        spriteId,
+        spanId,
+        pointerType,
+        startX: x,
+        startY: y,
+        xPx,
+        yPx,
+        before: this.positions.get(spriteId),
+      };
+      return;
+    }
+    const active = this.drag;
+    if (!active || active.spriteId !== spriteId || active.pointerType !== pointerType) return;
+    if (phase === 'cancel' || !this.isMoveable(spriteId) || active.spanId !== spanId) {
+      this.cancelDrag();
+      return;
+    }
+    if (button !== 'primary' || (phase !== 'drag' && phase !== 'up' && phase !== 'upOutside'))
+      return;
+    const source = this.measureSprite(spriteId);
+    const previous = this.positions.get(spriteId);
+    const constraintId = previous?.constraintId;
+    const bounds = constraintId && this.measureSprite(constraintId)?.current.geometry;
+    if (!source || (constraintId && !bounds)) {
+      this.cancelDrag();
+      return;
+    }
+    // Keep fractional layout offsets and clamp the registration point, not the mouse.
+    const { current, layout, bitmap } = source;
+    const point = moveStudioSprite(
+      current,
+      {
+        x: active.xPx + (x - active.startX) + current.offsetX,
+        y: active.yPx + (y - active.startY) + current.offsetY,
+      },
+      bounds || undefined,
+    );
+    if (
+      measureStudioSprite(layout, bitmap, point) &&
+      (point.xPx !== current.xPx || point.yPx !== current.yPx)
+    ) {
+      this.setLivePoint(spriteId, point);
+      this.positions.set(spriteId, {
+        spriteId,
+        spanId,
+        instanceId: previous?.instanceId ?? '',
+        ...point,
+        ...(constraintId && { constraintId }),
+      });
+    }
+    if (phase !== 'drag') this.drag = undefined;
+  }
+
   private moveSprite(
     effect: Extract<BehaviorStudioAction, { kind: 'setSpritePosition' | 'setSpriteConstraint' }>,
     projection: Pick<StudioSpritePositionOverride, 'spriteId' | 'instanceId' | 'spanId'>,
@@ -960,12 +1100,10 @@ export class StudioBehaviorRuntime {
         `The sprite position and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,
       );
     // Keep channel coordinates, rotation checks and Stage overrides on the same box.
-    const live = this.runtimeSprites.get(spriteId);
-    if (live) {
-      live.x = point.xPx;
-      live.y = point.yPx;
-      this.transforms.set(spriteId, runtimeTransform(live));
-    }
+    // A custom movement handler owns the rest of this gesture.
+    if (effect.kind === 'setSpritePosition' && this.drag?.spriteId === spriteId)
+      this.drag = undefined;
+    this.setLivePoint(spriteId, point);
     this.positions.set(spriteId, {
       ...projection,
       ...point,
@@ -986,7 +1124,9 @@ export class StudioBehaviorRuntime {
       castId !== undefined &&
       this.runtimeSprites.get(spriteId)?.visible !== false &&
       (!textHit || this.textCasts.has(castId)) &&
-      (this.pointerTargets.has('') || this.pointerTargets.has(spriteId))
+      (this.pointerTargets.has('') ||
+        this.pointerTargets.has(spriteId) ||
+        this.moveableTargets.has(spriteId))
     );
   }
 
@@ -1031,7 +1171,15 @@ export class StudioBehaviorRuntime {
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
 
+  private enterSpan(id: string) {
+    const span = this.spans.get(id)!;
+    this.activeSpans.set(span.spriteId, id);
+    if (span.moveable) this.moveable.add(span.spriteId);
+  }
+
   private restoreSpan(spriteId: string) {
+    if (this.drag?.spriteId === spriteId) this.drag = undefined;
+    this.moveable.delete(spriteId);
     this.opacity.delete(spriteId);
     this.color.delete(spriteId);
     this.positions.delete(spriteId);
@@ -1074,8 +1222,11 @@ export class StudioBehaviorRuntime {
       this.restoreSpan(released.spriteId);
       this.liveSpanIds = this.puppets.project(this.authored).activeSpanIds;
       this.activeKeyPlacements = undefined;
-      this.activeSpans.clear();
-      for (const id of this.liveSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
+      this.activeSpans.delete(released.spriteId);
+      for (const id of this.liveSpanIds) {
+        const { spriteId } = this.spans.get(id)!;
+        if (this.activeSpans.get(spriteId) !== id) this.enterSpan(id);
+      }
       this.reconcileFocus();
     }
     return effect.enabled
@@ -1134,7 +1285,10 @@ export class StudioBehaviorRuntime {
     this.liveFrame = position.frame;
     this.liveSceneId = position.sceneId;
     this.liveOrdinal = arrivalOrdinal;
-    if (sceneChanged) this.puppets.clear();
+    if (sceneChanged) {
+      this.cancelDrag();
+      this.puppets.clear();
+    }
     this.authored = arrival.authored ?? {
       position,
       activeSpanIds: [...activeSpanIds],
@@ -1147,7 +1301,7 @@ export class StudioBehaviorRuntime {
       this.restoreSpan(span.spriteId);
       this.activeSpans.delete(span.spriteId);
     }
-    for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
+    for (const id of enteredSpanIds) this.enterSpan(id);
     this.reconcileFocus();
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
@@ -1532,6 +1686,7 @@ export class StudioBehaviorRuntime {
     const placement = this.stagePlacement(spriteId, tick, score);
     if (!placement || !this.canPointAt(spriteId, charIndex > 0)) return { signals: [] };
     const { sceneId, frame, castId } = placement;
+    this.dragPointer(input, placement.spanId);
     const context = {
       ...placement,
       phase,
@@ -1816,7 +1971,13 @@ export class StudioBehaviorRuntime {
           // Pure reads share the handler's entry state. Effects are applied below.
           const measured = this.measureSprite(spriteId)?.current.geometry;
           const channel = this.runtimeSprites.get(spriteId)?.channel;
-          const geometry = measured && channel ? { ...measured, channel } : measured;
+          const constraintId = this.positions.get(spriteId)?.constraintId;
+          const geometry = measured && {
+            ...measured,
+            ...(channel && { channel }),
+            ...(this.isMoveable(spriteId) && { moveable: true }),
+            ...(constraintId && { constraintId }),
+          };
           if (geometry) (spriteGeometry ??= []).push({ spriteId, ...geometry });
           return geometry;
         },
@@ -1838,6 +1999,45 @@ export class StudioBehaviorRuntime {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (effect.kind === 'setSpriteMoveable') {
+          const numbered = effect.scoreChannel !== undefined;
+          if (!numbered && leftSpan()) {
+            record('conflict', effect, 'The sprite has left its Score span.');
+            continue;
+          }
+          if (
+            numbered &&
+            (event.sceneId !== this.liveSceneId ||
+              (event.kind === 'spriteExited' &&
+                !this.puppets.spanInScene(event.spanId, event.sceneId)))
+          ) {
+            record('conflict', effect, 'The previous scene has already closed.');
+            continue;
+          }
+          try {
+            const id =
+              effect.scoreChannel !== undefined
+                ? this.puppets.activeSprite(
+                    this.liveSceneId,
+                    this.liveSpanIds ?? activeSpanIds,
+                    effect.scoreChannel,
+                  )
+                : 'spriteId' in event
+                  ? event.spriteId
+                  : '';
+            if (!id || !this.castBySprite.has(id))
+              throw new Error('Choose an active Stage sprite.');
+            if (effect.enabled) {
+              this.moveable.add(id);
+              this.moveableTargets.add(id);
+            } else {
+              this.moveable.delete(id);
+              if (this.drag?.spriteId === id) this.drag = undefined;
+            }
+            record('applied', effect, effect.enabled ? 'Moveable enabled.' : 'Moveable disabled.');
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if (effect.kind === 'puppetSprite') {
           if (effect.scoreChannel === undefined && leftSpan()) {
             record('conflict', effect, 'The sprite has left its Score span.');
@@ -2053,7 +2253,7 @@ export class StudioBehaviorRuntime {
             !this.puppets.get(effect.spriteId)
           ) {
             record('conflict', effect, `A Score keyframe track controls ${property} in this span.`);
-          } else if (driver && driver.instanceId !== entry.binding.id) {
+          } else if (driver?.instanceId && driver.instanceId !== entry.binding.id) {
             record(
               'conflict',
               effect,
@@ -2130,6 +2330,15 @@ export class StudioBehaviorRuntime {
         if (evaluation.propagation) {
           evaluated.propagation = evaluation.propagation;
           delivery.propagation = evaluation.propagation;
+          if (
+            evaluation.propagation === 'stopEvent' &&
+            'phase' in event &&
+            event.phase === 'down' &&
+            'pointerType' in event &&
+            'spriteId' in event &&
+            this.drag?.spriteId === event.spriteId
+          )
+            this.cancelDrag();
           if (
             evaluation.propagation === 'stopEvent' ||
             (event.kind !== 'spriteMessage' &&

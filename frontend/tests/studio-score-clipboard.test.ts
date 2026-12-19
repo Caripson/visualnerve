@@ -60,6 +60,7 @@ function fixture() {
     spriteId: ball.id,
     firstFrame: 7,
     endFrame: 12,
+    moveable: true,
   };
   const later = {
     id: id(),
@@ -186,11 +187,12 @@ it('pastes the full group at its destination and preserves shared links and inde
   expect(new Set(copied.spanIds).size).toBe(3);
   expect(copied.spanIds.every((spanId) => !selection.includes(spanId))).toBe(true);
   expect([motion, media, later]).toMatchObject([
-    { channelId: data.channels[1].id, firstFrame: 50, endFrame: 55 },
+    { channelId: data.channels[1].id, firstFrame: 50, endFrame: 55, moveable: true },
     { channelId: data.channels[2].id, firstFrame: 52, endFrame: 58, mediaVolume: 0.4 },
     { channelId: data.channels[0].id, firstFrame: 56, endFrame: 61, spriteId: motion.spriteId },
   ]);
   expect(motion.spriteId).not.toBe(data.ball.id);
+  expect(later.moveable).toBeUndefined();
   expect(media.spriteId).not.toBe(data.video.id);
   expect(result.sprites.slice(original.sprites.length)).toEqual([
     { ...data.ball, id: motion.spriteId },

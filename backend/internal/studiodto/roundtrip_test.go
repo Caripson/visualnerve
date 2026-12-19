@@ -157,6 +157,20 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioMoveableSpritesRoundTrip(t *testing.T) {
+	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const target = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const span = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const placement = `"spriteId":` + sprite + `,"spanId":` + span + `,"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","frame":0`
+	roundTrip(t, []byte(`{"type":"sprite.placeAtPlayhead",`+placement+`,"castId":`+target+`,"position":{"xPx":0,"yPx":0},"moveable":true}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"sprite.scheduleAtPlayhead",`+placement+`,"moveable":false}`), &StudioAction{})
+	roundTrip(t, []byte(`{"type":"span.upsert","span":{"id":`+span+`,"channelId":`+target+`,"spriteId":`+sprite+`,"firstFrame":0,"endFrame":10,"moveable":false}}`), &StudioAction{})
+	roundTrip(t, []byte(`{"spriteId":`+sprite+`,"x":1,"y":2,"left":1,"top":2,"right":3,"bottom":4,"moveable":true,"constraintId":`+target+`}`), &StudioSpriteGeometry{})
+	roundTrip(t, []byte(`{"kind":"setSpriteMoveable","enabled":false,"line":2,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"kind":"setSpriteMoveable","scoreChannel":2,"enabled":true,"line":3,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"moveableSprites":[`+sprite+`],"spritePosition":[{"spriteId":`+sprite+`,"spanId":`+span+`,"instanceId":"","xPx":10,"yPx":11}],"instanceProperties":[],"trace":[]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioScorePuppetsRoundTrip(t *testing.T) {
 	for _, effect := range []string{
 		`{"kind":"puppetSprite","scoreChannel":1,"enabled":true,"line":2,"column":3}`,

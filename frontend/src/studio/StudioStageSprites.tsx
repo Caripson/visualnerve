@@ -396,6 +396,7 @@ export function StudioStageSprites({
   onDropBehavior,
   spriteActivationIds,
   pointerTargets,
+  moveableSprites,
   keyTargets,
   fields,
   onActivateSprite,
@@ -440,6 +441,7 @@ export function StudioStageSprites({
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   pointerTargets?: ReadonlySet<string>;
+  moveableSprites?: ReadonlySet<string>;
   keyTargets?: ReadonlySet<string>;
   fields?: StageFields;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
@@ -988,6 +990,7 @@ export function StudioStageSprites({
               role={focusArtwork ? 'group' : undefined}
               aria-label={focusArtwork ? `Keyboard input for ${sprite.name}` : undefined}
               data-stage-pointer-sprite={pointerTarget || undefined}
+              data-stage-moveable={(pointerTarget && moveableSprites?.has(sprite.id)) || undefined}
               data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
               data-stage-pointer-angle={
                 pointerTarget && content.kind === 'text' && rotationRad ? rotationRad : undefined

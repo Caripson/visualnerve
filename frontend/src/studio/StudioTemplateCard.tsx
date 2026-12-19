@@ -60,6 +60,24 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-moveable' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#e3ece8" />
+            <path d="M22 35H104" stroke="#67938b" strokeWidth="2" />
+            <path d="M16 27L22 17H46L52 27Z" fill="#ffbf70" />
+            <rect x="16" y="27" width="36" height="22" rx="1" fill="#ed934b" />
+            <path d="M31 17H37L39 27V34H29V27Z" fill="#ffe5aa" />
+            <path d="M21 39H32V45H21Z" fill="#fffbec" />
+            <circle cx="95" cy="35" r="14" fill="#007561" />
+            <path
+              d="M88 35L93 40L102 30"
+              stroke="#fff"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
         {template.key === 'studio-handoff' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#182b50" />

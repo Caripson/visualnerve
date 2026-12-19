@@ -195,6 +195,18 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 	})
 }
 
+func TestStudioMoveableSpritesMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioMoveableSprites", "studio-moveable (Parcel sorting)", "span.moveable",
+		"moveableSprite(event.spriteId)", "spriteConstraint(event.spriteId)", "setSpriteMoveable",
+		"state.behaviors.moveableSprites", "state.behaviors.spritePosition", "empty instanceId",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing moveable sprite guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioScorePuppetsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioScorePuppets", "studio-handoff (Score handoff)", "state.behaviors.puppetChannels",
@@ -255,8 +267,8 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		dependencies                            []string
 	}{
 		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioSprite", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
-		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun"}},
-		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
+		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun"}},
+		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
 		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioSpriteGeometry", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioBehaviorTrialDiagnostic", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},

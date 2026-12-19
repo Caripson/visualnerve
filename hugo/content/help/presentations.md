@@ -156,6 +156,16 @@ To edit at the current playhead from Stage, select **Edit Stage keyframes** in t
 
 In Inspector, the diamond with a plus adds a keyframe and the trash icon removes the selected keyframe. Score, Stage and Inspector show saved changes once the encrypted write completes. If a form fails to save, your entered values stay available for another attempt. After a failed move or Stage recording, choose **Retry keyframe edit** to save the same move, or use the × icon to dismiss it. Reopen the keyframe editor if another tab changed the saved keyframe while you were editing it.
 
+## Let viewers drag a sprite
+
+1. Select one sprite span in **Score**. If your artwork has no span, select it on Stage and choose **Inspector → Add to Score**.
+2. Check **Moveable** in the span editor or under **Sprite Inspector → Score playback**. Apply any pending range changes first. The setting saves immediately. A four-way arrow marks the span in Score.
+3. Choose **Preview Stage → Play**. Drag the sprite while its span is active. The viewer can do the same in an exported Player. No script is required.
+
+Moveable starts off for each new placement. Copies keep the setting. You can enable it for one appearance of a sprite and leave the others fixed. Changes made during a run apply to the next run. Dragging during playback keeps the saved artwork and keyframes intact. Choose **Reset** to return to the captured starting position.
+
+**Lock geometry** protects the sprite while you edit. **Moveable** controls dragging during playback. Physics, a position binding or position keyframes can control the position instead. To let the viewer drag a keyframed sprite temporarily, a script can [hold its Score channel](/help/visual-nerve-script/#hold-a-sprite-while-the-score-advances) and release it afterwards. For text, select **Playback editing → Read-only** if you want dragging to move the text instead of selecting characters.
+
 ## Move and trim spans in Score
 
 Drag a span to move it in time or to another channel. With the span focused, use Left or Right Arrow to move one frame and Up or Down Arrow to move between channels. Drag the left edge to change the first frame. Drag the right edge or press **Shift+Left** or **Shift+Right** to change the last visible frame. The right edge stops before a collision or a lost keyframe.

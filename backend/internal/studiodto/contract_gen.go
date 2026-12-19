@@ -1168,6 +1168,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
 	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
+	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
 	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
@@ -1335,6 +1336,7 @@ type StudioBehaviorRunProjection struct {
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	KeyTargets         *[]string                                           `json:"keyTargets,omitempty"`
 	Keyboard           *StudioKeyboardState                                `json:"keyboard,omitempty"`
+	MoveableSprites    *[]string                                           `json:"moveableSprites,omitempty"`
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
 	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
@@ -1562,6 +1564,7 @@ func (*StudioBehaviorTrialEffectSetSpriteVisible) isStudioBehaviorTrialEffectVar
 func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVariant()      {}
 func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()   {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1597,6 +1600,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "layer"}, path: []string{"kind"}, values: []string{"setSpriteLayer"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "text"}, path: []string{"kind"}, values: []string{"setSpriteText"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"puppetSprite"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1672,6 +1676,8 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
 	case 32:
 		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+	case 33:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1749,6 +1755,8 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 31
 	case *StudioBehaviorTrialEffectPuppetSprite:
 		expected = 32
+	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+		expected = 33
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3458,6 +3466,7 @@ type StudioSpan struct {
 	FirstFrame  int64    `json:"firstFrame"`
 	ID          string   `json:"id"`
 	MediaVolume *float64 `json:"mediaVolume,omitempty"`
+	Moveable    *bool    `json:"moveable,omitempty"`
 	SpriteID    string   `json:"spriteId"`
 }
 
@@ -3504,14 +3513,16 @@ type StudioSpriteChanges struct {
 }
 
 type StudioSpriteGeometry struct {
-	Bottom   int64  `json:"bottom"`
-	Channel  *int64 `json:"channel,omitempty"`
-	Left     int64  `json:"left"`
-	Right    int64  `json:"right"`
-	SpriteID string `json:"spriteId"`
-	Top      int64  `json:"top"`
-	X        int64  `json:"x"`
-	Y        int64  `json:"y"`
+	Bottom       int64   `json:"bottom"`
+	Channel      *int64  `json:"channel,omitempty"`
+	ConstraintID *string `json:"constraintId,omitempty"`
+	Left         int64   `json:"left"`
+	Moveable     *bool   `json:"moveable,omitempty"`
+	Right        int64   `json:"right"`
+	SpriteID     string  `json:"spriteId"`
+	Top          int64   `json:"top"`
+	X            int64   `json:"x"`
+	Y            int64   `json:"y"`
 }
 
 // StudioSpriteGeometrySamples. One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample.
@@ -3752,6 +3763,7 @@ type StudioActionSpritePlace struct {
 type StudioActionSpritePlaceAtPlayhead struct {
 	CastID              string          `json:"castId"`
 	Frame               int64           `json:"frame"`
+	Moveable            *bool           `json:"moveable,omitempty"`
 	Name                *string         `json:"name,omitempty"`
 	NewChannelID        *string         `json:"newChannelId,omitempty"`
 	NodeID              *string         `json:"nodeId,omitempty"`
@@ -3768,6 +3780,7 @@ type StudioActionSpritePlaceAtPlayhead struct {
 type StudioActionSpriteScheduleAtPlayhead struct {
 	AllowAdditionalSpan *bool   `json:"allowAdditionalSpan,omitempty"`
 	Frame               int64   `json:"frame"`
+	Moveable            *bool   `json:"moveable,omitempty"`
 	NewChannelID        *string `json:"newChannelId,omitempty"`
 	PreferredChannelID  *string `json:"preferredChannelId,omitempty"`
 	SceneID             string  `json:"sceneId"`
@@ -4551,6 +4564,15 @@ type StudioBehaviorTrialEffectSetSpriteText struct {
 
 // StudioBehaviorTrialEffectPuppetSprite. Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect.
 type StudioBehaviorTrialEffectPuppetSprite struct {
+	Column       int64  `json:"column"`
+	Enabled      bool   `json:"enabled"`
+	Kind         string `json:"kind"`
+	Line         int64  `json:"line"`
+	ScoreChannel *int64 `json:"scoreChannel,omitempty"`
+}
+
+// StudioBehaviorTrialEffectSetSpriteMoveable. Allow or disable direct dragging for the active placement on a saved Score channel. Omit scoreChannel for the event sprite.
+type StudioBehaviorTrialEffectSetSpriteMoveable struct {
 	Column       int64  `json:"column"`
 	Enabled      bool   `json:"enabled"`
 	Kind         string `json:"kind"`

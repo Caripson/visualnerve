@@ -119,6 +119,7 @@ export function PlayerStage({
           physics={physics}
           spriteActivationIds={spriteActivationIds}
           pointerTargets={pointers?.targets}
+          moveableSprites={pointers?.moveable}
           keyTargets={keyTargets}
           fields={fields}
           onActivateSprite={onActivate}

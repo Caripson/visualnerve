@@ -114,7 +114,9 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	coordinate := object{"type": "integer", "minimum": -1000000, "maximum": 1000000}
 	schemas["StudioSpriteGeometry"] = strictObject([]string{"spriteId", "x", "y", "left", "top", "right", "bottom"}, object{
 		"spriteId": id, "x": coordinate, "y": coordinate, "left": coordinate, "top": coordinate, "right": coordinate, "bottom": coordinate,
-		"channel": object{"type": "integer", "minimum": 0, "maximum": 128, "default": 0, "description": "Value returned by spriteChannel(id). Zero or omission identifies an authored sprite. Values 1–128 identify runtime channels."},
+		"channel":      object{"type": "integer", "minimum": 0, "maximum": 128, "default": 0, "description": "Value returned by spriteChannel(id). Zero or omission identifies an authored sprite. Values 1–128 identify runtime channels."},
+		"moveable":     object{"type": "boolean", "default": false, "description": "Effective moveableSprite(id) at handler entry."},
+		"constraintId": object{"type": "string", "format": "uuid", "description": "Target sprite UUID returned by spriteConstraint(id). Omit when unconstrained. The reader then returns an empty string."},
 	})
 	schemas["StudioSpriteGeometrySamples"] = object{"type": "array", "maxItems": 17, "items": ref("StudioSpriteGeometry"), "description": "One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample."}
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
@@ -243,6 +245,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	removeSprite["description"] = "Release this runtime channel. Removing an empty channel has no effect."
 	puppetSprite := effect("puppetSprite", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
 	puppetSprite["description"] = "Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect."
+	setSpriteMoveable := effect("setSpriteMoveable", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
+	setSpriteMoveable["description"] = "Allow or disable direct dragging for the active placement on a saved Score channel. Omit scoreChannel for the event sprite."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
@@ -269,7 +273,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteVisible", []string{"channel", "visible"}, object{"channel": channel, "visible": boolean}),
 		effect("setSpriteLayer", []string{"channel", "layer"}, object{"channel": channel, "layer": channel}),
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
-		puppetSprite,
+		puppetSprite, setSpriteMoveable,
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

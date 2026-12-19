@@ -51,6 +51,14 @@ export class ScorePuppets {
     );
   }
 
+  activeSprite(sceneId: string, active: readonly string[], number: number) {
+    const channelId = this.channels.get(sceneId)?.[number - 1];
+    if (!channelId) throw new Error(`Score channel ${number} does not exist in this scene.`);
+    const id = active.find((id) => this.spans.get(id)?.channelId === channelId);
+    if (!id) throw new Error(`Score channel ${number} is empty. Choose an occupied channel.`);
+    return this.spans.get(id)!.spriteId;
+  }
+
   get size() {
     return this.byChannel.size;
   }

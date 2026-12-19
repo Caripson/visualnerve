@@ -233,6 +233,14 @@ Use `event.spriteId` to read the current sprite or bind a required text paramete
 
 `constrainH(track, x)` and `constrainV(track, y)` clamp a coordinate to the corresponding inclusive bounds without moving anything. `set constraint of sprite to track` limits both axes immediately and on each subsequent move. A target moving independently does not cause a move. Self-references and cycles fail. `clear constraint of sprite` releases the limit while preserving the position, even after the target disappears. [Two working scripts](../hugo/content/help/visual-nerve-script.md#move-a-sprite-along-a-rail) · [Position ownership](STUDIO_DEV_CONTRACT.md#scripted-stage-positions)
 
+### Moveable sprites
+
+Version 4 follows the registration point and drag permission model in Director MX’s *Lingo Dictionary* (pp. 152, 404). `set moveableSprite of sprite to enabled` accepts a boolean expression on the same handlers as sprite position. `set moveableSprite of channel scoreChannel to enabled` works in all Studio handlers. The integer expression selects the active sprite on an occupied saved Score channel in the current scene, numbered 1 through 1,000,000 independently of runtime placements. Both commands emit `setSpriteMoveable` with `enabled`, `line` and `column`. Only the numbered form carries `scoreChannel`.
+
+The saved span supplies the initial drag permission. A primary press preserves the grab offset. Drag and release apply the current constraint to the registration point. Both `up` and `upOutside` handlers see the final position and can lock it. Cancellation restores the starting position. Physics, position bindings and editable fields prevent dragging. Position keyframes retain control unless the channel is held with `puppetSprite`.
+
+`moveableSprite(event.spriteId)` returns the effective boolean permission. `spriteConstraint(event.spriteId)` returns the constraining sprite UUID as text or `""`. Both accept a required text parameter bound to a saved sprite and read the same entry snapshot as `spriteX`. Unavailable geometry fails the read. Manual and captured trials accept optional `moveable` (boolean, defaults to false) and `constraintId` (sprite UUID, omitted when unconstrained) on each measured sprite. [Drag and lock a card](../hugo/content/help/visual-nerve-script.md#drag-a-card-and-lock-it-on-release)
+
 ### Highlight the event sprite
 
 `highlight sprite with COLOR for DURATION ticks` accepts a six-digit hex color and an integer duration of 1 through 180,000 Studio ticks. Both operands can use typed expressions. The interpreter validates literals when compiling and validates evaluated operands when the handler runs. The resulting proposal identifies the event sprite and the source line and column.

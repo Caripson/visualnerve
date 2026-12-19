@@ -24,7 +24,7 @@ import type { StudioChannelVisibility } from './stage-projection';
 const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
-export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
+export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame' | 'moveable'>;
 export type StudioStageScoreTarget = {
   sceneId?: string;
   channelId?: string;
@@ -33,6 +33,7 @@ export type StudioStageScoreTarget = {
   stillDurationFrames?: number;
   visibility?: StudioChannelVisibility;
   allowAdditionalSpan?: boolean;
+  moveable?: boolean;
 };
 export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
 export const studioSpanRangeEditLimit = 256;
@@ -513,6 +514,7 @@ export function placeStudioSpriteAtPlayhead(
     channelId,
     firstFrame: frame,
     endFrame,
+    ...(target.moveable !== undefined && { moveable: target.moveable }),
   };
   let sprites = studio.sprites;
   if (channel && !hasPlacement) {
@@ -573,15 +575,22 @@ function replaceStudioSpanRanges(
   const spans = studio.spans.map((span) => {
     const range = ranges.get(span.id);
     if (!range) return span;
-    const { channelId, firstFrame, endFrame } = range;
+    const { channelId, firstFrame, endFrame, moveable } = range;
     if (
       span.channelId === channelId &&
       span.firstFrame === firstFrame &&
-      span.endFrame === endFrame
+      span.endFrame === endFrame &&
+      (moveable === undefined || moveable === span.moveable)
     )
       return span;
     changed = true;
-    return { ...span, channelId, firstFrame, endFrame };
+    return {
+      ...span,
+      channelId,
+      firstFrame,
+      endFrame,
+      ...(moveable !== undefined && { moveable }),
+    };
   });
   return changed ? withStudioProject(graph, { ...studio, spans }) : graph;
 }
@@ -625,7 +634,7 @@ function readStudioSpanRangeGroup(
   );
   const ranges = new Map<string, CheckedSpanRange>();
   for (const [editIndex, edit] of edits.entries()) {
-    const { spanId, channelId, firstFrame, endFrame } = edit;
+    const { spanId, channelId, firstFrame, endFrame, moveable } = edit;
     const span = spans.get(spanId);
     const editPath = `${path}.edits.${editIndex}`;
     if (!span) invalidSpanRange(`${editPath}.spanId`, 'Choose a span in this scene.');
@@ -633,7 +642,7 @@ function readStudioSpanRangeGroup(
       invalidSpanRange(`${editPath}.spanId`, 'Edit each span once per group.');
     if (!channels.has(channelId))
       invalidSpanRange(`${editPath}.channelId`, 'Choose a destination channel in this scene.');
-    ranges.set(spanId, { span, editIndex, channelId, firstFrame, endFrame });
+    ranges.set(spanId, { span, editIndex, channelId, firstFrame, endFrame, moveable });
   }
   return { scene, ranges };
 }

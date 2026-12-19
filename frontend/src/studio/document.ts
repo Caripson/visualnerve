@@ -177,6 +177,8 @@ export interface ScoreSpan {
   firstFrame: number;
   endFrame: number;
   mediaVolume?: number;
+  /** Allow the audience to drag this placement during playback. Defaults to false. */
+  moveable?: boolean;
 }
 
 export interface StudioAudioClip {
@@ -1022,7 +1024,7 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     value,
     path,
     ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame'],
-    ['mediaVolume'],
+    ['mediaVolume', 'moveable'],
   );
   identity(item.id, `${path}.id`);
   identity(item.channelId, `${path}.channelId`);
@@ -1036,6 +1038,8 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
   );
   if (Object.hasOwn(item, 'mediaVolume'))
     validateStudioMediaVolume(item.mediaVolume, `${path}.mediaVolume`);
+  if (Object.hasOwn(item, 'moveable'))
+    requireValue(typeof item.moveable === 'boolean', `${path}.moveable`, 'Choose on or off.');
 }
 
 export function validateStudioMediaVolume(value: unknown, path: string): asserts value is number {

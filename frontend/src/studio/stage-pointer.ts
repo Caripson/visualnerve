@@ -11,6 +11,7 @@ type PointerKind = StudioStagePointerIntent['pointerType'];
 export type StagePointerRoute = {
   session: string | number;
   targets: ReadonlySet<string>;
+  moveable?: ReadonlySet<string>;
   phases?: ReadonlySet<Phase>;
   send: (intent: StudioStagePointerIntent) => void;
 };
@@ -31,7 +32,14 @@ export function studioStagePointers(
     return;
   const phases = state.behaviors?.pointerPhases;
   if (phases?.length === 0) return;
-  return { session, targets: new Set(targets), phases: phases && new Set(phases), send };
+  const moveable = state.behaviors?.moveableSprites;
+  return {
+    session,
+    targets: new Set(targets),
+    phases: phases && new Set(phases),
+    send,
+    ...(moveable?.length && { moveable: new Set(moveable) }),
+  };
 }
 
 function stagePixel(value: number) {
@@ -61,6 +69,8 @@ type Press = {
   owner: HTMLElement;
   button: Button;
   interrupted?: StudioStagePointerIntent;
+  origin?: { x: number; y: number };
+  dragged?: boolean;
 };
 
 // Keep movement bounded independently of mouse polling rate. A trailing sample
@@ -172,6 +182,11 @@ function observePointers(
 
   function move(event: PointerEvent) {
     if (!event.isPrimary || (press && event.pointerId !== press.pointerId)) return;
+    if (
+      press?.origin &&
+      Math.hypot(event.clientX - press.origin.x, event.clientY - press.origin.y) >= 3
+    )
+      press.dragged = true;
     pending = event;
     const remaining = (press ? dragMs : moveMs) - (view.performance.now() - lastMove);
     if (remaining <= 0) flush();
@@ -219,6 +234,10 @@ function observePointers(
       owner,
       button,
       interrupted: observation('cancel', target, event, button),
+      ...(button === 'primary' &&
+        current().route?.moveable?.has(target.dataset.spriteId ?? '') && {
+          origin: { x: event.clientX, y: event.clientY },
+        }),
     };
     send('down', target, event, press.button);
   }
@@ -237,7 +256,13 @@ function observePointers(
     const inside = hover === press.target;
     send(inside ? 'up' : 'upOutside', press.target, event, press.button);
     lastClickType = typeOfPointer(event);
-    if (!inside) suppressClick = press.owner;
+    if (
+      !inside ||
+      press.dragged ||
+      (press.origin &&
+        Math.hypot(event.clientX - press.origin.x, event.clientY - press.origin.y) >= 3)
+    )
+      suppressClick = press.owner;
     release();
     if (event.pointerType === 'touch') changeHover(undefined, event);
   }

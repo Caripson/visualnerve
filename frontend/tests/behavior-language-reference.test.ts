@@ -45,6 +45,7 @@ const exampleVersions = {
   'turn-badge': 4,
   'hold-card': 4,
   'release-card': 4,
+  'moveable-card': 4,
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
@@ -181,6 +182,41 @@ describe('published Visual Nerve Script reference', () => {
         },
       ).actions,
     ).toMatchObject([{ kind: 'puppetSprite', scoreChannel: 1, enabled: false }]);
+  });
+
+  it('constrains and enables a card on entry, locking it on primary release', () => {
+    const tray = crypto.randomUUID();
+    expect(
+      execute('moveable-card', { tray }, defaultStudioBehaviorTrialEvent('spriteEntered')).actions,
+    ).toMatchObject([
+      { kind: 'setSpriteConstraint', targetId: tray },
+      { kind: 'setSpriteMoveable', enabled: true },
+    ]);
+    const pointer = defaultStudioBehaviorTrialEvent('spritePointer');
+    if (pointer.kind !== 'spritePointer') throw Error('Expected pointer');
+    const geometry = {
+      x: 40,
+      y: 50,
+      left: 40,
+      right: 100,
+      top: 50,
+      bottom: 110,
+      moveable: true,
+      constraintId: tray,
+    };
+    for (const phase of ['up', 'upOutside', 'cancel', 'drag'] as const) {
+      const { actions } = execute(
+        'moveable-card',
+        { tray },
+        { ...pointer, phase },
+        { spriteGeometry: () => geometry },
+      );
+      expect(actions).toMatchObject(
+        phase === 'up' || phase === 'upOutside'
+          ? [{ kind: 'setSpriteMoveable', enabled: false }]
+          : [],
+      );
+    }
   });
 
   it('places a badge at startup and turns it on Cast pointer input', () => {

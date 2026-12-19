@@ -24,6 +24,7 @@ const keys = [
   'studio-sunrise',
   'studio-pinwheels',
   'studio-handoff',
+  'studio-moveable',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

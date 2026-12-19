@@ -129,6 +129,40 @@ function animationFixture(ranges: readonly (readonly [number, number])[], frameC
   };
 }
 
+it('keeps Moveable on its own span through retiming and rejects stale or invalid changes', () => {
+  const { graph, project, sceneId, channelId } = animationFixture([
+    [0, 5],
+    [12, 18],
+  ]);
+  const [first, second] = project.spans;
+  second.spriteId = first.spriteId;
+  const before = withStudioProject(graph, project);
+  const edit = { spanId: first.id, channelId, firstFrame: 0, endFrame: 5 };
+  const change = {
+    kind: 'range' as const,
+    sceneId,
+    originals: [first],
+    edits: [{ ...edit, moveable: true }],
+  };
+  const enabled = applyStudioScoreSpanEdit(before, change);
+  const moved = updateStudioSpanRanges(enabled, sceneId, [{ ...edit, firstFrame: 1 }]);
+  const scaled = scaleStudioSpanRanges(moved, sceneId, [{ ...edit, endFrame: 10 }]);
+  expect(getStudioProject(scaled)?.spans).toEqual([
+    { ...first, moveable: true, endFrame: 10 },
+    second,
+  ]);
+  expect(getStudioProject(before)?.spans).toEqual([first, second]);
+  expect(() => applyStudioScoreSpanEdit(enabled, change)).toThrow('A selected Score span changed');
+  for (const invalid of [null, 1, 'true', {}]) {
+    expect(() =>
+      withStudioProject(graph, {
+        ...project,
+        spans: [{ ...first, moveable: invalid as boolean }, second],
+      }),
+    ).toThrow('Choose on or off');
+  }
+});
+
 it('preserves newer keys while rejecting a stale animation scale draft', () => {
   const { graph, project, sceneId } = animationFixture([[0, 10]]);
   const [span] = project.spans;

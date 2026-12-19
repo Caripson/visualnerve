@@ -173,6 +173,7 @@ it('plans a timed Stage placement with fresh IDs and rejects invalid Score coord
   const apply = (changes: object) =>
     applyStudioBridgeCommands(saved, { baseVersion: 9, actions: [{ ...command, ...changes }] });
   const placed = apply({});
+  expect(getStudioProject(apply({ moveable: true }).graph)?.spans.at(-1)?.moveable).toBe(true);
   const after = getStudioProject(placed.graph)!;
   const channelId = after.channels.at(-1)!.id;
   expect(channelId).not.toBe(command.preferredChannelId);
@@ -189,6 +190,7 @@ it('plans a timed Stage placement with fresh IDs and rejects invalid Score coord
   for (const [changes, status, code, field] of [
     [{ preferredChannelId: id() }, 422, 'STUDIO_INVALID_INPUT', 'preferredChannelId'],
     [{ stillDurationFrames: 0 }, 422, 'STUDIO_INVALID_INPUT', 'stillDurationFrames'],
+    [{ moveable: 'yes' }, 422, 'STUDIO_INVALID_INPUT', 'moveable'],
     [{ spanId: before.spans[0].id }, 409, 'STUDIO_ID_CONFLICT', 'spanId'],
     [{ newChannelId: before.channels[0].id }, 409, 'STUDIO_ID_CONFLICT', 'newChannelId'],
   ] as const) {
@@ -201,6 +203,34 @@ it('plans a timed Stage placement with fresh IDs and rejects invalid Score coord
     );
   }
   expect(getStudioProject(saved)).toEqual(before);
+});
+
+it('schedules a moveable sprite and preserves or updates the flag on explicit span writes', () => {
+  const { graph, actions, second } = fixture();
+  const send = (target: Graph, ...actions: unknown[]) =>
+    applyStudioBridgeCommands(target, { baseVersion: 9, actions }).graph;
+  const before = send(graph, ...actions);
+  const { scenes, channels } = getStudioProject(before)!;
+  const placed = send(before, {
+    type: 'sprite.scheduleAtPlayhead',
+    sceneId: scenes[0].id,
+    frame: 30,
+    preferredChannelId: channels[0].id,
+    spanId: id(),
+    spriteId: second,
+    moveable: true,
+  });
+  const { moveable, ...span } = getStudioProject(placed)!.spans.at(-1)!;
+  expect(moveable).toBe(true);
+  const updated = send(placed, { type: 'span.upsert', span: { ...span, endFrame: 50 } });
+  expect(getStudioProject(updated)?.spans.at(-1)).toMatchObject({ moveable: true, endFrame: 50 });
+  const locked = send(updated, { type: 'span.upsert', span: { ...span, moveable: false } });
+  expect(getStudioProject(locked)?.spans.at(-1)?.moveable).toBe(false);
+  expect(() => send(locked, { type: 'span.upsert', span: { ...span, moveable: null } })).toThrow(
+    expect.objectContaining({
+      issues: [expect.objectContaining({ path: 'actions.0.span.moveable' })],
+    }),
+  );
 });
 
 function arrangementFixture() {
@@ -732,6 +762,7 @@ describe('Studio bridge edits', () => {
       studioDrawings: true,
       studioRuntimeSprites: true,
       studioScorePuppets: true,
+      studioMoveableSprites: true,
       studioPointerEvents: true,
       studioKeyboardEvents: true,
       studioEditableFields: true,
@@ -1019,6 +1050,7 @@ describe('Studio bridge edits', () => {
         studioDrawings: true,
         studioRuntimeSprites: true,
         studioScorePuppets: true,
+        studioMoveableSprites: true,
         studioPointerEvents: true,
         studioKeyboardEvents: true,
         studioEditableFields: true,

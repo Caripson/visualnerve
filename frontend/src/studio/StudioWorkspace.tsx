@@ -127,6 +127,7 @@ import {
   type StudioScoreUsageRequest,
 } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
+import { StudioSpanMoveable } from './StudioSpanMoveable';
 import { useScoreDraftSave } from './StudioScoreEventForms';
 import {
   StudioPreviewStartDialog,
@@ -4354,6 +4355,7 @@ function StudioWorkspaceView({
                 }
                 spriteActivationIds={visibleActivationIds}
                 pointerTargets={stagePointers?.targets}
+                moveableSprites={stagePointers?.moveable}
                 keyTargets={stageKeyboard.targets}
                 fields={stageFields}
                 onActivateSprite={
@@ -4628,6 +4630,26 @@ function StudioWorkspaceView({
           member={selectedMember}
           alternateCastMembers={alternateCastMembers}
           disabled={!editable}
+          spanPlayback={
+            scene &&
+            selectedSpan &&
+            sceneChannels.some(({ id }) => id === selectedSpan.channelId) && (
+              <section>
+                <h3>Score playback</h3>
+                <StudioSpanMoveable
+                  key={selectedSpan.id}
+                  inspector
+                  sceneId={scene.id}
+                  span={selectedSpan}
+                  disabled={!editable}
+                  onEditSpans={(change) =>
+                    workspace.editStudioScoreSpans({ diagramId, documentSession }, change)
+                  }
+                />
+                {run && <p>Changes apply to the next run.</p>}
+              </section>
+            )
+          }
           renderedProperties={renderedProperties ?? null}
           propertyBindings={
             (selectedBindings.length > 0 || bindingSources.length > 0 || pendingBindingEdits) && (

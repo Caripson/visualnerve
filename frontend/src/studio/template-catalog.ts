@@ -23,6 +23,7 @@ export type StudioTemplateKey =
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-handoff'
+  | 'studio-moveable'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -198,6 +199,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The cursor moves while the sun stays put. Release returns the sun to its path.',
     edit: 'Scrub to frame 60 to see the gap. Edit the position or color keys in the second Sun span.',
+  },
+  {
+    key: 'studio-moveable',
+    name: 'Parcel sorting',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Drag two copies of a parcel. One follows a rail and locks on delivery.',
+    assumptions: 'Both spans use Moveable. Only the lower parcel needs a script.',
+    steps: [
+      'Review and allow Confirm delivery on Rail parcel.',
+      'Choose Preview Stage and Play. Drag each box to the green dock.',
+    ],
+    result:
+      'The top parcel moves freely. The bottom parcel stays on its rail and earns a check mark when delivered.',
+    edit: 'Select the Free parcel span in Score. Clear Moveable to prevent dragging that copy.',
   },
   {
     key: 'studio-redundancy',

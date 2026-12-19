@@ -108,6 +108,53 @@ async function expectChannelWriteAborted(page: Page) {
     .toMatchObject({ aborted: true, committed: false });
 }
 
+test('saves Moveable for one placement through Score and Inspector without a script', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const [first, second] = initial.spans;
+  expect(second.spriteId).toBe(first.spriteId);
+  const score = page.getByRole('region', { name: 'Score editing', exact: true });
+  const select = (id: string) => score.locator(`[data-span-id="${id}"] > button`).press('Enter');
+  const toggle = score.getByRole('checkbox', { name: 'Moveable', exact: true });
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const inInspector = inspector.getByRole('checkbox', { name: 'Moveable', exact: true });
+  await select(first.id);
+  await expect(toggle).not.toBeChecked();
+  await injectStudioWriteFault(page, 'abort', 'diagrams');
+  await toggle.press('Space');
+  await expectChannelWriteAborted(page);
+  await expect(score.getByRole('alert')).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await toggle.press('Space');
+  await expect(inInspector).toBeChecked();
+  await select(second.id);
+  await expect(inInspector).not.toBeChecked();
+  await expect(toggle).not.toBeChecked();
+  await select(first.id);
+  await expect(toggle).toBeChecked();
+  const enabled = authored(await exportStudio(page));
+  expect(enabled).toEqual({
+    ...initial,
+    spans: [{ ...first, moveable: true }, ...initial.spans.slice(1)],
+  });
+  await inInspector.click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await inInspector.click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  expect(authored(await exportStudio(page))).toEqual(enabled);
+});
+
 test('keeps a removed Score span and its keyframes until the encrypted save succeeds', async ({
   page,
 }) => {

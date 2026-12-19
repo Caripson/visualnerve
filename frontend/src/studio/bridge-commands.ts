@@ -203,7 +203,12 @@ const actionFields = {
   'channel.move': ['channelId', 'index'],
 } as const;
 
-const timedPlacementFields = ['preferredChannelId', 'newChannelId', 'stillDurationFrames'];
+const timedPlacementFields = [
+  'preferredChannelId',
+  'newChannelId',
+  'stillDurationFrames',
+  'moveable',
+];
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'sprite.place': ['name', 'nodeId'],
@@ -260,6 +265,7 @@ export interface StudioBridgeProjection {
     studioDrawings?: boolean;
     studioRuntimeSprites?: boolean;
     studioScorePuppets?: boolean;
+    studioMoveableSprites?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -444,6 +450,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioDrawings: true,
       studioRuntimeSprites: true,
       studioScorePuppets: true,
+      studioMoveableSprites: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,
@@ -650,9 +657,11 @@ function applyAction(
       const stillDurationFrames = readStudioStillSpanDuration(input.stillDurationFrames);
       if (Object.hasOwn(input, 'stillDurationFrames') && stillDurationFrames === undefined)
         invalid(`${path}.stillDurationFrames`, 'Provide a positive whole number of frames.');
-      const { allowAdditionalSpan } = input;
+      const { allowAdditionalSpan, moveable } = input;
       if (allowAdditionalSpan !== undefined && typeof allowAdditionalSpan !== 'boolean')
         invalid(`${path}.allowAdditionalSpan`, 'Provide a boolean.');
+      if (moveable !== undefined && typeof moveable !== 'boolean')
+        invalid(`${path}.moveable`, 'Provide a boolean.');
 
       const placed = placeStudioSpriteAtPlayhead(
         graph,
@@ -663,6 +672,7 @@ function applyAction(
           channelId: preferredChannelId,
           stillDurationFrames,
           allowAdditionalSpan,
+          moveable,
         },
         { spanId, newChannelId },
       );
@@ -847,8 +857,10 @@ function applyAction(
         input.span,
         `${path}.span`,
         ['channelId', 'spriteId', 'firstFrame', 'endFrame'],
-        ['mediaVolume'],
+        ['mediaVolume', 'moveable'],
       );
+      if (Object.hasOwn(span, 'moveable') && typeof span.moveable !== 'boolean')
+        invalid(`${path}.span.moveable`, 'Provide a boolean.');
       const previous = project.spans.find(({ id }) => span.id === id);
       if (previous && previous.spriteId !== span.spriteId)
         throw new StudioBridgeCommandError(
@@ -862,6 +874,7 @@ function applyAction(
             channelId: span.channelId,
             firstFrame: span.firstFrame,
             endFrame: span.endFrame,
+            moveable: span.moveable,
           })
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
       const volume = Object.hasOwn(span, 'mediaVolume')

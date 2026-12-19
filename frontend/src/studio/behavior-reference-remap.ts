@@ -53,6 +53,7 @@ const eventTargets: ReadonlyMap<string, StudioBehaviorEventTarget> = new Map([
   ['event.spriteId', 'sprites'],
   ['event.senderSpriteId', 'sprites'],
   ['fieldFocus()', 'sprites'],
+  ['spriteConstraint()', 'sprites'],
   ['event.sceneId', 'scenes'],
   ['event.spanId', 'spans'],
   ['event.senderBindingId', 'senderBindings'],
@@ -238,10 +239,14 @@ function analyzeStudioReferences(program: BehaviorProgram) {
           result.fields.add('fieldFocus()');
           continue;
         }
+        if (current.spriteGeometry && current.name === 'spriteConstraint') {
+          result.fields.add('spriteConstraint()');
+          continue;
+        }
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
-        // A field's text and selection offsets do not carry the identity of its sprite.
-        if (!current.field) pending.push(...current.args);
+        // Field contents, coordinates and drag permission don't carry the identity of a sprite.
+        if (!current.field && !current.spriteGeometry) pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
       } else if (current.kind === 'sum') {

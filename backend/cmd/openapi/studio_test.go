@@ -129,10 +129,19 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
+		if name == "sprite.placeAtPlayhead" || name == "sprite.scheduleAtPlayhead" {
+			saved := schemas["StudioSpan"].(object)["properties"].(object)["moveable"]
+			if !reflect.DeepEqual(props["moveable"], saved) {
+				t.Errorf("%s must accept the same moveable flag as a saved span", name)
+			}
+		}
+		if name == "span.upsert" && props["span"].(object)["$ref"] != "#/components/schemas/StudioSpan" {
+			t.Error("Span edits must accept the complete saved placement")
+		}
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 12 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 13 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -144,7 +153,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			duration := props["stillDurationFrames"].(map[string]any)
 			additional := props["allowAdditionalSpan"].(map[string]any)
 			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "sceneId", "frame", "spanId"}) ||
-				len(props) != 9 || props["spriteId"].(map[string]any)["format"] != "uuid" ||
+				len(props) != 10 || props["spriteId"].(map[string]any)["format"] != "uuid" ||
 				props["spanId"].(map[string]any)["format"] != "uuid" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) ||
@@ -1513,6 +1522,45 @@ func studioTrialEffectsByKind(schemas object) map[string]object {
 		effects[kind] = effect
 	}
 	return effects
+}
+
+func TestStudioMoveableSpriteContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioMoveableSprites"].(object)["type"] != "boolean" {
+		t.Fatal("Direct dragging on Stage must be discoverable")
+	}
+	for _, name := range []string{"StudioSpan", "StudioSpriteGeometry"} {
+		moveable := properties(name)["moveable"].(object)
+		if moveable["type"] != "boolean" || moveable["default"] != false ||
+			slices.Contains(schemas[name].(object)["required"].([]any), any("moveable")) {
+			t.Errorf("%s must allow an optional moveable flag defaulting to false", name)
+		}
+	}
+	if properties("StudioSpriteGeometry")["constraintId"].(object)["format"] != "uuid" ||
+		slices.Contains(schemas["StudioSpriteGeometry"].(object)["required"].([]any), any("constraintId")) {
+		t.Fatal("Geometry can include an optional constraint target UUID")
+	}
+	projection := properties("StudioBehaviorRunProjection")
+	active := projection["moveableSprites"].(object)
+	if active["type"] != "array" || active["minItems"] != float64(1) || active["uniqueItems"] != true ||
+		active["items"].(object)["format"] != "uuid" || slices.Contains(schemas["StudioBehaviorRunProjection"].(object)["required"].([]any), any("moveableSprites")) {
+		t.Fatal("Only eligible sprite UUIDs belong in the optional moveable list")
+	}
+	position := projection["spritePosition"].(object)["items"].(object)["properties"].(object)
+	owner := position["instanceId"].(object)["oneOf"].([]any)
+	if len(owner) != 2 || owner[0].(object)["format"] != "uuid" || owner[1].(object)["maxLength"] != float64(0) {
+		t.Fatal("A position can have a script owner UUID or the direct drag empty string")
+	}
+	effect := studioTrialEffectsByKind(schemas)["setSpriteMoveable"]
+	if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], []any{"kind", "line", "column", "enabled"}) {
+		t.Fatal("Expected a moveable effect with a boolean and source location", effect)
+	}
+	props := effect["properties"].(object)
+	if len(props) != 5 || props["enabled"].(object)["type"] != "boolean" ||
+		!reflect.DeepEqual(props["scoreChannel"], properties("StudioPuppetChannel")["scoreChannel"]) {
+		t.Fatal("The channel form must refer to a one-based saved Score channel", props)
+	}
 }
 
 func TestStudioScorePuppetContract(t *testing.T) {

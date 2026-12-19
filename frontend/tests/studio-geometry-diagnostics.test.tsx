@@ -79,6 +79,10 @@ it('rejects malformed, oversized and accessor-based geometry before invoking the
     [null, 'spriteGeometry'],
     [Array(BEHAVIOR_LIMITS.parameters + 2).fill(entry), 'spriteGeometry'],
     [[{ ...entry, channel: 129 }], 'spriteGeometry.0.channel'],
+    [[{ ...entry, moveable: 'true' }], 'spriteGeometry.0.moveable'],
+    [[{ ...entry, moveable: null }], 'spriteGeometry.0.moveable'],
+    [[{ ...entry, constraintId: 'track' }], 'spriteGeometry.0.constraintId'],
+    [[{ ...entry, constraintId: '' }], 'spriteGeometry.0.constraintId'],
     [[entry, entry], 'spriteGeometry.1.spriteId'],
     [[{ ...entry, spriteId: 'missing' }], 'spriteGeometry.0.spriteId'],
     [[{ ...entry, right: -12 }], 'spriteGeometry.0'],
@@ -96,7 +100,10 @@ it('rejects malformed, oversized and accessor-based geometry before invoking the
   expect(getter).not.toHaveBeenCalled();
 });
 
-function fixture() {
+function fixture(
+  definition = source,
+  geometry: typeof entry & { moveable?: boolean; constraintId?: string } = entry,
+) {
   const project = emptyStudioProject();
   const castId = crypto.randomUUID();
   project.cast.push({ id: castId, name: 'Track', content: { kind: 'shape', shape: 'rectangle' } });
@@ -133,16 +140,71 @@ function fixture() {
           outcome: 'applied',
           line: 2,
           column: 1,
-          spriteGeometry: [entry],
+          spriteGeometry: [geometry],
         },
       ],
     },
   };
   const run: Pick<StudioSimulationView, 'diagramVersion' | 'project' | 'behaviorSources'> & {
     state: Partial<StudioRunState>;
-  } = { diagramVersion: 4, project, state, behaviorSources: [source] };
+  } = { diagramVersion: 4, project, state, behaviorSources: [definition] };
   return { run: run as StudioSimulationView, project, binding };
 }
+
+it('replays captured drag permission and constraint, including manual edits and defaults', () => {
+  const definition = {
+    ...source,
+    source: `parameter track as text
+on spritePointer
+  if spriteConstraint(event.spriteId) == track then
+    set moveableSprite of sprite to moveableSprite(event.spriteId)
+  end if
+  if spriteConstraint(event.spriteId) == "" then
+    set moveableSprite of channel 2 to moveableSprite(event.spriteId)
+  end if
+end`,
+  };
+  const geometry = { ...entry, spriteId, moveable: true, constraintId: track };
+  const { run, project } = fixture(definition, geometry);
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[definition]}
+      run={run}
+      project={project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByText('Sprite geometry (1)'));
+  expect(screen.getByText(/Moveable true/)).toHaveTextContent(`Constraint ${track}`);
+  fireEvent.click(screen.getByRole('button', { name: 'Use event in trial' }));
+  const moveable = screen.getByLabelText('Moveable · event.spriteId');
+  const constraint = screen.getByLabelText('Constraint ID · event.spriteId');
+  expect(moveable).toHaveValue('true');
+  expect(constraint).toHaveValue(track);
+  const submit = screen.getByRole('button', { name: 'Run isolated trial' });
+  const effects = () => screen.getByRole('list', { name: 'Proposed effects' });
+  fireEvent.click(submit);
+  expect(effects()).toHaveTextContent('"enabled": true');
+  expect(effects()).not.toHaveTextContent('scoreChannel');
+  fireEvent.change(moveable, { target: { value: 'false' } });
+  fireEvent.click(submit);
+  expect(effects()).toHaveTextContent('"enabled": false');
+  fireEvent.change(moveable, { target: { value: '' } });
+  fireEvent.change(constraint, { target: { value: '' } });
+  fireEvent.click(submit);
+  expect(effects()).toHaveTextContent('"enabled": false');
+  expect(effects()).toHaveTextContent('"scoreChannel": 2');
+  expect(geometry).toMatchObject({ moveable: true, constraintId: track });
+  fireEvent.change(screen.getByLabelText('Load saved sprite · event.spriteId'), {
+    target: { value: track },
+  });
+  expect(screen.getByLabelText('Left · event.spriteId')).toHaveValue(10);
+  expect(screen.getByLabelText('Moveable · event.spriteId')).toHaveValue('');
+  expect(screen.getByLabelText('Constraint ID · event.spriteId')).toHaveValue('');
+  fireEvent.click(submit);
+  expect(effects()).toHaveTextContent('"scoreChannel": 2');
+});
 
 it('binds a movement parameter from the Stage sprite picker by saved ID', () => {
   const { project, binding } = fixture();

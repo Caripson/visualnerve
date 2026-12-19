@@ -371,8 +371,17 @@ function readSpriteGeometry(input: unknown) {
     if (!isStudioSpriteId(spriteId) || entries.has(spriteId))
       throw new TrialInputError(`${path}.spriteId`, 'Enter one unique sprite UUID per geometry.');
     for (const key of Object.keys(geometry))
-      if (key !== 'channel' && !trialGeometryFields.some((field) => field === key))
+      if (
+        key !== 'channel' &&
+        key !== 'moveable' &&
+        key !== 'constraintId' &&
+        !trialGeometryFields.some((field) => field === key)
+      )
         throw new TrialInputError(`${path}.${key}`, 'Unknown sprite geometry field.');
+    if ('moveable' in geometry && typeof geometry.moveable !== 'boolean')
+      throw new TrialInputError(`${path}.moveable`, 'Choose true or false.');
+    if ('constraintId' in geometry && !isStudioSpriteId(geometry.constraintId))
+      throw new TrialInputError(`${path}.constraintId`, 'Enter the constraining sprite UUID.');
     if (
       'channel' in geometry &&
       (typeof geometry.channel !== 'number' ||

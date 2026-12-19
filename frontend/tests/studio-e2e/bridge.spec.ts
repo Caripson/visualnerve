@@ -530,6 +530,151 @@ end`;
   }
 });
 
+test('REST and MCP drag moveable Score sprites and replay scripted constraints', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, sceneId, futureId: free, decorativeId: track } = fixture;
+  const project = getStudioProject(graph)!;
+  const channelId = randomUUID();
+  const spanId = randomUUID();
+  project.channels.push({ id: channelId, sceneId, name: 'Constrained' });
+  project.spans.push({ id: spanId, spriteId, channelId, firstFrame: 0, endFrame: 30 });
+  fixture.definition.name = 'Drag on a track';
+  fixture.definition.source = `parameter track as text
+on spriteEntered
+  set constraint of sprite to track
+  set moveableSprite of sprite to true
+end
+on spriteActivated
+  if moveableSprite(event.spriteId) and spriteConstraint(event.spriteId) == track then
+    set moveableSprite of channel 1 to false
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { track } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioMoveableSprites).toBe(true);
+    const span = { ...project.spans[0], firstFrame: 0, moveable: true };
+    await rest(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'span.upsert', span }],
+    });
+    const saved = await mcp<StudioDocument>(path);
+    expect(saved.capabilities.studioMoveableSprites).toBe(true);
+    expect(saved.project?.spans).toContainEqual(span);
+    await approveScriptedStageSource(page, fixture);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const read = async () => (await rest<Run>(run)).state!.behaviors!;
+    const pointer = (target: string, phase: string, x: number, y: number) => ({
+      kind: 'stage-pointer',
+      spriteId: target,
+      pointerType: 'mouse',
+      button: 'primary',
+      phase,
+      x,
+      y,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await read()).moveableSprites)
+      .toEqual(expect.arrayContaining([free, spriteId]));
+    await mcp(controls, 'POST', pointer(free, 'down', 140, 35));
+    await rest(controls, 'POST', pointer(free, 'drag', 200, 65));
+    await mcp(controls, 'POST', pointer(free, 'up', 200, 65));
+    const freePosition = { spriteId: free, spanId: span.id, instanceId: '', xPx: 185, yPx: 50 };
+    await expect.poll(async () => (await read()).spritePosition).toContainEqual(freePosition);
+    await rest(controls, 'POST', pointer(free, 'down', 200, 65));
+    await mcp(controls, 'POST', pointer(free, 'drag', 160, 35));
+    await expect
+      .poll(async () => (await read()).spritePosition)
+      .toContainEqual({ ...freePosition, xPx: 145, yPx: 20 });
+    await rest(controls, 'POST', pointer(free, 'cancel', 160, 35));
+    await mcp(controls, 'POST', pointer(spriteId, 'down', 25, 105));
+    await rest(controls, 'POST', pointer(spriteId, 'drag', 220, 60));
+    await mcp(controls, 'POST', pointer(spriteId, 'upOutside', 220, 60));
+    await rest(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect.poll(async () => (await read()).moveableSprites).toEqual([spriteId]);
+    const paused = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!;
+    const behaviors = state.behaviors!;
+    expect(behaviors.spritePosition).toEqual(
+      expect.arrayContaining([
+        freePosition,
+        {
+          spriteId,
+          spanId,
+          instanceId: fixture.binding.id,
+          xPx: 107,
+          yPx: 95,
+          constraintId: track,
+        },
+      ]),
+    );
+    const trials = path + '/behavior-trials';
+    const captured = (kind: string) => ({
+      source: {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: behaviors.trace.findIndex(
+          ({ event, outcome }) => event.kind === kind && outcome === 'handled',
+        ),
+      },
+    });
+    const trial = await rest(trials, 'POST', captured('spriteActivated'));
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        spriteGeometry: [{ spriteId, moveable: true, constraintId: track, x: 107, y: 95 }],
+        effects: [{ kind: 'setSpriteMoveable', scoreChannel: 1, enabled: false }],
+      },
+    });
+    expect(await mcp(trials, 'POST', captured('spriteActivated'))).toEqual(trial);
+    expect(await mcp(trials, 'POST', captured('spriteEntered'))).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          { kind: 'setSpriteConstraint', spriteId, targetId: track },
+          { kind: 'setSpriteMoveable', enabled: true },
+        ],
+      },
+    });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: state.inputs.length });
+    expect(replay.state?.behaviors).toEqual(behaviors);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    expect((await read()).spritePosition).toBeUndefined();
+    expect((await read()).moveableSprites).toEqual([free]);
+    expect((await rest<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP project live sprite geometry into captured movement trials', async ({
   page,
   playwright,
@@ -15659,6 +15804,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-handoff',
       'studio-headline',
       'studio-mass-and-impulse',
+      'studio-moveable',
       'studio-pinwheels',
       'studio-proof',
       'studio-queue',
@@ -15745,6 +15891,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-handoff', 'freeform'],
+      ['studio-moveable', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
