@@ -102,6 +102,7 @@ import {
 import { StudioCastCollections } from './StudioCastCollections';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
+import { studioStageActivityEvents } from './stage-activity';
 import { importStudioCastCollection } from './cast-collections';
 import {
   StudioCastContentEditor,
@@ -4151,14 +4152,34 @@ function StudioWorkspaceView({
     </div>
   );
   const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
+  const stageActivity = studioStageActivityEvents(
+    editable && !resetting && !previewPosition && !run?.error ? live : undefined,
+    (intent) => {
+      if (!run || !isPlaybackDocumentCurrent()) return;
+      // Background input never starts or resumes playback, or waits in front of an activation.
+      void simulationService
+        .controlStudio(diagramId, run.id, { kind: 'studio-input', intent })
+        .catch((cause) => {
+          if (
+            cause instanceof StudioControlReset ||
+            (cause instanceof StorageError && cause.status === 409) ||
+            !isPlaybackDocumentCurrent() ||
+            simulationService.studioView(diagramId)?.id !== run.id
+          )
+            return;
+          setRunError(cause instanceof Error ? cause.message : String(cause));
+        });
+    },
+  );
   const stage = (
     <div
       ref={stageCanvas}
       className="studio-stage"
       data-stage-tools-visible={showStageTools || undefined}
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage || recording ? 0 : undefined}
+      tabIndex={canEditStage || recording || stageActivity?.onKeyDownCapture ? 0 : undefined}
       aria-label="Stage canvas"
+      {...stageActivity}
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
@@ -4179,7 +4200,7 @@ function StudioWorkspaceView({
           onChange={chooseStageTool}
         />
       )}
-      <div className="studio-stage-surface" ref={surface}>
+      <div className="studio-stage-surface" ref={surface} data-studio-stage-surface>
         <ReactFlowProvider>
           <StudioStageViewport
             coordinates={coordinates}

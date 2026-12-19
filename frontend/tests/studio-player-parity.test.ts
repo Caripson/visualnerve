@@ -400,6 +400,64 @@ end`;
   expect(player.state().behaviors).toEqual(editor.state().behaviors);
 });
 
+it('replays Stage background and sprite activity on the same ticks in Studio and the Player ZIP', async () => {
+  const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const [send] = project.behaviorInstances!;
+  const definitionId = crypto.randomUUID();
+  graph.diagram.settings.behaviors!.definitions.push({
+    id: definitionId,
+    name: 'Idle',
+    version: 4,
+    source: `on movieStarted
+  set timeout to 100 ms using both
+end
+on timeOut
+  cancel timeout
+end`,
+  });
+  project.movieBehaviors = [
+    { id: crypto.randomUUID(), definitionId, enabled: true, parameters: {} },
+  ];
+  const { editor, player } = await comparableRuns(
+    graph,
+    { seed: 1, durationSeconds: 2 },
+    project.scenes[0].id,
+  );
+  const intents = [
+    { kind: 'stage-activity', input: 'pointer' },
+    { kind: 'stage-activity', input: 'keyboard' },
+    { kind: 'sprite-activate', spriteId: send.spriteId, input: 'touch' },
+  ] as const;
+  for (const run of [editor, player]) {
+    const history = new StudioReplayHistory();
+    const pointer = { kind: 'studio-input', intent: intents[0] } as const;
+    expect(() => history.apply(run, pointer)).toThrow(/inactivity/);
+    history.apply(run, { kind: 'studio-play' });
+    expect(through(run, 0).behaviors?.inactivity?.dueTick).toBe(300);
+    for (const [index, intent] of intents.entries()) {
+      const deadline = 300 * (index + 1);
+      through(run, deadline - 1);
+      expect(history.apply(run, { kind: 'studio-input', intent })).toBe(deadline);
+      if (index === 0) expect(() => history.apply(run, pointer)).toThrow(/already queued/);
+      expect(through(run, deadline).behaviors?.inactivity?.dueTick).toBe(deadline + 300);
+    }
+    const finished = through(run, 1200);
+    expect(finished.inputs).toEqual(
+      intents.map((intent, i) => ({
+        tick: (i + 1) * 300,
+        sequence: i + 1,
+        intent,
+      })),
+    );
+    expect(finished.behaviors?.inactivity).toBeUndefined();
+    expect(() => history.apply(run, pointer)).toThrow(/inactivity/);
+    verifyMessageReplay(history, run);
+    expect(history.prepare(run).verification).toMatchObject({ commandCount: 5, inputCount: 3 });
+  }
+  expect(player.state().behaviors).toEqual(editor.state().behaviors);
+});
+
 function sharedScriptFixture() {
   const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
   const project = getStudioProject(graph)!;

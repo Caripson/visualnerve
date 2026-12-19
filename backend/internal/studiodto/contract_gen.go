@@ -1167,10 +1167,12 @@ type StudioAuthoringCapabilities struct {
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
+	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
 
 type StudioBehaviorEvent struct {
+	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
@@ -1178,20 +1180,26 @@ type StudioBehaviorEvent struct {
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
+	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
+	Iteration            *int64                       `json:"iteration,omitempty"`
 	Kind                 string                       `json:"kind"`
 	Message              *string                      `json:"message,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
+	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
+	Persistent           *bool                        `json:"persistent,omitempty"`
+	Repeating            *bool                        `json:"repeating,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	TimerName            *string                      `json:"timerName,omitempty"`
 }
 
 type StudioBehaviorFault struct {
@@ -1297,10 +1305,12 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 
 type StudioBehaviorRunProjection struct {
 	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
+	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
+	Timers             *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
 	Trace              []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
 }
 
@@ -1495,6 +1505,11 @@ func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant(
 func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectStartTimer) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()     {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "percent"}, path: []string{"kind"}, values: []string{"setSpriteOpacity"}},
@@ -1506,6 +1521,11 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "spriteId"}, path: []string{"kind"}, values: []string{"spriteSend"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "spriteIds"}, path: []string{"kind"}, values: []string{"spriteBroadcast"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "markerId"}, path: []string{"kind"}, values: []string{"gotoScoreMarker"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "periodMs", "repeating", "persistent"}, path: []string{"kind"}, values: []string{"startTimer"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "periodMs"}, path: []string{"kind"}, values: []string{"setTimerPeriod"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"cancelTimer"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "periodMs", "activity"}, path: []string{"kind"}, values: []string{"setTimeout"}},
+	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"cancelTimeout"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1533,6 +1553,16 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 8:
 		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+	case 9:
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
+	case 10:
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+	case 11:
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+	case 12:
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+	case 13:
+		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1562,6 +1592,16 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 7
 	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 8
+	case *StudioBehaviorTrialEffectStartTimer:
+		expected = 9
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
+		expected = 10
+	case *StudioBehaviorTrialEffectCancelTimer:
+		expected = 11
+	case *StudioBehaviorTrialEffectSetTimeout:
+		expected = 12
+	case *StudioBehaviorTrialEffectCancelTimeout:
+		expected = 13
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -1579,8 +1619,9 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut.
 type StudioBehaviorTrialEvent struct {
+	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
@@ -1588,20 +1629,26 @@ type StudioBehaviorTrialEvent struct {
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
+	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
+	Iteration            *int64                       `json:"iteration,omitempty"`
 	Kind                 string                       `json:"kind"`
 	Message              *string                      `json:"message,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
+	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
+	Persistent           *bool                        `json:"persistent,omitempty"`
+	Repeating            *bool                        `json:"repeating,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	TimerName            *string                      `json:"timerName,omitempty"`
 }
 
 type StudioBehaviorTrialFailure struct {
@@ -2181,6 +2228,13 @@ type StudioFrameBinding struct {
 
 // StudioImageData. Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes, verifies PNG chunk checksums and decodes the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.
 type StudioImageData string
+
+type StudioInactivitySnapshot struct {
+	Activity  StudioTimeoutActivity `json:"activity"`
+	DueTick   int64                 `json:"dueTick"`
+	Iteration int64                 `json:"iteration"`
+	PeriodMs  StudioTimerPeriod     `json:"periodMs"`
+}
 
 type StudioKeyframe struct {
 	Easing *string             `json:"easing,omitempty"`
@@ -2849,6 +2903,7 @@ func (*StudioRunControlGoto) isStudioRunControlVariant()           {}
 func (*StudioRunControlSignal) isStudioRunControlVariant()         {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant() {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()  {}
+func (*StudioRunControlStageActivity) isStudioRunControlVariant()  {}
 func (*StudioRunControlPreview) isStudioRunControlVariant()        {}
 func (*StudioRunControlExploreSet) isStudioRunControlVariant()     {}
 func (*StudioRunControlPhysicsCommand) isStudioRunControlVariant() {}
@@ -2860,6 +2915,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
+	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
 	{token: objectToken, required: []string{"kind", "position"}, path: []string{"kind"}, values: []string{"preview"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -2885,10 +2941,12 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 5:
 		decoded = new(StudioRunControlChartActivate)
 	case 6:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 7:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 8:
+		decoded = new(StudioRunControlExploreSet)
+	case 9:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -2913,12 +2971,14 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 4
 	case *StudioRunControlChartActivate:
 		expected = 5
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 6
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 7
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 8
+	case *StudioRunControlPhysicsCommand:
+		expected = 9
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -3122,6 +3182,23 @@ type StudioTextStyle struct {
 	FontStyle  *string  `json:"fontStyle,omitempty"`
 	FontWeight *string  `json:"fontWeight,omitempty"`
 	TextAlign  *string  `json:"textAlign,omitempty"`
+}
+
+type StudioTimeoutActivity string
+
+// StudioTimerPeriod. Milliseconds on the run clock. One millisecond is three Studio ticks.
+type StudioTimerPeriod int64
+
+type StudioTimerSnapshot struct {
+	DueTick         int64             `json:"dueTick"`
+	Iteration       int64             `json:"iteration"`
+	Name            string            `json:"name"`
+	PeriodMs        StudioTimerPeriod `json:"periodMs"`
+	Persistent      bool              `json:"persistent"`
+	Repeating       bool              `json:"repeating"`
+	SenderBindingID string            `json:"senderBindingId"`
+	SenderSpriteID  string            `json:"senderSpriteId"`
+	SpriteID        *string           `json:"spriteId,omitempty"`
 }
 
 type StudioTrack struct {
@@ -3680,6 +3757,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Name              string                      `json:"name"`
 	Outcome           string                      `json:"outcome"`
 	Propagation       *string                     `json:"propagation,omitempty"`
+	TimerOutcome      *string                     `json:"timerOutcome,omitempty"`
 }
 
 type StudioBehaviorScalarString string
@@ -3898,6 +3976,46 @@ type StudioBehaviorTrialEffectGotoScoreMarker struct {
 	Kind     string `json:"kind"`
 	Line     int64  `json:"line"`
 	MarkerID string `json:"markerId"`
+}
+
+type StudioBehaviorTrialEffectStartTimer struct {
+	Column     int64             `json:"column"`
+	Kind       string            `json:"kind"`
+	Line       int64             `json:"line"`
+	Name       string            `json:"name"`
+	PeriodMs   StudioTimerPeriod `json:"periodMs"`
+	Persistent bool              `json:"persistent"`
+	Repeating  bool              `json:"repeating"`
+	SpriteID   *string           `json:"spriteId,omitempty"`
+}
+
+type StudioBehaviorTrialEffectSetTimerPeriod struct {
+	Column   int64             `json:"column"`
+	Kind     string            `json:"kind"`
+	Line     int64             `json:"line"`
+	Name     string            `json:"name"`
+	PeriodMs StudioTimerPeriod `json:"periodMs"`
+}
+
+type StudioBehaviorTrialEffectCancelTimer struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Name   string `json:"name"`
+}
+
+type StudioBehaviorTrialEffectSetTimeout struct {
+	Activity StudioTimeoutActivity `json:"activity"`
+	Column   int64                 `json:"column"`
+	Kind     string                `json:"kind"`
+	Line     int64                 `json:"line"`
+	PeriodMs StudioTimerPeriod     `json:"periodMs"`
+}
+
+type StudioBehaviorTrialEffectCancelTimeout struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {
@@ -4947,6 +5065,11 @@ type StudioRunControlChartActivate struct {
 	NodeID string `json:"nodeId"`
 }
 
+type StudioRunControlStageActivity struct {
+	Input string `json:"input"`
+	Kind  string `json:"kind"`
+}
+
 type StudioRunControlPreview struct {
 	Kind     string         `json:"kind"`
 	Position StudioPosition `json:"position"`
@@ -5732,6 +5855,7 @@ func (*StudioRunStateInputsItemIntentHoldOrResumeOrNext) isStudioRunStateInputsI
 func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()               {}
 func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()             {}
 func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()      {}
+func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()      {}
 func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()     {}
 func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()         {}
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()     {}
@@ -5741,6 +5865,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
+	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -5762,10 +5887,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 3:
 		decoded = new(StudioRunStateInputsItemIntentChartActivate)
 	case 4:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageActivity)
 	case 5:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 6:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 7:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -5786,12 +5913,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 2
 	case *StudioRunStateInputsItemIntentChartActivate:
 		expected = 3
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageActivity:
 		expected = 4
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 5
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 6
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 7
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -5915,6 +6044,11 @@ type StudioRunStateInputsItemIntentSignal struct {
 type StudioRunStateInputsItemIntentChartActivate struct {
 	Kind   string `json:"kind"`
 	NodeID string `json:"nodeId"`
+}
+
+type StudioRunStateInputsItemIntentStageActivity struct {
+	Input string `json:"input"`
+	Kind  string `json:"kind"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

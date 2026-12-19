@@ -1159,6 +1159,7 @@ export class SimulationService {
         (command.kind === 'studio-input' &&
           (command.intent.kind === 'explore-set' ||
             command.intent.kind === 'chart-activate' ||
+            command.intent.kind === 'stage-activity' ||
             command.intent.kind === 'sprite-activate')))
     )
       throw new StorageError(
@@ -1259,6 +1260,7 @@ export class SimulationService {
           );
         case 'sprite-activate':
         case 'chart-activate':
+        case 'stage-activity':
           return confirmControl(
             'The activation could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendActivation(intent, confirmation),
@@ -1294,9 +1296,11 @@ export class SimulationService {
         !error &&
         !state?.behaviorFault &&
         !isStudioRunTerminal(state?.status) &&
-        [project.movieBehaviors, project.sceneBehaviors, project.frameBehaviors].some((bindings) =>
-          bindings?.some((item) => item.enabled),
-        )
+        (state?.behaviors?.timers?.length ||
+          state?.behaviors?.inactivity ||
+          [project.movieBehaviors, project.sceneBehaviors, project.frameBehaviors].some(
+            (bindings) => bindings?.some((item) => item.enabled),
+          ))
       ) {
         live.stopping = true;
         try {

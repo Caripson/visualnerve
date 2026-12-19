@@ -576,6 +576,8 @@ Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MC
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+With `capabilities.studioTimers`, [inspect a run clock](STUDIO_DEV_MCP.md#inspect-a-run-clock) through `state.behaviors.timers` and `state.behaviors.inactivity`. Try `timer`, `spriteTimer` and `timeOut` through the same handler trial endpoint used for messages. A `stage-activity` control records keyboard or pointer activity for the live run and its replay.
+
 With `capabilities.studioMessagePropagation`, use a `cast` definition and a `castId` binding target for a member shared across sprites. Follow a queued message through `spriteMessage`, `castMessage`, `frameMessage` and `movieMessage` using its sequence. [Try forwarding and stopping a message](STUDIO_DEV_MCP.md#follow-a-message-through-cast).
 
 Check `capabilities.studioMessageBroadcast` for active listeners and `capabilities.studioMessageArguments` for multiple typed values. [Try a broadcast](STUDIO_DEV_MCP.md#try-a-broadcast) with `listenerSpriteIds` and compare the `spriteBroadcast` effect with the individual deliveries in a real run.

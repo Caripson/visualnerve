@@ -458,6 +458,28 @@ end`);
     },
   );
 
+  it('retargets a named timer to the copied sprite and preserves its ordinary name', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  start timer "${original}" every 250 ms to sprite recipient
+end`;
+    const graph = boundFrame(source, { recipient: original });
+    const copy = remapStudioGraph(graph, new Map(), { clone: true });
+    const copiedId = getStudioProject(copy)!.sprites[0].id;
+    expect(copiedId).not.toBe(original);
+    expect(frameActions(copy)).toMatchObject({
+      ok: true,
+      actions: [{ kind: 'startTimer', name: original, spriteId: copiedId, periodMs: 250 }],
+    });
+    expect(() => removeStudioSprite(graph, original)).toThrow();
+    const ambiguous = boundFrame(source.replace(`"${original}"`, 'recipient'), {
+      recipient: original,
+    });
+    expect(() => remapStudioGraph(ambiguous, new Map(), { clone: true })).toThrow(
+      /ordinary text|separate/,
+    );
+  });
+
   it('rejects a copied sprite target that also supplies a saved Score signal', () => {
     const graph = boundFrame(
       `parameter recipient as text

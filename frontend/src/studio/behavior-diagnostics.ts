@@ -23,6 +23,7 @@ import {
 import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
+  studioTimeoutActivities,
   isStudioPositionEvent,
   isStudioMessageEvent,
 } from '../behaviors/language-contract';
@@ -50,7 +51,11 @@ export interface StudioBehaviorTrialSeed {
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
-  return row.message?.outcome === 'inactive' || row.message?.outcome === 'unhandled';
+  return (
+    row.message?.outcome === 'inactive' ||
+    row.message?.outcome === 'unhandled' ||
+    row.timerOutcome !== undefined
+  );
 }
 
 export function studioBehaviorTraceTrialSeed(
@@ -158,6 +163,47 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
+function timerNumber(record: Record<string, unknown>, field: string, maximum: number) {
+  const value = eventNumber(record[field], field);
+  if (value < 1 || value > maximum)
+    throw new TrialInputError(
+      `event.${field}`,
+      field === 'dueTick'
+        ? 'Enter a positive due tick no later than the event tick.'
+        : `Enter a whole number from 1 through ${maximum} for ${field}.`,
+      'limit',
+    );
+  return value;
+}
+
+function timerFields(record: Record<string, unknown>, tick: number) {
+  return {
+    periodMs: timerNumber(record, 'periodMs', BEHAVIOR_LIMITS.studioTimerPeriodMs),
+    dueTick: timerNumber(record, 'dueTick', tick),
+    iteration: timerNumber(record, 'iteration', BEHAVIOR_LIMITS.studioTimerFirings),
+  };
+}
+
+function namedTimer(record: Record<string, unknown>, tick: number) {
+  if (!isBehaviorMessageName(record.timerName))
+    throw new TrialInputError(
+      'event.timerName',
+      `Use 1–${BEHAVIOR_LIMITS.messageLength} printable characters for the timer name.`,
+    );
+  if (typeof record.repeating !== 'boolean')
+    throw new TrialInputError('event.repeating', 'Choose whether the timer repeats.');
+  if (typeof record.persistent !== 'boolean')
+    throw new TrialInputError('event.persistent', 'Choose whether the timer persists after Stop.');
+  return {
+    ...timerFields(record, tick),
+    timerName: record.timerName,
+    repeating: record.repeating,
+    persistent: record.persistent,
+    senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
+    senderBindingId: eventText(record.senderBindingId, 'senderBindingId'),
+  };
+}
+
 /** Read ordinary dense arrays without evaluating indexed getters in untrusted trial data. */
 function readList(input: unknown, path: string, limit: number) {
   if (!Array.isArray(input)) throw new TrialInputError(path, 'Enter a list.');
@@ -249,6 +295,19 @@ export function defaultStudioBehaviorTrialEvent(
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (kind === 'timer' || kind === 'spriteTimer' || kind === 'timeOut') {
+    const timer = { ...position, tick: 3000, dueTick: 3000, periodMs: 1000, iteration: 1 };
+    if (kind === 'timeOut') return { ...timer, kind, activity: 'both' };
+    return {
+      ...(kind === 'spriteTimer' ? { ...sprite, kind } : { kind }),
+      ...timer,
+      timerName: 'blink',
+      repeating: true,
+      persistent: false,
+      senderBindingId: 'sending-binding',
+      senderSpriteId: '',
+    };
+  }
   if (kind === 'spriteEntered' || kind === 'spriteStep' || kind === 'spriteExited')
     return { ...sprite, kind };
   if (kind === 'spriteActivated') return { ...sprite, kind, input: 'keyboard' };
@@ -297,12 +356,20 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
+  if (kind === 'timeOut') {
+    const activity = studioTimeoutActivities.find((value) => value === record.activity);
+    if (!activity)
+      throw new TrialInputError('event.activity', 'Choose both, keyboard or pointer activity.');
+    return { ...position, kind, activity, ...timerFields(record, position.tick) };
+  }
+  if (kind === 'timer') return { ...position, kind, ...namedTimer(record, position.tick) };
   const sprite = {
     ...position,
     spriteId: eventText(record.spriteId, 'spriteId'),
     spanId: eventText(record.spanId, 'spanId', true),
     bodyId: record.bodyId === undefined ? '' : eventText(record.bodyId, 'bodyId', true),
   };
+  if (kind === 'spriteTimer') return { ...sprite, kind, ...namedTimer(record, position.tick) };
   if (kind === 'spriteEntered' || kind === 'spriteStep' || kind === 'spriteExited')
     return { ...sprite, kind };
   if (kind === 'spriteActivated') {

@@ -12,6 +12,7 @@ import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
+import { studioStageActivityEvents } from '../stage-activity';
 import { studioPlayerStartPosition } from './document';
 import type { OpenedStudioPlayerPackage } from './package';
 import { PlayerCharts, PlayerStage } from './PlayerStage';
@@ -87,7 +88,6 @@ function PlayerSession({
 }) {
   const { graph, options } = content;
   const { project } = runtime;
-  const hasStageCanvas = project.stageFrame !== undefined || project.sprites.length > 0;
   const canPlayFree = !!(project.scenes.length || project.exploreControls?.length);
   const [focus, setFocus] = useState<PresentationStep>();
   const [selection, setSelection] = useState<PlayerRunSelection>({});
@@ -147,6 +147,8 @@ function PlayerSession({
   }, [canPlayFree, presentation, trustNeeded]);
 
   const live = state.live;
+  const hasStageCanvas =
+    project.stageFrame !== undefined || project.sprites.length > 0 || !!live?.behaviors?.inactivity;
   const score = live?.score;
   const waitSignals = [...new Set(score?.waits.map(({ signal }) => signal))];
   const scoreAdvancing =
@@ -359,6 +361,10 @@ function PlayerSession({
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
+  const stageActivity = studioStageActivityEvents(
+    canActivate ? live : undefined,
+    (intent) => void act(() => runtime.stageActivity(intent)),
+  );
   return (
     <section className="standalone-player" aria-label="Studio Player">
       <StudioScoreAudio clips={media.audio} />
@@ -677,7 +683,8 @@ function PlayerSession({
             aria-label="Stage"
             className="standalone-player-pane"
             data-studio-stage-focus-boundary
-            tabIndex={-1}
+            tabIndex={stageActivity?.onKeyDownCapture ? 0 : -1}
+            {...stageActivity}
           >
             <h2>Stage</h2>
             {hasStageCanvas && (

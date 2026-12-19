@@ -70,6 +70,8 @@ describe('isolated Studio Behavior diagnostics', () => {
       'movieStarted',
       'movieStopped',
       'movieMessage',
+      'timer',
+      'timeOut',
     ]);
     expect(studioBehaviorTrialEventKinds('scene')).toEqual([
       'scenePrepared',
@@ -86,6 +88,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'spriteContactBegin',
       'spriteContactImpact',
       'spriteContactEnd',
+      'spriteTimer',
     ]);
     for (const scope of ['frame', 'sprite', 'movie', 'scene', 'cast'] as const) {
       for (const kind of studioBehaviorTrialEventKinds(scope)) {
@@ -122,6 +125,111 @@ end`,
         { kind: 'physics', command: { kind: 'impulse', bodyId: 'captured-body', x: 1, y: 4 } },
         { kind: 'signalScore', signal: 'captured-contact' },
       ],
+    });
+  });
+
+  it('proposes ordered timer changes in isolation while preserving a delayed sprite callback', () => {
+    const event = Object.freeze({
+      ...defaultStudioBehaviorTrialEvent('spriteTimer'),
+      dueTick: 240,
+      tick: 270,
+      iteration: 3,
+      repeating: true,
+      persistent: true,
+      timerName: 'pulse',
+      periodMs: 40,
+      senderSpriteId: '',
+    });
+    const source = {
+      version: 4,
+      source: `parameter recipient as text
+on spriteTimer
+  set period of timer event.timerName to event.periodMs + 1 ms
+  start timer "done" after 250 ms to sprite recipient persistent
+  start timer "update" every 10 ms
+  cancel timer event.timerName
+  set timeout to 1000 ms using keyboard
+  cancel timeout
+end`,
+    };
+    const input = {
+      scope: 'sprite' as const,
+      source,
+      parameters: { recipient: marker },
+      event: JSON.stringify(event),
+    };
+    const trial = evaluateStudioBehaviorTrial(input);
+    expect(trial).toMatchObject({
+      ok: true,
+      event,
+      effects: [
+        { kind: 'setTimerPeriod', name: 'pulse', periodMs: 41 },
+        {
+          kind: 'startTimer',
+          name: 'done',
+          periodMs: 250,
+          repeating: false,
+          persistent: true,
+          spriteId: marker,
+        },
+        { kind: 'startTimer', name: 'update', periodMs: 10, repeating: true, persistent: false },
+        { kind: 'cancelTimer', name: 'pulse' },
+        { kind: 'setTimeout', periodMs: 1000, activity: 'keyboard' },
+        { kind: 'cancelTimeout' },
+      ],
+    });
+    expect(evaluateStudioBehaviorTrial(input)).toEqual(trial);
+  });
+
+  it('checks timer fields, activity filters and bounds without assuming the due tick equals the delivery tick', () => {
+    const timer = defaultStudioBehaviorTrialEvent('timer');
+    const timeout = defaultStudioBehaviorTrialEvent('timeOut');
+    for (const [field, value] of [
+      ['timerName', 'bad\nname'],
+      ['timerName', 'a'.repeat(BEHAVIOR_LIMITS.messageLength + 1)],
+      ['periodMs', 0],
+      ['periodMs', BEHAVIOR_LIMITS.studioTimerPeriodMs + 1],
+      ['dueTick', 0],
+      ['dueTick', timer.tick + 1],
+      ['iteration', 0],
+      ['iteration', 1.5],
+      ['iteration', BEHAVIOR_LIMITS.studioTimerFirings + 1],
+      ['senderBindingId', ''],
+      ['senderSpriteId', undefined],
+      ['repeating', 'true'],
+      ['persistent', 1],
+      ['spriteId', 'not-a-sprite-event'],
+      ['activity', 'keyboard'],
+    ] as const)
+      expect(parseStudioBehaviorTrialEvent({ ...timer, [field]: value }, 'movie')).toMatchObject({
+        ok: false,
+        path: `event.${field}`,
+      });
+    for (const activity of ['keyboard', 'pointer', 'both']) {
+      const event = {
+        ...timeout,
+        activity,
+        dueTick: 1,
+        iteration: BEHAVIOR_LIMITS.studioTimerFirings,
+        periodMs: BEHAVIOR_LIMITS.studioTimerPeriodMs,
+      };
+      expect(parseStudioBehaviorTrialEvent(event, 'movie')).toStrictEqual({ ok: true, event });
+    }
+    expect(parseStudioBehaviorTrialEvent({ ...timeout, activity: 'touch' }, 'movie')).toMatchObject(
+      {
+        ok: false,
+        path: 'event.activity',
+      },
+    );
+    expect(
+      parseStudioBehaviorTrialEvent({ ...timeout, timerName: 'wrong' }, 'movie'),
+    ).toMatchObject({
+      ok: false,
+      path: 'event.timerName',
+    });
+    expect(parseStudioBehaviorTrialEvent(timer, 'sprite')).toMatchObject({
+      ok: false,
+      path: 'event.kind',
     });
   });
 

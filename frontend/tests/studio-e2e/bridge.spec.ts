@@ -337,6 +337,183 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const { spriteId } = fixture;
+  fixture.definition.source = `on spriteTimer
+  if event.timerName == "dimmer" then
+    set opacity of sprite to 36
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioTimers).toBe(true);
+    const definition = {
+      id: randomUUID(),
+      name: 'Movie clocks',
+      version: 4,
+      source: `parameter artwork as text
+on movieStarted
+  start timer "pulse" every 125 ms persistent
+  start timer "dimmer" after 200 ms to sprite artwork
+  set timeout to 10000 ms using both
+end
+on timer
+  if event.iteration == 1 then
+    set period of timer event.timerName to 500 ms
+  end if
+end
+on timeOut
+  cancel timeout
+end`,
+    };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: { artwork: spriteId },
+    };
+    const revision = await rest<AuthoringResult>(path + '/commands', 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'movie', definition },
+        { type: 'behavior.binding.upsert', target: { movie: true }, binding },
+      ],
+    });
+    await approveScriptedStageSource(page, fixture);
+    const window = page.getByRole('button', { name: 'Window', exact: true });
+    await window.click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
+    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(definition.id);
+    await expect(editor.getByRole('combobox', { name: 'Timer target · artwork' })).toHaveValue(
+      spriteId,
+    );
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: revision.baseVersion, durationSeconds: 30 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect(page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`)).toHaveCSS(
+      'opacity',
+      '0.36',
+    );
+    const stage = page.getByLabel('Stage canvas', { exact: true });
+    await stage.locator('.studio-stage-surface').click();
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.inputs.at(-1)?.intent)
+      .toEqual({ kind: 'stage-activity', input: 'pointer' });
+    await page.keyboard.press('k');
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.inputs.at(-1)?.intent)
+      .toEqual({ kind: 'stage-activity', input: 'keyboard' });
+    await rest(controls, 'POST', { kind: 'stage-activity', input: 'api' }, 422);
+    const activity = { kind: 'stage-activity', input: 'keyboard' };
+    const confirmed = await mcp<Run>(controls, 'POST', activity);
+    expect(confirmed.acceptedActivationTick).toBeGreaterThan(0);
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.inactivity?.dueTick)
+      .toBe(confirmed.acceptedActivationTick! + 30000);
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    expect(paused.state!.inputs.at(-1)).toMatchObject({
+      intent: activity,
+      tick: confirmed.acceptedActivationTick,
+    });
+    expect(paused.state!.behaviors!.timers).toMatchObject([
+      {
+        name: 'pulse',
+        periodMs: 500,
+        repeating: true,
+        persistent: true,
+        senderBindingId: binding.id,
+      },
+    ]);
+    await rest(controls, 'POST', activity, 409);
+    expect((await mcp<Run>(run)).state!.behaviors).toEqual(paused.state!.behaviors);
+    const trace = paused.state!.behaviors!.trace;
+    const index = trace.findIndex((row) => row.event.kind === 'timer' && row.outcome === 'handled');
+    expect(trace[index].event).toMatchObject({
+      timerName: 'pulse',
+      periodMs: 125,
+      iteration: 1,
+      tick: 375,
+      dueTick: 375,
+    });
+    expect(trace.find((row) => row.event.kind === 'spriteTimer')?.event).toMatchObject({
+      spriteId,
+      timerName: 'dimmer',
+      iteration: 1,
+      dueTick: 600,
+    });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: index,
+    };
+    const trial = await rest(path + '/behavior-trials', 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        event: trace[index].event,
+        effects: [{ kind: 'setTimerPeriod', name: 'pulse', periodMs: 500 }],
+      },
+    });
+    expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    await window.click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    await panel.getByRole('button', { name: 'Timers', exact: true }).click();
+    await expect(panel.getByRole('list', { name: 'Active timers' })).toContainText('pulse');
+    await expect(panel.getByRole('list', { name: 'Active timers' })).toContainText('Every 500 ms');
+    await expect(panel.getByRole('region', { name: 'Inactivity timeout' })).toContainText(
+      '10000 ms',
+    );
+    await panel.getByRole('button', { name: 'Trace', exact: true }).click();
+    await panel
+      .locator('[data-event="timer"][data-outcome="handled"]')
+      .last()
+      .getByRole('button', { name: 'Use event in trial' })
+      .click();
+    await expect(panel.getByRole('textbox', { name: 'Timer name', exact: true })).toHaveValue(
+      'pulse',
+    );
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('region', { name: 'Trial result', exact: true })).toContainText(
+      'setTimerPeriod',
+    );
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP share Cast membership, message delivery and captured propagation trials', async ({
   page,
   playwright,

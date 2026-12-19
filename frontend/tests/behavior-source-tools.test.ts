@@ -241,6 +241,76 @@ on spriteMessage
     expect(highlighted).toContainEqual({ kind: 'keyword', text: 'with' });
   });
 
+  it('completes timer expressions, required sprite parameters and inactivity filters', () => {
+    const source = `parameter recipient as text
+parameter label as text = "ready"
+parameter delayMs as number = 350
+on timer
+  `;
+    const options = (tail: string) => suggestions(source + tail, 4);
+    expect(options('')).toEqual(
+      expect.arrayContaining([
+        'start timer',
+        'cancel timer',
+        'cancel timeout',
+        'set period of timer',
+        'set timeout to',
+      ]),
+    );
+    expect(options('start timer ')).toContain('event.timerName');
+    expect(options('start timer concat(label, "2") ')).toEqual(['every', 'after']);
+    expect(options('start timer "blink" every ')).toContain('event.periodMs');
+    expect(options('start timer "blink" after ')).not.toContain('0');
+    expect(options('start timer "blink" after max(100, delayMs) * 2 ')).toEqual(['ms']);
+    expect(options('start timer label after 500 ms ')).toEqual(['to', 'persistent']);
+    expect(options('start timer label after 500 ms to ')).toEqual(['sprite']);
+    expect(options('start timer label every 500 ms to sprite ')).toEqual(['recipient']);
+    expect(options('start timer label every 500 ms to sprite recipient ')).toEqual(['persistent']);
+    expect(options('start timer label after 500 ms persistent ')).toEqual([]);
+    expect(options('cancel timer event.timer')).toEqual(['event.timerName']);
+    expect(options('set period of timer event.timerName ')).toEqual(['to']);
+    expect(options('set period of timer label to ')).toContain('delayMs');
+    expect(options('set timeout to delayMs ')).toEqual(['ms']);
+    expect(options('set timeout to delayMs ms ')).toEqual(['using']);
+    expect(options('set timeout to 1000 ms using ')).toEqual(['both', 'keyboard', 'pointer']);
+    expect(options('if event.re')).toEqual(['event.repeating']);
+    expect(suggestions('on timeOut\n  signal score event.', 4)).toContain('event.activity');
+    expect(suggestions('on timeOut\n  signal score event.', 4)).not.toContain('event.timerName');
+    expect(suggestions('on frameEntered\n  start ', 4)).toEqual(['timer']);
+    expect(suggestions('function f() as number\n  start ', 4)).toEqual([]);
+    expect(suggestions('on run\n  start ', 3)).toEqual([]);
+  });
+
+  it('highlights timer command words without reserving them in assignment or parameter positions', () => {
+    const source = `parameter persistent as text
+property timeout as number = 3
+property period as number = 0
+on spriteTimer
+  set timeout to period
+  set period to timeout
+  start timer event.timerName after (timeout + 2) ms to sprite persistent persistent
+  set timeout to event.periodMs ms using keyboard
+  set period of timer "bell" to timeout ms
+end`;
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines[3]).toContainEqual({ kind: 'event', text: 'spriteTimer' });
+    for (const index of [4, 5]) {
+      expect(lines[index]).toContainEqual({ kind: 'word', text: 'timeout' });
+      expect(lines[index]).toContainEqual({ kind: 'word', text: 'period' });
+    }
+    for (const text of ['start', 'timer', 'after', 'ms', 'sprite', 'persistent'])
+      expect(lines[6]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[6]).toContainEqual({ kind: 'word', text: 'persistent' });
+    expect(lines[6]).toContainEqual({ kind: 'field', text: 'event.timerName' });
+    for (const text of ['timeout', 'ms', 'using', 'keyboard'])
+      expect(lines[7]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[8]).toContainEqual({ kind: 'word', text: 'timeout' });
+    expect(lines[8]).toContainEqual({ kind: 'keyword', text: 'period' });
+    const header = source.split('  set timeout')[0];
+    expect(suggestions(header + '  set period to ', 4)).toContain('timeout');
+    expect(suggestions(header + '  set timeout to ', 4)).toContain('period');
+  });
+
   it('suggests broadcasts, ordered arguments, message readers and writable listener results', () => {
     const handler = `parameter recipient as text
 parameter immutable as boolean
@@ -315,6 +385,8 @@ end`;
       'movieStarted',
       'movieStopped',
       'movieMessage',
+      'timer',
+      'timeOut',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

@@ -1,6 +1,7 @@
 .studio-behavior-diagnostics,
 .studio-diagnostics-form,
 .studio-diagnostics-globals,
+.studio-diagnostics-timers,
 .studio-diagnostics-trace {
   display: grid;
   min-width: 0;

@@ -7,6 +7,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioMessageReaders,
+  studioTimeoutActivities,
   type BehaviorActionKind,
   type BehaviorComparison,
   type BehaviorContext,
@@ -149,7 +150,24 @@ export function isStudioMessageListenerList(value: unknown): value is string[] {
   return new Set(value).size === value.length;
 }
 
+export type StudioTimeoutActivity = (typeof studioTimeoutActivities)[number];
+type StudioClockEvent = StudioEventPosition & {
+  periodMs: number;
+  dueTick: number;
+  iteration: number;
+};
+type StudioNamedTimerEvent = StudioClockEvent & {
+  timerName: string;
+  repeating: boolean;
+  persistent: boolean;
+  senderBindingId: string;
+  senderSpriteId: string;
+};
+
 export type BehaviorStudioEvent =
+  | (StudioNamedTimerEvent & { kind: 'timer' })
+  | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
+  | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
   | (StudioEventPosition & { kind: StudioPositionEventKind })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
   | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
@@ -205,8 +223,24 @@ export type BehaviorWorkflowAction = BehaviorLocation &
       }
     | { kind: 'exportVideo'; source: string }
   );
+export type StudioTimerAction = BehaviorLocation &
+  (
+    | {
+        kind: 'startTimer';
+        name: string;
+        periodMs: number;
+        repeating: boolean;
+        persistent: boolean;
+        spriteId?: string;
+      }
+    | { kind: 'cancelTimer'; name: string }
+    | { kind: 'setTimerPeriod'; name: string; periodMs: number }
+    | { kind: 'setTimeout'; periodMs: number; activity: StudioTimeoutActivity }
+    | { kind: 'cancelTimeout' }
+  );
 export type BehaviorStudioAction = BehaviorLocation &
   (
+    | StudioTimerAction
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
@@ -344,6 +378,18 @@ type Statement = BehaviorLocation &
         result?: { kind: 'local'; slot: number } | { kind: 'property' | 'global'; name: string };
         delayTicks?: Expression;
       }
+    | {
+        kind: 'startTimer';
+        name: Expression;
+        periodMs: Expression;
+        repeating: boolean;
+        persistent: boolean;
+        target?: StudioBindingTarget;
+      }
+    | { kind: 'cancelTimer'; name: Expression }
+    | { kind: 'setTimerPeriod'; name: Expression; periodMs: Expression }
+    | { kind: 'setTimeout'; periodMs: Expression; activity: StudioTimeoutActivity }
+    | { kind: 'cancelTimeout' }
     | { kind: 'openReserve'; resource: Expression }
     | { kind: 'setDiagram'; setting: Expression; enabled: Expression }
     | {
@@ -603,6 +649,16 @@ function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
   if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
     fail('type', where, 'Sprite color must be a six-digit hexadecimal color.');
   return value.toLowerCase();
+}
+
+function timerPeriodMs(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(
+    value,
+    BEHAVIOR_LIMITS.studioTimerPeriodMs,
+    where,
+    'Timer period in milliseconds',
+    1,
+  );
 }
 
 function spriteHighlightDuration(value: BehaviorValue, where: BehaviorLocation): number {
@@ -1308,6 +1364,44 @@ class Parser {
         line.finish();
         return { ...where, kind: 'signalScore', name };
       }
+      case 'start': {
+        if (!this.studio) break;
+        this.actionArguments('startTimer', event, start);
+        line.expect('timer');
+        const name = this.parseTimerName(line, event);
+        const repeating = line.accept('every');
+        if (!repeating) line.expect('after');
+        const periodMs = this.parseTimerPeriod(line, event);
+        let target: StudioBindingTarget | undefined;
+        if (line.accept('to')) {
+          line.expect('sprite');
+          target = this.studioBindingTarget(this.parseExpression(line, event, 'text'), 'sprite');
+        }
+        const persistent = line.accept('persistent');
+        line.finish();
+        return {
+          ...where,
+          kind: 'startTimer',
+          name,
+          periodMs,
+          repeating,
+          persistent,
+          ...(target && { target }),
+        };
+      }
+      case 'cancel': {
+        if (!this.studio) break;
+        if (line.accept('timeout')) {
+          this.actionArguments('cancelTimeout', event, start);
+          line.finish();
+          return { ...where, kind: 'cancelTimeout' };
+        }
+        this.actionArguments('cancelTimer', event, start);
+        line.expect('timer');
+        const name = this.parseTimerName(line, event);
+        line.finish();
+        return { ...where, kind: 'cancelTimer', name };
+      }
       case 'highlight': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const args = this.actionArguments('highlightSprite', event, start);
@@ -1398,6 +1492,19 @@ class Parser {
         `Use a required text parameter without a default and choose the saved ${kind} in the binding.`,
       );
     return { ...operand, kind: 'parameter', type: 'text' };
+  }
+
+  private parseTimerName(line: SourceLine, event: BehaviorEvent['kind']) {
+    const name = this.parseExpression(line, event, 'text');
+    if (name.kind === 'literal') signalName(name.value, name, 'A timer name');
+    return name;
+  }
+
+  private parseTimerPeriod(line: SourceLine, event: BehaviorEvent['kind']) {
+    const periodMs = this.parseExpression(line, event, 'number');
+    if (periodMs.kind === 'literal') timerPeriodMs(periodMs.value, periodMs);
+    line.expect('ms');
+    return periodMs;
   }
 
   private parseSpriteSend(line: SourceLine, event: BehaviorEvent['kind'], start: Token): Statement {
@@ -1564,6 +1671,17 @@ class Parser {
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
+      if (line.peek().text === 'period' && line.peek(1).text === 'of') {
+        this.actionArguments('setTimerPeriod', event, start);
+        line.take();
+        line.take();
+        line.expect('timer');
+        const name = this.parseTimerName(line, event);
+        line.expect('to');
+        const periodMs = this.parseTimerPeriod(line, event);
+        line.finish();
+        return { ...location(start), kind: 'setTimerPeriod', name, periodMs };
+      }
       if (line.peek().text === 'color' && line.peek(1).text === 'of') {
         const args = this.actionArguments('setSpriteColor', event, start);
         line.take();
@@ -1635,16 +1753,16 @@ class Parser {
       return { ...location(start), kind: 'setStatus', target, status };
     }
     const name = line.take();
-    if (
+    const timeout = this.studio && name.text === 'timeout';
+    const readOnly =
       this.parameters.has(name.text) ||
-      Object.hasOwn(this.contract.events[event]?.fields ?? {}, name.text)
-    )
-      fail('context', name, `"${name.text}" is read-only.`);
+      Object.hasOwn(this.contract.events[event]?.fields ?? {}, name.text);
+    if (!timeout && readOnly) fail('context', name, `"${name.text}" is read-only.`);
     const variable = this.locals.get(name.text);
     const property = this.readProperty(name, event);
     const global = this.globals.get(name.text);
     const mutable = variable ?? property ?? global;
-    if (!mutable)
+    if (!mutable && !timeout)
       fail(
         'syntax',
         name,
@@ -1653,7 +1771,23 @@ class Parser {
           : 'Expected a local variable or property in scope.',
       );
     line.expect('to');
-    const value = this.parseExpression(line, event, mutable.type);
+    // Keep assignments to existing variables named timeout legal without the ms suffix.
+    const expected = timeout && !['[', '{'].includes(line.peek().text) ? undefined : mutable?.type;
+    const value = this.parseExpression(line, event, expected);
+    if (timeout && line.accept('ms')) {
+      this.actionArguments('setTimeout', event, start);
+      if (value.type !== 'number') fail('type', value, 'Expected a number value.');
+      if (value.kind === 'literal') timerPeriodMs(value.value, value);
+      const input = line.accept('using') ? line.take() : undefined;
+      const activity = input ? studioTimeoutActivities.find((mode) => mode === input.text) : 'both';
+      if (!activity)
+        fail('syntax', input ?? start, 'Choose keyboard, pointer or both for a timeout.');
+      line.finish();
+      return { ...location(start), kind: 'setTimeout', periodMs: value, activity };
+    }
+    if (readOnly) fail('context', name, `"${name.text}" is read-only.`);
+    if (!mutable) fail('syntax', line.peek(), 'Expected "ms" after the timeout period.');
+    if (value.type !== mutable.type) fail('type', value, `Expected a ${mutable.type} value.`);
     line.finish();
     return variable
       ? { ...location(start), kind: 'writeLocal', slot: variable.slot, value }
@@ -2201,6 +2335,9 @@ function eventFields(
     case 'castMessage':
     case 'frameMessage':
     case 'movieMessage':
+    case 'timer':
+    case 'spriteTimer':
+    case 'timeOut':
     case 'spriteContact':
     case 'spriteContactBegin':
     case 'spriteContactImpact':
@@ -2229,6 +2366,22 @@ function eventFields(
             }
           : {}),
         ...(event.kind === 'spriteActivated' ? { 'event.input': event.input } : {}),
+        ...('periodMs' in event
+          ? {
+              'event.periodMs': event.periodMs,
+              'event.dueTick': event.dueTick,
+              'event.iteration': event.iteration,
+              ...(event.kind === 'timeOut'
+                ? { 'event.activity': event.activity }
+                : {
+                    'event.timerName': event.timerName,
+                    'event.repeating': event.repeating,
+                    'event.persistent': event.persistent,
+                    'event.senderBindingId': event.senderBindingId,
+                    'event.senderSpriteId': event.senderSpriteId,
+                  }),
+            }
+          : {}),
         ...('castId' in event ? { 'event.castId': event.castId } : {}),
         ...('message' in event
           ? {
@@ -2831,6 +2984,53 @@ export function runBehavior(
             kind: 'signalScore',
             signal: signalName(read(statement.name), statement.name, 'A Score signal name'),
           });
+          break;
+        case 'startTimer': {
+          const name = signalName(read(statement.name), statement.name, 'A timer name');
+          const periodMs = timerPeriodMs(read(statement.periodMs), statement.periodMs);
+          const spriteId =
+            statement.target &&
+            studioBindingId(
+              read(statement.target),
+              statement.target,
+              'A timer target must be a saved sprite UUID.',
+            );
+          actions.push({
+            ...where,
+            kind: 'startTimer',
+            name,
+            periodMs,
+            repeating: statement.repeating,
+            persistent: statement.persistent,
+            ...(spriteId && { spriteId }),
+          });
+          break;
+        }
+        case 'cancelTimer':
+          actions.push({
+            ...where,
+            kind: 'cancelTimer',
+            name: signalName(read(statement.name), statement.name, 'A timer name'),
+          });
+          break;
+        case 'setTimerPeriod':
+          actions.push({
+            ...where,
+            kind: 'setTimerPeriod',
+            name: signalName(read(statement.name), statement.name, 'A timer name'),
+            periodMs: timerPeriodMs(read(statement.periodMs), statement.periodMs),
+          });
+          break;
+        case 'setTimeout':
+          actions.push({
+            ...where,
+            kind: 'setTimeout',
+            activity: statement.activity,
+            periodMs: timerPeriodMs(read(statement.periodMs), statement.periodMs),
+          });
+          break;
+        case 'cancelTimeout':
+          actions.push({ ...where, kind: 'cancelTimeout' });
           break;
         case 'spriteSend': {
           if (actions.length + statement.targets.length > limits.actionsPerHandler)

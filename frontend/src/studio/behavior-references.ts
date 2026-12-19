@@ -96,12 +96,18 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
   return names;
 }
 
-export function studioMessageTargetParameters(program: BehaviorProgram): ReadonlySet<string> {
+export function studioMessageTargetParameters(
+  program: BehaviorProgram,
+  kind?: 'timer' | 'message',
+): ReadonlySet<string> {
   const names = new Set<string>();
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
-      if (statement.kind === 'spriteSend' && !statement.broadcast)
+      if (statement.kind === 'spriteSend' && !statement.broadcast && kind !== 'timer') {
         for (const target of statement.targets) names.add(target.name);
+      } else if (statement.kind === 'startTimer' && statement.target && kind !== 'message') {
+        names.add(statement.target.name);
+      }
   return names;
 }
 
@@ -123,7 +129,7 @@ export function validateStudioMessageTargets(
         code: 'binding',
         line,
         column,
-        message: `Choose a sprite in this project for the message recipient “${name}”.`,
+        message: `Choose a sprite in this project for the ${studioMessageTargetParameters(program, 'message').has(name) ? 'message recipient' : 'timer target'} “${name}”.`,
       },
     };
   }

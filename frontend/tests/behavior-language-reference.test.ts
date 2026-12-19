@@ -44,6 +44,8 @@ const exampleVersions = {
   'broadcast-highlight': 4,
   'receive-highlight': 4,
   'member-forward': 4,
+  'movie-clocks': 4,
+  'sprite-clock': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -75,7 +77,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         ? 'module'
         : id === 'counter-id' || id === 'tracked-id'
           ? 'parent'
-          : id === 'movie-id' || id === 'count-calls-id'
+          : id === 'movie-id' || id === 'count-calls-id' || id === 'movie-clocks'
             ? 'movie'
             : 'sprite';
   return version === 4
@@ -371,6 +373,33 @@ describe('published Visual Nerve Script reference', () => {
     ).toMatchObject({ ok: false, stage: 'evaluate', diagnostic: { code: 'type', line: 4 } });
   });
 
+  it('schedules and handles the documented named clocks and separate idle timeout', () => {
+    const artwork = '00000000-0000-4000-8000-000000000033';
+    const movie = (event: BehaviorStudioEvent) =>
+      execute('movie-clocks', { artwork }, event).actions;
+    expect(movie(defaultStudioBehaviorTrialEvent('movieStarted'))).toMatchObject([
+      { kind: 'startTimer', name: 'pulse', periodMs: 250, repeating: true },
+      { kind: 'startTimer', name: 'dim', periodMs: 500, repeating: false, spriteId: artwork },
+      { kind: 'setTimeout', activity: 'both', periodMs: 10000 },
+    ]);
+    const pulse = defaultStudioBehaviorTrialEvent('timer');
+    const dim = defaultStudioBehaviorTrialEvent('spriteTimer');
+    if (pulse.kind !== 'timer' || dim.kind !== 'spriteTimer') throw Error('Expected clock events');
+    expect(movie({ ...pulse, timerName: 'pulse', iteration: 1 })).toMatchObject([
+      { kind: 'setTimerPeriod', periodMs: 500, name: 'pulse' },
+    ]);
+    expect(movie({ ...pulse, timerName: 'pulse', iteration: 3 })).toMatchObject([
+      { kind: 'cancelTimer', name: 'pulse' },
+    ]);
+    expect(movie(defaultStudioBehaviorTrialEvent('timeOut'))).toMatchObject([
+      { kind: 'signalScore', signal: 'idle' },
+      { kind: 'cancelTimeout' },
+    ]);
+    expect(
+      execute('sprite-clock', {}, { ...dim, timerName: 'dim', spriteId: artwork }).actions,
+    ).toMatchObject([{ kind: 'setSpriteOpacity', spriteId: artwork, percent: 35 }]);
+  });
+
   it('tries the documented Cast handler with both forwarding and local consumption', () => {
     const run = (message: string) =>
       execute(
@@ -523,6 +552,9 @@ describe('published Visual Nerve Script reference', () => {
       'Arguments per Studio message': integer(limits.spriteMessageArguments),
       'Combined text per Studio message': `${integer(limits.sourceLength)} UTF-16 code units`,
       'Recipients per Studio broadcast': integer(limits.messagesPerTime),
+      'Active named Studio timers': integer(limits.studioTimers),
+      'Timer firings per Studio run': integer(limits.studioTimerFirings),
+      'Studio timer period in milliseconds': `1–${integer(limits.studioTimerPeriodMs)}`,
       'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
       'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });

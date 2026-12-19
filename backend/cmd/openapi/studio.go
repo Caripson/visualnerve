@@ -104,7 +104,7 @@ func studioBehaviorEventKinds() object {
 	return behaviorChoice("moviePrepared", "movieStarted", "movieStopped",
 		"scenePrepared", "sceneEntered", "sceneExited", "framePrepared", "frameEntered", "frameExited",
 		"spriteEntered", "spriteStep", "spriteExited", "spriteActivated", "spriteMessage", "castMessage", "frameMessage", "movieMessage",
-		"spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd")
+		"spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd", "timer", "spriteTimer", "timeOut")
 }
 
 func addStudioSchemas(schemas object) {
@@ -584,6 +584,7 @@ func addStudioSchemas(schemas object) {
 		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
 		"studioMessagePayloads":    object{"type": "boolean", "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces."},
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
+		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
 		"studioMessagePropagation": object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
 		"studioMessageBroadcast":   object{"type": "boolean", "description": "Studio v4 can send to all active sprite listeners in Score order. An optional into clause reports whether any targeted sprite currently listens."},
 		"studioMessageGroups":      object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
@@ -727,13 +728,13 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"spriteId": id, "input": activationInput,
 		"chartActivation": strictObject([]string{"nodeId", "bindingId"}, object{"nodeId": id, "bindingId": id}),
 	})
-	schemas["StudioBehaviorEvent"] = withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+	schemas["StudioBehaviorEvent"] = withStudioClockFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "castId": id, "spanId": spriteReference,
 		"bodyId": spriteReference, "colliderId": id, "otherBodyId": id, "otherColliderId": id, "input": activationInput,
 		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 		"message": signal, "senderSpriteId": spriteReference, "senderBindingId": id,
-	}))
+	})))
 	schemas["StudioBehaviorMessageTrace"] = withStudioMessageData(strictObject([]string{"name", "recipientSpriteId", "senderSpriteId", "senderBindingId", "sequence", "sentTick", "dueTick", "outcome"}, object{
 		"name": signal, "recipientSpriteId": id, "senderSpriteId": spriteReference, "senderBindingId": id,
 		"sequence": ordinal, "sentTick": count, "dueTick": count,
@@ -749,6 +750,13 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"spriteId": id, "spanId": spriteReference, "instanceId": id,
 		"color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "untilTick": highlightEnd,
 	})
+	schemas["StudioTimerSnapshot"] = strictObject([]string{"name", "periodMs", "dueTick", "iteration", "repeating", "persistent", "senderBindingId", "senderSpriteId"}, object{
+		"name": signal, "periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "repeating": boolean, "persistent": boolean,
+		"spriteId": id, "senderBindingId": id, "senderSpriteId": spriteReference,
+	})
+	schemas["StudioInactivitySnapshot"] = strictObject([]string{"periodMs", "dueTick", "iteration", "activity"}, object{
+		"periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "activity": ref("StudioTimeoutActivity"),
+	})
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
@@ -757,6 +765,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
 		"spriteHighlights": behaviorArray(ref("StudioSpriteHighlight")),
+		"timers":           object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer."},
+		"inactivity":       ref("StudioInactivitySnapshot"),
 		"globals":          ref("StudioBehaviorProperties"),
 		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
 			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": ref("StudioBehaviorProperties"),
@@ -765,7 +775,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
 			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"),
-			"propagation": behaviorChoice("pass", "stopEvent"),
+			"propagation":  behaviorChoice("pass", "stopEvent"),
+			"timerOutcome": behaviorChoice("inactive", "unhandled", "limit"),
 		})),
 	})
 	physicsEventTick := clone(count)
@@ -804,6 +815,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		scoreSignal,
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
+		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
 		studioShape("sprite-activate", []string{"spriteId", "input"}, object{"spriteId": id, "input": activationInput}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
@@ -905,6 +917,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		signalControl,
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
+		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
@@ -956,7 +969,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	commands := studioPath + "/commands"
 	validation := commands + "/validate"
 	imageErrors := "Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
-	activationPolicy := "Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
+	activationPolicy := "When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	chartActivationPolicy := "When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play."
 	explorePolicy := "When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409."
 	scorePolicy := "Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."

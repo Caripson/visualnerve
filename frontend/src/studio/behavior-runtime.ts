@@ -45,6 +45,12 @@ import {
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
+import {
+  isStudioTimerAction,
+  StudioTimers,
+  type StudioInactivitySnapshot,
+  type StudioTimerSnapshot,
+} from './timers';
 
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 export type { StudioPhysicsCommand } from './physics-definition';
@@ -382,6 +388,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   listenerSpriteIds?: readonly string[];
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
+  timerOutcome?: 'inactive' | 'unhandled' | 'limit';
 }
 
 interface StudioSpriteMessage {
@@ -415,7 +422,10 @@ export interface StudioSpriteMessageProposal {
   delayTicks: number;
   depth: number;
   contactCause?: StudioPhysicsContactCause;
-  source: Omit<StudioBehaviorTrace, 'outcome' | 'detail' | 'message' | 'propagation'>;
+  source: Omit<
+    StudioBehaviorTrace,
+    'outcome' | 'detail' | 'message' | 'propagation' | 'timerOutcome'
+  >;
 }
 
 export interface PendingStudioSpriteMessage {
@@ -431,6 +441,8 @@ export interface StudioBehaviorSnapshot {
   spriteHighlights?: StudioSpriteHighlight[];
   instanceProperties: StudioBehaviorProperties[];
   globals?: BehaviorInstanceState;
+  timers?: StudioTimerSnapshot[];
+  inactivity?: StudioInactivitySnapshot;
   trace: StudioBehaviorTrace[];
 }
 
@@ -459,8 +471,9 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   else index.set(key, [value]);
 }
 
-/** Evaluates captured Score, activation, contact and message events without timers. */
+/** Evaluates events and schedules callbacks against the captured Studio clock. */
 export class StudioBehaviorRuntime {
+  readonly timers = new StudioTimers();
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly activations = new Map<string, ActiveBinding[]>();
   private readonly steps = new Map<string, ActiveBinding[]>();
@@ -611,6 +624,7 @@ export class StudioBehaviorRuntime {
       : undefined;
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
+      ...this.timers.snapshot(),
       spriteColor: structuredClone([...this.color.values()]),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
@@ -962,6 +976,77 @@ export class StudioBehaviorRuntime {
       : { signals: signals.map((signal) => ({ signal, depth: depth + 1, cause: contactCause })) };
   }
 
+  /** Run after same-tick message delivery, before the Score advances. */
+  deliverTimers(
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): {
+    signals: StudioSpriteMessageSignal[];
+    fault?: StudioBehaviorFault;
+  } {
+    this.startTick(tick);
+    const signals: string[] = [];
+    const context = { ...score.position, tick, arrivalOrdinal: score.arrivalOrdinal };
+    for (let due = this.timers.takeDue(tick); due; due = this.timers.takeDue(tick)) {
+      const { source, timer } = due;
+      let event: BehaviorStudioEvent;
+      let bindings: ActiveBinding[] | undefined = this.movie;
+      let inactive = false;
+      if ('activity' in timer) event = { ...context, kind: 'timeOut', ...timer };
+      else {
+        const { name: timerName, spriteId, ...fields } = timer;
+        if (spriteId === undefined) event = { ...context, kind: 'timer', timerName, ...fields };
+        else {
+          const spanId = score.activeSpanIds.find(
+            (id) => this.spans.get(id)?.spriteId === spriteId,
+          );
+          inactive =
+            this.spriteBodyAbsent(spriteId) ||
+            (spanId === undefined && this.scheduledSprites.has(spriteId));
+          bindings = this.sprites.get(spriteId);
+          event = {
+            ...context,
+            kind: 'spriteTimer',
+            timerName,
+            ...fields,
+            spriteId,
+            spanId: spanId ?? '',
+            bodyId: this.bodyBySprite.get(spriteId) ?? '',
+          };
+        }
+      }
+      if (due.exhausted) {
+        const detail = `Studio exceeded ${BEHAVIOR_LIMITS.studioTimerFirings} timer callbacks in one run.`;
+        this.trace.push({ ...source, event, outcome: 'error', timerOutcome: 'limit', detail });
+        return {
+          signals: [],
+          fault: {
+            ...source,
+            event,
+            message: `${source.name} (${source.line}:${source.column}): ${detail}`,
+          },
+        };
+      }
+      const before = this.handlersAtTick;
+      if (!inactive) {
+        const fault = this.dispatch(bindings, event, 0, signals, score.activeSpanIds);
+        if (fault) return { signals: [], fault };
+      }
+      if (before === this.handlersAtTick) {
+        const timerOutcome = inactive ? 'inactive' : 'unhandled';
+        const label = 'name' in timer ? `Timer “${timer.name}”` : 'Inactivity timeout';
+        this.trace.push({
+          ...source,
+          event,
+          outcome: 'applied',
+          timerOutcome,
+          detail: `${label} was ${timerOutcome}.`,
+        });
+      }
+    }
+    return { signals: signals.map((signal) => ({ signal, depth: 1 })) };
+  }
+
   private startTick(tick: number) {
     if (tick === this.previousTick) return;
     this.previousTick = tick;
@@ -1049,6 +1134,19 @@ export class StudioBehaviorRuntime {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (isStudioTimerAction(effect)) {
+          try {
+            const { line, column } = effect;
+            const detail = this.timers.apply(
+              effect,
+              event.tick,
+              { ...identity, line, column },
+              'spriteId' in event ? event.spriteId : '',
+            );
+            record('applied', effect, detail);
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if (
           effect.kind === 'setExploreControl' ||
           effect.kind === 'physics' ||

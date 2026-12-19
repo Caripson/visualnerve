@@ -22,6 +22,9 @@ export const STUDIO_FUNCTION_LIMITS = {
 
 export const BEHAVIOR_LIMITS = {
   globals: 16,
+  studioTimers: 128,
+  studioTimerFirings: 10_000,
+  studioTimerPeriodMs: 86_400_000,
   spriteMessageTargets: 16,
   spriteMessageArguments: 16,
   spriteMessageListeners: BEHAVIOR_BINDING_LIMIT,
@@ -70,6 +73,7 @@ export function isStudioPositionEvent(
 ): kind is StudioPositionEventKind {
   return positionEvents.some((event) => event === kind);
 }
+export const studioTimeoutActivities = ['both', 'keyboard', 'pointer'] as const;
 const messageEvents = ['spriteMessage', 'castMessage', 'frameMessage', 'movieMessage'] as const;
 export type StudioMessageEventKind = (typeof messageEvents)[number];
 export function isStudioMessageEvent(kind: string | undefined): kind is StudioMessageEventKind {
@@ -80,6 +84,9 @@ export type BehaviorStudioEventKind =
   | 'spriteExited'
   | 'spriteActivated'
   | StudioMessageEventKind
+  | 'timer'
+  | 'spriteTimer'
+  | 'timeOut'
   | 'spriteContact'
   | 'spriteContactBegin'
   | 'spriteContactImpact'
@@ -92,6 +99,11 @@ export type BehaviorActionKind =
   | 'setStatus'
   | 'send'
   | 'spriteSend'
+  | 'startTimer'
+  | 'cancelTimer'
+  | 'setTimerPeriod'
+  | 'setTimeout'
+  | 'cancelTimeout'
   | 'openReserve'
   | 'setDiagram'
   | 'createNode'
@@ -138,6 +150,11 @@ interface ActionArguments {
   setStatus: 'target' | 'status';
   send: 'message' | 'target';
   spriteSend: 'message' | 'target';
+  startTimer: 'name' | 'periodMs';
+  cancelTimer: 'name';
+  setTimerPeriod: 'name' | 'periodMs';
+  setTimeout: 'periodMs';
+  cancelTimeout: never;
   openReserve: 'staffing';
   setDiagram: 'setting' | 'enabled';
   createNode: 'type' | 'title' | 'x' | 'y';
@@ -392,6 +409,19 @@ const messageFields = {
   'event.argumentCount': 'number',
 } as const;
 const forwardedFields = { ...messageFields, 'event.castId': 'text' } as const;
+const clockFields = {
+  'event.periodMs': 'number',
+  'event.dueTick': 'number',
+  'event.iteration': 'number',
+} as const;
+const timerFields = {
+  ...clockFields,
+  'event.timerName': 'text',
+  'event.repeating': 'boolean',
+  'event.persistent': 'boolean',
+  'event.senderBindingId': 'text',
+  'event.senderSpriteId': 'text',
+} as const;
 const spriteContactFields = {
   ...spriteEventFields,
   'event.colliderId': 'text',
@@ -411,8 +441,10 @@ const studioSpriteEvents = [
   'spriteContactBegin',
   'spriteContactImpact',
   'spriteContactEnd',
+  'spriteTimer',
 ] as const;
-const studioEvents = [...studioSpriteEvents, ...positionEvents] as const;
+const studioEvents = [...studioSpriteEvents, ...positionEvents, 'timer', 'timeOut'] as const;
+const timersUnavailable = 'Timers are only available during a Studio event.';
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
@@ -489,6 +521,21 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     castMessage: { context: 'studio-cast', syntax: 'on castMessage', fields: forwardedFields },
     frameMessage: { context: 'studio-frame', syntax: 'on frameMessage', fields: forwardedFields },
     movieMessage: { context: 'studio-movie', syntax: 'on movieMessage', fields: forwardedFields },
+    timer: {
+      context: 'studio-movie',
+      syntax: 'on timer',
+      fields: { ...scoreEventFields, ...timerFields },
+    },
+    spriteTimer: {
+      context: 'studio-sprite',
+      syntax: 'on spriteTimer',
+      fields: { ...spriteEventFields, ...timerFields },
+    },
+    timeOut: {
+      context: 'studio-movie',
+      syntax: 'on timeOut',
+      fields: { ...scoreEventFields, ...clockFields, 'event.activity': 'text' },
+    },
   },
   actions: {
     spriteSend: {
@@ -498,6 +545,38 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       arguments: { message: 'text', target: 'text' },
       optionalArguments: { delay: 'number' },
       unavailable: 'Sprite messages are only available during a Studio event.',
+    },
+    startTimer: {
+      syntax: 'start timer name every periodMs ms [to sprite target] [persistent]',
+      events: studioEvents,
+      arguments: { name: 'text', periodMs: 'number' },
+      optionalArguments: { target: 'text' },
+      unavailable: timersUnavailable,
+    },
+    cancelTimer: {
+      syntax: 'cancel timer name',
+      events: studioEvents,
+      arguments: { name: 'text' },
+      unavailable: timersUnavailable,
+    },
+    setTimerPeriod: {
+      syntax: 'set period of timer name to periodMs ms',
+      events: studioEvents,
+      arguments: { name: 'text', periodMs: 'number' },
+      unavailable: timersUnavailable,
+    },
+    setTimeout: {
+      syntax: 'set timeout to periodMs ms [using activity]',
+      events: studioEvents,
+      arguments: { periodMs: 'number' },
+      optionalArguments: { activity: 'text' },
+      unavailable: timersUnavailable,
+    },
+    cancelTimeout: {
+      syntax: 'cancel timeout',
+      events: studioEvents,
+      arguments: {},
+      unavailable: timersUnavailable,
     },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',

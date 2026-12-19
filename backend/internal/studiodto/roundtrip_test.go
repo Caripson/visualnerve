@@ -140,6 +140,14 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 
+func TestStudioTimersRoundTrip(t *testing.T) {
+	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const event = `{"kind":"timer","timerName":"pulse","periodMs":20,"iteration":1,"dueTick":60,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":"","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":60}`
+	roundTrip(t, []byte(`{"kind":"stage-activity","input":"keyboard"}`), &StudioRunControl{})
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":{},"effects":[{"kind":"startTimer","name":"blink","periodMs":250,"repeating":true,"persistent":false,"spriteId":`+id+`,"line":2,"column":3},{"kind":"setTimerPeriod","name":"pulse","periodMs":50,"line":3,"column":3},{"kind":"cancelTimer","name":"blink","line":4,"column":3},{"kind":"setTimeout","periodMs":50,"activity":"both","line":5,"column":3},{"kind":"cancelTimeout","line":6,"column":3}],"handler":{"line":1,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"timers":[{"name":"pulse","periodMs":20,"iteration":2,"dueTick":120,"repeating":true,"persistent":false,"senderBindingId":`+id+`,"senderSpriteId":""}],"inactivity":{"periodMs":1000,"dueTick":3000,"iteration":1,"activity":"both"},"trace":[{"instanceId":`+id+`,"definitionId":"pulse","name":"Pulse","event":`+event+`,"line":1,"column":1,"outcome":"applied","timerOutcome":"unhandled"}]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioCastMessageRoundTrip(t *testing.T) {
 	const member = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const binding = `"ff8b9123-fcc4-461c-9a5d-e36540c5a723"`

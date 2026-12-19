@@ -230,6 +230,14 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'setExploreControl':
         targets.set(statement.control, 'exploreControls');
         break;
+      case 'startTimer':
+        if (statement.target) targets.set(statement.target, 'sprites');
+        recordSharedValue(statement.name);
+        break;
+      case 'setTimerPeriod':
+      case 'cancelTimer':
+        recordSharedValue(statement.name);
+        break;
       case 'spriteSend':
         for (const target of statement.targets) targets.set(target, 'sprites');
         for (const argument of statement.args) recordSharedValue(argument);

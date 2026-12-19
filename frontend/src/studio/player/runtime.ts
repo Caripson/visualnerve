@@ -1,5 +1,6 @@
 import { getBehaviorLibrary } from '../../behaviors/document';
 import type { StudioSpriteActivationInput } from '../../behaviors/language';
+import { StorageError } from '../../model/errors';
 import type { StudioExplainHost } from '../../presentation/runtime';
 import {
   awaitStudioInputConfirmation,
@@ -12,6 +13,7 @@ import {
   type StudioReplayVerification,
   type StudioRunCapture,
   type StudioRunState,
+  type StudioStageActivityIntent,
   type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
@@ -20,6 +22,7 @@ import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavi
 import { getStudioProject, validateStudioExploreValue } from '../document';
 import { resolveStudioPhysicsScenario } from '../physics-definition';
 import { sameStudioScoreStart } from '../score-runtime';
+import { studioStageActivityMode } from '../stage-activity';
 import {
   createStudioPlayerCapture,
   studioPlayerExposedControls,
@@ -610,8 +613,31 @@ export class StudioPlayerRuntime {
     }, requestSignal);
   }
 
+  /** An observation belongs only to the current running presentation. It must
+   * never start playback or block the queue for a deliberate viewer action. */
+  async stageActivity(intent: StudioStageActivityIntent) {
+    const run = this.run;
+    const mode = studioStageActivityMode(this.view.live);
+    if (
+      !run ||
+      run.workerError ||
+      run.stopping ||
+      this.resetPending ||
+      (mode !== 'both' && mode !== intent.input)
+    )
+      return;
+    const signal = this.interactionSignal(run.lifetime.signal);
+    try {
+      await this.sendActivation(run, intent, signal);
+    } catch (issue) {
+      // The timer may have expired or a pause may have won the race to the Worker.
+      if (signal.aborted || (issue instanceof StorageError && issue.status === 409)) return;
+      throw issue;
+    }
+  }
+
   private async activate(
-    intent: StudioActivationIntent,
+    intent: Exclude<StudioActivationIntent, StudioStageActivityIntent>,
     selection: PlayerRunSelection | undefined,
     requestSignal: AbortSignal,
   ) {
@@ -624,6 +650,11 @@ export class StudioPlayerRuntime {
     if (live?.behaviorFault) throw new Error(live.behaviorFault.message);
     if (ended(live)) throw new Error('Reset the presentation before activating an object.');
     if (live?.preview) throw new Error('Return to live Score to use interactions.');
+    await this.sendActivation(run, intent, signal);
+    if (this.view.live?.status !== 'running') await this.setPaused(run, false, signal);
+  }
+
+  private async sendActivation(run: Run, intent: StudioActivationIntent, signal: AbortSignal) {
     const client = run.client;
     if (client?.sendActivation) {
       await this.confirmInput(
@@ -634,7 +665,6 @@ export class StudioPlayerRuntime {
     } else {
       this.send(run, { kind: 'studio-input', intent });
     }
-    if (this.view.live?.status !== 'running') await this.setPaused(run, false, signal);
   }
 
   private usesOpeningCapture({ capture }: Run) {

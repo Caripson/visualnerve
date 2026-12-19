@@ -1,0 +1,454 @@
+import { expect, it } from 'vitest';
+import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
+import { createBasicModel } from '../src/simulation/examples';
+import type { StudioRunCapture } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+
+const spriteId = '20cd5e44-b4cb-4a51-8aae-f36145d473c8';
+const script = (id: string, source: string) => ({ id, source, name: id, version: 4 });
+const binding = (id: string) => ({
+  id,
+  definitionId: id,
+  enabled: true,
+  parameters: { recipient: spriteId },
+});
+
+function fixture(movie: string, sprite?: string) {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'stage', name: 'Stage', frameCount: 900 }];
+  project.movieBehaviors = [binding('movie')];
+  const behaviorSources = [script('movie', movie)];
+  if (sprite) {
+    project.cast = [{ id: 'cast', name: 'Button', content: { kind: 'text', text: 'Press' } }];
+    project.sprites = [
+      {
+        id: spriteId,
+        castId: 'cast',
+        name: 'Start',
+        opacity: 1,
+        transform: { xPx: 0, yPx: 0, widthPx: 40, heightPx: 10, rotationRad: 0 },
+      },
+    ];
+    project.behaviorInstances = [{ ...binding('button'), spriteId }];
+    behaviorSources.push(script('button', sprite));
+  }
+  return {
+    project,
+    behaviorSources,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 12, seed: 1, runId: 'timers' },
+  } satisfies StudioRunCapture;
+}
+
+function advance(run: StudioWorkerRun, through: number) {
+  for (let i = 0; i < 200; i++) if (run.advance(through)) return run.state();
+  throw new Error('Studio did not finish in the expected number of slices.');
+}
+
+function verify(history: StudioReplayHistory, run: StudioWorkerRun) {
+  const replay = history.prepare(run);
+  let done = false;
+  for (let i = 0; i < 100 && !done; i++) done = replay.advance();
+  expect(done).toBe(true);
+  expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+}
+
+it('reschedules from now, rechecks same-tick cancellations and replacements, and runs on Hold but not pause', () => {
+  const run = new StudioWorkerRun(
+    fixture(`property order as text = ""
+on movieStarted
+  start timer "A" every 3 ms
+  set timeout to 3 ms
+  start timer "B" after 3 ms
+  start timer "C" after 3 ms
+  start timer "D" after 3 ms
+end
+on timer
+  set order to concat(order, event.timerName)
+  if event.timerName == "A" then
+    if event.iteration == 1 then
+      cancel timer "B"
+      start timer "C" after 6 ms
+      set period of timer event.timerName to 5 ms
+    else
+      cancel timer event.timerName
+    end if
+  end if
+end
+on timeOut
+  set order to concat(order, "T")
+  if event.iteration == 2 then
+    cancel timeout
+  end if
+end`),
+  );
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } });
+  const first = advance(run, 9);
+  expect(first.behaviors).toMatchObject({
+    instanceProperties: [{ values: { order: 'ATD' } }],
+    timers: [
+      { name: 'A', iteration: 2, periodMs: 5, dueTick: 24, repeating: true },
+      { name: 'C', iteration: 1, periodMs: 6, dueTick: 27, repeating: false },
+    ],
+    inactivity: { periodMs: 3, iteration: 2, dueTick: 18, activity: 'both' },
+  });
+  history.apply(run, { kind: 'studio-pause' });
+  const paused = run.state();
+  expect(advance(run, 27)).toEqual(paused);
+  verify(history, run);
+  history.apply(run, { kind: 'studio-play' });
+  const final = advance(run, 27);
+  expect(final.score.held).toBe(true);
+  expect(final.behaviors?.instanceProperties[0].values).toEqual({ order: 'ATDTAC' });
+  expect(final.behaviors).not.toHaveProperty('timers');
+  expect(final.behaviors).not.toHaveProperty('inactivity');
+  history.apply(run, { kind: 'studio-pause' });
+  verify(history, run);
+});
+
+it('runs callbacks after sprite messages and before the Score, keeping timers live across scenes', () => {
+  const capture = fixture(
+    `parameter recipient as text
+on movieStarted
+  send "cancel" to sprite recipient after 3 ticks
+  start timer "remove" after 1 ms
+  start timer "open" after 1 ms
+  start timer "later" after 2 ms
+end
+on timer
+  signal score event.timerName
+end`,
+    `on spriteMessage
+  cancel timer "remove"
+end`,
+  );
+  capture.project.scenes.push({ id: 'next', name: 'Next', frameCount: 10 });
+  capture.project.markers = [{ id: 'destination', name: 'Next', sceneId: 'next', frame: 0 }];
+  capture.project.cues = [
+    {
+      id: 'wait',
+      sceneId: 'stage',
+      frame: 0,
+      action: { kind: 'wait', signal: 'open', markerId: 'destination' },
+    },
+  ];
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  const state = advance(run, 6);
+  expect(state.score.position).toEqual({ sceneId: 'next', frame: 0 });
+  const callbacks = state.behaviors!.trace.filter(
+    (row) => row.outcome === 'handled' && row.event.kind === 'timer',
+  );
+  expect(callbacks.map((row) => row.event)).toMatchObject([
+    { timerName: 'open', sceneId: 'stage', tick: 3, dueTick: 3 },
+    { timerName: 'later', sceneId: 'next', tick: 6, dueTick: 6 },
+  ]);
+});
+
+it('checks current sprite placement at each callback and preserves the timer sender', () => {
+  const capture = fixture(
+    `parameter recipient as text
+on movieStarted
+  start timer "pulse" every 20 ms to sprite recipient persistent
+end`,
+    `on spriteTimer
+  set opacity of sprite to event.iteration * 10
+end`,
+  );
+  capture.project.channels = [{ id: 'lane', name: 'Lane', sceneId: 'stage' }];
+  capture.project.spans = [
+    { id: 'visible', channelId: 'lane', spriteId, firstFrame: 1, endFrame: 2 },
+    { id: 'later', channelId: 'lane', spriteId, firstFrame: 2, endFrame: 4 },
+  ];
+  capture.project.behaviorInstances![0].spanId = 'visible';
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  const state = advance(run, 120);
+  expect(state.behaviors?.spriteOpacity).toMatchObject([{ spriteId, percent: 20 }]);
+  expect(state.behaviors?.trace.at(-2)).toMatchObject({
+    instanceId: 'button',
+    event: {
+      kind: 'spriteTimer',
+      timerName: 'pulse',
+      tick: 120,
+      dueTick: 120,
+      iteration: 2,
+      periodMs: 20,
+      persistent: true,
+      repeating: true,
+      senderBindingId: 'movie',
+      senderSpriteId: '',
+      spriteId,
+      spanId: 'visible',
+    },
+  });
+  const missed = advance(run, 240).behaviors!.trace.filter((row) => row.timerOutcome);
+  expect(missed).toMatchObject([
+    { instanceId: 'movie', timerOutcome: 'inactive', event: { tick: 60 } },
+    { instanceId: 'movie', timerOutcome: 'unhandled', event: { tick: 240 } },
+  ]);
+});
+
+it('treats a timer as an independent input after a full-depth message chain', () => {
+  const capture = fixture(
+    `parameter recipient as text
+on movieStarted
+  send "relay" to sprite recipient
+end`,
+    `parameter recipient as text
+property received as number = 0
+on spriteMessage
+  set received to received + 1
+  if received < ${BEHAVIOR_LIMITS.messageDepth} then
+    send "relay" to sprite recipient
+  end if
+  if received == ${BEHAVIOR_LIMITS.messageDepth} then
+    start timer "restart" after 1 ms to sprite recipient
+  end if
+end
+on spriteTimer
+  send "last" to sprite recipient
+end`,
+  );
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  const state = advance(run, BEHAVIOR_LIMITS.messageDepth + 4);
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.behaviors?.instanceProperties[0].values).toEqual({
+    received: BEHAVIOR_LIMITS.messageDepth + 1,
+  });
+  expect(
+    state.behaviors?.trace.find((row) => row.event.kind === 'spriteTimer')?.event,
+  ).toMatchObject({
+    senderSpriteId: spriteId,
+    senderBindingId: 'button',
+    timerName: 'restart',
+  });
+});
+
+it.each(['keyboard', 'pointer'] as const)(
+  'postpones only inactivity on %s input, including a deadline tie, and replays it',
+  (input) => {
+    const run = new StudioWorkerRun(
+      fixture(
+        `property expired as number = 0
+on movieStarted
+  set timeout to 10 ms using ${input}
+  start timer "normal" after 10 ms
+end
+on timeOut
+  set expired to expired + 1
+end`,
+        `on spriteActivated
+  set opacity of sprite to 40
+end`,
+      ),
+    );
+    const history = new StudioReplayHistory();
+    const activity = { kind: 'stage-activity', input } as const;
+    const mismatch = input === 'keyboard' ? 'pointer' : 'keyboard';
+    history.apply(run, { kind: 'studio-play' });
+    advance(run, 29);
+    expect(() => run.input({ kind: 'stage-activity', input: mismatch })).toThrow(
+      /tracking inactivity/,
+    );
+    expect(history.apply(run, { kind: 'studio-input', intent: activity })).toBe(30);
+    expect(() => run.input(activity)).toThrow(/already queued/);
+    const state = advance(run, 30);
+    expect(state.behaviors?.timers).toBeUndefined();
+    expect(state.behaviors?.inactivity).toEqual({
+      periodMs: 10,
+      iteration: 1,
+      dueTick: 60,
+      activity: input,
+    });
+    expect(state.behaviors?.trace.at(-1)).toMatchObject({
+      timerOutcome: 'unhandled',
+      event: { kind: 'timer', timerName: 'normal', tick: 30 },
+    });
+    const activate = (type: 'pointer' | 'keyboard' | 'touch' | 'api') =>
+      history.apply(run, {
+        kind: 'studio-input',
+        intent: { kind: 'sprite-activate', spriteId, input: type },
+      });
+    activate(mismatch);
+    activate('api');
+    expect(advance(run, 58).behaviors?.inactivity?.dueTick).toBe(60);
+    activate(input === 'pointer' ? 'touch' : input);
+    expect(advance(run, 60).behaviors?.inactivity?.dueTick).toBe(89);
+    const expired = advance(run, 89);
+    expect(expired.behaviors?.inactivity).toMatchObject({ iteration: 2, dueTick: 119 });
+    expect(expired.behaviors?.instanceProperties[0].values).toEqual({ expired: 1 });
+    history.apply(run, { kind: 'studio-pause' });
+    expect(() => run.input(activity)).toThrow(/tracking inactivity/);
+    verify(history, run);
+  },
+);
+
+it('freezes remaining time across a paused Explore edit, including on replay', () => {
+  const capture: StudioRunCapture = fixture(`on movieStarted
+  start timer "once" after 1 ms
+  set timeout to 1 ms
+end`);
+  capture.model = createBasicModel({ particles: 1 });
+  capture.project.exploreControls = [
+    {
+      id: 'route',
+      label: 'Route',
+      unit: '',
+      help: '',
+      target: { kind: 'edge-enabled', edgeId: 'source-work' },
+      input: { kind: 'boolean', initial: true },
+    },
+  ];
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  advance(run, 0);
+  history.apply(run, { kind: 'studio-pause' });
+  expect(
+    history.apply(run, {
+      kind: 'studio-input',
+      intent: { kind: 'explore-set', controlId: 'route', value: false },
+    }),
+  ).toBe(3);
+  expect(run.state()).toMatchObject({
+    status: 'paused',
+    tick: 3,
+    behaviors: { timers: [{ dueTick: 6 }], inactivity: { dueTick: 6 } },
+  });
+  verify(history, run);
+  history.apply(run, { kind: 'studio-play' });
+  expect(advance(run, 5).behaviors?.timers?.[0].dueTick).toBe(6);
+  expect(
+    advance(run, 6)
+      .behaviors?.trace.slice(-2)
+      .map((row) => row.event),
+  ).toMatchObject([
+    { kind: 'timer', dueTick: 6, tick: 6 },
+    { kind: 'timeOut', dueTick: 6, tick: 6 },
+  ]);
+  history.apply(run, { kind: 'studio-pause' });
+  verify(history, run);
+});
+
+it.each(['explicit', 'natural'])(
+  'retains only persistent timers on %s stop and clears them on Reset',
+  (kind) => {
+    const run = new StudioWorkerRun(
+      fixture(`on movieStarted
+  start timer "keep" every 30000 ms persistent
+  start timer "drop" after 30000 ms
+  set timeout to 30000 ms
+end
+on movieStopped
+  start timer "cleanup" after 30000 ms
+end`),
+    );
+    const initial = run.state();
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    if (kind === 'explicit') {
+      advance(run, 2);
+      history.apply(run, { kind: 'studio-pause' });
+      history.apply(run, { kind: 'studio-finalize' });
+    } else advance(run, run.horizonTick);
+    const stopped = run.state();
+    expect(stopped).toMatchObject({
+      status: 'completed',
+      behaviors: { timers: [{ name: 'keep', dueTick: 90000, persistent: true }] },
+    });
+    expect(stopped.behaviors?.inactivity).toBeUndefined();
+    expect(advance(run, run.horizonTick)).toEqual(stopped);
+    verify(history, run);
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  },
+);
+
+it('allows cancelling missing timers and locates a missing period edit inside the callback', () => {
+  const run = new StudioWorkerRun(
+    fixture(`on movieStarted
+  cancel timer "lost"
+  start timer "once" after 1 ms
+end
+on timer
+  set period of timer event.timerName to 3 ms
+end`),
+  );
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  const state = advance(run, 9);
+  expect(state.behaviorFault).toMatchObject({
+    instanceId: 'movie',
+    line: 6,
+    column: 3,
+    event: { kind: 'timer', timerName: 'once', iteration: 1, dueTick: 3, tick: 3 },
+    message: expect.stringMatching(/not active/),
+  });
+  expect(state.behaviors?.trace.at(-1)).toMatchObject({ outcome: 'error', line: 6 });
+  verify(history, run);
+});
+
+it('admits replacements at capacity and faults at the statement creating timer 129', () => {
+  const batch = (offset: number) =>
+    [
+      'on movieStarted',
+      ...Array.from({ length: 32 }, (_, i) => `  start timer "t${offset + i}" after 100 ms`),
+      'end',
+    ].join('\n');
+  const capture = fixture(batch(0));
+  for (const offset of [32, 64, 96]) {
+    const id = `batch-${offset}`;
+    capture.project.movieBehaviors!.push(binding(id));
+    capture.behaviorSources.push(script(id, batch(offset)));
+  }
+  capture.project.movieBehaviors!.push(binding('extra'));
+  capture.behaviorSources.push(
+    script(
+      'extra',
+      `on movieStarted
+  start timer "t0" after 20 ms
+  start timer "other" after 10 ms
+end`,
+    ),
+  );
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  const state = advance(run, 0);
+  expect(state.behaviors?.timers).toHaveLength(BEHAVIOR_LIMITS.studioTimers);
+  expect(state.behaviors?.timers?.[0]).toMatchObject({ name: 't0', periodMs: 20 });
+  expect(state.behaviorFault).toMatchObject({
+    instanceId: 'extra',
+    line: 3,
+    column: 3,
+    message: expect.stringMatching(/128 active named timers/),
+  });
+});
+
+it('bounds missed callbacks and trace size, attributing exhaustion to the originating statement', () => {
+  const run = new StudioWorkerRun(
+    fixture(`on movieStarted
+  start timer "spin" every 1 ms
+end`),
+  );
+  run.play();
+  const state = advance(run, run.horizonTick);
+  const iteration = BEHAVIOR_LIMITS.studioTimerFirings + 1;
+  expect(state.behaviorFault).toMatchObject({
+    instanceId: 'movie',
+    line: 2,
+    column: 3,
+    event: { kind: 'timer', timerName: 'spin', iteration, dueTick: iteration * 3 },
+  });
+  expect(state.behaviors!.trace.length).toBeLessThanOrEqual(1024);
+  expect(state.behaviors?.trace.at(-1)).toMatchObject({ outcome: 'error', timerOutcome: 'limit' });
+  run.reset();
+  run.play();
+  expect(advance(run, 3).behaviors?.timers?.[0].iteration).toBe(2);
+});

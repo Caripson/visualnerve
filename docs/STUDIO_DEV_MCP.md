@@ -252,6 +252,35 @@ Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or 
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
 
+### Inspect a run clock
+
+1. Check `capabilities.studioTimers`. Attach the [movie and sprite scripts](../hugo/content/help/visual-nerve-script.md#dim-a-sprite-after-a-delay). Set the movie binding's `parameters.artwork` to the captured sprite UUID. Review and enable the scripts in Studio.
+2. Start playback. The script runs during **Hold Score**. Read the movie's `state.behaviors.timers` and `state.behaviors.inactivity`, or choose **Window → Behavior diagnostics → Timers**. The first `pulse` is due at tick 750. It changes its interval to 500 ms. The `dim` callback runs at tick 1500 and sets the recipient's opacity to 35 percent.
+3. Post `{"kind":"stage-activity","input":"keyboard"}` or `{"kind":"stage-activity","input":"pointer"}` to the live run's controls while that input is tracked. For a ten-second timeout, the next idle deadline is `acceptedActivationTick + 30000`. Inspect the journal's `intent` to confirm the observation. No text or coordinates are recorded. Pausing freezes the remaining time. Reset clears all timers.
+4. Select the first handled `timer` row in the trace and try a captured handler trial. Its effect is `setTimerPeriod`. A `timerOutcome` row without a handler points to the scheduler and cannot be used as a receiver trial. For a saved trial use the corresponding source scope, `movie` for `timer` and `timeOut`, or `sprite` for `spriteTimer`.
+
+The following saved movie trial event can be supplied under `event` along with the source selector and the binding parameters.
+
+```json
+{
+  "kind": "timer",
+  "sceneId": "test-scene",
+  "frame": 0,
+  "tick": 750,
+  "arrivalOrdinal": 1,
+  "timerName": "pulse",
+  "periodMs": 250,
+  "dueTick": 750,
+  "iteration": 1,
+  "repeating": true,
+  "persistent": false,
+  "senderBindingId": "movie-clocks",
+  "senderSpriteId": ""
+}
+```
+
+A trial proposes `startTimer`, `cancelTimer`, `setTimerPeriod`, `setTimeout` or `cancelTimeout` effects without changing playback. Read the live trace to verify capacity, replacement, cancellation and actual recipient availability.
+
 ### Follow a message through Cast
 
 1. Check `capabilities.studioMessagePropagation`. Choose a sprite and read its `castId` in the current Studio project.

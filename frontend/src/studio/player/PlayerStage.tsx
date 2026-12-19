@@ -76,7 +76,7 @@ export function PlayerStage({
   return (
     <>
       <ReactFlowProvider>
-        <div className="standalone-stage-surface">
+        <div className="standalone-stage-surface" data-studio-stage-surface>
           <StudioStageViewport
             coordinates={coordinates}
             sprites={project.sprites}

@@ -240,6 +240,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'markerId',
       'nodeId',
       'spriteId',
+      'input',
       'signal',
       'arrivalOrdinal',
       'resetRevision',
@@ -297,6 +298,12 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-activity': {
+      fields(payload, ['kind', 'input'], 'Stage activity');
+      if (input.input !== 'pointer' && input.input !== 'keyboard')
+        throw new StorageError(422, 'Choose pointer or keyboard for Stage activity.');
+      return { kind: 'studio-input', intent: { kind: 'stage-activity', input: input.input } };
     }
     case 'sprite-activate': {
       fields(payload, ['kind', 'spriteId'], 'a Stage activation');

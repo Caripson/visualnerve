@@ -165,6 +165,56 @@ Skip a location with no matching handler. `pass` ends the current handler immedi
 
 **Handler trial → Simulated listeners** accepts an ordered `listenerSpriteIds` list of up to 500 unique sprite UUIDs. An omitted or empty list simulates no listeners. The broadcast cap of 128 still applies. A trial can reuse the listener snapshot recorded when a handler needed it. Trials return proposals without sending messages. [Try a broadcast and inspect its arguments](../hugo/content/help/visual-nerve-script.md#broadcast-typed-arguments-to-active-sprites).
 
+## Studio version 4 timers
+
+Any Studio handler can start a timer. In **Code**, attach this script to the movie. Bind the required text parameter `light` to a saved sprite under **Timer target**.
+
+```text
+parameter light as text
+
+on movieStarted
+  start timer "pulse" every 250 ms
+  start timer "dim" after 2000 ms to sprite light
+  set timeout to 5000 ms using keyboard
+end
+
+on timer
+  if event.timerName == "pulse" then
+    if event.iteration == 1 then
+      set period of timer event.timerName to 500 ms
+    end if
+    if event.iteration == 4 then
+      cancel timer event.timerName
+    end if
+  end if
+end
+
+on timeOut
+  signal score "idle"
+  cancel timeout
+end
+```
+
+Attach a second script to the selected sprite or its active span.
+
+```text
+on spriteTimer
+  if event.timerName == "dim" then
+    set opacity of sprite to 40
+  end if
+end
+```
+
+Use `every` for repeated delivery and `after` for one delivery. The name is a text expression yielding 1–80 printable characters with at least one non-space character. The period is a whole number expression from 1 through 86,400,000 milliseconds. Names are case-sensitive and shared within a run. Reusing a name replaces the schedule, target and persistence and starts at iteration 1. Changing its period schedules the next firing from the current tick and preserves the iteration. Changing an absent timer's period faults the run. Cancelling an absent timer is safe.
+
+Omit `to sprite` for a movie callback. A sprite target requires a text parameter without a default. Only its active sprite and matching span scripts receive the callback. A missed firing does not wait for the sprite to appear. Append `persistent` at the end, as in `start timer "dim" after 2000 ms to sprite light persistent`, to retain the schedule in the final snapshot. A stopped clock runs no callbacks. Reset and fresh runs clear all schedules.
+
+All three events share the Score position plus `event.periodMs`, `event.dueTick` and the one-based `event.iteration`. Named timers also expose `event.timerName`, `event.repeating`, `event.persistent`, `event.senderBindingId` and `event.senderSpriteId`. The sender sprite ID is empty when there was no sending sprite. The sprite callback includes its own sprite, span and body fields.
+
+`set timeout to 5000 ms` sets the movie's single inactivity timeout. Use `using keyboard`, `using pointer` or `using both` (the default). Matching Stage input restarts the interval. Until cancelled or replaced, `on timeOut` repeats at that interval while idle. Its `event.activity` reports the configured filter. In the example the first idle callback signals Score and cancels the timeout.
+
+Use **Window → Behavior diagnostics → Timers** to inspect deadlines. A handler trial returns proposed timer changes without scheduling callbacks. [Clock order, activity and limits](STUDIO_DEV_CONTRACT.md#timers-and-stage-activity) · [Player behavior](STUDIO_PLAYER_PACKAGE.md#play-and-inspect)
+
 ## Studio version 4 physics
 
 `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` receive the shared contact ID and the receiving sprite's oriented body and collider IDs. In each handler, `event.contactKind` gives the phase and `event.normalImpulseMilliNs` supplies the normal impulse in milli-newton-seconds for impact, or zero for the other phases. Compare `event.otherBodyId` to filter a handler to a counterparty. Existing `on spriteContact` definitions still receive begin events. `event.bodyId` in a sprite entry or exit handler resolves through the captured sprite's body reference, so a reusable definition can survive project copies.

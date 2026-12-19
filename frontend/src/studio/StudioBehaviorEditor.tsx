@@ -1028,8 +1028,11 @@ export function StudioBehaviorEditor({
         const configured =
           !!definition?.compiled.ok &&
           validateBehaviorBindings(definition.compiled.program, binding.parameters);
-        const recipients = definition?.compiled.ok
-          ? studioMessageTargetParameters(definition.compiled.program)
+        const messageRecipients = definition?.compiled.ok
+          ? studioMessageTargetParameters(definition.compiled.program, 'message')
+          : undefined;
+        const timerTargets = definition?.compiled.ok
+          ? studioMessageTargetParameters(definition.compiled.program, 'timer')
           : undefined;
         const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
@@ -1072,11 +1075,14 @@ export function StudioBehaviorEditor({
             )}
             {definition?.compiled.ok &&
               definition.compiled.program.parameters.map((parameter) => {
-                if (recipients?.has(parameter.name)) {
+                if (messageRecipients?.has(parameter.name) || timerTargets?.has(parameter.name)) {
                   const target = binding.parameters[parameter.name];
                   return (
                     <label key={parameter.name}>
-                      Message recipient · {parameter.name}
+                      {messageRecipients?.has(parameter.name)
+                        ? 'Message recipient'
+                        : 'Timer target'}{' '}
+                      · {parameter.name}
                       <select
                         value={typeof target === 'string' ? target : ''}
                         disabled={!sprites.length}

@@ -154,6 +154,9 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Arguments per Studio message | 16 |
 | Combined text per Studio message | 16,384 UTF-16 code units |
 | Recipients per Studio broadcast | 128 |
+| Active named Studio timers | 128 |
+| Timer firings per Studio run | 10,000 |
+| Studio timer period in milliseconds | 1–86,400,000 |
 | Repeat count in versions 2 and 3 | 0–32 |
 | Delay in seconds in versions 2 and 3 | 0–86,400 |
 
@@ -204,6 +207,9 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on castMessage` | Cast member | After sprite scripts for any placement of this member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 | `on frameMessage` | Score frame | When a message reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
 | `on movieMessage` | Movie | When a message reaches the movie | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean), `event.argumentCount` (number), `event.castId` (text) |
+| `on timer` | Movie | A named timer with no sprite target fires | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
+| `on spriteTimer` | Sprite or Score span | A named timer fires for this active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
+| `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text) |
 
 `event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
 
@@ -222,9 +228,14 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
 | `send "message name" to sprite target [with value, ...] [after delay ticks] [into heard]` | All Studio handlers | Queue a message for one sprite, a group with `to sprites [left, right]` or active listeners with `to all sprites`. |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
-| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
-| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
+| `start timer name every periodMs ms [to sprite target] [persistent]` | All Studio handlers | Start or replace a named timer. Use `after` instead of `every` to fire once. |
+| `cancel timer name` | All Studio handlers | Cancel this timer if active. |
+| `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
+| `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
+| `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -385,6 +396,59 @@ These rules apply to named messages sent with `send`. A trial runs just the chos
 ### Try the sender without changing playback
 
 Open **Window → Behavior diagnostics → Handler trial**. Select the sender and `spriteActivated`. Expand **Simulated listeners** and enter one unique sprite UUID per line in **Listener sprite IDs**. Click **Run isolated trial**. Check **Resulting properties** for `heard` set to `true` and inspect the proposed recipients in the order you entered them. Clear the list and run again to see `false`. Trials simulate listeners without delivering messages. **Use event in trial** can restore the listener list captured in the trace.
+
+## Studio timers and inactivity
+
+### Dim a sprite after a delay
+
+Open **Window → Code**, choose **Movie** and save this script. Attach it and choose a sprite under **Timer target · artwork**. In the Inspector, attach the second script to that sprite. Review and enable both scripts.
+
+<!-- vn-script: movie-clocks v4 -->
+```text
+parameter artwork as text
+on movieStarted
+  start timer "pulse" every 250 ms
+  start timer "dim" after 500 ms to sprite artwork
+  set timeout to 10000 ms using both
+end
+on timer
+  if event.timerName == "pulse" then
+    if event.iteration == 1 then
+      set period of timer event.timerName to 500 ms
+    end if
+    if event.iteration == 3 then
+      cancel timer event.timerName
+    end if
+  end if
+end
+on timeOut
+  signal score "idle"
+  cancel timeout
+end
+```
+
+<!-- vn-script: sprite-clock v4 -->
+```text
+on spriteTimer
+  if event.timerName == "dim" then
+    set opacity of sprite to 35
+  end if
+end
+```
+
+Play the project. The sprite dims after half a second. Open **Window → Behavior diagnostics → Trace**. Look for `timer` at 250, 750 and 1,250 milliseconds and `spriteTimer` at 500 milliseconds. The first pulse changes the period and the third cancels the timer. Under **Timers**, inspect the next deadline, iteration and target. **Use event in trial** lets you try one handler in isolation. Its effects are proposals. They do not schedule live timers.
+
+### Choose the clock and recipient
+
+One millisecond equals three Studio ticks. `event.dueTick` is the scheduled time on the run clock. `event.iteration` starts at 1. `every` repeats, while `after` removes the timer just before its first callback. Timer names are case-sensitive, use 1–80 printable characters and are shared within a run. Starting the same name replaces the schedule and restarts the count. Changing the period keeps the count and schedules the next callback from the current tick. Canceling a missing timer is harmless. Changing its period stops the handler with a diagnostic.
+
+Without a target, a named timer calls movie scripts. With `to sprite`, only the selected sprite and matching span can respond. An inactive sprite misses that occurrence. The next interval can reach it again. Messages already due run before timers. Simultaneous timers run in creation order, so an earlier handler can cancel a later one.
+
+Timers continue across scenes and during **Hold Score**. **Pause** freezes them. Add `persistent` at the end of a start command to retain its frozen entry after **Stop**. **Reset** clears all entries. A timer never runs in another project or in the background after playback has ended.
+
+### Detect an idle Stage
+
+The separate `on timeOut` event repeats until canceled. The example sends the Score signal `"idle"` once. To see it advance the Score, wait for that signal on a frame. Click the Stage or press a key while the Stage has focus to restart the ten-second countdown. Use `using pointer` for pointer presses and touch, or `using keyboard` for key presses. Auto-repeat and edits in form fields do not count. Studio and Player record the input category and tick for replay without saving which key you pressed.
 
 ## Studio functions and collections
 

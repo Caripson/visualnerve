@@ -2,6 +2,18 @@ package main
 
 const studioBehaviorTrialPath = studioPath + "/behavior-trials"
 
+func withStudioClockFields(schema object) object {
+	fields := schema["properties"].(object)
+	fields["timerName"] = object{"type": "string", "minLength": 1, "maxLength": 80}
+	fields["periodMs"] = ref("StudioTimerPeriod")
+	fields["dueTick"] = behaviorInteger(1)
+	fields["iteration"] = behaviorInteger(1)
+	fields["repeating"] = object{"type": "boolean"}
+	fields["persistent"] = object{"type": "boolean"}
+	fields["activity"] = ref("StudioTimeoutActivity")
+	return schema
+}
+
 func withStudioMessageData(schema object) object {
 	fields := schema["properties"].(object)
 	fields["payload"] = ref("StudioMessagePayload")
@@ -34,15 +46,17 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
-	schemas["StudioBehaviorTrialEvent"] = withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
+	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
+	schemas["StudioBehaviorTrialEvent"] = withStudioClockFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
 		"spriteId": explicitID, "castId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
 		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
-	}))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite."
+	})))
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -86,6 +100,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		withStudioMessageData(effect("spriteSend", []string{"name", "spriteId"}, object{"name": signal, "spriteId": id, "delayTicks": ordinal})),
 		withStudioMessageData(effect("spriteBroadcast", []string{"name", "spriteIds"}, object{"name": signal, "spriteIds": object{"type": "array", "uniqueItems": true, "maxItems": 128, "items": id}, "delayTicks": ordinal})),
 		effect("gotoScoreMarker", []string{"markerId"}, object{"markerId": id}),
+		effect("startTimer", []string{"name", "periodMs", "repeating", "persistent"}, object{"name": signal, "periodMs": ref("StudioTimerPeriod"), "repeating": boolean, "persistent": boolean, "spriteId": id}),
+		effect("setTimerPeriod", []string{"name", "periodMs"}, object{"name": signal, "periodMs": ref("StudioTimerPeriod")}),
+		effect("cancelTimer", []string{"name"}, object{"name": signal}),
+		effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")}),
+		effect("cancelTimeout", nil, object{}),
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

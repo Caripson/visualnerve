@@ -3,6 +3,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioMessageReaders,
+  studioTimeoutActivities,
   isStudioMessageEvent,
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
@@ -83,6 +84,42 @@ function actionPrefix(parts: string[], args: object) {
   return parts.slice(0, index < 0 ? parts.length : index);
 }
 
+/** Timer words are contextual. In particular, "set timeout to value" can be an assignment. */
+function highlightTimer(tokens: BehaviorSourceToken[], commandWords: Set<BehaviorSourceToken>) {
+  const startTimer = tokens[0].text === 'start';
+  const timeout = tokens[1].text === 'timeout';
+  let index = 3;
+  if (!timeout) {
+    const name = startTimer ? 2 : 4;
+    if (!tokens[name]) return;
+    index = afterTerm(tokens, name);
+    if (!tokens[index] || !(startTimer ? ['every', 'after'] : ['to']).includes(tokens[index].text))
+      return;
+    commandWords.add(tokens[index++]);
+  }
+  if (!tokens[index]) return;
+  index = afterTerm(tokens, index);
+  while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+    if (!tokens[++index]) return;
+    index = afterTerm(tokens, index);
+  }
+  if (tokens[index]?.text !== 'ms') return;
+  if (timeout) commandWords.add(tokens[1]);
+  commandWords.add(tokens[index++]);
+  if (timeout && tokens[index]?.text === 'using') {
+    commandWords.add(tokens[index++]);
+    if (tokens[index] && studioTimeoutActivities.some((item) => item === tokens[index].text))
+      commandWords.add(tokens[index]);
+  }
+  if (!startTimer) return;
+  if (tokens[index]?.text === 'to' && tokens[index + 1]?.text === 'sprite') {
+    commandWords.add(tokens[index]);
+    commandWords.add(tokens[index + 1]);
+    index += 3;
+  }
+  if (tokens[index]?.text === 'persistent') commandWords.add(tokens[index]);
+}
+
 export function highlightBehaviorSource(source: string, version: number) {
   const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
@@ -155,6 +192,13 @@ export function highlightBehaviorSource(source: string, version: number) {
         if (!command.events.includes(event)) continue;
         const prefix = actionPrefix(actionParts(command.syntax).required, command.arguments);
         if (prefix.every((part, index) => content[index]?.text === part)) {
+          if (
+            command === contract.actions.startTimer ||
+            command === contract.actions.setTimeout ||
+            command === contract.actions.setTimerPeriod
+          )
+            highlightTimer(content, commandWords);
+          if (command === contract.actions.setTimeout) continue;
           content.slice(0, prefix.length).forEach((token) => commandWords.add(token));
         }
       }
@@ -860,7 +904,14 @@ function candidateList(
       string,
       BehaviorParameterType
     >;
-    const forms = withOptional ? [required, withOptional] : [required];
+    let forms = withOptional ? [required, withOptional] : [required];
+    if (entry === contract.actions.startTimer && withOptional) {
+      // Both recipient and persistence are optional. Match the longest continuation of each.
+      forms = [withOptional, required].flatMap((form) => [
+        [...form, 'persistent'],
+        [...form.map((part) => (part === 'every' ? 'after' : part)), 'persistent'],
+      ]);
+    }
     return forms.flatMap((parts) => {
       const pattern = parts.map<string | SyntaxValue>((part, index) => {
         if (part.startsWith('"')) return { type: 'text', message: true };
@@ -874,7 +925,19 @@ function candidateList(
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
-        if (studio && part === 'target' && entry === contract.actions.gotoScoreMarker)
+        if (entry === contract.actions.setTimeout && part === 'activity')
+          return {
+            type: 'text',
+            identifier: true,
+            preferred: studioTimeoutActivities.map((activity) =>
+              choice(activity, 'Activity filter'),
+            ),
+          };
+        if (
+          studio &&
+          part === 'target' &&
+          (entry === contract.actions.gotoScoreMarker || entry === contract.actions.startTimer)
+        )
           return {
             type: 'text',
             identifier: true,
@@ -891,7 +954,21 @@ function candidateList(
               : undefined,
         };
       });
-      return completePattern(tokens, pattern, operands, extended);
+      const options = completePattern(tokens, pattern, operands, extended);
+      if (
+        entry === contract.actions.startTimer ||
+        entry === contract.actions.setTimerPeriod ||
+        entry === contract.actions.cancelTimer ||
+        entry === contract.actions.setTimeout
+      )
+        return options.map((item) =>
+          item.label === '0'
+            ? choice('250', 'Milliseconds')
+            : item.label === '""'
+              ? { label: '"blink"', detail: 'Timer name', cursor: 1 }
+              : item,
+        );
+      return options;
     });
   });
   if (first === 'set') {

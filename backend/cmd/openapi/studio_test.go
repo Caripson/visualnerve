@@ -688,6 +688,26 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioTimerContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		fields := schemas[key].(object)["properties"].(object)
+		for _, kind := range []string{"timer", "spriteTimer", "timeOut"} {
+			if !slices.Contains(fields["kind"].(object)["enum"].([]any), any(kind)) {
+				t.Errorf("%s missing %s", key, kind)
+			}
+		}
+		for _, field := range []string{"timerName", "periodMs", "iteration", "dueTick", "persistent", "repeating", "activity"} {
+			if fields[field] == nil {
+				t.Errorf("%s missing %s", key, field)
+			}
+		}
+	}
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioTimers"].(object)["type"] != "boolean" || schemas["StudioTimerPeriod"].(object)["maximum"] != float64(86400000) {
+		t.Error("timer support and millisecond bounds must be discoverable")
+	}
+}
+
 func TestStudioMessagePayloadSchema(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)
@@ -1179,6 +1199,10 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	inputRef := "#/components/schemas/StudioSpriteActivationInput"
 	controls := schemas["StudioRunControl"].(map[string]any)
+	activity := findActivation(controls, "stage-activity")
+	if activity["additionalProperties"] != false || !reflect.DeepEqual(activity["required"], []any{"kind", "input"}) || !reflect.DeepEqual(properties(activity)["input"].(object)["enum"], []any{"pointer", "keyboard"}) {
+		t.Fatal("Stage inactivity control must specify pointer or keyboard", activity)
+	}
 	request := findActivation(controls, "sprite-activate")
 	requestFields := properties(request)
 	if request["additionalProperties"] != false || len(requestFields) != 2 || !reflect.DeepEqual(request["required"], []any{"kind", "spriteId"}) ||

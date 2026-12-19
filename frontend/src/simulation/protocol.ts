@@ -77,8 +77,13 @@ export type StudioExploreIntent = {
   controlId: string;
   value: boolean | number;
 };
+export type StudioStageActivityIntent = {
+  kind: 'stage-activity';
+  input: 'pointer' | 'keyboard';
+};
 export type StudioActivationIntent =
   | { kind: 'chart-activate'; nodeId: string }
+  | StudioStageActivityIntent
   | StudioSpriteActivationIntent;
 export type StudioRuntimeIntent =
   | StudioScoreIntent

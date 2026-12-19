@@ -416,6 +416,9 @@ function behaviorReferences(
           case 'gotoScoreMarker':
             add('marker', statement.target.name, stringDefault(statement.target.name));
             break;
+          case 'startTimer':
+            if (statement.target) add('sprite', statement.target.name);
+            break;
           case 'spriteSend':
             for (const target of statement.targets) add('sprite', target.name);
             break;

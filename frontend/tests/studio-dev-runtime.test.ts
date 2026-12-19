@@ -220,6 +220,10 @@ async function studioPreviewFixture() {
         this.run!.play();
         this.ack();
         this.emit({ kind: 'studio-play-result', requestId: command.requestId });
+      } else if (command.kind === 'studio-finalize-command') {
+        this.run!.finalize();
+        this.ack();
+        this.emit({ kind: 'studio-finalize-result', requestId: command.requestId });
       } else if (command.kind === 'studio-score-command') {
         const tick = this.run!.input(command.intent);
         this.ack();
@@ -362,6 +366,65 @@ it('rejects a Stage label capture when its linked Chart node moves to another di
     await cleanup();
   }
 });
+
+it.each(['start timer "blink" every 200 ms', 'set timeout to 100 ms'])(
+  'finalizes a sprite-only clock on deliberate Studio Stop (%s)',
+  async (action) => {
+    const { db, graph, diagramId, service, workers, cleanup, projectOf } =
+      await studioPreviewFixture();
+    const { approveBehaviorSource, resetBehaviorTrust } = await import('../src/behaviors/trust');
+    try {
+      const project = projectOf(graph)!;
+      const castId = crypto.randomUUID();
+      const spriteId = crypto.randomUUID();
+      const definition = {
+        id: crypto.randomUUID(),
+        name: 'Sprite clock',
+        version: 4,
+        source: `on spriteStep\n  ${action}\nend`,
+      };
+      graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+      project.cast = [{ id: castId, name: 'Button', content: { kind: 'button', text: 'Start' } }];
+      project.sprites = [
+        {
+          id: spriteId,
+          castId,
+          name: 'Start',
+          opacity: 1,
+          transform: { xPx: 20, yPx: 20, widthPx: 160, heightPx: 50, rotationRad: 0 },
+        },
+      ];
+      project.behaviorInstances = [
+        {
+          id: crypto.randomUUID(),
+          spriteId,
+          definitionId: definition.id,
+          enabled: true,
+          parameters: {},
+        },
+      ];
+      await db.diagrams.put(graph.diagram);
+      resetBehaviorTrust(diagramId);
+      approveBehaviorSource(diagramId, definition);
+      const { id } = await service.startStudio(graph);
+      const [worker] = workers;
+      worker.run!.play();
+      worker.run!.advance(0);
+      worker.run!.pause();
+      worker.ack();
+      const before = service.studioView(diagramId)!.state!.behaviors!;
+      expect(before.timers?.length || before.inactivity).toBeTruthy();
+      const finalize = vi.spyOn(worker.run!, 'finalize');
+      await service.controlStudio(diagramId, id, { kind: 'studio-stop' });
+      expect(finalize).toHaveBeenCalledOnce();
+      expect(worker.terminated).toBe(true);
+      expect(service.studioView(diagramId)).toBeUndefined();
+    } finally {
+      resetBehaviorTrust();
+      await cleanup();
+    }
+  },
+);
 
 it('lets authorized Pause and preview supersede automatic Play without ending the input scope', async () => {
   const { graph, diagramId, position, service, workers, cleanup } = await studioPreviewFixture();

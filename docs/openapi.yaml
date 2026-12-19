@@ -40827,6 +40827,10 @@
             "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback.",
             "type": "boolean"
           },
+          "studioTimers": {
+            "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity.",
+            "type": "boolean"
+          },
           "validateBatch": {
             "type": "boolean"
           }
@@ -40850,6 +40854,9 @@
           ]
         },
         "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/StudioTimeoutActivity"
+          },
           "args": {
             "$ref": "#/components/schemas/StudioMessageArguments"
           },
@@ -40889,6 +40896,11 @@
             ],
             "type": "string"
           },
+          "dueTick": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
           "frame": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -40896,6 +40908,11 @@
           },
           "input": {
             "$ref": "#/components/schemas/StudioSpriteActivationInput"
+          },
+          "iteration": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
           },
           "kind": {
             "enum": [
@@ -40919,7 +40936,10 @@
               "spriteContact",
               "spriteContactBegin",
               "spriteContactImpact",
-              "spriteContactEnd"
+              "spriteContactEnd",
+              "timer",
+              "spriteTimer",
+              "timeOut"
             ],
             "type": "string"
           },
@@ -40944,6 +40964,15 @@
           },
           "payload": {
             "$ref": "#/components/schemas/StudioMessagePayload"
+          },
+          "periodMs": {
+            "$ref": "#/components/schemas/StudioTimerPeriod"
+          },
+          "persistent": {
+            "type": "boolean"
+          },
+          "repeating": {
+            "type": "boolean"
           },
           "sceneId": {
             "format": "uuid",
@@ -40985,6 +41014,11 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "timerName": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
@@ -41201,6 +41235,9 @@
           "globals": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"
           },
+          "inactivity": {
+            "$ref": "#/components/schemas/StudioInactivitySnapshot"
+          },
           "instanceProperties": {
             "items": {
               "additionalProperties": false,
@@ -41322,6 +41359,14 @@
             },
             "type": "array"
           },
+          "timers": {
+            "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer.",
+            "items": {
+              "$ref": "#/components/schemas/StudioTimerSnapshot"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
           "trace": {
             "items": {
               "additionalProperties": false,
@@ -41374,6 +41419,14 @@
                   "enum": [
                     "pass",
                     "stopEvent"
+                  ],
+                  "type": "string"
+                },
+                "timerOutcome": {
+                  "enum": [
+                    "inactive",
+                    "unhandled",
+                    "limit"
                   ],
                   "type": "string"
                 }
@@ -42048,12 +42101,193 @@
               "markerId"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "startTimer"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "periodMs": {
+                "$ref": "#/components/schemas/StudioTimerPeriod"
+              },
+              "persistent": {
+                "type": "boolean"
+              },
+              "repeating": {
+                "type": "boolean"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "name",
+              "periodMs",
+              "repeating",
+              "persistent"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setTimerPeriod"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "periodMs": {
+                "$ref": "#/components/schemas/StudioTimerPeriod"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "name",
+              "periodMs"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "cancelTimer"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "name"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "activity": {
+                "$ref": "#/components/schemas/StudioTimeoutActivity"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setTimeout"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "periodMs": {
+                "$ref": "#/components/schemas/StudioTimerPeriod"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "periodMs",
+              "activity"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "cancelTimeout"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
           }
         ]
       },
       "StudioBehaviorTrialEvent": {
         "additionalProperties": false,
-        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.",
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut.",
         "not": {
           "required": [
             "payload",
@@ -42061,6 +42295,9 @@
           ]
         },
         "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/StudioTimeoutActivity"
+          },
           "args": {
             "$ref": "#/components/schemas/StudioMessageArguments"
           },
@@ -42099,6 +42336,11 @@
             ],
             "type": "string"
           },
+          "dueTick": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
           "frame": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -42106,6 +42348,11 @@
           },
           "input": {
             "$ref": "#/components/schemas/StudioSpriteActivationInput"
+          },
+          "iteration": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
           },
           "kind": {
             "enum": [
@@ -42129,7 +42376,10 @@
               "spriteContact",
               "spriteContactBegin",
               "spriteContactImpact",
-              "spriteContactEnd"
+              "spriteContactEnd",
+              "timer",
+              "spriteTimer",
+              "timeOut"
             ],
             "type": "string"
           },
@@ -42157,6 +42407,15 @@
           },
           "payload": {
             "$ref": "#/components/schemas/StudioMessagePayload"
+          },
+          "periodMs": {
+            "$ref": "#/components/schemas/StudioTimerPeriod"
+          },
+          "persistent": {
+            "type": "boolean"
+          },
+          "repeating": {
+            "type": "boolean"
           },
           "sceneId": {
             "description": "A saved or explicit test identifier.",
@@ -42188,6 +42447,11 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "timerName": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
@@ -44348,6 +44612,34 @@
         },
         "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
+      },
+      "StudioInactivitySnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/StudioTimeoutActivity"
+          },
+          "dueTick": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "iteration": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "periodMs": {
+            "$ref": "#/components/schemas/StudioTimerPeriod"
+          }
+        },
+        "required": [
+          "periodMs",
+          "dueTick",
+          "iteration",
+          "activity"
+        ],
+        "type": "object"
       },
       "StudioKeyframe": {
         "additionalProperties": false,
@@ -47010,6 +47302,29 @@
           {
             "additionalProperties": false,
             "properties": {
+              "input": {
+                "enum": [
+                  "pointer",
+                  "keyboard"
+                ],
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "stage-activity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "input"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "kind": {
                 "enum": [
                   "preview"
@@ -47383,6 +47698,29 @@
                       "required": [
                         "kind",
                         "nodeId"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "enum": [
+                            "pointer",
+                            "keyboard"
+                          ],
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "stage-activity"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "input"
                       ],
                       "type": "object"
                     },
@@ -48353,6 +48691,81 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "StudioTimeoutActivity": {
+        "enum": [
+          "both",
+          "keyboard",
+          "pointer"
+        ],
+        "type": "string"
+      },
+      "StudioTimerPeriod": {
+        "description": "Milliseconds on the run clock. One millisecond is three Studio ticks.",
+        "maximum": 86400000,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "StudioTimerSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "dueTick": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "iteration": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Nonblank printable name, matched exactly.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "periodMs": {
+            "$ref": "#/components/schemas/StudioTimerPeriod"
+          },
+          "persistent": {
+            "type": "boolean"
+          },
+          "repeating": {
+            "type": "boolean"
+          },
+          "senderBindingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "senderSpriteId": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "periodMs",
+          "dueTick",
+          "iteration",
+          "repeating",
+          "persistent",
+          "senderBindingId",
+          "senderSpriteId"
+        ],
         "type": "object"
       },
       "StudioTrack": {
@@ -79653,7 +80066,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

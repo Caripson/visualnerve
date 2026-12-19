@@ -11,7 +11,11 @@ import {
   type BehaviorStudioScope,
   type StudioMessagePayload,
 } from '../behaviors/language';
-import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import {
+  BEHAVIOR_LIMITS,
+  BEHAVIOR_STUDIO_VERSION,
+  studioTimeoutActivities,
+} from '../behaviors/language-contract';
 import type { StudioSimulationView } from '../simulation/service';
 import {
   defaultStudioBehaviorTrialEvent,
@@ -71,9 +75,19 @@ const traceLabels: Record<string, string> = {
   message: 'Message name',
   senderSpriteId: 'Sender sprite ID',
   senderBindingId: 'Sender binding ID',
+  timerName: 'Timer name',
+  periodMs: 'Period (ms)',
+  dueTick: 'Due tick',
+  iteration: 'Iteration',
+  repeating: 'Repeating',
+  persistent: 'Persistent',
+  activity: 'Activity',
 };
-const inputOptions = ['pointer', 'touch', 'keyboard', 'api'];
-const contactOptions = ['begin', 'impact', 'end'];
+const fieldOptions: Partial<Record<string, readonly string[]>> = {
+  input: ['pointer', 'touch', 'keyboard', 'api'],
+  contactKind: ['begin', 'impact', 'end'],
+  activity: studioTimeoutActivities,
+};
 
 function traceTarget(
   event: BehaviorStudioEvent,
@@ -118,7 +132,7 @@ function ValueField({
   type: TrialValueType;
   value: string;
   onChange: (raw: string) => void;
-  options?: string[];
+  options?: readonly string[];
 }) {
   const choices = options ?? (type === 'boolean' ? ['true', 'false'] : undefined);
   return (
@@ -144,7 +158,7 @@ function ValueField({
 }
 
 function trialValue(value: string, type: TrialValueType) {
-  if (type === 'boolean') return value === 'true';
+  if (type === 'boolean' && value) return value === 'true';
   return type === 'number' && value.trim() ? Number(value) : value;
 }
 
@@ -291,7 +305,98 @@ function TraceArguments({
   );
 }
 
-function GlobalVariables({ capture, live }: { capture?: StudioSimulationView; live: boolean }) {
+interface RunCapture {
+  capture?: StudioSimulationView;
+  live: boolean;
+}
+
+function CaptureStatus({ capture, live, subject }: RunCapture & { subject: string }) {
+  const state = capture?.state;
+  if (!capture || !state) return <p>Play the project to inspect {subject}.</p>;
+  return (
+    <p>
+      {live && (state.status === 'running' || state.status === 'paused') ? 'Live run' : 'Last run'}
+      {' · '}
+      {state.status} · Saved revision {capture.diagramVersion} · Tick {state.tick}
+    </p>
+  );
+}
+
+function RunTimers({ capture, live }: RunCapture) {
+  const [query, setQuery] = useState('');
+  const state = capture?.state;
+  const timers = state?.behaviors?.timers ?? [];
+  const timeout = state?.behaviors?.inactivity;
+  const sprites = useMemo(
+    () => new Map(capture?.project?.sprites.map(({ id, name }) => [id, name])),
+    [capture?.project],
+  );
+  const search = query.trim().toLowerCase();
+  const matches = timers.flatMap((timer) => {
+    const target = timer.spriteId ? (sprites.get(timer.spriteId) ?? timer.spriteId) : 'Movie';
+    return timer.name.toLowerCase().includes(search) || target.toLowerCase().includes(search)
+      ? [{ timer, target }]
+      : [];
+  });
+  return (
+    <section className="studio-diagnostics-timers" aria-label="Run timers">
+      <CaptureStatus capture={capture} live={live} subject="timers" />
+      {state && (
+        <>
+          <section aria-label="Inactivity timeout">
+            <h4>Inactivity timeout</h4>
+            {timeout ? (
+              <p>
+                Activity · {timeout.activity} · {timeout.periodMs} ms · Due tick {timeout.dueTick}
+                {' · '}Next iteration {timeout.iteration}
+              </p>
+            ) : (
+              <p>No inactivity timeout set.</p>
+            )}
+          </section>
+          <div className="studio-diagnostics-fields">
+            <label>
+              Search timers
+              <input
+                type="search"
+                placeholder="Name or target"
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+          {matches.length ? (
+            <ul className="studio-diagnostics-rows" aria-label="Active timers">
+              {matches.map(({ timer, target }) => (
+                <li key={timer.name}>
+                  <strong>
+                    {timer.name} · {target}
+                  </strong>
+                  <p>
+                    {timer.repeating ? 'Every' : 'After'} {timer.periodMs} ms
+                    {timer.persistent && ' · Persistent'}
+                  </p>
+                  <small>
+                    Due tick {timer.dueTick} · Next iteration {timer.iteration}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p role="status">
+              {timers.length ? 'No timers match your search.' : 'No active timers.'}
+            </p>
+          )}
+        </>
+      )}
+      <p>
+        Only persistent timers survive Stop. Reset clears all timers and the inactivity timeout.
+      </p>
+    </section>
+  );
+}
+
+function GlobalVariables({ capture, live }: RunCapture) {
   const [query, setQuery] = useState('');
   const state = capture?.state;
   const globals = state?.behaviors?.globals;
@@ -306,17 +411,7 @@ function GlobalVariables({ capture, live }: { capture?: StudioSimulationView; li
   );
   return (
     <section className="studio-diagnostics-globals" aria-label="Global variables">
-      {capture && state ? (
-        <p>
-          {live && (state.status === 'running' || state.status === 'paused')
-            ? 'Live run'
-            : 'Last run'}
-          {' · '}
-          {state.status} · Saved revision {capture.diagramVersion} · Tick {state.tick}
-        </p>
-      ) : (
-        <p>Play the project to inspect global variables.</p>
-      )}
+      <CaptureStatus capture={capture} live={live} subject="global variables" />
       <div className="studio-diagnostics-fields">
         <label>
           Search globals
@@ -487,9 +582,9 @@ function HandlerTrial({
     : undefined;
   const eventFields = Object.entries(initialEvent ?? {})
     .filter(([name]) => name !== 'kind' && name !== 'payload' && name !== 'args')
-    .map(([name, value]) => ({
+    .map(([name, value]): { name: string; type: TrialValueType; value: string } => ({
       name,
-      type: typeof value === 'number' ? ('number' as const) : ('text' as const),
+      type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text',
       value: eventEdits[name] ?? String(value ?? ''),
     }));
   const message = initialEvent && 'message' in initialEvent ? initialEvent : undefined;
@@ -638,13 +733,7 @@ function HandlerTrial({
                 label={traceLabels[name] ?? name}
                 type={type}
                 value={value}
-                options={
-                  name === 'input'
-                    ? inputOptions
-                    : name === 'contactKind'
-                      ? contactOptions
-                      : undefined
-                }
+                options={fieldOptions[name]}
                 onChange={(raw) => {
                   setEventEdits((before) => ({ ...before, [name]: raw }));
                   setResult(undefined);
@@ -732,7 +821,7 @@ export function StudioBehaviorDiagnostics({
     if (run?.state) lastRun.current = run;
   }, [run]);
   const capture = run?.state ? run : lastRun.current;
-  const [view, setView] = useState<'trace' | 'trial' | 'globals'>('trace');
+  const [view, setView] = useState<'trace' | 'trial' | 'globals' | 'timers'>('trace');
   const [filters, setFilters] = useState({ source: '', target: '', event: '' });
   const [limit, setLimit] = useState(rowsPerPage);
   const [inspection, setInspection] = useState<Inspection>();
@@ -839,6 +928,9 @@ export function StudioBehaviorDiagnostics({
         </button>
         <button type="button" aria-pressed={view === 'globals'} onClick={() => setView('globals')}>
           Globals
+        </button>
+        <button type="button" aria-pressed={view === 'timers'} onClick={() => setView('timers')}>
+          Timers
         </button>
         <a
           href="/help/visual-nerve-script/#studio-diagnostics-and-recovery"
@@ -950,6 +1042,7 @@ export function StudioBehaviorDiagnostics({
                       data-outcome={row.outcome}
                       data-tick={event.tick}
                       data-message-outcome={row.message?.outcome}
+                      data-timer-outcome={row.timerOutcome}
                     >
                       <strong>
                         {row.name} · {row.outcome}
@@ -976,7 +1069,20 @@ export function StudioBehaviorDiagnostics({
                         <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
                       {row.propagation && <small>Propagation · {row.propagation}</small>}
-                      {'message' in event && <small>Sender binding {event.senderBindingId}</small>}
+                      {'senderBindingId' in event && (
+                        <small>Sender binding {event.senderBindingId}</small>
+                      )}
+                      {'periodMs' in event && (
+                        <small>
+                          {'timerName' in event
+                            ? `Timer ${event.timerName} · ${event.repeating ? 'Repeating' : 'One-shot'}${event.persistent ? ' · Persistent' : ''}`
+                            : `Inactivity · ${event.activity}`}
+                          {' · '}
+                          {event.periodMs} ms · Due tick {event.dueTick} · Iteration{' '}
+                          {event.iteration}
+                          {row.timerOutcome && ` · ${row.timerOutcome}`}
+                        </small>
+                      )}
                       {'contactKind' in event && (
                         <small>
                           Contact {event.contactKind} · {event.bodyId} / {event.otherBodyId}
@@ -1007,9 +1113,11 @@ export function StudioBehaviorDiagnostics({
                               >
                                 Inspect source
                               </button>
-                              <button type="button" onClick={() => useTrial(seed)}>
-                                Use event in trial
-                              </button>
+                              {!studioBehaviorTracePointsToSender(row) && (
+                                <button type="button" onClick={() => useTrial(seed)}>
+                                  Use event in trial
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -1035,6 +1143,7 @@ export function StudioBehaviorDiagnostics({
         <HandlerTrial key={trial?.key ?? 0} definitions={savedDefinitions} seed={trial?.seed} />
       </div>
       {view === 'globals' && <GlobalVariables capture={capture} live={capture === run} />}
+      {view === 'timers' && <RunTimers capture={capture} live={capture === run} />}
     </div>
   );
 }

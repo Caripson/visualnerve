@@ -235,6 +235,7 @@ export class StudioWorkerRun {
       pending: this.pending,
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
+      timers: this.behaviors?.timers.replayProjection(),
       pressureHigh: this.pressureHigh,
       pausedExploreThrough: this.pausedExploreThrough,
       deferredQueueSignals: this.deferredQueueSignals,
@@ -315,6 +316,16 @@ export class StudioWorkerRun {
         422,
         'This Chart node has no Score activation binding in the captured run.',
       );
+    if (intent.kind === 'stage-activity') {
+      if (
+        !this.running ||
+        this.previewing ||
+        this.pauseAfterExplore !== undefined ||
+        (intent.input !== 'pointer' && intent.input !== 'keyboard') ||
+        !this.behaviors?.timers.acceptsActivity(intent.input)
+      )
+        throw new StorageError(409, 'This Stage input is not currently tracking inactivity.');
+    }
     if (intent.kind === 'sprite-activate') {
       if (this.preview || this.pendingPreview)
         throw new StorageError(409, 'Leave the Score preview before activating a sprite.');
@@ -332,6 +343,7 @@ export class StudioWorkerRun {
       const elapsed = tick - fromTick;
       // Play can arrive during a sliced edit. Keep Score and physics frozen through the edit.
       if (this.capture.project.scenes.length) this.score.deferForPausedExplore(fromTick, tick);
+      this.behaviors?.timers.defer(elapsed);
       if (this.physics) this.physicsDelayTicks += elapsed;
       this.pausedExploreThrough = tick;
       this.pauseAfterExplore = tick;
@@ -411,6 +423,16 @@ export class StudioWorkerRun {
       tick = Math.max(tick, last, afterExperiment);
       if (intent.kind !== 'explore-set') tick = Math.max(tick, this.scoreResumeTick);
     }
+    if (
+      intent.kind === 'stage-activity' &&
+      pending.some(
+        (queued) =>
+          queued.tick === tick &&
+          queued.intent.kind === 'stage-activity' &&
+          queued.intent.input === intent.input,
+      )
+    )
+      throw new StorageError(409, 'This Stage activity is already queued.');
     if (intent.kind === 'explore-set') {
       validateStudioExploreValue(
         this.exploreControl(intent.controlId),
@@ -546,6 +568,7 @@ export class StudioWorkerRun {
   finalize() {
     if (this.terminal || this.behaviorFault) return;
     const fault = this.behaviors?.finalize(this.tick, this.score.snapshot());
+    this.behaviors?.timers.stop();
     this.engine.stop();
     if (fault) {
       this.halt(fault.message, fault);
@@ -627,6 +650,9 @@ export class StudioWorkerRun {
           this.deferredQueueSignals.length ? this.scoreResumeTick : Infinity,
           this.pending[0]?.tick ?? Infinity,
           this.nextSpriteMessageTick() ?? Infinity,
+          this.pauseAfterExplore === undefined
+            ? (this.behaviors?.timers.nextTick() ?? Infinity)
+            : Infinity,
           this.pauseAfterTick ?? Infinity,
           this.pauseAfterExplore ?? Infinity,
           this.horizonTick,
@@ -932,7 +958,17 @@ export class StudioWorkerRun {
         intent,
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
-      if (intent.kind === 'explore-set' || intent.kind === 'physics-command') {
+      // Input at the inactivity deadline postpones it before this tick's callbacks.
+      if (
+        (intent.kind === 'stage-activity' || intent.kind === 'sprite-activate') &&
+        intent.input !== 'api'
+      )
+        this.behaviors?.timers.activity(intent.input === 'touch' ? 'pointer' : intent.input, tick);
+      if (
+        intent.kind === 'explore-set' ||
+        intent.kind === 'physics-command' ||
+        intent.kind === 'stage-activity'
+      ) {
         this.inputs.push(entry);
         return [];
       }
@@ -1038,6 +1074,20 @@ export class StudioWorkerRun {
       }
     }
 
+    if (
+      behaviors &&
+      this.pauseAfterExplore === undefined &&
+      (behaviors.timers.nextTick() ?? Infinity) <= tick
+    ) {
+      const effects = behaviors.deliverTimers(tick, this.score.snapshot());
+      if (effects.fault) {
+        this.keepAppliedInputs(journalStart, 0);
+        this.halt(effects.fault.message, effects.fault);
+        return;
+      }
+      behaviorSignals.push(...effects.signals);
+    }
+
     const scoreTick = this.score.nextBoundaryTick();
     if (this.deferredQueueSignals.length + signals.length > limits.signalsPerBoundary) {
       this.keepAppliedInputs(journalStart, 0);
@@ -1076,7 +1126,12 @@ export class StudioWorkerRun {
     const applied = this.inputs
       .slice(start)
       .filter(({ intent }) => {
-        if (intent.kind === 'explore-set' || intent.kind === 'physics-command') return true;
+        if (
+          intent.kind === 'explore-set' ||
+          intent.kind === 'physics-command' ||
+          intent.kind === 'stage-activity'
+        )
+          return true;
         scoreInputs++;
         return scoreInputs <= processedScoreInputs;
       })

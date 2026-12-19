@@ -13,7 +13,11 @@ import {
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
 import { blankGraph, newEdge, newNode } from '../../src/model/types';
-import type { StudioReplayVerification, StudioWorkerCommand } from '../../src/simulation/protocol';
+import type {
+  StudioReplayVerification,
+  StudioRunState,
+  StudioWorkerCommand,
+} from '../../src/simulation/protocol';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -4199,6 +4203,128 @@ end`,
     await playerButton(player, 'Reset').click();
     await expect(timed).toHaveCSS('opacity', '1');
     await expect(untimed).toHaveCSS('opacity', '1');
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('resets inactivity on real Stage pointer and keyboard input in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const movie = {
+    id: crypto.randomUUID(),
+    name: 'Idle clock',
+    version: 4,
+    source: `parameter recipient as text
+on movieStarted
+  set timeout to 2000 ms using both
+  start timer "blink" every 250 ms to sprite recipient
+end
+on timeOut
+  cancel timer "blink"
+  cancel timeout
+  send "idle" to sprite recipient
+end`,
+  };
+  const receiver = {
+    ...fixture.definition,
+    name: 'Show timer',
+    source: `on spriteTimer
+  set opacity of sprite to 65
+end
+on spriteMessage
+  if event.message == "idle" then
+    set opacity of sprite to 20
+  end if
+end`,
+  };
+  const definitions = [movie, receiver];
+  graph.diagram.settings.behaviors = { definitions, bindings: [] };
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  project.movieBehaviors = [
+    {
+      id: crypto.randomUUID(),
+      definitionId: movie.id,
+      enabled: true,
+      parameters: { recipient: fixture.spriteId },
+    },
+  ];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [fixture.sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    // Observe the actual Worker clock and input journal without wall-clock sleeps.
+    const clock = await page.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let state: StudioRunState | undefined;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', ({ data }) => {
+            if (data.kind === 'studio-state') state = data.state;
+          });
+        }
+      };
+      return () => ({
+        inputs: state?.inputs,
+        due: state?.behaviors?.inactivity?.dueTick,
+        fired: state?.behaviors?.trace.find(({ event }) => event.kind === 'timeOut')?.event.tick,
+      });
+    });
+    await open.setInputFiles({ name: 'idle.zip', mimeType: 'application/zip', buffer: bytes });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    const play = playerButton(player, 'Play');
+    for (const definition of definitions) {
+      await expect(play).toBeDisabled();
+      await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+      await expect(
+        sources.getByLabel(`Source for ${definition.name}`, { exact: true }),
+      ).toHaveJSProperty('textContent', definition.source);
+      await playerButton(sources, `Allow ${definition.name}`).click();
+    }
+    await play.click();
+    const artwork = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    await expect(artwork).toHaveCSS('opacity', '0.65');
+    await expect(stage).toHaveAttribute('tabindex', '0');
+    let due = 6000;
+    for (const [index, input] of (['pointer', 'keyboard'] as const).entries()) {
+      if (input === 'pointer') await stage.locator('.standalone-stage-surface').click();
+      else await page.keyboard.press('k');
+      await expect.poll(() => clock.evaluate((read) => read().inputs?.length)).toBe(index + 1);
+      const current = await clock.evaluate((read) => read());
+      const entry = current.inputs![index];
+      expect(entry.intent).toEqual({ kind: 'stage-activity', input });
+      expect(current.due).toBe(entry.tick + 6000);
+      expect(current.due).toBeGreaterThan(due);
+      due = current.due!;
+    }
+    await expect(artwork).toHaveCSS('opacity', '0.2');
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await playerButton(player, 'Pause').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Paused');
+    expect(await clock.evaluate((read) => read().fired)).toBe(due);
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
     await expectOfflineAudience(page, requests);
   } finally {
     await viewer.close();
