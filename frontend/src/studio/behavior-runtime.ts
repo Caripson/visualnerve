@@ -1675,11 +1675,25 @@ export class StudioBehaviorRuntime {
             return fail(effect, 'Choose an active editable Stage field, score or disabled.');
           this.focusField(targetId);
           record('applied', effect, `Field focus: ${targetId}.`);
-        } else if (effect.kind === 'setFieldText') {
+        } else if (
+          effect.kind === 'setFieldText' ||
+          effect.kind === 'setFieldSelection' ||
+          effect.kind === 'setSelectedText'
+        ) {
           if (!this.fieldActive(effect.spriteId))
             return fail(effect, 'This sprite is not an active editable Stage field.');
-          this.fields.setText(effect.spriteId, effect.text);
-          record('applied', effect, 'Updated Stage field text.');
+          if (effect.kind === 'setFieldSelection') {
+            if (!this.fields.setSelection(effect.spriteId, effect.start, effect.end))
+              return fail(effect, 'The selected range is no longer valid for this field.');
+            record('applied', effect, `Selected Stage field range ${effect.start}–${effect.end}.`);
+          } else if (effect.kind === 'setSelectedText') {
+            if (!this.fields.replaceSelection(effect.spriteId, effect.text))
+              return fail(effect, 'The replacement exceeds the field text limit.');
+            record('applied', effect, 'Replaced the Stage field selection.');
+          } else {
+            this.fields.setText(effect.spriteId, effect.text);
+            record('applied', effect, 'Updated Stage field text.');
+          }
         } else if (isStudioTimerAction(effect)) {
           try {
             const { line, column } = effect;

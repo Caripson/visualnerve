@@ -253,6 +253,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
 | `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
+| `set fieldSelection of sprite to start, end` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the selection or caret with zero-based UTF-16 offsets. The end is exclusive. |
+| `set selectedText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the current selection, inserting at a caret. Keep surrounding styles. |
 | `set fieldText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the editable event sprite’s value for this run. Move the caret to the end. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
@@ -578,6 +580,49 @@ Select a text member in Cast, edit its content and turn on **Editable during pla
 **Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current editable sprite. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
 
 **Navigate.** Tab and Shift+Tab move between active fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
+
+### Select and replace a word
+
+Open **New diagram → Studio examples → Headline editor**. On **Headline**, review and allow **Swap word**. Choose **Preview Stage → Play**. The first Score span starts with *quiet* selected. Press Enter to replace it with *bright*. Press Enter again to switch back. Try typing your own word and pause to verify replay. The final word stays green even when the middle word changes length.
+
+<!-- vn-script: swap-word v4 -->
+```text
+property lastWord as text = ""
+property lastWeight as text = ""
+
+on spriteEntered
+  set fieldFocus to event.spriteId
+  set fieldSelection of sprite to 2, 7
+end
+
+on spriteKey
+  if event.phase == "down" and event.key == "Enter" then
+    if event.repeat == false then
+      local first as number = fieldStart(event.spriteId)
+      set lastWord to selectedText(event.spriteId)
+      set lastWeight to selectionStyle(event.spriteId, "fontWeight")
+      if lastWord == "bright" then
+        set selectedText of sprite to "quiet"
+        set fieldSelection of sprite to first, first + 5
+      else
+        set selectedText of sprite to "bright"
+        set fieldSelection of sprite to first, first + 6
+      end if
+    end if
+    stopEvent
+  else
+    pass
+  end if
+end
+```
+
+**Work with ranges.** In `abcdefg`, offsets 2 and 5 select `cde`. The start counts from zero and the end is the first position after the selection. Use equal offsets to move the caret. For example, `set fieldSelection of sprite to 2, 2` followed by `set selectedText of sprite to "X"` inserts X before c. Replace a selection with `""` to delete it. Positions count UTF-16 units. The emoji in `a😀b` occupies offsets 1 through 3, so use 1 and 3 together.
+
+**Read the selection.** `selectedText(id)` returns the selected string, or `""` at a caret. `selectionStyle(id, attribute)` reads `"fontWeight"`, `"fontStyle"`, `"fontSizePx"` or `"color"`. It returns text, including a number written as text for size and a lowercase hex color. A shared explicit value wins. Different values give `"mixed"` and an unspecified value gives `""`. This reads the saved character attributes and inline overrides. A theme can supply additional defaults on screen.
+
+**Preserve formatting.** A replacement inherits the first selected character's styling. At a caret, typing inherits the character on the left, or the first character at the start. Replacing the whole value with `set fieldText` clears inline overrides and keeps the base style. All reads see the field as it was when the handler started. Changes run in order, so a replacement can use the selection set by the preceding command. To inspect the updated selection, read it in a later event.
+
+**Choose the target.** The two write commands apply to the editable sprite that received the event. Setting a selection does not move keyboard focus. Use `set fieldFocus to event.spriteId` to give that sprite focus. Attach the example to a timed sprite so its `spriteEntered` handler runs when the Score span starts.
 
 ### Move a sprite along a rail
 

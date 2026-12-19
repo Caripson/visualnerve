@@ -9,6 +9,7 @@ import type {
 import { studioKeyLimit } from '../simulation/studio-input-limits';
 import { studioStageActivityEvents } from './stage-activity';
 import type { StageFieldEditor } from './stage-fields';
+import { isStageField } from './stage-field-dom';
 
 type Send = (intent: StudioStageKeyIntent | StudioStageActivityIntent) => void;
 type Session = string | number;
@@ -26,8 +27,8 @@ const excluded = [
   'select',
   'a',
   'button:not([data-stage-activation])',
-  '[contenteditable]:not([contenteditable="false"])',
-  '[role="textbox"]',
+  '[contenteditable]:not([contenteditable="false"]):not([data-stage-text-field])',
+  '[role="textbox"]:not([data-stage-text-field])',
   '[hidden]',
   '[inert]',
   '[disabled]',
@@ -126,7 +127,7 @@ export function useStageKeyboard(
       !event.isPrimary ||
       event.button !== 0 ||
       !(target instanceof Element) ||
-      target instanceof HTMLTextAreaElement ||
+      target.closest('[data-stage-text-field]') ||
       target.closest(excluded) ||
       (target !== event.currentTarget && !target.closest('[data-studio-stage-surface]'))
     )
@@ -152,7 +153,7 @@ export function useStageKeyboard(
     }
     const active = owner.current;
     const held = active?.target === target && active.codes.has(event.code);
-    const field = target instanceof HTMLTextAreaElement;
+    const field = isStageField(target);
     if (field && !fields?.owns(target)) return;
     if (field && event.key === 'Escape' && !event.nativeEvent.isComposing && phase === 'down') {
       event.preventDefault();
@@ -171,8 +172,8 @@ export function useStageKeyboard(
       const inputs = [
         ...(target
           .closest('.studio-stage-artwork')
-          ?.querySelectorAll<HTMLTextAreaElement>(
-            'textarea[data-stage-text-field]:not(:disabled)',
+          ?.querySelectorAll<HTMLElement>(
+            '[data-stage-text-field]:not(:disabled):not([aria-disabled="true"])',
           ) ?? []),
       ];
       const next = inputs[inputs.indexOf(target) + (event.shiftKey ? -1 : 1)];

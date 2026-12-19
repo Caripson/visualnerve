@@ -47,6 +47,19 @@ export function StudioTemplateCard({
             />
           </svg>
         )}
+        {template.key === 'studio-headline' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="3" width="118" height="60" rx="4" fill="#fffcf4" stroke="#92b6ac" />
+            <path stroke="#153942" strokeWidth="2" d="M10 10h104M10 16h31M10 52h97" />
+            <path stroke="#adbbb9" d="M10 21h104M10 45h104" />
+            <circle cx="102" cy="32" r="7" fill="#ed9a36" />
+            <path stroke="#19786c" strokeWidth="2" d="M92 36h20m-16 4h12" />
+            <rect x="20" y="26" width="30" height="14" rx="1" fill="#f8dabb" />
+            <path stroke="#153942" strokeWidth="4" d="M10 33h6" />
+            <path stroke="#b74317" strokeWidth="5" d="M23 33h24" />
+            <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
+          </svg>
+        )}
         {template.key === 'studio-fields' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="3" width="118" height="60" rx="4" fill="#fffdf8" stroke="#92b6ac" />

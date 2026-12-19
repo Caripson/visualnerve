@@ -74,82 +74,130 @@ async function editLabel(page: Page, stage: Locator, controls: Locator) {
   await button(controls, 'Pause').click();
 }
 
-test('edits the Parcel label in Studio and the exported offline Player and verifies both replays', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(110_000);
-  await openWorkspace(page);
-  await page
-    .getByRole('button', { name: /^(New diagram\b|Create a diagram$)/ })
-    .first()
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-  await dialog.getByLabel('Template collection', { exact: true }).selectOption('studio');
-  await dialog.getByRole('button', { name: /^Parcel label\b/ }).click();
-  const title = 'Parcel label';
-  await dialog.getByLabel('New diagram name', { exact: true }).fill(title);
-  await button(dialog, 'Create diagram').click();
-  await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
-  const envelope = await exportStudio(page);
-  const project = authored(envelope);
-  const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
-  expect(envelope.graph.diagram.metadata.studioTemplate).toBe('studio-fields');
-  for (const { definitionId, spriteId } of project.behaviorInstances!) {
-    const definition = definitions.find((item) => item.id === definitionId)!;
-    await approveScriptedStageSource(
-      page,
-      { spriteId, definition },
-      project.sprites.find((item) => item.id === spriteId)!.name,
-    );
-  }
-  const stage = page.locator('.studio-dock-stage');
-  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
-  await button(stage, 'Preview Stage').click();
-  await editLabel(page, stage, controls);
-  await button(controls, 'Stop run').click();
+async function editHeadline(page: Page, stage: Locator, controls: Locator) {
+  const field = stage.getByRole('textbox', { name: 'Headline', exact: true });
+  const selected = () => page.evaluate(() => getSelection()?.toString());
+  await button(controls, 'Play').click();
+  await expect(field).toBeFocused();
+  await expect.poll(selected).toBe('quiet');
+  const first = field.locator('span').first();
+  const last = field.locator('span').last();
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveText('A bright morning');
+  await expect.poll(selected).toBe('bright');
+  await expect(first).toHaveText('bright');
+  await expect(first).toHaveCSS('font-weight', '700');
+  await expect(first).toHaveCSS('font-style', 'italic');
+  await expect(first).toHaveCSS('color', 'rgb(183, 67, 23)');
+  await expect(last).toHaveText('morning');
+  await expect(last).toHaveCSS('color', 'rgb(19, 116, 102)');
+  await page.keyboard.press('Enter');
+  await expect.poll(selected).toBe('quiet');
+  await page.keyboard.type('cold');
+  await expect(field).toHaveText('A cold morning');
+  await expect(first).toHaveText('cold');
+  await expect(last).toHaveText('morning');
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(stage.getByText('cold', { exact: true })).toHaveCSS('font-style', 'italic');
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await expect(field).toHaveText('A quiet morning');
+  await expect.poll(selected).toBe('quiet');
+  await button(controls, 'Pause').click();
+}
 
-  const publish = await openExport(page);
-  await expect(button(publish, 'Review package')).toBeVisible();
-  await review(publish);
-  const download = page.waitForEvent('download');
-  await button(publish, 'Download Player package').click();
-  const archive = await download;
-  const buffer = await readFile(await archive.path());
-  const content = JSON.parse(new TextDecoder().decode(unzipSync(buffer)['content.json']));
-  expect(JSON.stringify(content)).not.toContain('Lund');
-  const hosting = await servePackage(unzipSync(buffer), false);
-  const viewer = await browser.newContext({ serviceWorkers: 'block' });
-  try {
-    const offline = await viewer.newPage();
-    await offline.goto(hosting.url);
-    const open = offline.getByLabel('Open Player package', { exact: true });
-    await expect(open).toBeEnabled();
-    const requests: string[] = [];
-    await viewer.route(/^https?:/, (route) => {
-      requests.push(route.request().url());
-      return route.abort();
-    });
-    await open.setInputFiles({
-      name: archive.suggestedFilename(),
-      mimeType: 'application/zip',
-      buffer,
-    });
-    const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
-    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-    for (const { name, version, source } of definitions) {
-      await expect(button(player, 'Play')).toBeDisabled();
-      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
-      await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
-        'textContent',
-        source,
+for (const [title, templateKey, edit] of [
+  ['Parcel label', 'studio-fields', editLabel],
+  ['Headline editor', 'studio-headline', editHeadline],
+] as const)
+  test(`edits the ${title} in Studio and the exported offline Player and verifies both replays`, async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(110_000);
+    await openWorkspace(page);
+    await page
+      .getByRole('button', { name: /^(New diagram\b|Create a diagram$)/ })
+      .first()
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await dialog.getByLabel('Template collection', { exact: true }).selectOption('studio');
+    await dialog.getByRole('button', { name: new RegExp('^' + title + '\\b') }).click();
+    await dialog.getByLabel('New diagram name', { exact: true }).fill(title);
+    await button(dialog, 'Create diagram').click();
+    await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
+    const envelope = await exportStudio(page);
+    const project = authored(envelope);
+    const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
+    expect(envelope.graph.diagram.metadata.studioTemplate).toBe(templateKey);
+    for (const { definitionId, spriteId } of project.behaviorInstances!) {
+      const definition = definitions.find((item) => item.id === definitionId)!;
+      await approveScriptedStageSource(
+        page,
+        { spriteId, definition },
+        project.sprites.find((item) => item.id === spriteId)!.name,
       );
-      await button(sources, `Allow ${name}`).click();
     }
-    await editLabel(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
-    expect(requests).toEqual([]);
-  } finally {
-    await viewer.close();
-    await hosting.close();
-  }
-});
+    const stage = page.locator('.studio-dock-stage');
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    await button(stage, 'Preview Stage').click();
+    await edit(page, stage, controls);
+    await button(controls, 'Stop run').click();
+
+    const publish = await openExport(page);
+    await expect(button(publish, 'Review package')).toBeVisible();
+    const included = await review(publish);
+    if (templateKey === 'studio-headline') {
+      await included.getByText(/^Included Stage text/).click();
+      await included.getByText('Cast text · Headline', { exact: true }).click();
+      await expect(
+        included.getByText('Editable during playback · Tab moves to the next field'),
+      ).toBeVisible();
+      await included.getByText('Inline styles (2)', { exact: true }).click();
+      await expect(included.getByText('"quiet"', { exact: true }).locator('..')).toContainText(
+        '2–7 · Color #b74317 · Weight bold · Style italic',
+      );
+    }
+    const download = page.waitForEvent('download');
+    await button(publish, 'Download Player package').click();
+    const archive = await download;
+    const buffer = await readFile(await archive.path());
+    const content = JSON.parse(new TextDecoder().decode(unzipSync(buffer)['content.json']));
+    expect(JSON.stringify(content)).not.toContain(title === 'Parcel label' ? 'Lund' : 'cold');
+    const hosting = await servePackage(unzipSync(buffer), false);
+    const viewer = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const offline = await viewer.newPage();
+      await offline.goto(hosting.url);
+      const open = offline.getByLabel('Open Player package', { exact: true });
+      await expect(open).toBeEnabled();
+      const requests: string[] = [];
+      await viewer.route(/^https?:/, (route) => {
+        requests.push(route.request().url());
+        return route.abort();
+      });
+      await open.setInputFiles({
+        name: archive.suggestedFilename(),
+        mimeType: 'application/zip',
+        buffer,
+      });
+      const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
+      const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+      for (const { name, version, source } of definitions) {
+        await expect(button(player, 'Play')).toBeDisabled();
+        await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+        await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
+          'textContent',
+          source,
+        );
+        await button(sources, `Allow ${name}`).click();
+      }
+      await edit(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
+      expect(requests).toEqual([]);
+    } finally {
+      await viewer.close();
+      await hosting.close();
+    }
+  });

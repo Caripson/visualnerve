@@ -18,6 +18,7 @@ import {
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
 } from './language-contract';
+import { selectionAttributes } from './field-text';
 import type { BehaviorLocation, BehaviorStudioScope } from './language';
 import { behaviorLineBreak, scanBehaviorLine, type BehaviorSourceToken } from './source-lexer';
 import {
@@ -537,6 +538,7 @@ function argumentTypes(
       oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
       spriteTarget: builtin && !previous.length && Object.hasOwn(studioGeometryReaders, name),
       keyCode: builtin && !previous.length && name === 'keyPressed',
+      selectionAttribute: builtin && previous.length === 1 && name === 'selectionStyle',
       fieldId:
         builtin &&
         !previous.length &&
@@ -939,7 +941,9 @@ function candidateList(
     const args = argumentTypes(tokens, scope, operandType);
     if (!args)
       return operands(
-        first === 'set' && second === 'position' && third === 'of' ? 'number' : undefined,
+        first === 'set' && (second === 'position' || second === 'fieldSelection') && third === 'of'
+          ? 'number'
+          : undefined,
       );
     if (args.spriteTarget) return scope.bindingTargets.map((name) => choice(name, 'Stage sprite'));
     if (args.fieldId)
@@ -949,6 +953,11 @@ function candidateList(
           : []),
         ...scope.bindingTargets.map((name) => choice(name, 'Field sprite ID')),
         ...operands('text').filter(({ label }) => !label.startsWith('event.')),
+      ];
+    if (args.selectionAttribute)
+      return [
+        ...selectionAttributes.map((key) => choice(JSON.stringify(key), 'Selection attribute')),
+        ...operands('text'),
       ];
     if (args.keyCode)
       return [

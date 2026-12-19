@@ -103,6 +103,8 @@ on spriteEntered
   end if
   if fieldText(event.spriteId) == "${original}" then
     set fieldText of sprite to fieldText("${original}")
+    set selectedText of sprite to selectedText("${original}")
+    local weight as text = selectionStyle("${original}", "fontWeight")
   end if
 end`;
     const saved = definition(source);
@@ -111,6 +113,8 @@ end`;
     expect(copy.source).toContain(`set fieldFocus to "${sprite}"`);
     expect(copy.source).toContain(`if fieldText(event.spriteId) == "${original}"`);
     expect(copy.source).toContain(`set fieldText of sprite to fieldText("${sprite}")`);
+    expect(copy.source).toContain(`set selectedText of sprite to selectedText("${sprite}")`);
+    expect(copy.source).toContain(`selectionStyle("${sprite}", "fontWeight")`);
     const compiled = compileStudioBehavior(copy.source);
     if (!compiled.ok) throw new Error(compiled.error.message);
     expect(studioFieldDependencies(compiled.program)({})).toEqual({

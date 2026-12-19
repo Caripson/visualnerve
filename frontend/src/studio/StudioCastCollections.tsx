@@ -17,6 +17,7 @@ import {
 } from './cast-collections';
 import type { CastMember, StudioMarker, StudioProjectV1 } from './document';
 import { CastMediaPreview } from './StudioCastPanel';
+import { StudioStyledText } from './StudioStyledText';
 import './cast-collections.css';
 
 type Mode = 'save' | 'import';
@@ -159,6 +160,7 @@ function MemberArtwork({ member, originals }: { member: CastMember; originals: O
       <pre
         className="studio-cast-collection-text"
         style={{
+          backgroundColor: content.style?.background,
           color: content.style?.color,
           fontWeight: content.style?.fontWeight,
           fontStyle: content.style?.fontStyle,
@@ -166,7 +168,7 @@ function MemberArtwork({ member, originals }: { member: CastMember; originals: O
           fontSize: content.style?.fontSizePx,
         }}
       >
-        {content.text}
+        <StudioStyledText text={content.text} runs={content.runs} />
       </pre>
     );
   if (content.kind === 'button') {

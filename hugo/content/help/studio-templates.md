@@ -94,6 +94,8 @@ Select a sprite and choose **Inspector → Sprite appearance → Cast member** t
 
 For shared shapes, text and buttons, select the member in Cast and choose the **Edit content** pencil icon. You can also select a sprite on Stage and choose the **Edit Cast content** pencil icon in Inspector. Choose **Save content** in Inspector to update all placements. If the save fails, Inspector keeps the draft so you can correct it or retry.
 
+**Format part of a text member.** In **Cast → Edit content**, select a word in **Text**. Choose **Bold selection** or **Italic selection**, or use Ctrl+B and Ctrl+I (Cmd+B and Cmd+I on Mac). The color and size controls beside these icons apply to the selection. Check the preview and choose **Save content**. **Clear selection formatting** restores the base style for the highlighted characters. When drawing new text on Stage, open **Content settings** to use the same controls.
+
 Select a linked sprite and choose **Locate node** in Inspector to open Charts at its node. Select a node and choose **Find sprite for node** in the Studio toolbar to open its sprite on Stage. When the node has several placements, choose by sprite, scene, channel and frame. If a placement falls outside the current run's frame or is hidden by a channel filter, its span opens in Score.
 
 **Preview media** pauses when Cast is hidden. Reopen Cast and press Play to continue from the same position.
@@ -227,6 +229,10 @@ Pause and choose **Verify replay**. **Reset** returns the handle to the middle. 
 In Inspector, review **Digits only** on **Postal code** and choose **Allow saved source**. Select **Preview Stage → Play**. Type `12A3` in Postal code, press Tab or Enter and enter a city. Postal code keeps `123`. Shift+Tab goes back. Each field keeps its own value until Reset. Pause and choose **Verify replay** to check your edits.
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
+
+### Headline editor
+
+Select **Headline** in Inspector, review **Swap word** and allow the saved source. Choose **Preview Stage → Play**. The word *quiet* is selected. Press Enter to swap it for *bright*, then type another word. The replacement keeps the italic orange lettering. The final word stays green. Pause and choose **Verify replay**. **Reset** brings back the original. [Read the selection script](/help/visual-nerve-script/#select-and-replace-a-word)
 
 ### Network redundancy
 

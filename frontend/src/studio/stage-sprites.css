@@ -7,7 +7,7 @@
   pointer-events: auto;
 }
 
-.studio-stage-sprite > textarea.studio-stage-field {
+.studio-stage-sprite > .studio-stage-field {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -31,7 +31,7 @@
   cursor: text;
 }
 
-.studio-stage-sprite > textarea.studio-stage-field:focus {
+.studio-stage-sprite > .studio-stage-field:focus {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -126,6 +126,16 @@
   min-width: 0;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.studio-stage-sprite > div.studio-stage-field,
+.studio-stage-text-content[data-styled] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-stage-field[aria-disabled='true'] {
+  cursor: default;
 }
 
 .studio-stage-sprite > .studio-stage-shape.studio-stage-button {

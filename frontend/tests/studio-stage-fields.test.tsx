@@ -52,6 +52,7 @@ beforeEach(() => {
 });
 
 function Stage({
+  model = project,
   snapshot = initial,
   accepted = 0,
   paused = false,
@@ -59,6 +60,7 @@ function Stage({
   replay = false,
   mounted = true,
 }: {
+  model?: typeof project;
   snapshot?: StudioFieldSnapshot;
   accepted?: number;
   paused?: boolean;
@@ -89,7 +91,7 @@ function Stage({
           {mounted && (
             <StudioStageSprites
               graph={graph}
-              project={project}
+              project={model}
               animation={animation}
               selection=""
               choose={vi.fn()}
@@ -160,6 +162,62 @@ it('offers one accessible field per active placement, preserving visual layers a
     rerender(stage);
     expect(screen.queryByRole('textbox', { name: 'postal' })).toBeNull();
   }
+});
+
+it('projects script selection across formatted nodes, only moves the focused caret, and restores after IME', () => {
+  const model = structuredClone(project);
+  model.cast[0].content = {
+    kind: 'text',
+    text: 'ab😀de\nfg',
+    editable: true,
+    runs: [
+      { start: 2, end: 6, fontWeight: 'bold' },
+      { start: 7, end: 9, color: '#006633' },
+    ],
+  };
+  const worker = new StudioFields(model);
+  worker.setFocus('postal');
+  worker.setSelection('postal', 1, 8);
+  const view = () => <Stage model={model} snapshot={worker.state} accepted={sent.length} />;
+  const { rerender } = render(view());
+  const postal = screen.getByRole('textbox', { name: 'postal' });
+  const city = screen.getByRole('textbox', { name: 'city' });
+  expect(postal).toHaveFocus();
+  expect(postal.querySelector('span')).toHaveStyle({ fontWeight: 'bold' });
+  expect(stagePointerHit(postal.querySelector('span'))).toBeUndefined();
+  expect(document.getSelection()?.toString()).toBe('b😀de\nf');
+  worker.setSelection('city', 0, 2);
+  rerender(view());
+  expect(postal).toHaveFocus();
+  expect(document.getSelection()?.toString()).toBe('b😀de\nf');
+  worker.setFocus('city');
+  rerender(view());
+  expect(city).toHaveFocus();
+  expect(document.getSelection()?.toString()).toBe('ab');
+  expect(sent).toEqual([]);
+  worker.setSelection('city', 2, 6);
+  rerender(view());
+  fireEvent.compositionStart(city);
+  city.textContent = 'partial';
+  fireEvent.input(city);
+  expect(sent).toEqual([]);
+  fireEvent.compositionEnd(city, { data: '愛' });
+  expect(sent).toMatchObject([{ action: 'insert', text: '愛', input: 'composition' }]);
+  expect(city.textContent).toBe('ab😀de\nfg');
+  deliver(worker, sent[0]);
+  rerender(view());
+  expect(city.textContent).toBe('ab愛\nfg');
+  expect(city.querySelector('span')).toHaveTextContent('愛');
+  expect(postal.textContent).toBe('ab😀de\nfg');
+  worker.setText('city', '<img src=x>');
+  rerender(view());
+  expect(city.textContent).toBe('<img src=x>');
+  expect(city.querySelector('img,span')).toBeNull();
+  expect(city).toHaveFocus();
+  worker.setFocus('disabled');
+  rerender(view());
+  expect(city).not.toHaveFocus();
+  expect(city).toHaveAttribute('contenteditable', 'false');
 });
 
 it('keeps script-rejected keys out of the DOM without losing the next queued edit', () => {

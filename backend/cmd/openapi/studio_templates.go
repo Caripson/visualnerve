@@ -1,8 +1,8 @@
 package main
 
-const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
+const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Source review is local to the new diagram."
 
-var studioTemplateKeys = []string{"studio-blank", "studio-whiteboard", "studio-queue", "studio-countdown", "studio-quiz", "studio-slider", "studio-fields", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
+var studioTemplateKeys = []string{"studio-blank", "studio-whiteboard", "studio-queue", "studio-countdown", "studio-quiz", "studio-slider", "studio-fields", "studio-headline", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
 
 func studioTemplateConstraint() object {
 	alternatives := []any{object{"not": object{
@@ -15,7 +15,7 @@ func studioTemplateConstraint() object {
 	}{
 		{"flowchart", []string{"studio-whiteboard", "studio-quiz"}},
 		{"process-simulator", []string{"studio-queue", "studio-redundancy"}},
-		{"freeform", []string{"studio-countdown", "studio-slider", "studio-fields"}},
+		{"freeform", []string{"studio-countdown", "studio-slider", "studio-fields", "studio-headline"}},
 		{"blank", []string{"studio-blank", "studio-bouncing-ball", "studio-mass-and-impulse"}},
 	} {
 		branch := strictObject([]string{"name", "template"}, object{

@@ -19,6 +19,8 @@ export const studioKeyboardReaders = {
 } as const;
 export const studioFieldReaders = {
   fieldText: { args: ['text'], result: 'text' },
+  selectedText: { args: ['text'], result: 'text' },
+  selectionStyle: { args: ['text', 'text'], result: 'text' },
   fieldStart: { args: ['text'], result: 'number' },
   fieldEnd: { args: ['text'], result: 'number' },
   fieldFocus: { args: [], result: 'text' },
@@ -200,6 +202,8 @@ export type BehaviorActionKind =
   | 'setSpriteColor'
   | 'setFieldFocus'
   | 'setFieldText'
+  | 'setFieldSelection'
+  | 'setSelectedText'
   | 'highlightSprite'
   | 'applyImpulse'
   | 'applyForce'
@@ -258,6 +262,8 @@ interface ActionArguments {
   setSpriteColor: 'color';
   setFieldFocus: 'target';
   setFieldText: 'text';
+  setFieldSelection: 'start' | 'end';
+  setSelectedText: 'text';
   highlightSprite: 'color' | 'duration';
   applyImpulse: 'x' | 'y' | 'bodyId';
   applyForce: ActionArguments['applyImpulse'];
@@ -774,6 +780,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { target: 'text' },
       unavailable: 'Field focus is only available during a Studio event.',
+    },
+    setFieldSelection: {
+      syntax: 'set fieldSelection of sprite to start, end',
+      events: studioSpriteEvents,
+      arguments: { start: 'number', end: 'number' },
+      unavailable: 'Field selection can only be changed during a sprite event.',
+    },
+    setSelectedText: {
+      syntax: 'set selectedText of sprite to text',
+      events: studioSpriteEvents,
+      arguments: { text: 'text' },
+      unavailable: 'Selected text can only be changed during a sprite event.',
     },
     setFieldText: {
       syntax: 'set fieldText of sprite to text',

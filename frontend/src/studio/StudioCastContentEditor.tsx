@@ -1,4 +1,14 @@
+import { Bold, Italic, RemoveFormatting } from 'lucide-react';
 import { useState } from 'react';
+import {
+  editTextRunsForChange,
+  isStudioTextOffset,
+  studioTextRanges,
+  studioTextRunLimit,
+  styleTextRuns,
+  type StudioRunStyle,
+  type StudioTextRun,
+} from '../behaviors/text-runs';
 import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
 import {
@@ -9,6 +19,7 @@ import {
   type StudioMarker,
   type StudioTextStyle,
 } from './document';
+import { StudioStyledText } from './StudioStyledText';
 import './cast-content-editor.css';
 
 export type StudioEditableCastContent = Extract<CastContent, { kind: 'text' | 'shape' | 'button' }>;
@@ -36,6 +47,7 @@ type Draft =
       kind: 'text';
       text: string;
       fontSize: string;
+      runs?: readonly StudioTextRun[];
       editable?: boolean;
       autoTab?: boolean;
     } & Omit<StudioTextStyle, 'fontSizePx'>)
@@ -55,6 +67,7 @@ function draftFrom(content: StudioEditableCastContent): Draft {
       return {
         kind: 'text',
         text: content.text,
+        runs: content.runs,
         editable: content.editable,
         autoTab: content.autoTab,
         fontSize: String(fontSizePx ?? ''),
@@ -93,14 +106,15 @@ function authoredContent(
 ): StudioEditableCastContent {
   switch (draft.kind) {
     case 'text': {
-      const { kind, text, fontSize, editable, autoTab, ...appearance } = draft;
+      const { kind, text, fontSize, runs, editable, autoTab, ...appearance } = draft;
       const style = contentStyle({
         ...appearance,
         fontSizePx: pixels(fontSize, 'Font size', minFontSizePx, maxFontSizePx),
       });
       return {
         kind,
-        text: editable ? text.replace(/\r\n?/g, '\n') : text,
+        text: editable || runs ? text.replace(/\r\n?/g, '\n') : text,
+        ...(runs && { runs }),
         ...(style ? { style } : {}),
         ...(editable !== undefined && { editable }),
         ...(editable && autoTab !== undefined && { autoTab }),
@@ -178,6 +192,179 @@ export function StudioCastContentEditor(props: StudioCastContentEditorProps) {
   return <CastContentForm key={member.id} {...props} content={member.content} />;
 }
 
+type TextDraft = Extract<Draft, { kind: 'text' }>;
+
+function CastText({
+  draft,
+  update,
+  warn,
+}: {
+  draft: TextDraft;
+  update: (next: TextDraft) => void;
+  warn: (error: string) => void;
+}) {
+  // Textarea selections count normalized LF breaks even in imported CRLF text.
+  const text = draft.text.replace(/\r\n?/g, '\n');
+  const [selection, setSelection] = useState<{ start: number; end: number; text: string }>();
+  const [partialSize, setPartialSize] = useState<string>();
+  const { start, end } = selection?.text === text ? selection : { start: 0, end: 0 };
+  const selected = start < end && isStudioTextOffset(text, start) && isStudioTextOffset(text, end);
+  const ranges = selected ? studioTextRanges(draft.runs, start, end) : [];
+  function pressed(values: boolean[]) {
+    if (!values.some(Boolean)) return false;
+    return values.every(Boolean) ? true : 'mixed';
+  }
+  const bold = pressed(ranges.map((range) => (range.fontWeight ?? draft.fontWeight) === 'bold'));
+  const italic = pressed(ranges.map((range) => (range.fontStyle ?? draft.fontStyle) === 'italic'));
+  const mixedSize = ranges.some((range) => range.fontSizePx !== ranges[0]?.fontSizePx);
+  const canClear = selected && draft.runs?.some((run) => run.start < end && run.end > start);
+  const apply = (style?: StudioRunStyle) => {
+    if (!selected) return;
+    const runs = styleTextRuns(draft.runs, start, end, style);
+    if (runs && runs.length > studioTextRunLimit)
+      return warn(
+        `Use at most ${studioTextRunLimit} text styles. Clear some formatting before applying more.`,
+      );
+    update({ ...draft, text, runs });
+  };
+  const toggleBold = () => {
+    const weight = bold === true ? 'normal' : 'bold';
+    apply({ fontWeight: weight === (draft.fontWeight ?? 'normal') ? undefined : weight });
+  };
+  const toggleItalic = () => {
+    const style = italic === true ? 'normal' : 'italic';
+    apply({ fontStyle: style === (draft.fontStyle ?? 'normal') ? undefined : style });
+  };
+
+  return (
+    <>
+      <Field title="Text">
+        <textarea
+          rows={3}
+          value={text}
+          onSelect={({ currentTarget: field }) => {
+            setPartialSize(undefined);
+            setSelection({
+              start: field.selectionStart,
+              end: field.selectionEnd,
+              text: field.value,
+            });
+          }}
+          onChange={({ currentTarget: field }) => {
+            const runs = editTextRunsForChange(
+              text,
+              field.value,
+              draft.runs,
+              field.selectionStart,
+              { start, end },
+            );
+            update({ ...draft, text: field.value, runs });
+          }}
+          onKeyDown={(event) => {
+            if (!selected || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
+              return;
+            const key = event.key.toLowerCase();
+            if (key !== 'b' && key !== 'i') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (key === 'b') toggleBold();
+            else toggleItalic();
+          }}
+        />
+      </Field>
+      <div role="group" aria-label="Selection formatting" className="studio-cast-format">
+        <button
+          type="button"
+          aria-label="Bold selection"
+          aria-keyshortcuts="Control+B Meta+B"
+          title="Bold selection (Ctrl/⌘ B)"
+          aria-pressed={bold}
+          disabled={!selected}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleBold}
+        >
+          <Bold size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Italic selection"
+          aria-keyshortcuts="Control+I Meta+I"
+          title="Italic selection (Ctrl/⌘ I)"
+          aria-pressed={italic}
+          disabled={!selected}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleItalic}
+        >
+          <Italic size={16} aria-hidden="true" />
+        </button>
+        <input
+          type="color"
+          aria-label="Selection color"
+          title="Selection color"
+          disabled={!selected}
+          value={ranges[0]?.color ?? draft.color ?? '#222222'}
+          onChange={(event) => apply({ color: event.currentTarget.value })}
+        />
+        <input
+          type="number"
+          aria-label="Selection size (px)"
+          title="Selection size (px)"
+          disabled={!selected}
+          min={minFontSizePx}
+          max={maxFontSizePx}
+          step={1}
+          placeholder={mixedSize ? 'Mix' : draft.fontSize || 'px'}
+          value={partialSize ?? (mixedSize ? '' : (ranges[0]?.fontSizePx ?? ''))}
+          onChange={(event) => {
+            const input = event.currentTarget;
+            // A leading digit may be out of bounds until the next keystroke.
+            if (!input.validity.valid) return setPartialSize(input.value);
+            setPartialSize(undefined);
+            apply({ fontSizePx: input.value ? input.valueAsNumber : undefined });
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Clear selection formatting"
+          title="Clear selection formatting"
+          disabled={!canClear}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setPartialSize(undefined);
+            apply();
+          }}
+        >
+          <RemoveFormatting size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="studio-cast-format-target">
+        {selected
+          ? end - start > 80
+            ? 'Formatting selected text'
+            : `Selected “${text.slice(start, end)}”`
+          : 'Select text to format a word or phrase.'}
+      </p>
+      {draft.runs && (
+        <div
+          className="studio-cast-formatted-preview"
+          role="group"
+          aria-label="Formatted text preview"
+          style={{
+            color: draft.color,
+            fontStyle: draft.fontStyle,
+            fontWeight: draft.fontWeight,
+            fontSize: draft.fontSize ? Math.min(Number(draft.fontSize), maxFontSizePx) : undefined,
+            textAlign: draft.textAlign,
+            backgroundColor: draft.background,
+          }}
+        >
+          <StudioStyledText text={text} runs={draft.runs} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function CastContentForm({
   member,
   content,
@@ -246,13 +433,7 @@ function CastContentForm({
       <fieldset disabled={busy}>
         {draft.kind === 'text' && (
           <>
-            <Field title="Text">
-              <textarea
-                rows={3}
-                value={draft.text}
-                onChange={(event) => update({ ...draft, text: event.currentTarget.value })}
-              />
-            </Field>
+            <CastText draft={draft} update={update} warn={setError} />
             <label className="studio-cast-field-option">
               <input
                 type="checkbox"
@@ -279,7 +460,7 @@ function CastContentForm({
                 </p>
               </>
             )}
-            <div className="studio-cast-content-fields">
+            <div className="studio-cast-content-fields" role="group" aria-label="Whole text">
               <ContentColor
                 label="Text color"
                 value={draft.color}

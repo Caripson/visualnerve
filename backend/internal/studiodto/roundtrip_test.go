@@ -157,6 +157,18 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioTextRunsRoundTrip(t *testing.T) {
+	const id = "254178ca-7c27-4403-a151-3a7be7459b0a"
+	const sprite = `"spriteId":"` + id + `"`
+	const styled = `"text":"a🪐cdefg","style":{"fontSizePx":18.5},"runs":[{"start":0,"end":3,"fontWeight":"bold"},{"start":3,"end":6,"fontStyle":"italic","color":"#ba4C21","fontSizePx":22}]`
+	const fields = `"focus":"` + id + `","values":[{` + sprite + `,` + styled + `,"start":3,"end":6}]`
+	roundTrip(t, []byte(`{"id":"`+id+`","name":"Title","content":{"kind":"text","editable":true,`+styled+`}}`), &StudioCastMember{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"`+id+`","snapshotId":1,"traceIndex":0},"fields":{`+fields+`}}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"fields":{"revision":0,`+fields+`}}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"kind":"setFieldSelection",`+sprite+`,"start":0,"end":0,"line":2,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"kind":"setSelectedText",`+sprite+`,"text":"","line":3,"column":3}`), &StudioBehaviorTrialEffect{})
+}
+
 func TestStudioKeyboardRoundTrip(t *testing.T) {
 	const input = `"spriteId":"","phase":"up","key":"å","code":"BracketLeft","repeat":false,"shift":false,"ctrl":true,"alt":false,"meta":false`
 	const ids = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"arrivalOrdinal":1,"tick":60,"castId":"","spanId":"","bodyId":""`

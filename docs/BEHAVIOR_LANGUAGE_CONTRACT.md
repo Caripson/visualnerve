@@ -121,12 +121,20 @@ In Studio v4, a text Cast member with `editable: true` creates a separate field 
 | --- | --- |
 | `fieldText(id)` | Read a field's text at handler entry. |
 | `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
+| `selectedText(id)` | Read the selected substring. A collapsed selection returns an empty string. |
+| `selectionStyle(id, attribute)` | Read the selected character attribute as text. Accepted names are `fontWeight`, `fontStyle`, `fontSizePx` and `color`. Resolve per character against the saved base attributes. Return `"mixed"` for varying values and `""` for an unspecified value. Colors are lowercase. |
 | `fieldFocus()` | Read the focused sprite ID, `"score"` or `"disabled"`. |
 | `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
-| `set fieldText of sprite to text` | Replace the event sprite's field during this run and collapse the selection at the end of the new text. |
+| `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
+| `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
+| `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and collapse the selection at the end of the new text. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 
-Effects run in proposal order. Reads in the same handler use its entry state. A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
+Effects run in proposal order. Reads in the same handler use its entry state. A script can select and replace in a single handler. The interpreter checks later bounds and text length against earlier writes to the same sprite before emitting any effects. Selection changes also invalidate a pending cut during the Delete handler.
+
+For example, offsets 2 and 5 in `abcdefg` select `cde`. A replacement inherits the overrides on `c` and moves the following styles by the change in length. Inserting at a caret inherits the character on its left or the first character at offset zero. The same rule applies to `selectionStyle` on an empty range. [Working script](../hugo/content/help/visual-nerve-script.md#select-and-replace-a-word)
+
+A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. Optional `style` and `runs` carry the explicit base character attributes and inline styles. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
 
 ### Stage pointer handlers
 

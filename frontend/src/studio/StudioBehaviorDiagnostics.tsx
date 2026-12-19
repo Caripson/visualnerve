@@ -1,4 +1,6 @@
 import { Plus, X } from 'lucide-react';
+import { initialFieldValue } from '../behaviors/field-text';
+import { editTextRunsForChange } from '../behaviors/text-runs';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
@@ -689,7 +691,7 @@ function HandlerTrial({
         project?.sprites.flatMap(({ id, castId }) => {
           const content = cast.get(castId);
           return content?.kind === 'text' && content.editable
-            ? [{ spriteId: id, text: content.text, start: 0, end: 0 }]
+            ? [initialFieldValue(id, content)]
             : [];
         }) ?? [],
     };
@@ -989,9 +991,12 @@ function HandlerTrial({
             const update = (patch: Partial<typeof field>) => {
               setFieldEdits({
                 ...fields,
-                values: fields.values.map((value) =>
-                  value === field ? { ...value, ...patch } : value,
-                ),
+                values: fields.values.map((value) => {
+                  if (value !== field) return value;
+                  const edited = { ...value, ...patch };
+                  if (!edited.runs) delete edited.runs;
+                  return edited;
+                }),
               });
               setResult(undefined);
             };
@@ -1010,6 +1015,12 @@ function HandlerTrial({
                       const text = event.currentTarget.value;
                       update({
                         text,
+                        runs: editTextRunsForChange(
+                          field.text,
+                          text,
+                          field.runs,
+                          event.currentTarget.selectionStart,
+                        ),
                         start: Math.min(text.length, field.start),
                         end: Math.min(text.length, field.end),
                       });

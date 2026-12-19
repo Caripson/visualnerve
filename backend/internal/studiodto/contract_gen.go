@@ -1171,6 +1171,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
+	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
@@ -1526,6 +1527,8 @@ func (*StudioBehaviorTrialEffectSetSpriteConstraint) isStudioBehaviorTrialEffect
 func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()    {}
 func (*StudioBehaviorTrialEffectSetFieldFocus) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetFieldText) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetFieldSelection) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSetSelectedText) isStudioBehaviorTrialEffectVariant()     {}
 func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()      {}
 func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()     {}
 func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()             {}
@@ -1546,6 +1549,8 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "percent"}, path: []string{"kind"}, values: []string{"setSpriteOpacity"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "targetId"}, path: []string{"kind"}, values: []string{"setFieldFocus"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "text"}, path: []string{"kind"}, values: []string{"setFieldText"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "start", "end"}, path: []string{"kind"}, values: []string{"setFieldSelection"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "text"}, path: []string{"kind"}, values: []string{"setSelectedText"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color"}, path: []string{"kind"}, values: []string{"setSpriteColor"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color", "durationTicks"}, path: []string{"kind"}, values: []string{"highlightSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "command"}, path: []string{"kind"}, values: []string{"physics"}},
@@ -1579,30 +1584,34 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 4:
 		decoded = new(StudioBehaviorTrialEffectSetFieldText)
 	case 5:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
+		decoded = new(StudioBehaviorTrialEffectSetFieldSelection)
 	case 6:
-		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
+		decoded = new(StudioBehaviorTrialEffectSetSelectedText)
 	case 7:
-		decoded = new(StudioBehaviorTrialEffectPhysics)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
 	case 8:
-		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
+		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
 	case 9:
-		decoded = new(StudioBehaviorTrialEffectSignalScore)
+		decoded = new(StudioBehaviorTrialEffectPhysics)
 	case 10:
-		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
 	case 11:
-		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+		decoded = new(StudioBehaviorTrialEffectSignalScore)
 	case 12:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 13:
-		decoded = new(StudioBehaviorTrialEffectStartTimer)
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 14:
-		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	case 15:
-		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
 	case 16:
-		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
 	case 17:
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+	case 18:
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+	case 19:
 		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1625,32 +1634,36 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioBehaviorTrialEffectSetFieldText:
 		expected = 4
-	case *StudioBehaviorTrialEffectSetSpriteColor:
+	case *StudioBehaviorTrialEffectSetFieldSelection:
 		expected = 5
-	case *StudioBehaviorTrialEffectHighlightSprite:
+	case *StudioBehaviorTrialEffectSetSelectedText:
 		expected = 6
-	case *StudioBehaviorTrialEffectPhysics:
+	case *StudioBehaviorTrialEffectSetSpriteColor:
 		expected = 7
-	case *StudioBehaviorTrialEffectSetExploreControl:
+	case *StudioBehaviorTrialEffectHighlightSprite:
 		expected = 8
-	case *StudioBehaviorTrialEffectSignalScore:
+	case *StudioBehaviorTrialEffectPhysics:
 		expected = 9
-	case *StudioBehaviorTrialEffectSpriteSend:
+	case *StudioBehaviorTrialEffectSetExploreControl:
 		expected = 10
-	case *StudioBehaviorTrialEffectSpriteBroadcast:
+	case *StudioBehaviorTrialEffectSignalScore:
 		expected = 11
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 12
-	case *StudioBehaviorTrialEffectStartTimer:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 13
-	case *StudioBehaviorTrialEffectSetTimerPeriod:
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 14
-	case *StudioBehaviorTrialEffectCancelTimer:
+	case *StudioBehaviorTrialEffectStartTimer:
 		expected = 15
-	case *StudioBehaviorTrialEffectSetTimeout:
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
 		expected = 16
-	case *StudioBehaviorTrialEffectCancelTimeout:
+	case *StudioBehaviorTrialEffectCancelTimer:
 		expected = 17
+	case *StudioBehaviorTrialEffectSetTimeout:
+		expected = 18
+	case *StudioBehaviorTrialEffectCancelTimeout:
+		expected = 19
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2298,11 +2311,21 @@ type StudioFieldState struct {
 	Values []StudioFieldValue `json:"values"`
 }
 
+// StudioFieldStyle. Explicit base character attributes of the editable sprite. Omit when all attributes are inherited.
+type StudioFieldStyle struct {
+	Color      *string  `json:"color,omitempty"`
+	FontSizePx *float64 `json:"fontSizePx,omitempty"`
+	FontStyle  *string  `json:"fontStyle,omitempty"`
+	FontWeight *string  `json:"fontWeight,omitempty"`
+}
+
 type StudioFieldValue struct {
-	End      int64  `json:"end"`
-	SpriteID string `json:"spriteId"`
-	Start    int64  `json:"start"`
-	Text     string `json:"text"`
+	End      int64             `json:"end"`
+	Runs     *StudioTextRuns   `json:"runs,omitempty"`
+	SpriteID string            `json:"spriteId"`
+	Start    int64             `json:"start"`
+	Style    *StudioFieldStyle `json:"style,omitempty"`
+	Text     string            `json:"text"`
 }
 
 type StudioFrameBinding struct {
@@ -3306,6 +3329,19 @@ type StudioTempoPoint struct {
 	SceneID string  `json:"sceneId"`
 }
 
+// StudioTextRun. Override one or more base attributes on a nonempty range of the text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair.
+type StudioTextRun struct {
+	Color      *string `json:"color,omitempty"`
+	End        int64   `json:"end"`
+	FontSizePx *int64  `json:"fontSizePx,omitempty"`
+	FontStyle  *string `json:"fontStyle,omitempty"`
+	FontWeight *string `json:"fontWeight,omitempty"`
+	Start      int64   `json:"start"`
+}
+
+// StudioTextRuns. Sorted, non-overlapping ranges within valid Unicode text with LF line breaks. Omit runs for plain text.
+type StudioTextRuns []StudioTextRun
+
 type StudioTextStyle struct {
 	Background *string  `json:"background,omitempty"`
 	Color      *string  `json:"color,omitempty"`
@@ -4080,6 +4116,25 @@ type StudioBehaviorTrialEffectSetFieldFocus struct {
 }
 
 type StudioBehaviorTrialEffectSetFieldText struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	Text     string `json:"text"`
+}
+
+// StudioBehaviorTrialEffectSetFieldSelection. Select a range on the editable sprite. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret.
+type StudioBehaviorTrialEffectSetFieldSelection struct {
+	Column   int64  `json:"column"`
+	End      int64  `json:"end"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	Start    int64  `json:"start"`
+}
+
+// StudioBehaviorTrialEffectSetSelectedText. Replace just the selection, preserving surrounding formatting. Empty text deletes a selection. An empty selection inserts at the caret.
+type StudioBehaviorTrialEffectSetSelectedText struct {
 	Column   int64  `json:"column"`
 	Kind     string `json:"kind"`
 	Line     int64  `json:"line"`
@@ -5671,6 +5726,7 @@ type StudioCastMemberContentText struct {
 	Editable      *bool                     `json:"editable,omitempty"`
 	IntrinsicSize *StudioShapeIntrinsicSize `json:"intrinsicSize,omitempty"`
 	Kind          string                    `json:"kind"`
+	Runs          *StudioTextRuns           `json:"runs,omitempty"`
 	Style         *StudioTextStyle          `json:"style,omitempty"`
 	Text          string                    `json:"text"`
 }

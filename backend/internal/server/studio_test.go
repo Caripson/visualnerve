@@ -206,11 +206,11 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		method, path, request, status, response string
 		dependencies                            []string
 	}{
-		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioPropertyBindingSource", "StudioPropertyBindingTarget"}},
-		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
+		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
+		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun"}},
 		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
-		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioBehaviorTrialDiagnostic"}},
+		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioBehaviorTrialDiagnostic", "StudioFieldStyle", "StudioTextRun"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castCatalog, "StudioCastCollectionCreate", "201", "StudioCastCollectionSummary", []string{"StudioCastCollectionMember", "StudioCastCollectionBehavior"}},
 		{"POST", castPreview, "StudioCastCollectionSelection", "200", "StudioCastCollectionPreview", []string{"StudioCastCollectionSourceMarker", "StudioCastCollectionBehaviorReference", "StudioMarker"}},
@@ -222,7 +222,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"GET", "/studio/project-exports/{transferId}", "", "200", "StudioProjectDownloadChunk", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
-		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
+		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioFieldStyle", "StudioTextRun"}},
 		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
 		{"POST", studio + "/frame-exports", "StageFrameExportInput", "201", "StageFrameExportJob", []string{"StageFrameExportSource", "StudioPosition"}},
 		{"GET", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},

@@ -23,6 +23,7 @@ import type {
 } from '../../src/studio/document';
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { getStudioExplainStepMissingReferences } from '../../src/studio/explain-step-authoring';
+import { headlineSource } from '../../src/studio/headline-example';
 import { digitsOnlySource } from '../../src/studio/field-example';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -791,6 +792,145 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
     expect(
       (await mcp<StudioDocument>(path)).project?.cast.find((m) => m.id === fieldId)?.content,
     ).toEqual({ kind: 'text', text: '', editable: true });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP inspect styled selections and try a replacement without altering Stage', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const {
+    spriteId,
+    envelope: { graph },
+  } = fixture;
+  const project = getStudioProject(graph)!;
+  const castId = project.sprites.find((item) => item.id === spriteId)!.castId;
+  const style = { color: '#156655', fontSizePx: 12.5 };
+  const runs = [
+    { start: 2, end: 7, fontWeight: 'bold' },
+    { start: 8, end: 15, fontStyle: 'italic' },
+  ] as const;
+  const text = 'A quiet morning';
+  project.cast.find((member) => member.id === castId)!.content = {
+    kind: 'text',
+    editable: true,
+    text,
+    style,
+    runs,
+  };
+  // spriteEntered runs at the start of a Score span.
+  project.spans.push({
+    id: randomUUID(),
+    channelId: project.channels[0].id,
+    spriteId,
+    firstFrame: 0,
+    endFrame: 30,
+  });
+  fixture.definition.source = headlineSource;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    const { baseVersion, capabilities } = await rest<StudioDocument>(path);
+    expect(capabilities.studioTextRuns).toBe(true);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id,
+      controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    const sample = { spriteId, text, start: 2, end: 7, style, runs };
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.fields?.values)
+      .toEqual([sample]);
+    const enter = {
+      kind: 'stage-key',
+      spriteId,
+      key: 'Enter',
+      code: 'Enter',
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      repeat: false,
+    };
+    await mcp(controls, 'POST', { ...enter, phase: 'down' });
+    await rest(controls, 'POST', { ...enter, phase: 'up' });
+    const field = page.locator(`[data-stage-text-field="${spriteId}"]`);
+    await expect(field).toHaveText('A bright morning');
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const state = paused.state!.behaviors!;
+    expect(state.fields?.values).toEqual([
+      {
+        ...sample,
+        text: 'A bright morning',
+        end: 8,
+        runs: [
+          { ...runs[0], end: 8 },
+          { ...runs[1], start: 9, end: 16 },
+        ],
+      },
+    ]);
+    expect(state.instanceProperties[0].values).toMatchObject({
+      lastWord: 'quiet',
+      lastWeight: 'bold',
+    });
+    const traceIndex = state.trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spriteKey' && event.phase === 'down' && outcome === 'handled',
+    );
+    expect(state.trace[traceIndex].fields?.values).toEqual([sample]);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        properties: { lastWord: 'quiet', lastWeight: 'bold' },
+        effects: [
+          { kind: 'setSelectedText', text: 'bright', spriteId },
+          { kind: 'setFieldSelection', start: 2, end: 8, spriteId },
+        ],
+      },
+    });
+    const trial = (override: object) => ({
+      source,
+      fields: { focus: spriteId, values: [{ ...sample, ...override }] },
+    });
+    expect(await rest(trials, 'POST', trial({ start: 0 }))).toMatchObject({
+      result: { ok: true, properties: { lastWord: 'A quiet', lastWeight: 'mixed' } },
+    });
+    expect(
+      await mcp(trials, 'POST', trial({ runs: [runs[0], { ...runs[1], start: 6 }] })),
+    ).toMatchObject({ result: { ok: false, stage: 'parameters', path: 'fields' } });
+    expect(
+      (await rest<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors?.fields,
+    ).toEqual(state.fields);
+    const doc = await rest<StudioDocument>(path);
+    expect(doc.project?.cast.find((item) => item.id === castId)?.content).toMatchObject({
+      text,
+      runs,
+    });
   } finally {
     await request.dispose();
   }
@@ -14946,6 +15086,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-bouncing-ball',
       'studio-countdown',
       'studio-fields',
+      'studio-headline',
       'studio-mass-and-impulse',
       'studio-queue',
       'studio-quiz',
@@ -15025,6 +15166,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-quiz', 'flowchart'],
       ['studio-slider', 'freeform'],
       ['studio-fields', 'freeform'],
+      ['studio-headline', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
@@ -15042,6 +15184,19 @@ test('REST and MCP discover Studio templates and make independent editable copie
       if (templateKey === 'studio-quiz') {
         expect(document.capabilities.studioFunctions).toBe(true);
         expect(document.project?.behaviorInstances).toHaveLength(3);
+      }
+      if (templateKey === 'studio-headline') {
+        expect(document.capabilities.studioTextRuns).toBe(true);
+        const headline = document.project?.cast.find((m) => m.name === 'Headline');
+        expect(headline?.content).toMatchObject({
+          kind: 'text',
+          editable: true,
+          text: 'A quiet morning',
+          runs: [
+            { start: 2, end: 7, fontWeight: 'bold', fontStyle: 'italic' },
+            { start: 8, end: 15, color: '#137466' },
+          ],
+        });
       }
       if (templateKey === 'studio-fields') {
         expect(document.capabilities.studioEditableFields).toBe(true);

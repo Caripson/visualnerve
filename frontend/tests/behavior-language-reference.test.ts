@@ -21,6 +21,7 @@ import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
+import { headlineSource } from '../src/studio/headline-example';
 import { digitsOnlySource } from '../src/studio/field-example';
 import { sliderSource, sunSource } from '../src/studio/slider-example';
 import quiz from '../src/studio/template-fixtures/quiz.json';
@@ -51,6 +52,7 @@ const exampleVersions = {
   'pointer-release': 4,
   'held-keys': 4,
   'digits-only': 4,
+  'swap-word': 4,
   'slide-handle': 4,
   'lift-sun': 4,
   'score-quiz': 4,
@@ -162,6 +164,10 @@ describe('published Visual Nerve Script reference', () => {
     expect(on(['KeyA', 'KeyB'], 'down', 'KeyB')).toMatchObject([{ percent: 80 }]);
     expect(on(['KeyB'], 'up', 'KeyA')).toMatchObject([{ percent: 80 }]);
     expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
+  });
+
+  it('publishes the tested Headline editor script', () => {
+    expect(examples.find((e) => e.id === 'swap-word')?.source).toBe(headlineSource);
   });
 
   it('publishes the tested Postal code script', () => {

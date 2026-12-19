@@ -311,6 +311,62 @@ it('drops pending cancellation when a new package mounts with the same revision'
   expect(phases()).toEqual(['down']);
 });
 
+it('keeps character and word indices across adjacent rich text spans and hard line breaks', () => {
+  const sprite = document.createElement('div');
+  sprite.dataset.stagePointerText = 'true';
+  sprite.innerHTML =
+    '<div class="studio-stage-text-content">😀\nSt<span>yl</span>ed <span>text</span></div>';
+  const createRange = vi.spyOn(document, 'createRange').mockImplementation(() => {
+    let node: Text;
+    let start = 0,
+      end = 0;
+    return {
+      setStart(target: Text, index: number) {
+        node = target;
+        start = index;
+      },
+      setEnd(_: Text, index: number) {
+        end = index;
+      },
+      getClientRects() {
+        const x = ({ '😀\nSt': 0, yl: 20, 'ed ': 40, text: 70 } as Record<string, number>)[
+          node.data
+        ];
+        const origin = node.data.endsWith('St') ? 3 : 0;
+        if (end <= origin) return [];
+        return [
+          new DOMRect(
+            x + Math.max(0, start - origin) * 10,
+            20,
+            (end - Math.max(origin, start)) * 10,
+            20,
+          ),
+        ];
+      },
+    } as unknown as Range;
+  });
+  try {
+    expect(stagePointerTextHit(sprite, 24, 28)).toEqual({
+      charIndex: 6,
+      wordIndex: 2,
+      lineIndex: 2,
+    });
+    expect(stagePointerTextHit(sprite, 41, 28)).toEqual({
+      charIndex: 8,
+      wordIndex: 2,
+      lineIndex: 2,
+    });
+    expect(stagePointerTextHit(sprite, 62, 28)).toBeUndefined();
+    expect(stagePointerTextHit(sprite, 94, 28)).toEqual({
+      charIndex: 13,
+      wordIndex: 3,
+      lineIndex: 2,
+    });
+  } finally {
+    createRange.mockRestore();
+  }
+});
+
 it('uses one-based UTF-16, word and explicit line positions independently of text wrapping', () => {
   const sprite = document.createElement('div');
   sprite.dataset.stagePointerText = 'true';

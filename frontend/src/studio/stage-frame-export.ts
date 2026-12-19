@@ -6,6 +6,7 @@ import {
 } from '../export/guard';
 import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
+import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioSpriteHighlight } from './behavior-runtime';
 import {
   studioStageFrameMaxPixels,
@@ -118,6 +119,71 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
   }
 }
 
+/** Keep an entire word together when a style boundary falls in the middle.
+ * The line height follows the largest font used on that line. */
+function styledLines(
+  text: string,
+  runs: readonly StudioTextRun[],
+  width: number,
+  fontSize: number,
+  measure: (label: string, run: StudioTextRun) => number,
+) {
+  const ranges = studioTextRanges(runs, 0, text.length);
+  const line = () => ({
+    height: fontSize * 1.5,
+    parts: [] as { text: string; run: StudioTextRun }[],
+  });
+  let current = line();
+  const lines = [current];
+  let used = 0;
+  const next = () => {
+    current = line();
+    lines.push(current);
+    used = 0;
+  };
+  const append = (part: string, run: StudioTextRun, size: number) => {
+    const last = current.parts.at(-1);
+    if (last?.run === run) last.text += part;
+    else current.parts.push({ text: part, run });
+    current.height = Math.max(current.height, (run.fontSizePx ?? fontSize) * 1.5);
+    used += size;
+  };
+  let index = 0;
+  for (const token of text.matchAll(/\n|[^\S\n]+|\S+/gu)) {
+    if (token[0] === '\n') {
+      next();
+      continue;
+    }
+    const parts = [];
+    let wordWidth = 0;
+    const end = token.index + token[0].length;
+    for (let at = token.index; at < end; ) {
+      while (ranges[index].end <= at) index++;
+      const run = ranges[index];
+      const part = text.slice(at, Math.min(end, run.end));
+      const size = measure(part, run);
+      parts.push({ part, run, size });
+      wordWidth += size;
+      at += part.length;
+    }
+    const space = /\s/u.test(token[0][0]);
+    if (!space && used && used + wordWidth > width) next();
+    for (const { part, run, size } of parts) {
+      if (space || used + size <= width) append(part, run, size);
+      else {
+        // A single unbroken identifier can be wider than the sprite. Never
+        // slice a surrogate pair or drop the remainder of an oversized word.
+        for (const character of part) {
+          const unit = measure(character, run);
+          if (used && used + unit > width) next();
+          append(character, run, unit);
+        }
+      }
+    }
+  }
+  return lines;
+}
+
 /** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
 export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
@@ -168,6 +234,7 @@ export function studioStageFrameSVG(
     h: number,
     style?: StudioTextStyle,
     button = false,
+    runs?: readonly StudioTextRun[],
   ) => {
     const inset = 9;
     const textWidth = w - inset * 2;
@@ -186,17 +253,50 @@ export function studioStageFrameSVG(
     const align = style?.textAlign ?? 'center';
     const x = align === 'left' ? inset : align === 'right' ? w - inset : w / 2;
     const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
+    const measure = (text: string, size: number, weight: number, slant = fontStyle) => {
+      if (textContext === undefined)
+        textContext =
+          typeof document === 'undefined'
+            ? null
+            : document.createElement('canvas').getContext('2d');
+      if (!textContext) return Array.from(text).length * size * 0.6;
+      textContext.font = `${slant} ${weight} ${size}px ${SVG_FONT}`;
+      return textContext.measureText(text).width;
+    };
+    const fill = svgPaint(style?.color, theme.text);
+    art.add(
+      `<text ${attrs({ x, 'font-size': fontSize, 'font-weight': fontWeight, 'font-style': style?.fontStyle, 'font-family': SVG_FONT, fill, 'text-anchor': anchor, 'dominant-baseline': 'central', 'xml:space': runs ? 'preserve' : undefined })}>`,
+    );
+    if (runs?.length) {
+      const lines = styledLines(text, runs, textWidth, fontSize, (label, run) =>
+        measure(
+          label,
+          run.fontSizePx ?? fontSize,
+          run.fontWeight === 'bold' ? 700 : run.fontWeight === 'normal' ? 400 : fontWeight,
+          run.fontStyle,
+        ),
+      );
+      let y = (h - lines.reduce((total, line) => total + line.height, 0)) / 2;
+      for (const { height, parts } of lines) {
+        art.add(`<tspan ${attrs({ x, y: y + height / 2 })}>`);
+        for (const { text: label, run } of parts) {
+          const marks = attrs({
+            'font-size': run.fontSizePx,
+            'font-weight': run.fontWeight,
+            'font-style': run.fontStyle,
+            fill: run.color && svgPaint(run.color, fill),
+          });
+          art.add(marks ? `<tspan ${marks}>${xml(label)}</tspan>` : xml(label));
+        }
+        art.add('</tspan>');
+        y += height;
+      }
+      art.add('</text>');
+      return;
+    }
     let layout = textLayouts.get(fontStyle);
     if (!layout) {
-      textContext ??=
-        typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-      layout = new SvgTextLayout({
-        measure: (text, size, weight) => {
-          if (!textContext) return Array.from(text).length * size * 0.6;
-          textContext.font = `${fontStyle} ${weight} ${size}px ${SVG_FONT}`;
-          return textContext.measureText(text).width;
-        },
-      });
+      layout = new SvgTextLayout({ measure: (text, size, weight) => measure(text, size, weight) });
       textLayouts.set(fontStyle, layout);
     }
     const lines = layout.wrap(
@@ -206,9 +306,6 @@ export function studioStageFrameSVG(
       fontWeight,
     );
     const top = (h - (lines.length - 1) * lineHeight) / 2;
-    art.add(
-      `<text ${attrs({ x, 'font-size': fontSize, 'font-weight': fontWeight, 'font-style': style?.fontStyle, 'font-family': SVG_FONT, fill: svgPaint(style?.color, theme.text), 'text-anchor': anchor, 'dominant-baseline': 'central' })}>`,
-    );
     for (const [index, line] of lines.entries()) {
       const y = top + index * lineHeight;
       art.add(`<tspan ${attrs({ x, y })}>${xml(line)}</tspan>`);
@@ -257,7 +354,14 @@ export function studioStageFrameSVG(
           : `<rect ${attrs({ ...paint, x: inset, y: inset, width: Math.max(0, w - strokeWidth), height: Math.max(0, h - strokeWidth), rx: 5 })}/>`,
       );
       if (content.kind === 'text' || button)
-        drawText(content.text, w, h, appearance.textStyle, button);
+        drawText(
+          content.text,
+          w,
+          h,
+          appearance.textStyle,
+          button,
+          content.kind === 'text' ? content.runs : undefined,
+        );
       else if (content.kind === 'chartNode')
         drawText(nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
     }

@@ -185,3 +185,135 @@ it('creates an unchanged default when the initial button target is valid', async
   fireEvent.click(create);
   await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(member.content));
 });
+
+it('formats a selected word with shortcuts and icon buttons, previews it and keeps typed text safe', async () => {
+  const onSave = vi.fn();
+  const content = {
+    kind: 'text' as const,
+    text: '<i>Å & Ö</i>\r\nTrio Motor Company',
+    style: { color: '#005533' },
+  };
+  render(<StudioCastContentEditor member={{ ...text, content }} onSave={onSave} />);
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Text', { exact: true });
+  const bold = screen.getByRole('button', { name: 'Bold selection' });
+  const italic = screen.getByRole('button', { name: 'Italic selection' });
+  const offset = field.value.indexOf('Motor');
+  expect(bold).toBeDisabled();
+  field.focus();
+  field.setSelectionRange(offset, offset + 5);
+  fireEvent.select(field);
+  expect(bold).toBeEnabled();
+  expect(bold.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  fireEvent.click(bold);
+  expect(fireEvent.keyDown(field, { key: 'i', metaKey: true })).toBe(false);
+  expect(bold).toHaveAttribute('aria-pressed', 'true');
+  expect(italic).toHaveAttribute('aria-pressed', 'true');
+  const size = screen.getByLabelText('Selection size (px)');
+  const color = screen.getByLabelText('Selection color');
+  fireEvent.change(size, { target: { value: '27' } });
+  fireEvent.change(color, { target: { value: '#7b318d' } });
+  const preview = screen.getByRole('group', { name: 'Formatted text preview' });
+  expect(preview.textContent).toBe(field.value);
+  expect(preview.querySelector('i')).toBeNull();
+  expect(preview.querySelector('span')).toHaveTextContent('Motor');
+  expect(preview.querySelector('span')).toHaveStyle({
+    fontSize: '27px',
+    fontWeight: 'bold',
+    fontStyle: 'italic',
+    color: '#7b318d',
+  });
+  expect(field.selectionStart).toBe(offset);
+  expect(field.selectionEnd).toBe(offset + 5);
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      ...content,
+      text: content.text.replace('\r\n', '\n'),
+      runs: [
+        {
+          start: offset,
+          end: offset + 5,
+          fontWeight: 'bold',
+          fontStyle: 'italic',
+          fontSizePx: 27,
+          color: '#7b318d',
+        },
+      ],
+    }),
+  );
+});
+
+it('edits inherited and mixed attributes, clears them over a subrange and preserves marks on replacement', async () => {
+  const onSave = vi.fn();
+  const content = {
+    kind: 'text' as const,
+    text: 'abcdefg',
+    editable: true,
+    style: { fontWeight: 'bold' as const, fontSizePx: 22.5 },
+    runs: [{ start: 2, end: 5, fontWeight: 'normal' as const, fontSizePx: 18 }],
+  };
+  render(<StudioCastContentEditor member={{ ...text, content }} onSave={onSave} />);
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Text', { exact: true });
+  const select = (start: number, end: number) => {
+    field.focus();
+    field.setSelectionRange(start, end);
+    fireEvent.select(field);
+  };
+  select(0, 7);
+  const bold = screen.getByRole('button', { name: 'Bold selection' });
+  expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  expect(fireEvent.keyDown(field, { key: 'b', ctrlKey: true })).toBe(false);
+  expect(bold).toHaveAttribute('aria-pressed', 'true');
+  select(2, 5);
+  fireEvent.click(screen.getByRole('button', { name: 'Italic selection' }));
+  select(3, 4);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear selection formatting' }));
+  select(2, 3);
+  fireEvent.change(field, { target: { value: 'ab🪐defg', selectionStart: 4, selectionEnd: 4 } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      ...content,
+      text: 'ab🪐defg',
+      runs: [
+        { start: 2, end: 4, fontStyle: 'italic', fontSizePx: 18 },
+        { start: 5, end: 6, fontStyle: 'italic', fontSizePx: 18 },
+      ],
+    }),
+  );
+});
+
+it('resets the size control after clearing formatting and preserves adjacent runs at the style limit', () => {
+  const runs = Array.from({ length: 128 }, (_, i) => ({
+    start: i * 2,
+    end: i * 2 + 1,
+    fontStyle: 'italic' as const,
+  }));
+  const content = { kind: 'text' as const, text: 'x '.repeat(128), runs };
+  render(<StudioCastContentEditor member={{ ...text, content }} onSave={vi.fn()} />);
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Text', { exact: true });
+  field.focus();
+  field.setSelectionRange(1, 2);
+  fireEvent.select(field);
+  const size = screen.getByLabelText('Selection size (px)');
+  const clear = screen.getByRole('button', { name: 'Clear selection formatting' });
+  expect(clear).toBeDisabled();
+  fireEvent.change(size, { target: { value: '19' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('128');
+  expect(size).toHaveValue(null);
+  field.setSelectionRange(0, 1);
+  fireEvent.select(field);
+  fireEvent.change(size, { target: { value: '1' } });
+  expect(size).toHaveValue(1);
+  expect(size).toBeInvalid();
+  fireEvent.change(size, { target: { value: '19' } });
+  expect(size).toHaveValue(19);
+  expect(size).toBeValid();
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(clear);
+  expect(size).toHaveValue(null);
+  expect(clear).toBeDisabled();
+  expect(
+    screen.getByRole('group', { name: 'Formatted text preview' }).querySelectorAll('span'),
+  ).toHaveLength(127);
+});

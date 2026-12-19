@@ -18,6 +18,7 @@ const keys = [
   'studio-quiz',
   'studio-slider',
   'studio-fields',
+  'studio-headline',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

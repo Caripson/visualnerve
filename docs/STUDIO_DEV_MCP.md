@@ -75,6 +75,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
+| `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
@@ -305,6 +306,12 @@ Create a `studio-fields` copy, review **Digits only** on **Postal code** and gra
 ```
 
 Read the run after the accepted tick. The Postal code entry in `state.behaviors.fields.values` has text `123` and both offsets equal to 3. Try `select` with start 1 and end 3, then insert `4`. Expect `14` and an unchanged City field. Use `blur` with both offsets at 2 to release focus. A [captured trial](../API.md) of the last `spriteKey` up event shows the accepted text. Pause and verify replay. Reset restores both empty fields. Text can appear in the run and its trace, so use sample data.
+
+### Try a styled selection
+
+When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, review **Swap word** on **Headline**, allow execution and play it. Read the run through `visual_nerve_request`. In `state.behaviors.fields.values`, find the sprite whose text is `A quiet morning`. Its initial selection is 2–7. Read `style` for the base and `runs` for the selected word's color, weight and slant.
+
+Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
 
 ### Try simultaneous keys
 

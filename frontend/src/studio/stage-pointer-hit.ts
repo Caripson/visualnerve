@@ -7,7 +7,7 @@ export function stagePointerHit(target: Element | null): HTMLElement | undefined
   if (
     !target ||
     target.closest(
-      '.react-flow__controls, .studio-stage-impulse, input, textarea, select, [contenteditable="true"]',
+      '.react-flow__controls, .studio-stage-impulse, input, textarea, select, [data-stage-text-field], [contenteditable="true"]',
     )
   )
     return;
@@ -25,19 +25,36 @@ export function stagePointerHit(target: Element | null): HTMLElement | undefined
  * Probe ranges of the Cast text directly, narrowing to the glyph under the pointer. */
 export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
   if (!sprite.hasAttribute('data-stage-pointer-text')) return;
-  const text = (
+  const content =
     sprite.querySelector('.studio-stage-text-content') ??
-    sprite.querySelector('.studio-stage-shape')
-  )?.firstChild;
-  if (
-    !(text instanceof Text) ||
-    !text.length ||
-    text.length > BEHAVIOR_LIMITS.studioPointerCoordinate
-  )
-    return;
+    sprite.querySelector('.studio-stage-shape');
+  const label = content?.textContent;
+  if (!content || !label || label.length > BEHAVIOR_LIMITS.studioPointerCoordinate) return;
+  const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  const angle = Number(sprite.dataset.stagePointerAngle ?? 0);
+  let offset = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    const local = hitCharacter(text, x, y, angle);
+    if (local !== undefined) {
+      const charIndex = offset + local + 1;
+      // Director's mouseLine counts explicit breaks, independent of wrapping or zoom.
+      // Count over the entire prefix so style boundaries never split words.
+      const prefix = label.slice(0, charIndex);
+      return {
+        charIndex,
+        wordIndex: prefix.match(/\S+/g)!.length,
+        lineIndex: 1 + (prefix.match(/\r\n?|\n/g)?.length ?? 0),
+      };
+    }
+    offset += text.length;
+  }
+}
+
+function hitCharacter(text: Text, x: number, y: number, angle: number) {
+  if (!text.length) return;
   const range = text.ownerDocument.createRange();
   if (!range.getClientRects) return;
-  const angle = Number(sprite.dataset.stagePointerAngle ?? 0);
   const sin = Math.sin(angle),
     cos = Math.cos(angle);
   // Range rectangles are axis-aligned even when the sprite rotates. A collapsed
@@ -75,11 +92,5 @@ export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
     else start = mid;
   }
   if (/\s/.test(text.data[start]) || !hits(start, end)) return;
-  // Director's mouseLine counts explicit breaks, independent of wrapping or zoom.
-  const prefix = text.data.slice(0, end);
-  return {
-    charIndex: start + 1,
-    wordIndex: prefix.match(/\S+/g)!.length,
-    lineIndex: 1 + (prefix.match(/\r\n?|\n/g)?.length ?? 0),
-  };
+  return start;
 }

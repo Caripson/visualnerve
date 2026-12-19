@@ -124,6 +124,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
 	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
 		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
+		"style": ref("StudioFieldStyle"), "runs": ref("StudioTextRuns"),
 	})
 	fieldState := object{"focus": object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "Sprite ID, score for normal Stage focus, or disabled to suspend field entry."},
 		"values": object{"type": "array", "maxItems": 64, "items": ref("StudioFieldValue"), "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained."},
@@ -188,11 +189,18 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	move["description"] = "One or both registration coordinates before live constraints, ownership and span checks."
 	constraint := effect("setSpriteConstraint", []string{"spriteId"}, object{"spriteId": explicitID, "targetId": id})
 	constraint["description"] = "Constrain this sprite to the target bounds. An omitted targetId clears the constraint."
+	selection := effect("setFieldSelection", []string{"spriteId", "start", "end"}, object{
+		"spriteId": explicitID, "start": studioFieldOffset(), "end": studioFieldOffset(),
+	})
+	selection["description"] = "Select a range on the editable sprite. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret."
+	replaceSelection := effect("setSelectedText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText})
+	replaceSelection["description"] = "Replace just the selection, preserving surrounding formatting. Empty text deletes a selection. An empty selection inserts at the caret."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
 		effect("setFieldFocus", []string{"targetId"}, object{"targetId": explicitID}),
 		effect("setFieldText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText}),
+		selection, replaceSelection,
 		effect("setSpriteColor", []string{"spriteId", "color"}, object{"spriteId": explicitID, "color": text}),
 		effect("highlightSprite", []string{"spriteId", "color", "durationTicks"}, object{"spriteId": explicitID, "color": text, "durationTicks": ordinal}),
 		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),

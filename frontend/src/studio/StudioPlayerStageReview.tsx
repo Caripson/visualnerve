@@ -223,17 +223,56 @@ function StagePlacement({
   );
 }
 
-function SavedTextStyle({ style }: { style?: StudioTextStyle }) {
-  if (!style) return null;
-  const { color, fontSizePx, fontWeight, fontStyle, textAlign } = style;
-  const values = [
+function describeTextStyle({
+  color,
+  fontSizePx,
+  fontWeight,
+  fontStyle,
+  textAlign,
+  background,
+}: StudioTextStyle) {
+  return [
     color && `Color ${color}`,
     fontSizePx !== undefined && `Font size ${fontSizePx} px`,
     fontWeight && `Weight ${fontWeight}`,
     fontStyle && `Style ${fontStyle}`,
     textAlign && `Alignment ${textAlign}`,
-  ].filter(Boolean);
-  return values.length ? <p>Saved typography · {values.join(' · ')}</p> : null;
+    background && `Background ${background}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function SavedTextStyle({ content }: { content: Extract<CastContent, { kind: 'text' }> }) {
+  const [expanded, setExpanded] = useState(false);
+  const { style, runs, editable, autoTab } = content;
+  const base = style && describeTextStyle(style);
+  return (
+    <>
+      {base && <p>Saved typography · {base}</p>}
+      {editable && (
+        <p>
+          Editable during playback ·{' '}
+          {autoTab === false ? 'Tab inserts a tab' : 'Tab moves to the next field'}
+        </p>
+      )}
+      {runs && (
+        <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+          <summary>Inline styles ({runs.length})</summary>
+          {expanded && (
+            <ul>
+              {runs.map((run) => (
+                <li key={run.start}>
+                  <code>{JSON.stringify(content.text.slice(run.start, run.end))}</code> ·{' '}
+                  {run.start}–{run.end} · {describeTextStyle(run)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
+    </>
+  );
 }
 
 function artworkKind(content: ArtworkMember['content']) {
@@ -330,7 +369,7 @@ export function StudioPlayerStageReview({
                   {content.kind === 'button' ? 'Button title' : 'Cast text'} · {name}
                 </summary>
                 <pre className="studio-player-stage-text-value">{content.text}</pre>
-                {content.kind === 'text' && <SavedTextStyle style={content.style} />}
+                {content.kind === 'text' && <SavedTextStyle content={content} />}
                 {content.kind === 'button' && content.action && (
                   <p>
                     Go to marker ·{' '}

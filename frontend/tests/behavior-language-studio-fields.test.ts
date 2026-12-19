@@ -373,6 +373,18 @@ it('offers scoped actions, text and numeric readers, typed arguments and focus m
     expect.arrayContaining(['"score"', '"disabled"', 'fieldFocus()', 'recipient']),
   );
   expect(options('if fieldFocus() == ')).toContain('"score"');
+  expect(options('')).toEqual(
+    expect.arrayContaining(['set fieldSelection of sprite to', 'set selectedText of sprite to']),
+  );
+  expect(options('', 'movie')).not.toContain('set fieldSelection of sprite to');
+  expect(options('set fieldSelection of sprite to 2, ')).toContain('fieldEnd()');
+  expect(options('set fieldSelection of sprite to 2, ')).not.toContain('fieldFocus()');
+  expect(options('if selectionStyle(event.spriteId, ')).toEqual(
+    expect.arrayContaining(['"fontWeight"', '"fontSizePx"', '"fontStyle"', '"color"']),
+  );
+  expect(options('set selectedText of sprite to sel')).toEqual(
+    expect.arrayContaining(['selectedText()', 'selectionStyle()']),
+  );
   expect(options('set fieldText of sprite to field')).toEqual(['fieldText()', 'fieldFocus()']);
   expect(options('local index as number = field')).toEqual(['fieldStart()', 'fieldEnd()']);
   expect(options('if cont')).toContain('contains()');
@@ -386,4 +398,127 @@ it('offers scoped actions, text and numeric readers, typed arguments and focus m
   );
   expect(lines[1]).toContainEqual({ kind: 'keyword', text: 'fieldText' });
   expect(lines[1]).toContainEqual({ kind: 'function', text: 'fieldText' });
+});
+
+it('reads selected text and each shared style at entry including inherited styles and gaps', () => {
+  const rich = {
+    ...value,
+    text: 'abcdefg',
+    start: 2,
+    end: 5,
+    style: { fontSizePx: 17.5, color: '#aaBBcc', fontWeight: 'normal' },
+    runs: [
+      { start: 2, end: 4, fontWeight: 'bold', fontStyle: 'italic' },
+      { start: 4, end: 7, fontWeight: 'bold', color: '#AABBCC' },
+    ],
+  } as const;
+  const program = compile(
+    handler(`set fieldSelection of sprite to 0, 0
+  set selectedText of sprite to selectedText(event.spriteId)
+  set selectedText of sprite to selectionStyle(event.spriteId,"fontWeight")
+  set selectedText of sprite to selectionStyle(event.spriteId,"fontStyle")
+  set selectedText of sprite to selectionStyle(event.spriteId,"color")
+  set selectedText of sprite to selectionStyle(event.spriteId,"fontSizePx")`),
+  );
+  const read = (start: number, end: number) => {
+    const onReadField = vi.fn();
+    const result = runBehavior(program, {}, step, {
+      fields: { ...fields, values: [{ ...rich, start, end }] },
+      onReadField,
+    });
+    if (!result.ok) throw Error(result.error.message);
+    expect(onReadField).toHaveBeenCalledExactlyOnceWith(spriteId);
+    return result.actions.slice(1).map((action) => ('text' in action ? action.text : null));
+  };
+  expect(read(2, 5)).toEqual(['cde', 'bold', 'mixed', '#aabbcc', '17.5']);
+  expect(read(0, 7)).toEqual(['abcdefg', 'mixed', 'mixed', '#aabbcc', '17.5']);
+  expect(read(2, 2)).toEqual(['', 'normal', '', '#aabbcc', '17.5']);
+  expect(read(4, 4)).toEqual(['', 'bold', 'italic', '#aabbcc', '17.5']);
+  expect(read(5, 6)).toEqual(['f', 'bold', '', '#aabbcc', '17.5']);
+  for (const invalid of [
+    { ...rich, style: { background: 'transparent' } },
+    { ...rich, style: {} },
+    { ...rich, runs: [] },
+    { ...rich, runs: [{ start: 0, end: 1, color: 'red' }] },
+    { ...rich, runs: undefined },
+    { ...rich, style: null },
+  ])
+    expect(isStudioFieldValue(invalid)).toBe(false);
+});
+
+it('checks selection commands in order while leaving the supplied field unchanged', () => {
+  const program = compile(
+    handler(`set fieldSelection of sprite to 1, 3
+  set selectedText of sprite to "planet"
+  set fieldSelection of sprite to 1, 7
+  set selectedText of sprite to ""`),
+  );
+  const observed = vi.fn();
+  expect(program.fieldReaderEvents).toEqual(['spriteStep']);
+  expect(runBehavior(program, {}, step, { fields, onReadField: observed })).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'setFieldSelection', start: 1, end: 3, spriteId },
+      { kind: 'setSelectedText', text: 'planet', spriteId },
+      { kind: 'setFieldSelection', start: 1, end: 7, spriteId },
+      { kind: 'setSelectedText', text: '', spriteId },
+    ],
+  });
+  expect(observed).toHaveBeenCalledExactlyOnceWith(spriteId);
+  expect(fields.values[0]).toMatchObject({ text: 'Å😀\nx', start: 1, end: 3 });
+  expect(runBehavior(program, {}, step)).toMatchObject({
+    ok: false,
+    error: { code: 'binding', line: 2 },
+  });
+  const seed = compile(
+    handler(
+      'set fieldText of sprite to "x"\n  set fieldSelection of sprite to 0, 1\n  set selectedText of sprite to "a"',
+    ),
+  );
+  expect(runBehavior(seed, {}, step)).toMatchObject({
+    ok: true,
+    actions: [{ text: 'x' }, { start: 0, end: 1 }, { text: 'a' }],
+  });
+});
+
+it('rejects reversed, oversized or split selections and invalid style keys before publishing proposals', () => {
+  for (const body of [
+    'set fieldSelection of sprite to -1, 1',
+    'set fieldSelection of sprite to 0, 16385',
+    'set fieldSelection of sprite to 3, 2',
+    'set fieldSelection of sprite to 2 3',
+    'set fieldSelection of sprite to "0", 3',
+    'set selectedText of sprite to 42',
+    'set selectedText of sprite to "\\r"',
+    'set selectedText of sprite to selectionStyle(event.spriteId,"size")',
+    'set selectedText of sprite to selectedText()',
+  ]) {
+    expect(compileStudioBehavior(handler(body)).ok, body).toBe(false);
+  }
+  for (const body of [
+    'set fieldSelection of sprite to 0, 2',
+    'set fieldSelection of sprite to 2, 2',
+    'set fieldSelection of sprite to 1, 9',
+    'set fieldSelection of sprite to fieldEnd(event.spriteId), 0',
+    'set selectedText of sprite to selectionStyle(event.spriteId,fieldText(event.spriteId))',
+  ]) {
+    const result = runBehavior(
+      compile(handler('set fieldFocus to "disabled"\n  ' + body)),
+      {},
+      step,
+      { fields },
+    );
+    expect(result).toMatchObject({ ok: false, error: { line: 3 } });
+    expect(result).not.toHaveProperty('actions');
+  }
+  const full = { ...value, text: 'a'.repeat(16384), start: 0, end: 1 };
+  expect(
+    runBehavior(compile(handler('set selectedText of sprite to "🌎"')), {}, step, {
+      fields: { ...fields, values: [full] },
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'limit' } });
+  expect(
+    compileStudioBehavior('on movieStarted\n set selectedText of sprite to "A"\nend', 4, 'movie')
+      .ok,
+  ).toBe(false);
 });

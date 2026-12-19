@@ -109,6 +109,36 @@ func studioBehaviorEventKinds() object {
 		"primaryKey", "spriteKey", "castKey", "frameKey", "movieKey")
 }
 
+func addStudioTextSchemas(schemas, color, background object) {
+	attributes := object{
+		"color": color, "fontSizePx": studioNumber(6, 192),
+		"fontWeight": behaviorChoice("normal", "bold"), "fontStyle": behaviorChoice("normal", "italic"),
+	}
+	style := clone(attributes)
+	style["background"] = background
+	style["textAlign"] = behaviorChoice("left", "center", "right")
+	schemas["StudioTextStyle"] = strictObject(nil, style)
+
+	base := strictObject(nil, attributes)
+	base["minProperties"] = 1
+	base["description"] = "Explicit base character attributes of the editable sprite. Omit when all attributes are inherited."
+	schemas["StudioFieldStyle"] = base
+
+	// Static Cast text can be longer than a live field. In both cases each
+	// range must fit the actual string, including the field's 16,384-unit cap.
+	run := clone(attributes)
+	run["fontSizePx"] = object{"type": "integer", "minimum": 6, "maximum": 192}
+	run["start"], run["end"] = behaviorInteger(0), behaviorInteger(1)
+	span := strictObject([]string{"start", "end"}, run)
+	span["minProperties"] = 3
+	span["description"] = "Override one or more base attributes on a nonempty range of the text. Use zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair."
+	schemas["StudioTextRun"] = span
+	schemas["StudioTextRuns"] = object{
+		"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioTextRun"),
+		"description": "Sorted, non-overlapping ranges within valid Unicode text with LF line breaks. Omit runs for plain text.",
+	}
+}
+
 func addStudioSchemas(schemas object) {
 	addStudioCastCollectionSchemas(schemas)
 	addStudioProjectTransferSchemas(schemas)
@@ -180,11 +210,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioMediaData"] = mediaData
 	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
 	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
-	schemas["StudioTextStyle"] = strictObject(nil, object{
-		"color": hexColor, "background": shapeColor, "fontSizePx": studioNumber(6, 192),
-		"fontWeight": behaviorChoice("normal", "bold"), "fontStyle": behaviorChoice("normal", "italic"),
-		"textAlign": behaviorChoice("left", "center", "right"),
-	})
+	addStudioTextSchemas(schemas, hexColor, shapeColor)
 	schemas["StudioShapeStyle"] = strictObject(nil, object{
 		"fill": shapeColor, "stroke": shapeColor, "strokeWidthPx": studioNumber(0, 64),
 	})
@@ -204,7 +230,7 @@ func addStudioSchemas(schemas object) {
 			studioShape("text", []string{"text"}, object{
 				"editable": object{"type": "boolean", "description": "Let each sprite edit its own copy during playback. Up to 64 editable sprites. Initial text must be valid Unicode with LF breaks and at most 16,384 UTF-16 units."},
 				"autoTab":  object{"type": "boolean", "description": "Only with editable true. Defaults to true for navigation by Score channel. False inserts Tab."},
-				"text":     text, "style": ref("StudioTextStyle"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
+				"text":     text, "style": ref("StudioTextStyle"), "runs": ref("StudioTextRuns"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("button", []string{"text"}, object{
 				"text":          object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
@@ -590,6 +616,7 @@ func addStudioSchemas(schemas object) {
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
 		"studioSpriteMotion":       object{"type": "boolean", "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials."},
 		"studioEditableFields":     object{"type": "boolean", "description": "Edit text per sprite during playback. Use stage-field to focus, select, blur, cut or insert. Observe state.behaviors.fields."},
+		"studioTextRuns":           object{"type": "boolean", "description": "Cast text and editable fields support inline character styles. Studio v4 scripts can read, select and replace the selected text."},
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},

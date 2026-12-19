@@ -7,11 +7,16 @@ import type {
   StudioStageKeyIntent,
 } from '../simulation/protocol';
 import { isStudioStageFieldIntent } from './field-input';
+import {
+  sameTextAppearance,
+  stageFieldSelection,
+  syncStageField,
+  type StageFieldElement as Field,
+} from './stage-field-dom';
 import type { StudioFieldSnapshot } from './field-runtime';
 
 type Selection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
 type Send = (intent: StudioStageFieldIntent) => void;
-type Field = HTMLTextAreaElement;
 
 function matches(intent: Selection, incoming: StudioRunState['inputs'][number]['intent']) {
   return (
@@ -23,18 +28,13 @@ function matches(intent: Selection, incoming: StudioRunState['inputs'][number]['
   );
 }
 
-function syncValue(element: Field, value: StudioFieldValue) {
-  if (element.value !== value.text) element.value = value.text;
-  if (element.selectionStart !== value.start || element.selectionEnd !== value.end)
-    element.setSelectionRange(value.start, value.end);
-}
-
 function mayMoveFocus(field: Field) {
   const doc = field.ownerDocument;
   const active = doc.activeElement;
   if (doc.hidden || doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'))
     return false;
   if (field.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (active?.hasAttribute('data-stage-text-field')) return true;
   return !active?.closest(
     'input, textarea:not([data-stage-text-field]), select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
   );
@@ -61,13 +61,14 @@ export class StageFieldEditor {
     this.elements.set(id, field);
     // React Flow may mount the viewport portal after the first playback snapshot.
     const value = this.values.get(id);
-    if (value) syncValue(field, value);
+    if (value) syncStageField(field, value, true);
     if (this.queuedFocus === id) {
       this.queuedFocus = undefined;
       if (this.focus === id && mayMoveFocus(field)) {
         this.applying = true;
         try {
           field.focus({ preventScroll: true });
+          if (value) syncStageField(field, value);
         } finally {
           this.applying = false;
         }
@@ -116,20 +117,25 @@ export class StageFieldEditor {
         // Native caret movement can precede select/keyup. A snapshot acknowledging
         // an earlier key must not restore the old caret in that interval.
         const old = oldValues.get(id);
+        const restyle = !!old && !sameTextAppearance(old, value);
         if (
+          restyle ||
           old?.text !== value.text ||
           old.start !== value.start ||
           old.end !== value.end ||
           (oldFocus !== this.focus && this.focus === id)
         )
-          syncValue(element, value);
+          syncStageField(element, value, restyle);
       }
       if (oldFocus === this.focus) return;
       const previous = this.elements.get(oldFocus);
       const next = this.elements.get(this.focus);
       this.queuedFocus = !next && this.values.has(this.focus) ? this.focus : undefined;
-      if (next && mayMoveFocus(next)) next.focus({ preventScroll: true });
-      else if (previous?.ownerDocument.activeElement === previous) previous?.blur();
+      if (next && mayMoveFocus(next)) {
+        next.focus({ preventScroll: true });
+        const value = this.values.get(this.focus);
+        if (value) syncStageField(next, value);
+      } else if (previous?.ownerDocument.activeElement === previous) previous?.blur();
     } finally {
       this.applying = false;
     }
@@ -165,15 +171,20 @@ export class StageFieldEditor {
       this.composing = undefined;
       this.restore(field);
     }
-    if (this.applying || this.composing === field || field.disabled) return;
+    if (
+      this.applying ||
+      this.composing === field ||
+      field.matches(':disabled,[aria-disabled="true"]')
+    )
+      return;
     const spriteId = field.dataset.stageTextField!;
     const value = this.values.get(spriteId);
     if (!value || this.focus === 'disabled' || (action !== 'focus' && this.focus !== spriteId))
       return;
-    const { selectionStart: start, selectionEnd: end } = field;
+    const { start, end } = stageFieldSelection(field) ?? value;
     if (action === 'select' && value.start === start && value.end === end) return;
     if (!isStudioFieldOffset(value.text, start) || !isStudioFieldOffset(value.text, end)) {
-      syncValue(field, value);
+      syncStageField(field, value);
       return;
     }
     this.submit({ kind: 'stage-field', spriteId, action, start, end });
@@ -193,7 +204,7 @@ export class StageFieldEditor {
 
   restore(field: Field) {
     const value = this.values.get(field.dataset.stageTextField!);
-    if (value && this.composing !== field) syncValue(field, value);
+    if (value && this.composing !== field) syncStageField(field, value, true);
   }
 
   insert(field: Field, raw: string, input: 'paste' | 'composition') {
@@ -228,15 +239,17 @@ export class StageFieldEditor {
   cut(field: Field, clipboard: DataTransfer | null) {
     const spriteId = field.dataset.stageTextField!;
     const value = this.values.get(spriteId);
-    const { selectionStart: start, selectionEnd: end } = field;
+    const selection = stageFieldSelection(field);
+    if (!selection) return;
+    const { start, end } = selection;
     if (
       this.composing === field ||
-      field.disabled ||
+      field.matches(':disabled,[aria-disabled="true"]') ||
       field.ownerDocument.activeElement !== field ||
       this.focus !== spriteId ||
       !this.confirmed ||
       !value ||
-      value.text !== field.value ||
+      value.text !== (field instanceof HTMLTextAreaElement ? field.value : field.textContent) ||
       start >= end ||
       !isStudioFieldOffset(value.text, start) ||
       !isStudioFieldOffset(value.text, end)
@@ -286,7 +299,7 @@ export function useStageFields(
     ? {
         editor,
         disabled: snapshot.focus === 'disabled',
-        values: new Map(snapshot.values.map((value) => [value.spriteId, value.text])),
+        values: new Map(snapshot.values.map((value) => [value.spriteId, value])),
         warning,
       }
     : undefined;

@@ -44,6 +44,7 @@ import {
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
 import { orderStageFields, StudioStageField } from './StudioStageField';
+import { StudioStyledText } from './StudioStyledText';
 import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
@@ -293,13 +294,17 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
 
   const { content } = member;
   const button = content.kind === 'button';
-  const label =
-    content.kind === 'text' || button
-      ? (field?.route.values.get(field.sprite.id) ?? content.text)
-      : nodeTitle;
+  const live = field?.route.values.get(field.sprite.id);
+  const label = content.kind === 'text' || button ? (live?.text ?? content.text) : nodeTitle;
+  const runs = content.kind === 'text' ? (live ? live.runs : content.runs) : undefined;
   const artwork =
-    (content.kind === 'text' && content.style) || button ? (
-      <span className="studio-stage-text-content">{label}</span>
+    (content.kind === 'text' && (content.style || content.runs)) || button ? (
+      <span
+        className="studio-stage-text-content"
+        data-styled={content.kind === 'text' && content.runs ? true : undefined}
+      >
+        {runs ? <StudioStyledText text={label!} runs={runs} /> : label}
+      </span>
     ) : (
       label
     );
@@ -320,6 +325,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
     return (
       <StudioStageField
         sprite={field.sprite}
+        styled={!!content.runs}
         autoTab={content.autoTab ?? true}
         editor={field.route.editor}
         disabled={field.route.disabled}

@@ -1474,11 +1474,83 @@ func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
 			t.Fatal("Cast appearance must use its declared optional style shape", kind)
 		}
 	}
+	for kind, props := range kinds {
+		if kind == "text" {
+			if props["runs"].(object)["$ref"] != "#/components/schemas/StudioTextRuns" {
+				t.Error("Cast text must support inline styles")
+			}
+		} else if props["runs"] != nil {
+			t.Errorf("unexpected text runs on %s", kind)
+		}
+	}
 	button := kinds["button"]["action"].(map[string]any)
 	action := button["properties"].(map[string]any)
 	if button["additionalProperties"] != false ||
 		!reflect.DeepEqual(action["kind"].(map[string]any)["enum"], []any{"goto"}) ||
 		action["markerId"].(map[string]any)["format"] != "uuid" {
 		t.Fatal("Cast button actions must target a saved marker UUID", button)
+	}
+}
+
+func TestStudioTextRunsAndSelectionContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioTextRuns"].(object)["type"] != "boolean" {
+		t.Fatal("Studio inline style support must be discoverable")
+	}
+	runs := schemas["StudioTextRuns"].(object)
+	if runs["minItems"] != float64(1) || runs["maxItems"] != float64(128) ||
+		runs["items"].(object)["$ref"] != "#/components/schemas/StudioTextRun" {
+		t.Fatal("expected 1–128 text runs", runs)
+	}
+	for name, min := range map[string]int{"StudioFieldStyle": 1, "StudioTextRun": 3} {
+		schema := schemas[name].(object)
+		props := properties(name)
+		if schema["additionalProperties"] != false || schema["minProperties"] != float64(min) || len(props) != min+3 {
+			t.Fatalf("%s must include at least one of the four text attributes", name)
+		}
+		for _, attribute := range []string{"fontWeight", "fontStyle", "color"} {
+			if !reflect.DeepEqual(props[attribute], properties("StudioTextStyle")[attribute]) {
+				t.Errorf("%s.%s differs from Cast", name, attribute)
+			}
+		}
+		size := props["fontSizePx"].(object)
+		if size["minimum"] != float64(6) || size["maximum"] != float64(192) ||
+			(name == "StudioFieldStyle" && size["type"] != "number") ||
+			(name == "StudioTextRun" && size["type"] != "integer") {
+			t.Errorf("unexpected %s font size bounds or units", name)
+		}
+	}
+	if !reflect.DeepEqual(schemas["StudioTextRun"].(object)["required"], []any{"start", "end"}) ||
+		properties("StudioTextRun")["start"].(object)["minimum"] != float64(0) ||
+		properties("StudioTextRun")["end"].(object)["minimum"] != float64(1) {
+		t.Fatal("each run needs a nonempty interval")
+	}
+	field := properties("StudioFieldValue")
+	if field["style"].(object)["$ref"] != "#/components/schemas/StudioFieldStyle" ||
+		field["runs"].(object)["$ref"] != "#/components/schemas/StudioTextRuns" {
+		t.Fatal("live fields and trial fields must expose base and inline formatting", field)
+	}
+	for _, name := range []string{"StudioFieldState", "StudioFieldSnapshot"} {
+		if properties(name)["values"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioFieldValue" {
+			t.Errorf("%s must expose the same field values", name)
+		}
+	}
+	effects := map[string]object{}
+	for _, item := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
+		kind := item.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0].(string)
+		effects[kind] = item.(object)
+	}
+	for kind, args := range map[string][]string{"setFieldSelection": {"start", "end"}, "setSelectedText": {"text"}} {
+		effect := effects[kind]
+		required := append([]string{"kind", "line", "column", "spriteId"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) {
+			t.Fatalf("missing source location, sprite ID or arguments on %s", kind)
+		}
+		for _, arg := range args {
+			if !reflect.DeepEqual(effect["properties"].(object)[arg], field[arg]) {
+				t.Errorf("%s.%s differs from editable fields", kind, arg)
+			}
+		}
 	}
 }

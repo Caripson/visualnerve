@@ -18,6 +18,7 @@ export type StudioTemplateKey =
   | 'studio-quiz'
   | 'studio-slider'
   | 'studio-fields'
+  | 'studio-headline'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -121,6 +122,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Postal code reads 123. City accepts letters and spaces.',
     edit: 'Edit Digits only to change the accepted characters. Use Edit content in Cast to change Tab behavior.',
+  },
+  {
+    key: 'studio-headline',
+    name: 'Headline editor',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Select and replace a word while preserving mixed styles in one text sprite.',
+    assumptions:
+      'The headline starts with quiet selected. The field keeps its own text during playback.',
+    steps: [
+      'Review and allow Swap word on Headline in Inspector.',
+      'Choose Preview Stage and Play. Press Enter twice, then type a new word.',
+    ],
+    result: 'Enter switches between bright and quiet. The green final word keeps its style.',
+    edit: 'In Cast, edit Headline and select a word to change its size, color, weight or slant.',
   },
   {
     key: 'studio-redundancy',

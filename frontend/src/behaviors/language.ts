@@ -33,6 +33,14 @@ import {
   type StudioMessageEventKind,
   type StudioPositionEventKind,
 } from './language-contract';
+import { readSelectionStyle, selectionAttributes } from './field-text';
+import {
+  isStudioTextOffset as isStudioFieldOffset,
+  isStudioTextRuns,
+  isStudioRunStyle,
+  type StudioRunStyle,
+  type StudioTextRun,
+} from './text-runs';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
@@ -251,6 +259,8 @@ export interface StudioKeyboardState {
 
 export interface StudioFieldValue {
   spriteId: string;
+  style?: StudioRunStyle;
+  runs?: readonly StudioTextRun[];
   text: string;
   start: number;
   end: number;
@@ -262,14 +272,7 @@ export interface StudioFieldState {
 }
 
 /** The selection is half-open and uses UTF-16 offsets, as in a textarea. */
-export function isStudioFieldOffset(text: string, index: number): boolean {
-  return (
-    Number.isSafeInteger(index) &&
-    index >= 0 &&
-    index <= text.length &&
-    (index === 0 || text.codePointAt(index - 1)! <= 0xffff)
-  );
-}
+export { isStudioFieldOffset };
 
 function isFieldId(value: unknown): value is string {
   return (
@@ -290,10 +293,14 @@ export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const field = value as StudioFieldValue;
   return (
-    Object.keys(field).length === 4 &&
+    Object.keys(field).every((key) =>
+      ['spriteId', 'text', 'start', 'end', 'style', 'runs'].includes(key),
+    ) &&
     ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
     isFieldId(field.spriteId) &&
     isStudioFieldText(field.text) &&
+    (!Object.hasOwn(field, 'style') || isStudioRunStyle(field.style)) &&
+    (!Object.hasOwn(field, 'runs') || isStudioTextRuns(field.text, field.runs)) &&
     isStudioFieldOffset(field.text, field.start) &&
     isStudioFieldOffset(field.text, field.end) &&
     field.start <= field.end
@@ -504,6 +511,8 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'setFieldFocus'; targetId: string }
     | { kind: 'setFieldText'; spriteId: string; text: string }
+    | { kind: 'setFieldSelection'; spriteId: string; start: number; end: number }
+    | { kind: 'setSelectedText'; spriteId: string; text: string }
     | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
     | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
@@ -688,7 +697,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'setFieldFocus'; target: Expression }
-    | { kind: 'setFieldText'; text: Expression }
+    | { kind: 'setFieldText' | 'setSelectedText'; text: Expression }
+    | { kind: 'setFieldSelection'; start: Expression; end: Expression }
     | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
     | {
         kind: 'physics';
@@ -995,6 +1005,17 @@ function fieldText(value: BehaviorValue, where: BehaviorLocation): string {
   if (!isStudioFieldText(value))
     fail('type', where, 'Expected valid field text with LF line breaks.');
   return value;
+}
+
+function selectionAttribute(value: BehaviorValue, where: BehaviorLocation) {
+  const attribute = selectionAttributes.find((key) => key === value);
+  if (!attribute)
+    fail('type', where, 'Choose fontWeight, fontStyle, fontSizePx or color for selectionStyle.');
+  return attribute;
+}
+
+function selectionOffset(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, BEHAVIOR_LIMITS.sourceLength, where, 'Selection offset');
 }
 
 function fieldFocus(value: BehaviorValue, where: BehaviorLocation): string {
@@ -2091,8 +2112,27 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
-      if (property === 'fieldText' && line.peek(1).text === 'of') {
-        const args = this.actionArguments('setFieldText', event, start);
+      if (property === 'fieldSelection' && line.peek(1).text === 'of') {
+        const args = this.actionArguments('setFieldSelection', event, start);
+        this.fieldReaders.add(event);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        line.expect('to');
+        const from = this.parseExpression(line, event, args.start);
+        line.expect(',');
+        const end = this.parseExpression(line, event, args.end);
+        if (from.kind === 'literal') selectionOffset(from.value, from);
+        if (end.kind === 'literal') selectionOffset(end.value, end);
+        if (from.kind === 'literal' && end.kind === 'literal' && from.value > end.value)
+          fail('type', end, 'Selection end must be at or after its start.');
+        line.finish();
+        return { ...location(start), kind: 'setFieldSelection', start: from, end };
+      }
+      if ((property === 'fieldText' || property === 'selectedText') && line.peek(1).text === 'of') {
+        const kind = property === 'fieldText' ? 'setFieldText' : 'setSelectedText';
+        const args = this.actionArguments(kind, event, start);
+        if (kind === 'setSelectedText') this.fieldReaders.add(event);
         line.take();
         line.take();
         line.expect('sprite');
@@ -2100,7 +2140,7 @@ class Parser {
         const text = this.parseExpression(line, event, args.text);
         if (text.kind === 'literal') fieldText(text.value, text);
         line.finish();
-        return { ...location(start), kind: 'setFieldText', text };
+        return { ...location(start), kind, text };
       }
       if (line.peek(1).text === 'of' && ['x', 'y', 'position', 'constraint'].includes(property)) {
         line.take();
@@ -2488,6 +2528,8 @@ class Parser {
             'Expected a supported physical key code such as "Space" or "KeyA".',
           );
       }
+      if (name === 'selectionStyle' && args[1].kind === 'literal')
+        selectionAttribute(args[1].value, args[1]);
       (field ? this.fieldReaders : this.keyboardReaders).add(caller);
       return {
         ...location(token),
@@ -3238,7 +3280,7 @@ export function runBehavior(
         readFocus: boolean;
       }
     | undefined;
-  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): string | number {
+  function getFields(expression: BehaviorLocation) {
     if (!fieldSnapshot) {
       const fields = options.fields === undefined ? { focus: 'score', values: [] } : options.fields;
       if (!isStudioFieldState(fields))
@@ -3250,22 +3292,38 @@ export function runBehavior(
         readFocus: false,
       };
     }
-    if (expression.name === 'fieldFocus') {
-      if (!fieldSnapshot.readFocus) {
-        fieldSnapshot.readFocus = true;
-        options.onReadFieldFocus?.();
-      }
-      return fieldSnapshot.focus;
-    }
-    const target = expression.args[0];
-    const id = read(target);
-    const value = typeof id === 'string' ? fieldSnapshot.values.get(id) : undefined;
+    return fieldSnapshot;
+  }
+
+  function fieldAtEntry(id: BehaviorValue, where: BehaviorLocation) {
+    const snapshot = getFields(where);
+    const value = typeof id === 'string' ? snapshot.values.get(id) : undefined;
     if (!value)
-      fail('binding', target, 'The editable field sprite is not available for this event.');
-    if (!fieldSnapshot.read.has(value.spriteId)) {
-      fieldSnapshot.read.add(value.spriteId);
+      fail('binding', where, 'The editable field sprite is not available for this event.');
+    if (!snapshot.read.has(value.spriteId)) {
+      snapshot.read.add(value.spriteId);
       options.onReadField?.(value.spriteId);
     }
+    return value;
+  }
+
+  // Writes affect only the event sprite. Validate them in order so an invalid
+  // later selection cannot leave earlier changes on Stage. Reads stay at entry.
+  let proposedField: Pick<StudioFieldValue, 'text' | 'start' | 'end'> | undefined;
+  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): string | number {
+    if (expression.name === 'fieldFocus') {
+      const snapshot = getFields(expression);
+      if (!snapshot.readFocus) {
+        snapshot.readFocus = true;
+        options.onReadFieldFocus?.();
+      }
+      return snapshot.focus;
+    }
+    const [target, attribute] = expression.args;
+    const value = fieldAtEntry(read(target), target);
+    if (expression.name === 'selectedText') return value.text.slice(value.start, value.end);
+    if (expression.name === 'selectionStyle')
+      return readSelectionStyle(value, selectionAttribute(read(attribute), attribute));
     if (expression.name === 'fieldStart') return value.start;
     if (expression.name === 'fieldEnd') return value.end;
     return value.text;
@@ -3637,16 +3695,48 @@ export function runBehavior(
             targetId: fieldFocus(read(statement.target), statement.target),
           });
           break;
-        case 'setFieldText':
+        case 'setFieldSelection': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Field selection requires a Stage sprite.');
+          const { spriteId } = event;
+          const start = selectionOffset(read(statement.start), statement.start);
+          const end = selectionOffset(read(statement.end), statement.end);
+          const current = proposedField ?? fieldAtEntry(spriteId, where);
+          if (
+            start > end ||
+            !isStudioFieldOffset(current.text, start) ||
+            !isStudioFieldOffset(current.text, end)
+          )
+            fail(
+              'type',
+              where,
+              'Choose an ordered selection within the field without splitting a Unicode character.',
+            );
+          proposedField = { text: current.text, start, end };
+          actions.push({ ...where, kind: 'setFieldSelection', spriteId, start, end });
+          break;
+        }
+        case 'setSelectedText':
+        case 'setFieldText': {
           if (!('spriteId' in event) || !event.spriteId)
             fail('context', where, 'Field text requires a Stage sprite.');
-          actions.push({
-            ...where,
-            kind: 'setFieldText',
-            spriteId: event.spriteId,
-            text: fieldText(read(statement.text), statement.text),
-          });
+          const { spriteId } = event;
+          const text = fieldText(read(statement.text), statement.text);
+          if (statement.kind === 'setSelectedText') {
+            const current = proposedField ?? fieldAtEntry(spriteId, where);
+            const caret = current.start + text.length;
+            proposedField = {
+              text: fieldText(
+                current.text.slice(0, current.start) + text + current.text.slice(current.end),
+                where,
+              ),
+              start: caret,
+              end: caret,
+            };
+          } else proposedField = { text, start: text.length, end: text.length };
+          actions.push({ ...where, kind: statement.kind, spriteId, text });
           break;
+        }
         case 'setSpriteColor':
           if (!('spriteId' in event))
             fail('context', where, 'Sprite color can only be changed during a sprite event.');

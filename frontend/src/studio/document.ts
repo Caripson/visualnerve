@@ -17,6 +17,13 @@ import {
   STUDIO_FIELD_LIMIT,
 } from '../behaviors/language-contract';
 import { studioScriptKind } from '../behaviors/studio-scripts';
+import {
+  isStudioTextRuns,
+  studioFontSizeLimits,
+  studioTextRunLimit,
+  type StudioRunStyle,
+  type StudioTextRun,
+} from '../behaviors/text-runs';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import {
@@ -79,12 +86,8 @@ export interface StudioAssetV1 {
   sha256: string;
 }
 
-export interface StudioTextStyle {
-  color?: string;
+export interface StudioTextStyle extends StudioRunStyle {
   background?: string;
-  fontSizePx?: number;
-  fontWeight?: 'normal' | 'bold';
-  fontStyle?: 'normal' | 'italic';
   textAlign?: 'left' | 'center' | 'right';
 }
 
@@ -100,8 +103,7 @@ interface StudioCastIntrinsicSize {
 }
 
 export const studioCastStyleLimits = {
-  minFontSizePx: 6,
-  maxFontSizePx: 192,
+  ...studioFontSizeLimits,
   maxStrokeWidthPx: 64,
 } as const;
 
@@ -119,6 +121,7 @@ export type CastContent =
       text: string;
       intrinsicSize?: StudioCastIntrinsicSize;
       style?: StudioTextStyle;
+      runs?: readonly StudioTextRun[];
       editable?: boolean;
       autoTab?: boolean;
     }
@@ -741,7 +744,12 @@ export function validateStudioCastContent(
       if (Object.hasOwn(content, 'style')) shapeStyle(content.style, `${path}.style`, fields);
       return;
     case 'text':
-      fields(content, path, ['kind', 'text'], ['intrinsicSize', 'style', 'editable', 'autoTab']);
+      fields(
+        content,
+        path,
+        ['kind', 'text'],
+        ['intrinsicSize', 'style', 'runs', 'editable', 'autoTab'],
+      );
       if (Object.hasOwn(content, 'editable'))
         requireValue(
           typeof content.editable === 'boolean',
@@ -761,6 +769,12 @@ export function validateStudioCastContent(
           `Editable text requires valid Unicode, LF line breaks and at most ${BEHAVIOR_LIMITS.sourceLength} UTF-16 units.`,
         );
       requireValue(typeof content.text === 'string', `${path}.text`, 'Expected text.');
+      if (Object.hasOwn(content, 'runs'))
+        requireValue(
+          isStudioTextRuns(content.text, content.runs),
+          `${path}.runs`,
+          `Use 1–${studioTextRunLimit} ordered, non-overlapping text styles with valid character boundaries and LF line breaks.`,
+        );
       castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);
       return;

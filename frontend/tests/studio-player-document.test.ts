@@ -463,14 +463,14 @@ it('retains the next editable field from the digits-only example when publishing
     ).toThrow('missing editable text field');
 });
 
-it.each(['fieldText', 'fieldStart', 'fieldEnd'])(
+it.each(['fieldText', 'fieldStart', 'fieldEnd', 'selectedText', 'selectionStyle'])(
   'resolves %s through aliases and defaults',
   (reader) => {
     const { attach, selection, omitted, hidden } = fieldFixture();
     const graph = attach(`parameter other as text = "${hidden}"
 on spriteEntered
   local target as text = other
-  local result as ${reader === 'fieldText' ? 'text' : 'number'} = ${reader}(target)
+  local result as ${reader === 'fieldStart' || reader === 'fieldEnd' ? 'number' : 'text'} = ${reader}(target${reader === 'selectionStyle' ? ', "color"' : ''})
 end`);
     expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
     const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);

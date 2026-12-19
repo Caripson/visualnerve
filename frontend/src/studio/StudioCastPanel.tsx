@@ -44,6 +44,7 @@ import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
 import { StudioChartNodeOptions } from './StudioChartNodeOptions';
+import { StudioStyledText } from './StudioStyledText';
 import {
   reviewStudioBehaviorRemoval,
   studioBehaviorDefinitionRemovalBlocker,
@@ -734,13 +735,18 @@ export function StudioCastPanel({
                             content.kind === 'text'
                               ? {
                                   color: content.style?.color,
+                                  backgroundColor: content.style?.background,
                                   fontWeight: content.style?.fontWeight,
                                   fontStyle: content.style?.fontStyle,
                                 }
                               : undefined
                           }
                         >
-                          {content.text}
+                          {content.kind === 'text' ? (
+                            <StudioStyledText text={content.text} runs={content.runs} thumbnail />
+                          ) : (
+                            content.text
+                          )}
                         </span>
                       ) : (
                         <ThumbnailIcon size={20} strokeWidth={1.6} aria-hidden="true" />

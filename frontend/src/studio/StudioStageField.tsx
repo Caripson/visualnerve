@@ -1,7 +1,8 @@
-import { useCallback, type CSSProperties } from 'react';
+import { useCallback, type CSSProperties, type HTMLAttributes } from 'react';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StageFieldEditor, StageFields } from './stage-fields';
+import type { StageFieldElement } from './stage-field-dom';
 
 /** Match native Tab entry and exit to Score order without changing the painted layers. */
 export function orderStageFields(
@@ -29,53 +30,77 @@ export function orderStageFields(
 
 export function StudioStageField({
   sprite,
+  styled,
   autoTab,
   editor,
   disabled,
   style,
 }: {
   sprite: SpriteInstance;
+  styled: boolean;
   autoTab: boolean;
   editor: StageFieldEditor;
   disabled: boolean;
   style: CSSProperties;
 }) {
   const register = useCallback(
-    (field: HTMLTextAreaElement | null) => {
-      if (field) return editor.register(sprite.id, field);
+    (field: StageFieldElement | null) => {
+      if (!field) return;
+      const unregister = editor.register(sprite.id, field);
+      if (field instanceof HTMLTextAreaElement) return unregister;
+      // Shortcuts such as Ctrl+B must not insert browser-owned markup. IME
+      // composition temporarily owns its DOM until the final text is submitted.
+      const preventEdit = (event: InputEvent) => {
+        if (!event.isComposing) event.preventDefault();
+      };
+      field.addEventListener('beforeinput', preventEdit);
+      return () => {
+        field.removeEventListener('beforeinput', preventEdit);
+        unregister();
+      };
     },
     [editor, sprite.id],
   );
-  // The editor writes confirmed text via .value. Passing defaultValue here would
-  // reset a live selection on each React render in Firefox.
-  return (
-    <textarea
-      ref={register}
-      className="studio-stage-shape studio-stage-field nodrag nopan nowheel"
-      style={style}
-      aria-label={sprite.name}
-      aria-description={autoTab ? undefined : 'Tab inserts a tab. Press Escape to leave the field.'}
-      data-stage-text-field={sprite.id}
-      data-stage-key-target={disabled ? undefined : sprite.id}
-      data-auto-tab={autoTab}
-      disabled={disabled}
-      autoComplete="off"
-      spellCheck={false}
-      onFocus={(event) => editor.selection(event.currentTarget, 'focus')}
-      onSelect={(event) => editor.selection(event.currentTarget, 'select')}
-      onBlur={(event) => editor.selection(event.currentTarget, 'blur')}
-      onInput={(event) => editor.restore(event.currentTarget)}
-      onCompositionStart={(event) => editor.beginComposition(event.currentTarget)}
-      onCompositionEnd={(event) => editor.insert(event.currentTarget, event.data, 'composition')}
-      onPaste={(event) => {
-        event.preventDefault();
-        editor.insert(event.currentTarget, event.clipboardData.getData('text/plain'), 'paste');
-      }}
-      onCut={(event) => {
-        event.preventDefault();
-        editor.cut(event.currentTarget, event.clipboardData);
-      }}
-      onDrop={(event) => event.preventDefault()}
+  const handlers: HTMLAttributes<StageFieldElement> = {
+    onFocus: (event) => editor.selection(event.currentTarget, 'focus'),
+    onSelect: (event) => editor.selection(event.currentTarget, 'select'),
+    onBlur: (event) => editor.selection(event.currentTarget, 'blur'),
+    onInput: (event) => editor.restore(event.currentTarget),
+    onCompositionStart: (event) => editor.beginComposition(event.currentTarget),
+    onCompositionEnd: (event) => editor.insert(event.currentTarget, event.data, 'composition'),
+    onPaste: (event) => {
+      event.preventDefault();
+      editor.insert(event.currentTarget, event.clipboardData.getData('text/plain'), 'paste');
+    },
+    onCut: (event) => {
+      event.preventDefault();
+      editor.cut(event.currentTarget, event.clipboardData);
+    },
+    onDrop: (event) => event.preventDefault(),
+  };
+  const props = {
+    ...handlers,
+    ref: register,
+    className: 'studio-stage-shape studio-stage-field nodrag nopan nowheel',
+    style,
+    'aria-label': sprite.name,
+    'aria-description': autoTab ? undefined : 'Tab inserts a tab. Press Escape to leave the field.',
+    'data-stage-text-field': sprite.id,
+    'data-stage-key-target': disabled ? undefined : sprite.id,
+    'data-auto-tab': autoTab,
+    spellCheck: false,
+  };
+  // Keep the native editing host stable even if a run loses its last mark.
+  // Passing defaultValue to a textarea resets the selection on Firefox.
+  return styled ? (
+    <div
+      {...props}
+      role="textbox"
+      aria-multiline="true"
+      aria-disabled={disabled}
+      contentEditable={!disabled}
     />
+  ) : (
+    <textarea {...props} disabled={disabled} autoComplete="off" />
   );
 }

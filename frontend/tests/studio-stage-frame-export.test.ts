@@ -183,6 +183,81 @@ it('exports unscheduled artwork from an Explore-only run without an authored Sco
   expect(studioStageFrameSVG(frozen)).toContain('>Queue</tspan>');
 });
 
+it('embeds saved text runs as escaped, inert SVG text, including the editable original', () => {
+  const input = source();
+  const text = 'AB<hi>&C\nD😀';
+  input.project.cast = [
+    {
+      id: 'label',
+      name: 'Label',
+      content: {
+        kind: 'text',
+        editable: true,
+        text,
+        style: { color: '#bb2200', fontSizePx: 12, textAlign: 'left' },
+        runs: [
+          { start: 2, end: 7, fontWeight: 'bold', fontSizePx: 20, color: '#007552' },
+          { start: 7, end: text.length, fontStyle: 'italic' },
+        ],
+      },
+    },
+  ];
+  const label = sprite('placed', 'label', 0);
+  label.transform.widthPx = 180;
+  label.transform.heightPx = 90;
+  input.project.sprites = [label];
+  const doc = parse(input);
+  const parent = doc.querySelector('text')!;
+  expect(parent.getAttribute('fill')).toBe('#bb2200');
+  expect(parent.getAttribute('xml:space')).toBe('preserve');
+  expect(parent.getAttribute('text-anchor')).toBe('start');
+  expect([...parent.children].map((element) => element.textContent)).toEqual(text.split('\n'));
+  expect(parent.querySelector('hi')).toBeNull();
+  expect(
+    parent.querySelector('tspan[font-size="20"][font-weight="bold"][fill="#007552"]')?.textContent,
+  ).toBe('<hi>&');
+  expect(
+    [...parent.querySelectorAll('tspan[font-style="italic"]')].map(
+      (element) => element.textContent,
+    ),
+  ).toEqual(['C', 'D😀']);
+  const heights = [...parent.children].map((element) => Number(element.getAttribute('y')));
+  expect(heights[1] - heights[0]).toBe(24);
+});
+
+it('keeps styled words together across runs and wraps long tokens without splitting Unicode', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const input = source();
+  const text = 'AA BCD 😀😀😀😀😀😀';
+  input.project.cast = [
+    {
+      id: 'label',
+      name: 'Label',
+      content: {
+        kind: 'text',
+        text,
+        style: { fontSizePx: 10 },
+        runs: [
+          { start: 4, end: 6, fontWeight: 'bold' },
+          { start: 7, end: text.length, color: '#116677' },
+        ],
+      },
+    },
+  ];
+  const label = sprite('placed', 'label', 0);
+  label.transform.widthPx = 42;
+  label.transform.heightPx = 100;
+  input.project.sprites = [label];
+  const doc = parse(input);
+  expect([...doc.querySelectorAll('text > tspan')].map((element) => element.textContent)).toEqual([
+    'AA ',
+    'BCD ',
+    '😀😀😀😀',
+    '😀😀',
+  ]);
+  expect(doc.querySelector('tspan[font-weight="bold"]')?.textContent).toBe('CD');
+});
+
 it('exports vector text, transforms and local shared images inside the authored transparent frame', () => {
   const input = source();
   const text = sprite('shown text', 'text', 20);

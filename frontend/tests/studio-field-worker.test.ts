@@ -641,3 +641,154 @@ end`,
   expect(fields().values[0].text).toBe('abcd');
   verify();
 });
+
+it('replays the Director cde selection, keeps adjacent formatting and isolates a second placement', () => {
+  const capture = fixture('abcdefg', {
+    sprite: [
+      `global chosen as text = ""
+global weight as text = ""
+on spriteKey
+  if event.phase == "down" then
+    if event.key == "s" then
+      set fieldSelection of sprite to 2, 5
+    else
+      set chosen to selectedText(event.spriteId)
+      set weight to selectionStyle(event.spriteId,"fontWeight")
+      set selectedText of sprite to "🌎"
+    end if
+    stopEvent
+  else
+    pass
+  end if
+end`,
+    ],
+  });
+  const style = {
+    fontWeight: 'normal',
+    fontSizePx: 15.5,
+    color: '#294642',
+    background: 'transparent',
+    textAlign: 'center',
+  } as const;
+  const runs = [
+    { start: 0, end: 2, color: '#1133ff' },
+    { start: 2, end: 5, fontWeight: 'bold', fontStyle: 'italic' },
+    { start: 5, end: 7, fontSizePx: 19 },
+  ] as const;
+  capture.project.cast[0].content = { kind: 'text', text: 'abcdefg', editable: true, style, runs };
+  const { run, send, press, fields, verify } = start(capture);
+  const before = fields();
+  send(selection());
+  press(key('s', 'KeyS'));
+  run.advance(1);
+  expect(fields().values[0]).toMatchObject({ text: 'abcdefg', start: 2, end: 5, runs });
+  press(key('r', 'KeyR'));
+  run.advance(2);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(run.state().behaviors?.globals).toMatchObject({ chosen: 'cde', weight: 'bold' });
+  expect(fields().values[0]).toEqual({
+    spriteId: first,
+    text: 'ab🌎fg',
+    start: 4,
+    end: 4,
+    style: { fontWeight: 'normal', fontSizePx: 15.5, color: '#294642' },
+    runs: [runs[0], { ...runs[1], end: 4 }, { ...runs[2], start: 4, end: 6 }],
+  });
+  expect(fields().values[1]).toEqual(before.values[1]);
+  const sample = run
+    .state()
+    .behaviors?.trace.find(
+      (row) =>
+        row.event.kind === 'spriteKey' &&
+        row.event.phase === 'down' &&
+        row.event.key === 'r' &&
+        row.outcome === 'handled',
+    );
+  expect(sample?.fields?.values).toEqual([{ ...before.values[0], start: 2, end: 5 }]);
+  expect(capture.project.cast[0].content).toMatchObject({ text: 'abcdefg', runs });
+  verify();
+  run.reset();
+  expect(fields()).toEqual(before);
+});
+
+it('uses a collapsed selection for insertion, deletion and selection after rewriting the entire field', () => {
+  const capture = fixture('out', {
+    sprite: [
+      `on spriteKey
+  if event.phase == "down" then
+    set fieldText of sprite to "å😀x"
+    set fieldSelection of sprite to 1, 3
+    set selectedText of sprite to ""
+    set fieldSelection of sprite to 1, 1
+    set selectedText of sprite to "🇸🇪"
+    stopEvent
+  else
+    pass
+  end if
+end`,
+    ],
+  });
+  capture.project.cast[0].content = {
+    kind: 'text',
+    text: 'out',
+    style: { color: '#112233' },
+    runs: [{ start: 0, end: 3, fontStyle: 'italic' }],
+    editable: true,
+  };
+  const { run, send, press, fields, verify } = start(capture);
+  send(selection());
+  press(key());
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toEqual({
+    spriteId: first,
+    text: 'å🇸🇪x',
+    start: 5,
+    end: 5,
+    style: { color: '#112233' },
+  });
+  verify();
+});
+
+it('leaves the field unchanged when a later script selection splits an inserted pair', () => {
+  const { run, send, press, fields } = start(
+    fixture('abcd', {
+      sprite: [
+        `on spriteKey
+  set fieldSelection of sprite to 1, 3
+  set selectedText of sprite to "🌎"
+  set fieldSelection of sprite to 2, 2
+end`,
+      ],
+    }),
+  );
+  send(selection());
+  press(key());
+  run.advance(1);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 4,
+    column: 3,
+    message: expect.stringMatching(/Unicode/),
+  });
+  expect(fields().values[0]).toEqual({ spriteId: first, text: 'abcd', start: 0, end: 0 });
+});
+
+it('never cuts the substitute range when a script changes the selection during Delete', () => {
+  const { run, send, fields, verify } = start(
+    fixture('abcd', {
+      sprite: [
+        `on spriteKey
+  if event.phase == "down" then
+    set fieldSelection of sprite to 0, 1
+  end if
+  pass
+end`,
+      ],
+    }),
+  );
+  send(selection(2, 4));
+  send(cut(2, 4));
+  run.advance(1);
+  expect(fields().values[0]).toMatchObject({ text: 'abcd', start: 0, end: 1 });
+  verify();
+});

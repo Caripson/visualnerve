@@ -5,6 +5,7 @@ import {
   type StudioFieldState,
   type StudioFieldValue,
 } from '../behaviors/language';
+import { initialFieldValue, replaceFieldRange } from '../behaviors/field-text';
 import type { StudioStageFieldIntent, StudioStageKeyIntent } from '../simulation/protocol';
 import type { StudioProjectV1 } from './document';
 
@@ -39,9 +40,7 @@ export function editStudioField(
   else if (isStudioKeyValue(key) && [...key].length === 1) insert = key;
   else return;
   if (text.length + insert.length - (end - start) > BEHAVIOR_LIMITS.sourceLength) return;
-  const updated = text.slice(0, start) + insert + text.slice(end);
-  const caret = start + insert.length;
-  return { spriteId: field.spriteId, text: updated, start: caret, end: caret };
+  return replaceFieldRange(field, start, end, insert);
 }
 
 type FieldSelection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
@@ -66,7 +65,7 @@ export class StudioFields {
         scriptRevision: 0,
         textRevision: 0,
       });
-      values.push(Object.freeze({ spriteId: id, text: content.text, start: 0, end: 0 }));
+      values.push(Object.freeze(initialFieldValue(id, content)));
     }
     this.snapshot = Object.freeze({ focus: 'score', revision: 0, values: Object.freeze(values) });
   }
@@ -114,9 +113,44 @@ export class StudioFields {
     this.publish(id);
   }
 
+  private scriptEdit(value: StudioFieldValue) {
+    this.placements.get(value.spriteId)!.scriptRevision++;
+    this.publish(this.focus, value);
+  }
+
   setText(spriteId: string, text: string) {
-    this.placements.get(spriteId)!.scriptRevision++;
-    this.publish(this.focus, { spriteId, text, start: text.length, end: text.length });
+    const { style } = this.get(spriteId)!;
+    this.scriptEdit({
+      spriteId,
+      text,
+      start: text.length,
+      end: text.length,
+      ...(style && { style }),
+    });
+  }
+
+  setSelection(spriteId: string, start: number, end: number) {
+    const field = this.get(spriteId);
+    if (
+      !field ||
+      start > end ||
+      !isStudioFieldOffset(field.text, start) ||
+      !isStudioFieldOffset(field.text, end)
+    )
+      return false;
+    this.scriptEdit({ ...field, start, end });
+    return true;
+  }
+
+  replaceSelection(spriteId: string, text: string) {
+    const field = this.get(spriteId);
+    if (
+      !field ||
+      field.text.length + text.length - (field.end - field.start) > BEHAVIOR_LIMITS.sourceLength
+    )
+      return false;
+    this.scriptEdit(replaceFieldRange(field, field.start, field.end, text));
+    return true;
   }
 
   // An admitted cut refers to this specific field lifetime. Script changes
