@@ -15,6 +15,7 @@ import { createStudioExploreExample } from './explore-examples';
 import { createStudioHeadlineExample } from './headline-example';
 import { createStudioProofExample } from './proof-example';
 import { createStudioPinwheelsExample } from './pinwheels-example';
+import { createStudioPixelArcadeExample } from './pixel-art-example';
 import { createStudioMoveableExample } from './moveable-example';
 import { createStudioSemaphoreExample } from './semaphore-example';
 import { createStudioMatteExample } from './matte-example';
@@ -273,6 +274,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-proof': createStudioProofExample,
   'studio-sunrise': createStudioSunriseExample,
   'studio-pinwheels': createStudioPinwheelsExample,
+  'studio-pixel-arcade': createStudioPixelArcadeExample,
   'studio-handoff': createStudioHandoffExample,
   'studio-moveable': createStudioMoveableExample,
   'studio-minimap': createStudioMinimapExample,

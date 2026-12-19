@@ -250,6 +250,14 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `draw ellipse name at x, y size width, height color color` | All Studio handlers | Fill an ellipse inside the specified box. |
 | `draw line name from x, y to x2, y2 width width color color` | All Studio handlers | Draw a line between two points. |
 | `erase drawing name` | All Studio handlers | Remove a named drawing from Stage. |
+| `create bitmap "name" size width, height` | All Studio handlers | Create a transparent image or clear and resize an existing one. |
+| `draw rectangle on bitmap "name" at x, y size width, height color color` | All Studio handlers | Draw a one-pixel rectangular outline. |
+| `draw ellipse on bitmap "name" at x, y size width, height color color` | All Studio handlers | Draw a one-pixel elliptical outline. |
+| `fill rectangle on bitmap "name" at x, y size width, height color color` | All Studio handlers | Paint the entire rectangle. |
+| `fill ellipse on bitmap "name" at x, y size width, height color color` | All Studio handlers | Paint the entire ellipse. |
+| `set pixel of bitmap "name" at x, y to color` | All Studio handlers | Replace one pixel including its alpha. |
+| `copy pixels from bitmap "source" to bitmap "destination" at x, y [mask "mask name"]` | All Studio handlers | Copy the source image, optionally through an alpha mask. |
+| `place sprite channel from bitmap "name" at x, y size width, height` | All Studio handlers | Show a shared runtime bitmap in a script channel. |
 | `place sprite channel from member "member name" at x, y size width, height` | All Studio handlers | Place a Cast member on a numbered runtime channel. |
 | `remove sprite channel` | All Studio handlers | Clear one runtime channel. |
 | `set angle of sprite channel to angle` | All Studio handlers | Turn the sprite clockwise in degrees around the image registration point or the center of a shape or text box. |
@@ -321,6 +329,42 @@ end
 **Reuse a drawing.** All Studio handlers share one drawing layer above the sprites. Reusing `"dot"` replaces the dot in its original drawing order. Erasing a missing drawing is harmless. Choose a distinct name for each drawing you want to keep. Names are case-sensitive and can contain up to 80 UTF-16 units. Avoid blank names and control characters. Up to 256 drawings can be visible at once. Reset clears them. The script stays in Cast.
 
 **Set the geometry.** Coordinates are whole Stage pixels from −1,000,000 to 1,000,000. For rectangles and ellipses, give the top-left corner of the box and a width and height from 1 to 100,000. Equal dimensions make a circle. For a line, give both endpoints and a width from 1 to 128. Use a six-digit hex color such as `"#197150"`. You can supply variables and expressions in place of these values.
+
+### Draw one bitmap and place it twice
+
+Start with **Blank Studio** and choose **Cast → New movie script**. Paste this script, save and attach it, review and allow it, then enable it. Choose **Preview Stage → Play**. Click anywhere on Stage. Both lamps change from orange to green. Click again to turn them back. The two sprites have separate positions, sizes and angles. Both read the same pixels.
+
+<!-- vn-script: shared-beacon v4 -->
+```text
+on startMovie
+  create bitmap "Beacon" size 16, 16
+  draw ellipse on bitmap "Beacon" at 0, 0 size 16, 16 color "#172d43"
+  fill ellipse on bitmap "Beacon" at 2, 2 size 12, 12 color "#f08c22"
+  set pixel of bitmap "Beacon" at 5, 5 to "#ffffff"
+  place sprite 1 from bitmap "Beacon" at 40, 40 size 128, 128
+  place sprite 2 from bitmap "Beacon" at 210, 80 size 64, 64
+  set angle of sprite 2 to 30
+end
+
+on moviePointer
+  if event.phase == "down" and event.button == "primary" then
+    if getPixel("Beacon", 8, 8) == "#f08c22ff" then
+      fill ellipse on bitmap "Beacon" at 2, 2 size 12, 12 color "#22b790"
+    else
+      fill ellipse on bitmap "Beacon" at 2, 2 size 12, 12 color "#f08c22"
+    end if
+    set pixel of bitmap "Beacon" at 5, 5 to "#ffffff"
+  end if
+end
+```
+
+**Read the image.** The top-left pixel is `(0, 0)`. Use whole coordinates. Colors accept `#RRGGBB` or `#RRGGBBAA`. With six digits the pixel is opaque. Alpha `00` makes it transparent. `getPixel(name, x, y)` returns lowercase text including alpha and sees changes made earlier in the handler. Reads and single-pixel writes must fall inside the image. Shape outlines are one pixel wide, inside the supplied bounds. Shapes and copies clip at the edges.
+
+**Copy through a mask.** Create a second image named `"Sign"` and a transparent 16 × 16 bitmap named `"Mask"`. Fill the left half of Mask with opaque white. Use `copy pixels from bitmap "Beacon" to bitmap "Sign" at 0, 0 mask "Mask"`. The left half replaces pixels on Sign and the right half leaves them alone. Intermediate mask alpha blends the two. The mask must match the source dimensions. Omit the mask to replace the entire overlapping area, including transparent pixels. A copy keeps its own pixels when the source changes.
+
+**Share a name.** Use a quoted, case-sensitive name of 1–80 UTF-16 units without surrounding whitespace or control characters. Bitmap names are shared across scripts in the movie and separate from saved Cast names. Recreating the same name clears the image for every placement. Removing a sprite leaves the image available. Reset clears all runtime images and replay rebuilds them. The saved movie contains the script. Use **Window → Paint** for a persistent Cast image. A single-handler trial starts with an empty set of images, so test the full interaction in Preview.
+
+**Stay within the drawing limits.** A movie can hold eight runtime bitmaps with up to 65,536 pixels in total. Image and shape sizes range from 1 to 256 pixels per side. Local coordinates range from −256 to 256. In one tick all handlers together can process 262,144 pixels. Count the requested rectangle for a shape, the full image for creation or copying and one pixel for each read or write. Placements follow the Stage rules below.
 
 ### Place a Cast member from a script
 

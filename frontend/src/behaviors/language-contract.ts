@@ -7,6 +7,7 @@ export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FIELD_LIMIT = 64;
 export const STUDIO_DRAWING_LIMIT = 256;
 export const STUDIO_PLACEMENT_LIMIT = 128;
+export const STUDIO_BITMAP_SIDE_LIMIT = 256;
 export const STUDIO_SCORE_CHANNEL_LIMIT = 1_000_000;
 
 /** Director spelling for the existing Studio movie start event. */
@@ -35,6 +36,9 @@ export const studioFieldReaders = {
   fieldFocus: { args: [], result: 'text' },
 } as const;
 export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
+export const studioBitmapReaders = {
+  getPixel: { args: ['text', 'number', 'number'], result: 'text' },
+} as const;
 const spriteNumber = { args: ['text'], result: 'number' } as const;
 const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
 const spriteHit = { args: ['text', 'text'], result: 'boolean' } as const;
@@ -219,6 +223,14 @@ export type BehaviorActionKind =
   | 'drawStageEllipse'
   | 'drawStageLine'
   | 'eraseDrawing'
+  | 'createBitmap'
+  | 'drawBitmapRectangle'
+  | 'drawBitmapEllipse'
+  | 'fillBitmapRectangle'
+  | 'fillBitmapEllipse'
+  | 'setPixel'
+  | 'copyPixels'
+  | 'placeBitmap'
   | 'placeSprite'
   | 'removeSprite'
   | 'setSpriteAngle'
@@ -306,6 +318,14 @@ interface ActionArguments {
   drawStageEllipse: ActionArguments['drawStageRectangle'];
   drawStageLine: 'name' | 'x' | 'y' | 'x2' | 'y2' | 'width' | 'color';
   eraseDrawing: 'name';
+  createBitmap: 'bitmapName' | 'width' | 'height';
+  drawBitmapRectangle: ActionArguments['createBitmap'] | 'x' | 'y' | 'color';
+  drawBitmapEllipse: ActionArguments['drawBitmapRectangle'];
+  fillBitmapRectangle: ActionArguments['drawBitmapRectangle'];
+  fillBitmapEllipse: ActionArguments['drawBitmapRectangle'];
+  setPixel: 'bitmapName' | 'x' | 'y' | 'color';
+  copyPixels: 'sourceName' | 'bitmapName' | 'x' | 'y';
+  placeBitmap: 'channel' | 'bitmapName' | 'x' | 'y' | 'width' | 'height';
   placeSprite: 'channel' | 'memberName' | 'x' | 'y' | 'width' | 'height';
   removeSprite: 'channel';
   setSpriteAngle: 'channel' | 'angle';
@@ -658,6 +678,17 @@ const studioEvents = [
 const timersUnavailable = 'Timers are only available during a Studio event.';
 const drawingUnavailable = 'Stage drawings are only available during a Studio event.';
 const placementUnavailable = 'Runtime sprites are only available during a Studio event.';
+const bitmapUnavailable = 'Runtime bitmaps are only available during a Studio event.';
+const bitmapSizeArguments = { bitmapName: 'text', width: 'number', height: 'number' } as const;
+const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } as const;
+function bitmapShape(command: string) {
+  return {
+    syntax: command + ' on bitmap "name" at x, y size width, height color color',
+    events: studioEvents,
+    arguments: { ...bitmapBoxArguments, color: 'text' },
+    unavailable: bitmapUnavailable,
+  } as const;
+}
 const stageShapeArguments = {
   name: 'text',
   x: 'number',
@@ -842,6 +873,35 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { name: 'text' },
       unavailable: drawingUnavailable,
+    },
+    createBitmap: {
+      syntax: 'create bitmap "name" size width, height',
+      events: studioEvents,
+      arguments: bitmapSizeArguments,
+      unavailable: bitmapUnavailable,
+    },
+    drawBitmapRectangle: bitmapShape('draw rectangle'),
+    drawBitmapEllipse: bitmapShape('draw ellipse'),
+    fillBitmapRectangle: bitmapShape('fill rectangle'),
+    fillBitmapEllipse: bitmapShape('fill ellipse'),
+    setPixel: {
+      syntax: 'set pixel of bitmap "name" at x, y to color',
+      events: studioEvents,
+      arguments: { bitmapName: 'text', x: 'number', y: 'number', color: 'text' },
+      unavailable: bitmapUnavailable,
+    },
+    copyPixels: {
+      syntax: 'copy pixels from bitmap "source" to bitmap "destination" at x, y [mask "mask name"]',
+      events: studioEvents,
+      arguments: { sourceName: 'text', bitmapName: 'text', x: 'number', y: 'number' },
+      optionalArguments: { maskName: 'text' },
+      unavailable: bitmapUnavailable,
+    },
+    placeBitmap: {
+      syntax: 'place sprite channel from bitmap "name" at x, y size width, height',
+      events: studioEvents,
+      arguments: { channel: 'number', ...bitmapBoxArguments },
+      unavailable: bitmapUnavailable,
     },
     placeSprite: {
       syntax: 'place sprite channel from member "member name" at x, y size width, height',

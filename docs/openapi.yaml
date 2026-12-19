@@ -11730,6 +11730,7 @@
                         "studio-proof",
                         "studio-sunrise",
                         "studio-pinwheels",
+                        "studio-pixel-arcade",
                         "studio-handoff",
                         "studio-moveable",
                         "studio-minimap",
@@ -11824,6 +11825,7 @@
                       "studio-proof",
                       "studio-sunrise",
                       "studio-pinwheels",
+                      "studio-pixel-arcade",
                       "studio-handoff",
                       "studio-moveable",
                       "studio-minimap",
@@ -11977,7 +11979,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -12017,6 +12019,7 @@
               "studio-proof",
               "studio-sunrise",
               "studio-pinwheels",
+              "studio-pixel-arcade",
               "studio-handoff",
               "studio-moveable",
               "studio-minimap",
@@ -38695,7 +38698,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, followed by active script drawings.",
+            "description": "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings.",
             "properties": {
               "baseVersion": {
                 "maximum": 9007199254740991,
@@ -40902,6 +40905,10 @@
             "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers.",
             "type": "boolean"
           },
+          "studioRuntimeBitmaps": {
+            "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection.",
+            "type": "boolean"
+          },
           "studioRuntimeSprites": {
             "description": "Studio v4 handlers can place Cast shapes, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry.",
             "type": "boolean"
@@ -41550,6 +41557,15 @@
               "$ref": "#/components/schemas/StudioPuppetChannel"
             },
             "maxItems": 1000000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "runtimeBitmaps": {
+            "description": "Temporary named RGBA bitmaps, omitted when empty. The run allows 65,536 pixels in total and 262,144 pixel operations per tick. Reset clears them. Replay rebuilds them from source and inputs.",
+            "items": {
+              "$ref": "#/components/schemas/StudioRuntimeBitmap"
+            },
+            "maxItems": 8,
             "minItems": 1,
             "type": "array"
           },
@@ -43050,6 +43066,337 @@
               "line",
               "column",
               "name"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Create a transparent image or clear and resize the existing one under the same name. All placements keep the same castId.",
+            "properties": {
+              "bitmap": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "height": {
+                "maximum": 256,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "createBitmap"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "width": {
+                "maximum": 256,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "bitmap",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Paint a solid shape when filled is true or a one-pixel outline otherwise. Clip to the bitmap.",
+            "properties": {
+              "bitmap": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "color": {
+                "description": "RGB or RGBA hex. Omitted alpha means opaque. The effect retains the supplied case.",
+                "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$",
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "filled": {
+                "type": "boolean"
+              },
+              "height": {
+                "maximum": 256,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "paintBitmap"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "shape": {
+                "enum": [
+                  "rectangle",
+                  "ellipse"
+                ],
+                "type": "string"
+              },
+              "width": {
+                "maximum": 256,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "x": {
+                "maximum": 256,
+                "minimum": -256,
+                "type": "integer"
+              },
+              "y": {
+                "maximum": 256,
+                "minimum": -256,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "bitmap",
+              "shape",
+              "filled",
+              "x",
+              "y",
+              "width",
+              "height",
+              "color"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bitmap": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "color": {
+                "description": "RGB or RGBA hex. Omitted alpha means opaque. The effect retains the supplied case.",
+                "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$",
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setPixel"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "x": {
+                "description": "Zero-based coordinate inside the named bitmap.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "description": "Zero-based coordinate inside the named bitmap.",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "bitmap",
+              "x",
+              "y",
+              "color"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Copy the whole source into the destination bitmap at x,y. Clip to the destination. An optional mask uses the alpha channel of an image the size of the source.",
+            "properties": {
+              "bitmap": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "copyPixels"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "mask": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "source": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "x": {
+                "maximum": 256,
+                "minimum": -256,
+                "type": "integer"
+              },
+              "y": {
+                "maximum": 256,
+                "minimum": -256,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "source",
+              "bitmap",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Place this temporary bitmap on a runtime sprite channel in Stage pixels. Every sprite with this source sees subsequent pixel edits.",
+            "properties": {
+              "bitmap": {
+                "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+                "maxLength": 80,
+                "minLength": 1,
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                },
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+                "type": "string"
+              },
+              "channel": {
+                "maximum": 128,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "height": {
+                "maximum": 100000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "placeBitmap"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "width": {
+                "maximum": 100000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "x": {
+                "maximum": 1000000,
+                "minimum": -1000000,
+                "type": "integer"
+              },
+              "y": {
+                "maximum": 1000000,
+                "minimum": -1000000,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "channel",
+              "bitmap",
+              "x",
+              "y",
+              "width",
+              "height"
             ],
             "type": "object"
           },
@@ -50156,9 +50503,58 @@
         ],
         "type": "object"
       },
+      "StudioRuntimeBitmap": {
+        "additionalProperties": false,
+        "description": "A temporary image shared across handlers. Match castId against runtimeSprites to find its placements. Images can also exist without a placement.",
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "height": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+            "maxLength": 80,
+            "minLength": 1,
+            "not": {
+              "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+            },
+            "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+            "type": "string"
+          },
+          "pngBase64": {
+            "description": "Current RGBA bitmap encoded as PNG in standard padded base64, without a data URL prefix.",
+            "format": "byte",
+            "maxLength": 2796204,
+            "minLength": 4,
+            "not": {
+              "pattern": "[^A-Za-z0-9+/=]"
+            },
+            "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "castId",
+          "name",
+          "width",
+          "height",
+          "pngBase64"
+        ],
+        "type": "object"
+      },
       "StudioRuntimeSprite": {
         "additionalProperties": false,
-        "description": "A Cast placement owned by the run. The same member placed again on this channel keeps its spriteId, angle, visibility, layer and text. A different member starts with a new spriteId, zero angle, visible and layer equal to channel.",
+        "description": "A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.",
         "properties": {
           "angle": {
             "description": "Rotation in whole degrees.",
@@ -54234,7 +54630,7 @@
         "summary": "List diagrams"
       },
       "post": {
-        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
+        "description": "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram. Classic Flowcharting is the ibm-flowcharting template (Based on the IBM GX20-8020 stencil) on existing type flowchart. Its reusable symbol appearance is available across ordinary diagrams and canonical node types; Process Simulator and Time Series \u0026 Signal Analysis retain their specialized UI tools. Optional node.flowchartSymbol is a stable IBM catalog ID; it changes appearance without changing identity, relationships or semantic nodeType. GET /flowchart/symbols returns the full shared 43-entry catalog with labels, nodeType defaults, category, construction, revisions, physicalCutout, normalized outline/detail geometry, 0..100 SVG paths and normalized contentBox. There are 38 revised-stencil entries: 32 completed symbols, two raw apertures and four arrowheads; five legacy entries preserve the original Input/Output, Predefined Process, Program Modification, Clerical Operation and Perforated Tape forms. category is symbol|outline|arrowhead|legacy, and revisions lists GX20-8020|GX20-8020-1|GX20-8020-2 outline membership; historical names/functions may differ for shared outlines. physicalCutout identifies only the 26 apertures of GX20-8020-1/-2. GET /flowchart/stencils returns each revision with its exact physicalCutoutSymbolIds: original GX20-8020 has 25, each revised stencil has 26, including four arrowheads. Optional symbolLabels maps catalog IDs to source-backed historical names so shared outlines preserve revision-specific meanings. GET discovery permits Read only. POST /diagrams with {name,template:ibm-flowcharting,type?:flowchart} creates the editable built-in example with Read + write; no mode option is accepted. Node creation, children, bulk upserts, versioned PATCH, graph replacement, JSON imports/exports, backups and templates preserve flowchartSymbol. Omitted partial-update fields preserve appearance; PATCH or an existing bulk upsert with flowchartSymbol:null removes it and restores the ordinary node appearance. Complete node/graph records accept omission or a catalog ID, never null, empty strings or unknown IDs; invalid inputs return 422 without partial writes. No storage schema or exchange format migration is required. Bridge/browser 0.11.1 advertises standard-notations-v1. GET /notation/collections discovers hipo, dfd-yourdon, dfd-gane-sarson, uml and bpmn. Exact collection, symbols and connectors paths return public source-backed catalog metadata; collection IDs are stable strings, not UUIDs. Optional diagram.notation selects schemaVersion:1, collection and diagramKind; node.notation and edge.notation retain semantic symbols, applicable properties, compartments, ports, native references, end labels/multiplicities and waypoints. Ordinary graph CRUD retains existing native types. A node can have either notation or flowchartSymbol; clear the alternate field with null in the same versioned PATCH or existing bulk upsert when switching, or the complete edit returns 422 INVALID_NOTATION. Omission preserves an optional field; a supplied notation object replaces it as a whole. Versioned PATCH and existing bulk upserts accept notation:null to clear it; complete/new/import/replacement records reject null. Unsupported fields/combinations, malformed or dangling references and bounds return structured 422 INVALID_NOTATION without partial saves. Profile placement and incomplete semantics remain editable drafts reported by pure POST /diagrams/{diagramId}/notation/validate, permitted with Read only and accepting only an omitted body or exactly {}. Host moves through PATCH or bulk translate native group contents and attached ports, boundary events and executions once. Explicit child or attachment coordinates in the same bulk request take precedence independently of entry order; related-node links do not imply movement. Read the resulting graph and entity versions before subsequent edits. Native JSON, templates, copy/remapping, encryption, history, backup and collaboration preserve notation. Fixed HIPO ipo-chart layouts permit at most three compartments, or four when properties.detail is detail or node diagramKind is detail-ipo; BPMN choreography-task, sub-choreography and call-choreography permit three. Extra sections reject with 422 INVALID_NOTATION; valid custom section IDs and content are preserved. These graphical models do not implement a complete metamodel, XMI/BPMN XML interchange, simulation execution or conformance certification. New notation rooms pin CRDT document contract version 3, retained after clearing notation; older clients reject it before projection. Existing version-1/2 rooms reject adding notation with 409 COLLABORATION_NOTATION_REQUIRED; refresh all participants and create a new room. Owner authority and role checks remain unchanged. Process Simulator and Time Series \u0026 Signal Analysis retain specialized tools.",
         "operationId": "post_diagrams",
         "parameters": [
           {
@@ -92355,7 +92751,7 @@
     },
     "/templates": {
       "get": {
-        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram.",
+        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {
@@ -92493,7 +92889,7 @@
     },
     "/templates/{templateId}": {
       "get": {
-        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram.",
+        "description": "A built-in Studio template preview is available in the enabled Studio development workspace. Studio templates require a connected and unlocked Studio workspace with accepted storage and an explicit MCP grant. Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Use studio-headline for the freeform Headline editor example with inline text styling and selection scripts. Try studio-proof (Proof sheet) for two freeform text sprites sharing one Cast member, one editable and one read-only. Use studio-sunrise (Scripted sunrise) for a freeform movie script that draws the scene at startup. Use studio-pinwheels (Pinwheels) for a freeform example of runtime sprite channels. Use studio-pixel-arcade (Pixel arcade) to repaint two robots that share a temporary bitmap. Use studio-handoff (Score handoff) to pin and release a saved Score placement in a freeform project. Use studio-moveable (Parcel sorting) to drag parcels freely or within a scripted constraint. Use studio-minimap (Map explorer) for a freeform example that maps points and rectangles between views. Use studio-matte (Matte lab) to drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. Use studio-semaphore (Signal yard) to rotate two signals around one shared image registration point using Score keyframes. Source review is local to the new diagram.",
         "operationId": "get_templates_templateId",
         "parameters": [
           {

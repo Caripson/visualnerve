@@ -17,7 +17,7 @@ import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
-import { runtimeSpriteContent } from './runtime-sprites';
+import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import {
@@ -262,6 +262,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   field,
   keyTarget,
   asset,
+  runtimePng,
   video,
   nodeTitle,
   widthPx,
@@ -275,6 +276,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   field?: { sprite: SpriteInstance; route: NonNullable<StageFields>; enabled: boolean };
   keyTarget?: string;
   asset?: StudioAssetV1;
+  runtimePng?: string;
   video?: StudioMediaPlayback;
   nodeTitle?: string;
   widthPx: number;
@@ -284,11 +286,19 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   hidden?: boolean;
   available?: boolean;
 }) {
-  if (asset) {
-    const url = `data:${asset.mime};base64,${asset.data}`;
+  if (asset || runtimePng) {
+    const url =
+      asset && !runtimePng
+        ? `data:${asset.mime};base64,${asset.data}`
+        : `data:image/png;base64,${runtimePng}`;
     return (
       <>
-        <img src={url} alt={member.name} draggable={false} />
+        <img
+          src={url}
+          alt={member.name}
+          draggable={false}
+          style={runtimePng ? { imageRendering: 'pixelated' } : undefined}
+        />
         {color && (
           <span
             className="studio-stage-asset-tint"
@@ -1090,6 +1100,7 @@ export function StudioStageSprites({
                 }
                 keyTarget={keyTarget}
                 asset={asset}
+                runtimePng={runtimeSpritePng(sprite)}
                 video={video}
                 nodeTitle={nodeTitle}
                 widthPx={widthPx}

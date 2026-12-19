@@ -217,7 +217,7 @@ it('suggests a literal member name, typed channel actions and the event sprite',
     ]),
   );
   expect(choices('place sprite ')).toEqual(expect.arrayContaining(['1', 'spriteChannel()']));
-  expect(choices('place sprite 1 from ')).toEqual(['member']);
+  expect(choices('place sprite 1 from ')).toEqual(expect.arrayContaining(['member', 'bitmap']));
   expect(choices('place sprite 1 from member ')).toEqual(['"member name"']);
   expect(choices('place sprite 1 from member "Badge" at 10, ')).not.toContain('event.spriteId');
   expect(choices('remove sprite spriteChannel(')).toEqual(['event.spriteId']);

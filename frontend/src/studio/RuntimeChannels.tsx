@@ -2,6 +2,7 @@ import { Code2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { StudioPuppetChannel } from './score-puppets';
 import type { StudioProjectV1 } from './document';
+import type { RuntimeBitmap } from './runtime-bitmaps';
 import type { RuntimeSprite } from './runtime-sprites';
 
 export function PuppetChannels({
@@ -34,11 +35,14 @@ export function PuppetChannels({
 export function RuntimeChannels({
   project,
   sprites,
+  bitmaps,
 }: {
+  bitmaps?: readonly RuntimeBitmap[];
   project: StudioProjectV1;
   sprites: readonly RuntimeSprite[];
 }) {
   const members = new Map(project.cast.map((member) => [member.id, member.name]));
+  for (const { castId, name } of bitmaps ?? []) members.set(castId, `${name} · Bitmap`);
   return (
     <details className="studio-runtime-channels">
       <summary>Script channels ({sprites.length})</summary>
@@ -47,7 +51,7 @@ export function RuntimeChannels({
           <thead>
             <tr>
               <th>Channel</th>
-              <th>Cast</th>
+              <th>{bitmaps?.length ? 'Source' : 'Cast'}</th>
               <th>Position</th>
               <th>Size</th>
               <th>Angle</th>

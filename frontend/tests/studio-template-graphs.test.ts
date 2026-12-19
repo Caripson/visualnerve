@@ -23,6 +23,7 @@ const keys = [
   'studio-proof',
   'studio-sunrise',
   'studio-pinwheels',
+  'studio-pixel-arcade',
   'studio-handoff',
   'studio-moveable',
   'studio-minimap',

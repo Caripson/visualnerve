@@ -344,6 +344,17 @@ end
 
 Choose **Save and attach → Review saved source → Allow saved source**, select **Enabled** and play the movie. Script channels last for the run. Any sprite already placed on Stage keeps its own saved Score span. [Respond to a click in a Cast script](/help/visual-nerve-script/#place-a-cast-member-from-a-script)
 
+### Pixel arcade
+
+Try a movie with two robots drawn by a script. They have no saved sprite spans. **Cast** holds the city, the caption and the **Pulse twins** movie script. The script creates the robot artwork each time you press Play.
+
+1. Choose **Window → Layout sets**, select **Movie scripting** and click **Apply layout**. Stage takes the center, with Score below it and Code next to it. Switch between Code and Inspector using their tabs. **Window → Charts** brings the diagram back.
+2. In **Code**, check **Movie** and **Pulse twins**. If you have an unfinished draft, Studio keeps it open. Choose **Review saved source**. Find `on startMovie`, the lines that draw Scout and the two `place sprite` commands that use it. Choose **Allow saved source**.
+3. Choose **Preview Stage → Play**. Click anywhere on Stage. Both robots close their eyes and the smaller one straightens. Click again to wake them up. Pause and expand **Script channels** in Score. Channels 2 and 3 share **Scout**. Each has its own size and angle.
+4. Choose **Verify replay**. The eyes and angle should match the moment you paused. Choose **Reset** to clear the script channels. The next play starts with both robots awake.
+
+To change the eye color, edit the two small rectangles on **Visor**. Save, review the changed source and play it again. The script reads the eye pixel with `getPixel` and uses the alpha of **Mask** to copy just the face onto **Scout**. [Draw a smaller example from scratch](/help/visual-nerve-script/#draw-one-bitmap-and-place-it-twice).
+
 ### Scripted sunrise
 
 Choose **Window → Code** and set **Code scope** to **Movie**. Under **Saved Behavior**, choose **First light**. Review the source and choose **Allow saved source**. Select **Preview Stage → Play**. The movie draws the whole scene on an empty Stage. Click the sky or drag the sun. Its reflection follows along the water. Pause and choose **Export Stage** to save the current frame as SVG or PNG.

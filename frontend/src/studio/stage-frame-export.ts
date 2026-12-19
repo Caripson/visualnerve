@@ -8,7 +8,7 @@ import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../exp
 import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
-import { runtimeSpriteContent } from './runtime-sprites';
+import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import {
@@ -68,7 +68,7 @@ function frameSize(frame: StudioStageFrame) {
   return { width, height, background };
 }
 
-function embeddedAsset(asset: StudioAssetV1): string {
+function embeddedAsset(asset: Pick<StudioAssetV1, 'mime' | 'data'>): string {
   if (
     !['image/png', 'image/jpeg', 'image/webp'].includes(asset.mime) ||
     !/^[a-z\d+/]+={0,2}$/i.test(asset.data)
@@ -323,7 +323,12 @@ export function studioStageFrameSVG(
   )) {
     let raster: string | undefined;
     let matte: string | undefined;
-    if (content.kind === 'asset') {
+    const png = runtimeSpritePng(sprite);
+    if (png) {
+      raster = assetReference('bitmap-' + sprite.castId, () =>
+        embeddedAsset({ mime: 'image/png', data: png }),
+      );
+    } else if (content.kind === 'asset') {
       const asset = assets.get(content.assetId);
       if (!asset) throw new Error('A visible Stage image is missing.');
       raster = assetReference(asset.id, () => embeddedAsset(asset));
@@ -355,7 +360,7 @@ export function studioStageFrameSVG(
     if (raster) {
       const filter = color ? `url(#${tintReference(color)})` : undefined;
       art.add(
-        `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': matte && 'pixelated' })}/>`,
+        `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,
       );
     } else {
       const appearance = stageSpritePaint(content, w, h, color || undefined);

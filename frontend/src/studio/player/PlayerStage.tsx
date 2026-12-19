@@ -79,9 +79,10 @@ export function PlayerStage({
     [project, sceneId, frame, puppetChannels],
   );
   const placements = state?.behaviors?.runtimeSprites;
+  const bitmaps = state?.behaviors?.runtimeBitmaps;
   const visible = useMemo(
-    () => withRuntimeSprites(projectStudioStage(project, pose), placements),
-    [project, pose, placements],
+    () => withRuntimeSprites(projectStudioStage(project, pose), placements, bitmaps),
+    [project, pose, placements, bitmaps],
   );
   const spriteActivationIds = useMemo(
     () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),

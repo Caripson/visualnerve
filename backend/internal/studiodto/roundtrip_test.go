@@ -223,6 +223,21 @@ func TestStudioScorePuppetsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"puppetChannels":[`+pin+`]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioRuntimeBitmapsRoundTrip(t *testing.T) {
+	for _, action := range []string{
+		`{"kind":"createBitmap","bitmap":"Lamp","width":256,"height":1,"line":2,"column":3}`,
+		`{"kind":"paintBitmap","bitmap":"Lamp","shape":"ellipse","filled":false,"x":-256,"y":0,"width":20,"height":10,"color":"#12ABcdFF","line":3,"column":3}`,
+		`{"kind":"setPixel","bitmap":"Lamp","x":0,"y":0,"color":"#face00","line":4,"column":3}`,
+		`{"kind":"copyPixels","source":"Lamp","bitmap":"Sign","x":0,"y":0,"mask":"Mask","line":5,"column":3}`,
+		`{"kind":"copyPixels","source":"Lamp","bitmap":"Sign","x":0,"y":0,"line":6,"column":3}`,
+		`{"kind":"placeBitmap","channel":1,"bitmap":"Sign","x":20,"y":10,"width":800,"height":600,"line":7,"column":3}`,
+	} {
+		roundTrip(t, []byte(action), &StudioBehaviorTrialEffect{})
+	}
+	const bitmap = `{"castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","name":"Lamp","width":1,"height":1,"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}`
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"runtimeBitmaps":[`+bitmap+`]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioRuntimeSpritesRoundTrip(t *testing.T) {
 	const ids = `"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
 	const placement = `"channel":1,"x":40,"y":50,"width":60,"height":60`

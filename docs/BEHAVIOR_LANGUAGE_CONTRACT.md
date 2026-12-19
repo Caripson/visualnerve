@@ -95,9 +95,33 @@ All Studio event handlers can draw on the same layer above the sprites. The laye
 
 Each effect carries `name`, `line` and `column`. Drawing effects also carry the coordinates, dimensions and lowercase color from the command. Names are case-sensitive, nonblank text up to 80 UTF-16 code units without control characters. Colors are text in `#RRGGBB` form. Coordinates are integer Stage pixels from −1,000,000 through 1,000,000. Box dimensions are integers from 1 through 100,000 and line widths are integers from 1 through 128. The compiler checks literals and the evaluator checks computed values before returning proposals. The v3 editor workflow syntax still produces diagram strokes with `from` and `to` pairs.
 
+### Runtime bitmaps
+
+Every Studio v4 handler can create and edit named images for the current movie run. Place the same image on several runtime sprite channels to show the same pixel changes in each copy. The saved Cast and Score remain unchanged. A trial starts with an empty set of images.
+
+| VNS command or expression | Effect and arguments |
+| --- | --- |
+| `create bitmap "name" size width, height` | `createBitmap` allocates transparent pixels. Reusing the name clears and resizes the existing image. |
+| `draw rectangle on bitmap "name" at x, y size width, height color color` | `paintBitmap` draws a one-pixel outline inside the rectangle. |
+| `draw ellipse on bitmap "name" at x, y size width, height color color` | `paintBitmap` draws a one-pixel outline inside the ellipse. |
+| `fill rectangle on bitmap "name" at x, y size width, height color color` | `paintBitmap` fills the rectangle. |
+| `fill ellipse on bitmap "name" at x, y size width, height color color` | `paintBitmap` fills the ellipse inscribed in the box. |
+| `set pixel of bitmap "name" at x, y to color` | `setPixel` replaces a single pixel, including its alpha. |
+| `copy pixels from bitmap "source" to bitmap "destination" at x, y [mask "mask name"]` | `copyPixels` copies the whole source image to the destination at the given offset. A mask must match the source dimensions. |
+| `place sprite channel from bitmap "name" at x, y size width, height` | `placeBitmap` uses the runtime channel and Stage placement limits below. The registration point is the image center. |
+| `getPixel(name, x, y)` | Returns the current pixel as lowercase `#rrggbbaa` text. A text expression can supply the name. |
+
+Use quoted literal names in commands. Names are case-sensitive and use 1–80 UTF-16 code units with no control characters or surrounding whitespace. Create each image before using it. Colors accept six or eight hexadecimal digits after `#`, with the optional final byte specifying alpha. Omitting alpha makes the color opaque. Proposals preserve the supplied color spelling.
+
+Local rectangles begin at their top-left pixel. Bitmap and shape dimensions are integers from 1 through 256. Local coordinates are integers from −256 through 256, with `(0, 0)` at the top left. Shapes and copies clip at the destination edges. Single-pixel reads and writes require an address inside the image. Overlapping copies read the original pixels. A mask alpha of 0 keeps the destination unchanged, 255 copies the source exactly and intermediate values blend the premultiplied samples.
+
+The host stages actions and reads in source order using `BehaviorRunOptions.bitmap`. A later `getPixel` in the same handler sees earlier writes. Reads consume the ordinary function-call budget. Each write and placement returns an action carrying `bitmap`, `line` and `column` plus the supplied arguments. Painting also carries `shape` and `filled`. Copies use `source`, `bitmap` and optional `mask`. A missing host, invalid read result or host error fails evaluation at the operation's source location. The host publishes the staged pixels only after successful evaluation.
+
+Studio supports eight runtime images with at most 65,536 pixels in total. The per-tick budget is 262,144 pixels. A creation or shape charges the requested area, a copy charges the source area, and a single-pixel read or write charges one pixel.
+
 ### Runtime sprite channels
 
-Every Studio event can place a Cast member on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
+Every Studio event can place a Cast member or runtime bitmap on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
 
 | VNS command | Effect and arguments |
 | --- | --- |

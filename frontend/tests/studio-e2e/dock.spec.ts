@@ -418,6 +418,46 @@ test('dismisses the Score modal before exiting Workspace fullscreen fallback wit
   await expect(invoker).toBeFocused();
 });
 
+test('places movie code beside Stage and keeps separate frame and movie drafts', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const code = panel(page, 'Code');
+  const scope = code.getByRole('combobox', { name: 'Code scope', exact: true });
+  const source = code.getByRole('textbox', { name: /Visual Nerve Script/ });
+  const frameDraft = 'on frameEntered\n  signal score "Frame"\nend';
+  const movieDraft = 'on startMovie\n  create bitmap "Beacon" size 16, 16\nend';
+  const scripting = async () => {
+    await windowButton(page).click();
+    await page.getByText('Layout sets', { exact: true }).click();
+    await page
+      .getByRole('combobox', { name: 'Layout', exact: true })
+      .selectOption({ label: 'Movie scripting' });
+    await page.getByRole('button', { name: 'Apply layout', exact: true }).click();
+    await expect(scope).toHaveValue('movie');
+  };
+  await windowAction(page, 'Open Code');
+  await code.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await source.fill(frameDraft);
+  await scripting();
+  const stage = studio(page).locator('.studio-dock-stage');
+  await expect(stage).toBeVisible();
+  await expect(studio(page).locator('.studio-dock-charts')).toBeHidden();
+  await expect(panel(page, 'Score')).toHaveAttribute('data-dock', 'bottom');
+  await expect(panel(page, 'Cast')).toBeVisible();
+  await expect(code).toHaveAttribute('data-dock', 'right');
+  expect((await stage.boundingBox())!.width).toBeGreaterThan(300);
+  await code.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await source.fill(movieDraft);
+  await scope.selectOption('frame');
+  await expect(source).toHaveValue(frameDraft);
+  await scripting();
+  await expect(source).toHaveValue(movieDraft);
+  await windowAction(page, 'Open Charts');
+  await expect(studio(page).locator('.studio-dock-charts')).toBeVisible();
+  await expect(source).toHaveValue(movieDraft);
+});
+
 test('opens other panels and Stage from Window while Score is maximized', async ({ page }) => {
   await openStudio(page);
   const score = panel(page, 'Score');

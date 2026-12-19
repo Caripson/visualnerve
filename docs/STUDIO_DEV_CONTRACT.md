@@ -537,22 +537,43 @@ The playhead can cross gaps and later spans while the pinned placement stays act
 
 Release restores the current Score frame, including its active placement, keyframe values and default field editability. Text edits survive the release. Switching scenes or resetting the run clears its pins. Returning to the scene starts with the authored placements. A completed run retains its final pose for export and replay.
 
+### Runtime bitmaps
+
+With `capabilities.studioRuntimeBitmaps`, every Studio v4 event handler can create and edit temporary RGBA images. Handlers in the same run see each other's edits. The usual saved-source review applies. These images never enter the saved Cast or the project's asset list. [Try Pixel arcade](STUDIO_DEV_MCP.md#try-pixel-arcade)
+
+Commands take quoted, case-sensitive names of 1–80 UTF-16 units without leading or trailing whitespace or C0/C1 controls. Create the image before using it. Colors accept `#RRGGBB` or `#RRGGBBAA` in either case. Omitted alpha means opaque. The proposed effect keeps the supplied case. The expression `getPixel("Lamp", 5, 6)` takes a text expression for the name and returns lowercase `#rrggbbaa`. It sees earlier writes in the same handler.
+
+Every trial effect below includes `kind`, `bitmap`, `line` and `column`. The `bitmap` field identifies the destination for a copy.
+
+| Effect | Additional fields | Meaning |
+| --- | --- | --- |
+| `createBitmap` | `width`, `height` | Create a transparent image. Reusing the name clears and resizes it while keeping its `castId` and placements. |
+| `paintBitmap` | `shape`, `filled`, `x`, `y`, `width`, `height`, `color` | Draw a `rectangle` or `ellipse`. `draw` gives a one-pixel outline and `filled: false`. `fill` gives a solid shape and `filled: true`. |
+| `setPixel` | `x`, `y`, `color` | Set a single pixel inside the image. Both reading and writing require in-bounds coordinates. |
+| `copyPixels` | `source`, `x`, `y`, optional `mask` | Copy the entire source. A mask must match the source dimensions. Its alpha controls replacement coverage from 0 (unchanged) to 255 (full replacement). |
+| `placeBitmap` | `channel`, `x`, `y`, `width`, `height` | Place the image using the same Stage coordinates, size limits and channel rules as [runtime sprites](#runtime-sprite-channels). Every placement shows subsequent edits. |
+
+Bitmap and shape dimensions are integers from 1 to 256. Local coordinates are zero-based, with the origin at top left. Shapes and copies accept integer offsets from −256 to 256 and clip to the destination. Each run can hold eight images and 65,536 pixels in total. A tick permits 262,144 pixels of work across all handlers. Each creation and shape costs its full area, a copy costs the source area, and a single read or write costs one pixel.
+
+`state.behaviors.runtimeBitmaps` lists each image's temporary `castId` UUID, `name`, `width`, `height` and `pngBase64` (standard padded base64 PNG without a data URL prefix). Match by `castId` to find placements in `runtimeSprites`. Unplaced images remain available even after removing a sprite. An empty collection omits the array. Reset clears it. Replay recreates it from the script and recorded inputs. Each isolated trial starts empty, including trials of captured events. Reading an image created only in an earlier handler reports a binding diagnostic.
+
 ### Runtime sprite channels
 
-With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. A placement uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)
+With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. The `from member` form uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)
 
 Every proposed effect contains `kind`, `channel`, `line` and `column`. Channels and layers are integers from 1 to 128.
 
 | Effect | Additional fields | Meaning |
 | --- | --- | --- |
 | `placeSprite` | `member`, `x`, `y`, `width`, `height` | Place or resize the member. Use whole Stage pixels from −1,000,000 to 1,000,000 for coordinates and 1–100,000 for dimensions. |
+| `placeBitmap` | `bitmap`, `x`, `y`, `width`, `height` | Place or resize a [temporary bitmap](#runtime-bitmaps) in the same Stage pixel ranges. |
 | `removeSprite` | None | Free the channel. Removing an empty channel has no effect. |
 | `setSpriteAngle` | `angle` | Set rotation in whole degrees from −360 to 360. |
 | `setSpriteVisible` | `visible` | Show or hide the sprite with a boolean. Hiding keeps the channel occupied. |
 | `setSpriteLayer` | `layer` | Change paint order while retaining the channel number. |
 | `setSpriteText` | `text` | Override one text sprite with valid Unicode, LF line breaks and at most 16,384 UTF-16 units. An empty string clears its displayed text. |
 
-Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the captured member's `castId` UUID, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
+Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the saved member's or temporary bitmap's `castId` UUID, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
 
 `place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
@@ -562,7 +583,7 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 
 With `capabilities.studioSpriteRegistration`, an image in Cast can set `content.regPoint`. A visual sprite can set its own `pivot` to override the Cast setting. Both store fractions of local width and height from −8 to 9, inclusive. The top left is `{x:0,y:0}` and the center is `{x:0.5,y:0.5}`. Values outside the image allow rotation around an external point. Cast displays native image pixels and Sprite Inspector displays percentages. [Edit a shared point via REST or MCP](STUDIO_DEV_MCP.md#set-a-registration-point).
 
-- **Bitmap.** The chosen pixel maps to the center of the placement box. Changing the shared point moves the image and its Matte mask together while preserving the saved transform, position keys and `spriteLoc`. Replacing the original retains the fractions. Omit `regPoint` on a full Cast replacement for the image center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images created by `place sprite` use the shared point.
+- **Bitmap.** The chosen pixel maps to the center of the placement box. Changing the shared point moves the image and its Matte mask together while preserving the saved transform, position keys and `spriteLoc`. Replacing the original retains the fractions. Omit `regPoint` on a full Cast replacement for the image center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images placed with `from member` use the shared point. An image placed with `from bitmap` uses its center.
 - **Other artwork.** A custom pivot fixes that point on the unrotated box through scaling and rotation. It also becomes the location read and written by scripts. With no override, rotation and scaling use the center and scripts retain the transformed top-left reference.
 - **Geometry.** Position bindings and keyframes supply the unrotated placement box. The visible center is the fixed Stage point plus the rotated, scaled vector from the selected local point to the image center. Inspector’s rendered position gives the translated box before the centered rotation and scale. Alignment uses the displayed centers. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
 

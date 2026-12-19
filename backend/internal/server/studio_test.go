@@ -254,6 +254,19 @@ func TestStudioScorePuppetsMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioRuntimeBitmapsMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioRuntimeBitmaps", "studio-pixel-arcade (Pixel arcade)", "state.behaviors.runtimeBitmaps",
+		`create bitmap "Lamp" size 40, 30`, `draw rectangle on bitmap "Lamp"`, `fill ellipse on bitmap "Lamp"`,
+		`set pixel of bitmap "Lamp"`, `getPixel("Lamp", 5, 6)`, `copy pixels from bitmap "Lamp" to bitmap "Sign" at 0, 0 mask "Mask"`,
+		`place sprite 1 from bitmap "Lamp"`, "pngBase64", "262144 pixels per tick", "Trials start empty",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing runtime bitmap guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioRuntimeSpritesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioRuntimeSprites", "studio-pinwheels (Pinwheels)", "state.behaviors.runtimeSprites",
@@ -316,7 +329,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		{"GET", "/studio/project-exports/{transferId}", "", "200", "StudioProjectDownloadChunk", nil},
 		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
 		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioReadyReplacement", "StudioRunState"}},
-		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioPuppetChannel", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
+		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent", "StudioPuppetChannel", "StudioRuntimeBitmap", "StudioRuntimeSprite", "StudioSpriteGeometry", "StudioDrawing", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
 		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
 		{"POST", studio + "/frame-exports", "StageFrameExportInput", "201", "StageFrameExportJob", []string{"StageFrameExportSource", "StudioPosition"}},
 		{"GET", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},

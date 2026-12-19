@@ -167,6 +167,32 @@ export function StudioTemplateCard({
             ))}
           </svg>
         )}
+        {template.key === 'studio-pixel-arcade' && (
+          <svg
+            width="124"
+            height="66"
+            viewBox="0 0 124 66"
+            aria-hidden="true"
+            shapeRendering="crispEdges"
+          >
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#242155" />
+            <circle cx="100" cy="15" r="9" fill="#ffdd99" />
+            <path fill="#9253a2" d="M3 32H121V56H3Z" />
+            <path fill="#493579" d="M3 27H14V34H49V40H62V28H69V41H108V26H121V57H3Z" />
+            <path stroke="#f59da2" strokeDasharray="2 3" d="M5 38H120M5 43H120" />
+            <path stroke="#50ffe0" strokeWidth="2" d="M16 57H56M74 57H104" />
+            {['translate(12 5) scale(2)', 'translate(71 18) scale(1.5) rotate(10 12 12)'].map(
+              (pose) => (
+                <g key={pose} transform={pose}>
+                  <path fill="#ff7649" d="M10 0H14V5H10ZM0 8H24V15H0ZM4 15H20V17H18V19H6V17H4Z" />
+                  <path fill="#ffd353" d="M7 4H17V5H20V7H22V15H19V17H5V15H2V7H4V5H7Z" />
+                  <path fill="#111630" d="M6 7H18V9H20V14H18V16H6V14H4V9H6ZM8 19H16V21H8Z" />
+                  <path fill="#50ffe0" d="M8 10H10V14H8ZM14 10H16V14H14ZM10 21H14V24H10Z" />
+                </g>
+              ),
+            )}
+          </svg>
+        )}
         {template.key === 'studio-sunrise' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />

@@ -1737,6 +1737,71 @@ func TestStudioScorePuppetContract(t *testing.T) {
 	}
 }
 
+func TestStudioRuntimeBitmapContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioRuntimeBitmaps"].(object)["type"] != "boolean" {
+		t.Fatal("Runtime bitmaps must be discoverable")
+	}
+	bitmaps := properties("StudioBehaviorRunProjection")["runtimeBitmaps"].(object)
+	if bitmaps["minItems"] != float64(1) || bitmaps["maxItems"] != float64(8) ||
+		bitmaps["items"].(object)["$ref"] != "#/components/schemas/StudioRuntimeBitmap" ||
+		slices.Contains(schemas["StudioBehaviorRunProjection"].(object)["required"].([]any), any("runtimeBitmaps")) {
+		t.Fatal("A run publishes up to eight bitmaps and may omit an empty list")
+	}
+	schema := schemas["StudioRuntimeBitmap"].(object)
+	bitmap := properties("StudioRuntimeBitmap")
+	if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], []any{"castId", "name", "width", "height", "pngBase64"}) ||
+		bitmap["castId"].(object)["format"] != "uuid" || bitmap["name"].(object)["maxLength"] != float64(80) ||
+		bitmap["pngBase64"].(object)["format"] != "byte" {
+		t.Fatal("Each bitmap needs a temporary ID, name, size and PNG")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for kind, args := range map[string][]string{
+		"createBitmap": {"bitmap", "width", "height"},
+		"paintBitmap":  {"bitmap", "shape", "filled", "x", "y", "width", "height", "color"},
+		"setPixel":     {"bitmap", "x", "y", "color"},
+		"copyPixels":   {"source", "bitmap", "x", "y"},
+		"placeBitmap":  {"channel", "bitmap", "x", "y", "width", "height"},
+	} {
+		effect := effects[kind]
+		required := append([]string{"kind", "line", "column"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) {
+			t.Fatalf("Expected %s with source location and arguments", kind)
+		}
+		props := effect["properties"].(object)
+		if !reflect.DeepEqual(props["bitmap"], bitmap["name"]) {
+			t.Errorf("%s must use the runtime bitmap name limits", kind)
+		}
+	}
+	effectProps := func(kind string) object { return effects[kind]["properties"].(object) }
+	paint, copy, pixel := effectProps("paintBitmap"), effectProps("copyPixels"), effectProps("setPixel")
+	if paint["filled"].(object)["type"] != "boolean" || !reflect.DeepEqual(paint["shape"].(object)["enum"], []any{"rectangle", "ellipse"}) ||
+		!reflect.DeepEqual(paint["color"], pixel["color"]) || !reflect.DeepEqual(copy["source"], bitmap["name"]) ||
+		!reflect.DeepEqual(copy["mask"], bitmap["name"]) {
+		t.Fatal("Expected consistent colors, shape and mask schemas")
+	}
+	for _, field := range []string{"width", "height"} {
+		size := bitmap[field].(object)
+		if size["type"] != "integer" || size["minimum"] != float64(1) || size["maximum"] != float64(256) ||
+			!reflect.DeepEqual(size, effectProps("createBitmap")[field]) || !reflect.DeepEqual(size, paint[field]) {
+			t.Errorf("Unexpected %s for temporary bitmap or painted shape", field)
+		}
+	}
+	for _, field := range []string{"x", "y"} {
+		offset, index := paint[field].(object), pixel[field].(object)
+		if offset["type"] != "integer" || offset["minimum"] != float64(-256) || offset["maximum"] != float64(256) ||
+			!reflect.DeepEqual(copy[field], offset) || index["minimum"] != float64(0) || index["maximum"] != float64(255) {
+			t.Errorf("Unexpected %s for a clipped offset or in-bounds pixel", field)
+		}
+	}
+	for _, field := range []string{"channel", "x", "y", "width", "height"} {
+		if !reflect.DeepEqual(effectProps("placeBitmap")[field], effectProps("placeSprite")[field]) {
+			t.Errorf("placeBitmap.%s must follow runtime sprite placement limits", field)
+		}
+	}
+}
+
 func TestStudioRuntimeSpriteContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }

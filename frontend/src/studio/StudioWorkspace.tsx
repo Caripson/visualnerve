@@ -1582,9 +1582,10 @@ function StudioWorkspaceView({
     transitionOpacity,
   } = stageEffects;
   const livePlacements = stageBehavior?.runtimeSprites;
+  const liveBitmaps = stageBehavior?.runtimeBitmaps;
   const stageProject = useMemo(
-    () => authoredStage && withRuntimeSprites(authoredStage, livePlacements),
-    [authoredStage, livePlacements],
+    () => authoredStage && withRuntimeSprites(authoredStage, livePlacements, liveBitmaps),
+    [authoredStage, livePlacements, liveBitmaps],
   );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;
@@ -5309,7 +5310,11 @@ function StudioWorkspaceView({
               <PuppetChannels channels={puppetChannels} project={capture ?? scoreControlProject} />
             )}
             {livePlacements && (
-              <RuntimeChannels sprites={livePlacements} project={capture ?? scoreControlProject} />
+              <RuntimeChannels
+                sprites={livePlacements}
+                project={capture ?? scoreControlProject}
+                bitmaps={liveBitmaps}
+              />
             )}
           </>
         }
@@ -6634,6 +6639,19 @@ function StudioWorkspaceView({
                 const selectedSet = layoutSets.find((entry) => entry.id === id);
                 if (!selectedSet) return;
                 if (selectedSet.layout.stageToolsVisible === false) setShapeTool(undefined);
+                if (
+                  id === 'movie-scripting' &&
+                  (codeScope !== 'movie' || !layout.panels.code.open)
+                ) {
+                  const scripts = project?.movieBehaviors;
+                  // Restore a retained source draft before selecting a saved script.
+                  setBehaviorRequest(
+                    scripts?.length === 1 && !codeDrafts.has('movie')
+                      ? { kind: 'movie', definitionId: scripts[0].definitionId, documentSession }
+                      : undefined,
+                  );
+                  setCodeScope('movie');
+                }
                 setLayoutSetError('');
                 applyLayout(parseStudioPanelLayout(selectedSet.layout));
               }}

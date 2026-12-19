@@ -79,6 +79,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
+| `studio-pixel-arcade` | [Try Pixel arcade](#try-pixel-arcade). Click Stage to repaint the eyes of both robots in one shared bitmap. |
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
@@ -244,6 +245,35 @@ end
 ```
 
 After Play, channel 1 shows **Hi** at 45 degrees on layer 2. [Send a pointer down](#inspect-a-stage-pointer-event) to that `spriteId` at (70, 80). Check that `visible` becomes false while the same ID stays in the list. Pause and [try the captured handler](#try-a-studio-behavior-handler). The `moviePointer` row records `channel: 1` in `spriteGeometry` and the trial proposes `setSpriteVisible`. An authored sprite and the Stage background both return channel zero, also the default when a sample omits it. The stop handler frees channel 1. [Channel limits and placement rules](STUDIO_DEV_CONTRACT.md#runtime-sprite-channels)
+
+### Try Pixel arcade
+
+Create a freeform **Pixel arcade** copy with `POST /diagrams` and `{"name":"Robots","template":"studio-pixel-arcade"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeBitmaps`. Open **Window → Code**, choose **Movie** and review **Pulse twins**. Allow the saved source and [start playback](#start-a-studio-run).
+
+1. Read `state.behaviors.runtimeBitmaps` from the run. Find **Scout** (24 × 24), **Visor** and **Mask**. Only **Scout** is on Stage. Its `castId` occurs twice in `state.behaviors.runtimeSprites`, on channels 2 and 3. Channels 1 and 4 use saved Cast members.
+2. Click Stage or [send a primary pointer down](#inspect-a-stage-pointer-event). Both robots close their eyes. Compare the updated `pngBase64` of **Scout** with the previous snapshot. Its `castId` and both `spriteId` values stay the same. Press again to wake the robots.
+3. Pause and [try the captured handler](#try-a-studio-behavior-handler) for `movieStarted`. The trial builds the images from scratch and reads the eye color with `getPixel`. Trying `moviePointer` alone reports a missing bitmap because an isolated trial begins empty.
+
+To try a masked copy in a separate project, attach this VNS 4 script at [movie scope](#attach-a-movie-or-scene-script). The mask covers half the source image at half opacity. The sampled pixel is `#face0080`.
+
+```text
+property sampled as text = ""
+on startMovie
+  create bitmap "Lamp" size 4, 4
+  draw rectangle on bitmap "Lamp" at 0, 0 size 4, 4 color "#Ee2211"
+  fill ellipse on bitmap "Lamp" at 1, 1 size 2, 2 color "#4488CC"
+  set pixel of bitmap "Lamp" at 1, 1 to "#FACE00"
+  create bitmap "Mask" size 4, 4
+  fill rectangle on bitmap "Mask" at -1, 0 size 3, 4 color "#00000080"
+  create bitmap "Sign" size 4, 4
+  copy pixels from bitmap "Lamp" to bitmap "Sign" at 0, 0 mask "Mask"
+  set sampled to getPixel("Sign", 1, 1)
+  place sprite 1 from bitmap "Sign" at 120, 100 size 50, 50
+  place sprite 2 from bitmap "Sign" at 210, 100 size 50, 50
+end
+```
+
+[Bitmap limits and trial effects](STUDIO_DEV_CONTRACT.md#runtime-bitmaps)
 
 ### Try Score handoff
 

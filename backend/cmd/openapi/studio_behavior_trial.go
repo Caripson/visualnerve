@@ -90,6 +90,18 @@ func withStudioMessageData(schema object) object {
 	return schema
 }
 
+func studioBitmapName() object {
+	return object{
+		"type": "string", "minLength": 1, "maxLength": 80, "pattern": `^\S(?:[\s\S]*\S)?$`,
+		"not":         object{"pattern": `[\x00-\x1f\x7f-\x9f]`},
+		"description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+	}
+}
+
+func studioBitmapSize() object {
+	return object{"type": "integer", "minimum": 1, "maximum": 256}
+}
+
 func addStudioBehaviorTrialSchemas(schemas object) {
 	id, revision, count, ordinal := studioUUID(), behaviorInteger(1), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
@@ -250,11 +262,34 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"spriteId": id, "castId": id, "channel": channel, "x": runtimeOffset, "y": runtimeOffset, "width": studioLiveDimension(), "height": studioLiveDimension(),
 		"angle": angle, "visible": boolean, "layer": channel, "text": fieldText,
 	})
-	schemas["StudioRuntimeSprite"].(object)["description"] = "A Cast placement owned by the run. The same member placed again on this channel keeps its spriteId, angle, visibility, layer and text. A different member starts with a new spriteId, zero angle, visible and layer equal to channel."
+	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
 	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
 	placeSprite := effect("placeSprite", []string{"channel", "member", "x", "y", "width", "height"}, object{
 		"channel": channel, "member": member, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension,
 	})
+	bitmapName, bitmapSize := studioBitmapName(), studioBitmapSize()
+	bitmapColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`, "description": "RGB or RGBA hex. Omitted alpha means opaque. The effect retains the supplied case."}
+	offset := object{"type": "integer", "minimum": -256, "maximum": 256}
+	pixel := object{"type": "integer", "minimum": 0, "maximum": 255, "description": "Zero-based coordinate inside the named bitmap."}
+	createBitmap := effect("createBitmap", []string{"bitmap", "width", "height"}, object{
+		"bitmap": bitmapName, "width": bitmapSize, "height": bitmapSize,
+	})
+	createBitmap["description"] = "Create a transparent image or clear and resize the existing one under the same name. All placements keep the same castId."
+	paintBitmap := effect("paintBitmap", []string{"bitmap", "shape", "filled", "x", "y", "width", "height", "color"}, object{
+		"bitmap": bitmapName, "shape": behaviorChoice("rectangle", "ellipse"), "filled": boolean, "x": offset, "y": offset, "width": bitmapSize, "height": bitmapSize, "color": bitmapColor,
+	})
+	paintBitmap["description"] = "Paint a solid shape when filled is true or a one-pixel outline otherwise. Clip to the bitmap."
+	setPixel := effect("setPixel", []string{"bitmap", "x", "y", "color"}, object{
+		"bitmap": bitmapName, "x": pixel, "y": pixel, "color": bitmapColor,
+	})
+	copyPixels := effect("copyPixels", []string{"source", "bitmap", "x", "y"}, object{
+		"source": bitmapName, "bitmap": bitmapName, "x": offset, "y": offset, "mask": bitmapName,
+	})
+	copyPixels["description"] = "Copy the whole source into the destination bitmap at x,y. Clip to the destination. An optional mask uses the alpha channel of an image the size of the source."
+	placeBitmap := effect("placeBitmap", []string{"channel", "bitmap", "x", "y", "width", "height"}, object{
+		"channel": channel, "bitmap": bitmapName, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension,
+	})
+	placeBitmap["description"] = "Place this temporary bitmap on a runtime sprite channel in Stage pixels. Every sprite with this source sees subsequent pixel edits."
 	removeSprite := effect("removeSprite", []string{"channel"}, object{"channel": channel})
 	removeSprite["description"] = "Release this runtime channel. Removing an empty channel has no effect."
 	puppetSprite := effect("puppetSprite", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
@@ -282,6 +317,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("cancelTimeout", nil, object{}),
 		spriteEditable, memberEditable,
 		ref("StudioDrawRectangle"), ref("StudioDrawEllipse"), ref("StudioDrawLine"), eraseDrawing,
+		createBitmap, paintBitmap, setPixel, copyPixels, placeBitmap,
 		placeSprite, removeSprite,
 		effect("setSpriteAngle", []string{"channel", "angle"}, object{"channel": channel, "angle": angle}),
 		effect("setSpriteVisible", []string{"channel", "visible"}, object{"channel": channel, "visible": boolean}),

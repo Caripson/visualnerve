@@ -21,6 +21,7 @@ import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
+import { RuntimeBitmaps } from '../src/studio/runtime-bitmaps';
 import { headlineSource } from '../src/studio/headline-example';
 import { proofSource } from '../src/studio/proof-example';
 import { digitsOnlySource } from '../src/studio/field-example';
@@ -41,6 +42,7 @@ const examples = Array.from(
 
 const exampleVersions = {
   'draw-on-start': 4,
+  'shared-beacon': 4,
   'place-badge': 4,
   'turn-badge': 4,
   'signal-hinge': 4,
@@ -102,6 +104,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
               id === 'draw-on-start' ||
+              id === 'shared-beacon' ||
               id === 'release-card' ||
               id === 'place-badge' ||
               id === 'signal-hinge'
@@ -162,6 +165,33 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('switches both shared lamps from a single pixel reading in the movie script', () => {
+    const originals = new RuntimeBitmaps();
+    const start = originals.begin(0);
+    const result = execute('shared-beacon', {}, defaultStudioBehaviorTrialEvent('movieStarted'), {
+      bitmap: start.apply,
+    });
+    start.commit();
+    expect(result.actions.filter((action) => action.kind === 'placeBitmap')).toMatchObject([
+      { bitmap: 'Beacon', channel: 1, width: 128 },
+      { bitmap: 'Beacon', channel: 2, width: 64 },
+    ]);
+    const pointer = defaultStudioBehaviorTrialEvent('moviePointer');
+    if (pointer.kind !== 'moviePointer') throw new Error('Missing Stage event.');
+    for (const color of ['#22b790ff', '#f08c22ff']) {
+      const click = originals.begin(1);
+      execute(
+        'shared-beacon',
+        {},
+        { ...pointer, phase: 'down', button: 'primary' },
+        { bitmap: click.apply },
+      );
+      expect(click.apply({ kind: 'getPixel', bitmap: 'Beacon', x: 8, y: 8 })).toBe(color);
+      expect(click.apply({ kind: 'getPixel', bitmap: 'Beacon', x: 5, y: 5 })).toBe('#ffffffff');
+      click.commit();
+    }
+  });
+
   it('distinguishes a miss, an edge contact and full containment in the drop example', () => {
     const pointer = defaultStudioBehaviorTrialEvent('spritePointer');
     if (pointer.kind !== 'spritePointer') throw Error('Expected pointer');

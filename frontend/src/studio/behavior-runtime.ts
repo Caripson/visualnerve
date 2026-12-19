@@ -1,3 +1,4 @@
+import { RuntimeBitmaps, type RuntimeBitmap } from './runtime-bitmaps';
 import { RuntimeSprites, runtimeTransform, type RuntimeSprite } from './runtime-sprites';
 import { behaviorDocumentLimits, type BehaviorDefinition } from '../behaviors/document';
 import {
@@ -20,6 +21,7 @@ import {
   type BehaviorStudioEvent,
   type StudioDrawingAction,
   type StudioPlacementAction,
+  type StudioBitmapAction,
   type StudioFieldState,
   type StudioFieldValue,
   type StudioKeyData,
@@ -489,6 +491,7 @@ export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' 
 export interface StudioBehaviorSnapshot {
   drawings?: StudioDrawing[];
   runtimeSprites?: RuntimeSprite[];
+  runtimeBitmaps?: RuntimeBitmap[];
   puppetChannels?: StudioPuppetChannel[];
   moveableSprites?: string[];
   spriteOpacity: StudioSpriteOpacity[];
@@ -538,6 +541,7 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 export class StudioBehaviorRuntime {
   readonly timers = new StudioTimers();
   readonly runtimeSprites: RuntimeSprites;
+  private readonly runtimeBitmaps: RuntimeBitmaps;
   readonly puppets: ScorePuppets;
   private authored?: StudioScoreProjection;
   private liveSpanIds?: readonly string[];
@@ -639,6 +643,7 @@ export class StudioBehaviorRuntime {
     this.fields = new StudioFields(project);
     this.spriteHit = createSpriteHitTest(project);
     this.runtimeSprites = new RuntimeSprites(project);
+    this.runtimeBitmaps = new RuntimeBitmaps(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     this.puppets = new ScorePuppets(project, this.spans);
     for (const span of project.spans) if (span.moveable) this.moveableTargets.add(span.spriteId);
@@ -782,15 +787,16 @@ export class StudioBehaviorRuntime {
     }
   }
 
-  private updateRuntimeSprite(action: StudioPlacementAction) {
-    const { before, after } = this.runtimeSprites.apply(action);
+  private updateRuntimeSprite(action: StudioPlacementAction, bitmapId?: string) {
+    const { before, after } = this.runtimeSprites.apply(action, bitmapId);
+    const placed = action.kind === 'placeSprite' || action.kind === 'placeBitmap';
     if (
       before &&
       this.drag?.spriteId === before.spriteId &&
-      (before.spriteId !== after?.spriteId || !after?.visible || action.kind === 'placeSprite')
+      (before.spriteId !== after?.spriteId || !after?.visible || placed)
     )
       this.drag = undefined;
-    if (before && (before.spriteId !== after?.spriteId || action.kind === 'placeSprite'))
+    if (before && (before.spriteId !== after?.spriteId || placed))
       this.positions.delete(before.spriteId);
     if (before && before.spriteId !== after?.spriteId) {
       this.moveable.delete(before.spriteId);
@@ -904,6 +910,7 @@ export class StudioBehaviorRuntime {
       : undefined;
     return {
       ...(this.runtimeSprites.size && { runtimeSprites: this.runtimeSprites.snapshot() }),
+      ...(this.runtimeBitmaps.size && { runtimeBitmaps: this.runtimeBitmaps.snapshot() }),
       ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
@@ -1994,11 +2001,14 @@ export class StudioBehaviorRuntime {
         this.trace.push(row);
         return row;
       };
+      const pixels = entry.program.usesBitmaps ? this.runtimeBitmaps.begin(event.tick) : undefined;
+      let appliedPixels: StudioBitmapAction[] | undefined;
       const fail = (
         { line, column }: BehaviorLocation,
         detail: string,
         message = `${name} (${line}:${column}): ${detail}`,
       ): StudioBehaviorFault => {
+        if (appliedPixels) pixels?.commit(appliedPixels);
         record(
           'error',
           { line, column },
@@ -2013,6 +2023,7 @@ export class StudioBehaviorRuntime {
         return fail(handler, message, message);
       }
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        bitmap: pixels?.apply,
         state: entry.state,
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
@@ -2113,11 +2124,17 @@ export class StudioBehaviorRuntime {
           }
         } else if ('channel' in effect) {
           try {
-            this.updateRuntimeSprite(effect);
+            this.updateRuntimeSprite(
+              effect,
+              effect.kind === 'placeBitmap' ? pixels?.castId(effect.bitmap) : undefined,
+            );
             record('applied', effect, `Runtime channel ${effect.channel} · ${effect.kind}`);
           } catch (error) {
             return fail(effect, error instanceof Error ? error.message : String(error));
           }
+        } else if ('bitmap' in effect) {
+          (appliedPixels ??= []).push(effect);
+          record('applied', effect, `${effect.kind} · ${effect.bitmap}`);
         } else if (
           'name' in effect &&
           (effect.kind === 'drawRectangle' ||
@@ -2351,6 +2368,7 @@ export class StudioBehaviorRuntime {
         }
       }
       // The next handler sees these writes only once the host has accepted all effects.
+      if (appliedPixels) pixels?.commit();
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
       // A release can uncover a different placement without a playhead arrival.

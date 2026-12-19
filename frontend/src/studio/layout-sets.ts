@@ -27,10 +27,18 @@ const animation = defaultStudioPanelLayout();
 animation.chartsOpen = false;
 animation.panels.score.size = 280;
 
+const scripting = defaultStudioPanelLayout();
+scripting.chartsOpen = false;
+scripting.panels.code.open = true;
+scripting.panels.code.size = 596;
+scripting.panels.score.size = 232;
+scripting.tabGroups = [{ panels: ['code', 'inspector'], active: 'code' }];
+
 export const builtInStudioLayoutSets: readonly StudioLayoutSet[] = [
   { id: 'diagram', name: 'Diagram', layout: diagram, builtIn: true },
   { id: 'explanation', name: 'Interactive explanation', layout: explanation, builtIn: true },
   { id: 'animation', name: 'Animation', layout: animation, builtIn: true },
+  { id: 'movie-scripting', name: 'Movie scripting', layout: scripting, builtIn: true },
 ];
 
 export function readStudioLayoutSets(value: unknown): StudioLayoutSet[] {

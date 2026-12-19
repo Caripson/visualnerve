@@ -1,4 +1,5 @@
 import type { StudioPlacementAction } from '../behaviors/language';
+import type { RuntimeBitmap } from './runtime-bitmaps';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import { StorageError } from '../model/errors';
@@ -61,7 +62,7 @@ export class RuntimeSprites {
   private readonly textMembers = new Set<string>();
   private reserved?: Set<string>;
   private sequence = 0;
-  readonly bitmapCasts: ReadonlyMap<string, Extract<CastContent, { kind: 'asset' }>>;
+  readonly bitmapCasts: Map<string, Extract<CastContent, { kind: 'asset' }>>;
   constructor(private readonly project: StudioProjectV1) {
     const images = new Map<string, Extract<CastContent, { kind: 'asset' }>>();
     for (const { id, content } of project.cast)
@@ -99,22 +100,30 @@ export class RuntimeSprites {
       (a, b) => a.layer - b.layer || a.channel - b.channel,
     );
   }
-  apply(action: StudioPlacementAction) {
+  apply(action: StudioPlacementAction, bitmapId?: string) {
     const { channel } = action;
     const before = this.byChannel.get(channel);
     let after: RuntimeSprite | undefined;
-    if (action.kind === 'placeSprite') {
+    if (action.kind === 'placeSprite' || action.kind === 'placeBitmap') {
       const { x, y, width, height } = action;
-      const member =
-        this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
-      this.resolved.set(action.member, member);
-      if (member.content.kind === 'text') this.textMembers.add(member.id);
+      let castId: string;
+      if (action.kind === 'placeBitmap') {
+        if (!bitmapId) throw new Error('Runtime bitmaps need a Studio movie.');
+        castId = bitmapId;
+        this.bitmapCasts.set(castId, { kind: 'asset', assetId: castId });
+      } else {
+        const member =
+          this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
+        this.resolved.set(action.member, member);
+        if (member.content.kind === 'text') this.textMembers.add(member.id);
+        castId = member.id;
+      }
       const defaults =
-        before?.castId === member.id
+        before?.castId === castId
           ? before
           : {
               spriteId: this.allocate(),
-              castId: member.id,
+              castId,
               angle: 0,
               visible: true,
               layer: channel,
@@ -145,7 +154,9 @@ export class RuntimeSprites {
     const bitmap = after && this.bitmapCasts.get(after.castId);
     if (
       after &&
-      (action.kind === 'placeSprite' || action.kind === 'setSpriteAngle') &&
+      (action.kind === 'placeSprite' ||
+        action.kind === 'placeBitmap' ||
+        action.kind === 'setSpriteAngle') &&
       !measureStudioSprite(
         {
           transform: runtimeTransform(after),
@@ -172,15 +183,26 @@ export class RuntimeSprites {
 export function withRuntimeSprites(
   project: StudioProjectV1,
   live?: readonly RuntimeSprite[],
+  bitmaps?: readonly RuntimeBitmap[],
 ): StudioProjectV1 {
   if (!live?.length) return project;
-  const members = new Map(project.cast.map((member) => [member.id, member]));
+  const cast = bitmaps?.length ? [...project.cast] : project.cast;
+  const pixels = new Map<string, string>();
+  for (const { castId, name, pngBase64 } of bitmaps ?? []) {
+    cast.push({ id: castId, name, content: { kind: 'asset', assetId: castId } });
+    pixels.set(castId, pngBase64);
+  }
+  const members = new Map(cast.map((member) => [member.id, member]));
   const sprites = [...project.sprites];
   for (const entry of live) {
     if (!entry.visible) continue;
     const member = members.get(entry.castId);
     if (!member) continue;
-    const sprite: SpriteInstance & { runtimeText?: string; runtimeChannel: number } = {
+    const sprite: SpriteInstance & {
+      runtimeText?: string;
+      runtimeChannel: number;
+      runtimePng?: string;
+    } = {
       id: entry.spriteId,
       castId: entry.castId,
       name: `${member.name} · ${entry.channel}`,
@@ -188,11 +210,19 @@ export function withRuntimeSprites(
       opacity: 1,
       locked: true,
       runtimeChannel: entry.channel,
+      ...(pixels.has(entry.castId) && { runtimePng: pixels.get(entry.castId) }),
       ...(entry.text !== undefined && { runtimeText: entry.text }),
     };
     sprites.push(sprite);
   }
-  return { ...project, sprites };
+  return { ...project, cast, sprites };
+}
+
+// Projection-only PNG. It has no persistent asset or content hash.
+export function runtimeSpritePng(sprite: SpriteInstance) {
+  return 'runtimePng' in sprite && typeof sprite.runtimePng === 'string'
+    ? sprite.runtimePng
+    : undefined;
 }
 
 export function runtimeSpriteContent(sprite: SpriteInstance, content: CastContent): CastContent {

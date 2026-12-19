@@ -503,9 +503,21 @@
   width: fit-content;
 }
 
+.studio-frame-code {
+  padding: 0 12px 12px;
+  font-size: 0.8125rem;
+}
+
+.studio-frame-code > .studio-queue-controls {
+  padding-inline: 0;
+}
+
 .studio-frame-code > .studio-behavior-editor {
   margin-top: 0.5rem;
-  max-width: 42rem;
+}
+
+.studio-frame-code .behavior-code-input textarea {
+  min-height: clamp(9.5rem, 24vh, 24rem);
 }
 
 .studio-frame-code .studio-queue-controls :is(label, select) {

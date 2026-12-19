@@ -1910,6 +1910,19 @@ end`;
   }
 });
 
+async function approveMovieSource(page: Page, definitionId: string) {
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
+  const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+  await editor
+    .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+    .selectOption(definitionId);
+  await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+}
+
 test('Stage background hits use primary and movie handlers with one idle reset in Studio', async ({
   page,
   playwright,
@@ -1955,16 +1968,7 @@ end`,
     const mcp = client(request, 'mcp');
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const initial = await rest<StudioDocument>(path);
-    await page.getByRole('button', { name: 'Window', exact: true }).click();
-    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-    const code = page.getByRole('region', { name: 'Code panel', exact: true });
-    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
-    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
-    await editor
-      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-      .selectOption(definition.id);
-    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
-    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    await approveMovieSource(page, definition.id);
     const started = await mcp<Run>(
       path + '/runs',
       'POST',
@@ -2064,16 +2068,7 @@ end`;
     const initial = await rest<StudioDocument>(path);
     expect(initial.capabilities.studioDrawings).toBe(true);
     expect((await mcp<StudioDocument>(path)).capabilities.studioDrawings).toBe(true);
-    await page.getByRole('button', { name: 'Window', exact: true }).click();
-    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-    const code = page.getByRole('region', { name: 'Code panel', exact: true });
-    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
-    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
-    await editor
-      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-      .selectOption(fixture.definition.id);
-    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
-    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    await approveMovieSource(page, fixture.definition.id);
     const started = await mcp<Run>(
       path + '/runs',
       'POST',
@@ -2173,6 +2168,184 @@ end`;
   }
 });
 
+test('REST and MCP share runtime bitmaps across sprites and replay pixel edits', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.name = 'Shared pixels';
+  fixture.definition.source = `property sampled as text = ""
+on startMovie
+  create bitmap "Lamp" size 4, 4
+  draw rectangle on bitmap "Lamp" at 0, 0 size 4, 4 color "#Ee2211"
+  fill ellipse on bitmap "Lamp" at 1, 1 size 2, 2 color "#4488CC"
+  set pixel of bitmap "Lamp" at 1, 1 to "#FACE00"
+  create bitmap "Mask" size 4, 4
+  fill rectangle on bitmap "Mask" at -1, 0 size 3, 4 color "#00000080"
+  create bitmap "Sign" size 4, 4
+  copy pixels from bitmap "Lamp" to bitmap "Sign" at 0, 0 mask "Mask"
+  set sampled to getPixel("Sign", 1, 1)
+  place sprite 1 from bitmap "Sign" at 120, 100 size 50, 50
+  place sprite 2 from bitmap "Sign" at 210, 100 size 50, 50
+end
+on moviePointer
+  if event.phase == "down" then
+    set sampled to getPixel("Sign", 0, 0)
+    create bitmap "Sign" size 2, 2
+    set pixel of bitmap "Sign" at 1, 1 to "#2211AA"
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: fixture.definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioRuntimeBitmaps).toBe(true);
+    expect((await rest<StudioDocument>(path)).capabilities.studioRuntimeBitmaps).toBe(true);
+    await approveMovieSource(page, fixture.definition.id);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const read = async () => (await rest<Run>(run)).state?.behaviors;
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read())?.runtimeBitmaps).toHaveLength(3);
+    const before = (await read())!;
+    expect(before.instanceProperties[0].values).toEqual({ sampled: '#face0080' });
+    expect(before.runtimeBitmaps!.map(({ name }) => name).sort()).toEqual(['Lamp', 'Mask', 'Sign']);
+    const sign = before.runtimeBitmaps!.find(({ name }) => name === 'Sign')!;
+    expect(sign).toMatchObject({
+      width: 4,
+      height: 4,
+      pngBase64: expect.stringMatching(/^iVBORw0KGgo/),
+    });
+    const { castId } = sign;
+    expect(before.runtimeSprites).toMatchObject([
+      { channel: 1, castId },
+      { channel: 2, castId },
+    ]);
+    const [first, second] = before.runtimeSprites!;
+    expect(first.spriteId).not.toBe(second.spriteId);
+    const images = page.locator('.studio-stage-viewport img[alt="Sign"]');
+    const sources = () =>
+      images.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('src')));
+    const original = 'data:image/png;base64,' + sign.pngBase64;
+    await expect.poll(sources).toEqual([original, original]);
+    await rest(controls, 'POST', {
+      kind: 'stage-pointer',
+      spriteId: first.spriteId,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 145,
+      y: 125,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await expect
+      .poll(async () => (await read())?.instanceProperties[0].values)
+      .toEqual({ sampled: '#ee221180' });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const after = paused.state!.behaviors!;
+    expect(after.runtimeSprites).toEqual(before.runtimeSprites);
+    const updated = after.runtimeBitmaps!.find((image) => image.castId === castId)!;
+    expect(updated).toMatchObject({ name: 'Sign', width: 2, height: 2 });
+    const replacement = 'data:image/png;base64,' + updated.pngBase64;
+    expect(replacement).not.toBe(original);
+    await expect.poll(sources).toEqual([replacement, replacement]);
+    const pixels = await images.first().evaluate(async (node: HTMLImageElement) => {
+      await node.decode();
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.drawImage(node, 0, 0);
+      return Array.from(context.getImageData(0, 0, 2, 2).data);
+    });
+    expect(pixels).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 17, 170, 255]);
+    const trials = path + '/behavior-trials';
+    const captured = (kind: string) => ({
+      source: {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: after.trace.findIndex(
+          (row) => row.outcome === 'handled' && row.event.kind === kind,
+        ),
+      },
+    });
+    const opening = captured('movieStarted');
+    const trial = await rest(trials, 'POST', opening);
+    expect(await mcp(trials, 'POST', opening)).toEqual(trial);
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        properties: { sampled: '#face0080' },
+        effects: [
+          { kind: 'createBitmap', bitmap: 'Lamp', width: 4, height: 4, line: 3, column: 3 },
+          {
+            kind: 'paintBitmap',
+            bitmap: 'Lamp',
+            shape: 'rectangle',
+            filled: false,
+            color: '#Ee2211',
+          },
+          { kind: 'paintBitmap', bitmap: 'Lamp', shape: 'ellipse', filled: true, color: '#4488CC' },
+          { kind: 'setPixel', bitmap: 'Lamp', x: 1, y: 1, color: '#FACE00' },
+          { kind: 'createBitmap', bitmap: 'Mask' },
+          { kind: 'paintBitmap', bitmap: 'Mask', filled: true, x: -1, color: '#00000080' },
+          { kind: 'createBitmap', bitmap: 'Sign' },
+          { kind: 'copyPixels', source: 'Lamp', bitmap: 'Sign', x: 0, y: 0, mask: 'Mask' },
+          {
+            kind: 'placeBitmap',
+            channel: 1,
+            bitmap: 'Sign',
+            x: 120,
+            y: 100,
+            width: 50,
+            height: 50,
+          },
+          { kind: 'placeBitmap', channel: 2, bitmap: 'Sign', x: 210 },
+        ],
+      },
+    });
+    // Isolated trials have no images from earlier handlers.
+    expect(await mcp(trials, 'POST', captured('moviePointer'))).toMatchObject({
+      result: { ok: false, stage: 'evaluate', diagnostic: { code: 'binding', line: 17 } },
+    });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: paused.state!.tick, inputCount: 1 });
+    expect(replay.state?.behaviors?.runtimeBitmaps).toEqual(after.runtimeBitmaps);
+    expect(replay.state?.behaviors?.runtimeSprites).toEqual(after.runtimeSprites);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    const reset = await read();
+    expect(reset?.runtimeBitmaps).toBeUndefined();
+    expect(reset?.runtimeSprites).toBeUndefined();
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.project).toEqual(initial.project);
+    expect(saved.baseVersion).toBe(initial.baseVersion);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP target runtime sprite channels and replay captured placement effects', async ({
   page,
   playwright,
@@ -2221,16 +2394,7 @@ end`;
     expect(initial.capabilities.studioRuntimeSprites).toBe(true);
     expect((await rest<StudioDocument>(path)).capabilities.studioRuntimeSprites).toBe(true);
     expect(initial.project!.cast.find((member) => member.id === castId)?.name).toBe('Badge');
-    await page.getByRole('button', { name: 'Window', exact: true }).click();
-    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-    const code = page.getByRole('region', { name: 'Code panel', exact: true });
-    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
-    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
-    await editor
-      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-      .selectOption(fixture.definition.id);
-    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
-    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    await approveMovieSource(page, fixture.definition.id);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -16315,6 +16479,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-minimap',
       'studio-moveable',
       'studio-pinwheels',
+      'studio-pixel-arcade',
       'studio-proof',
       'studio-queue',
       'studio-quiz',
@@ -16400,6 +16565,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-proof', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
+      ['studio-pixel-arcade', 'freeform'],
       ['studio-handoff', 'freeform'],
       ['studio-moveable', 'freeform'],
       ['studio-minimap', 'freeform'],

@@ -3,6 +3,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   isStartMovieAlias,
+  studioBitmapReaders,
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
@@ -250,10 +251,17 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (event) {
       for (const command of Object.values(contract.actions)) {
         if (!command.events.includes(event)) continue;
-        const parts = actionParts(command.syntax).required;
+        const { required, withOptional } = actionParts(command.syntax);
+        const parts =
+          command === contract.actions.copyPixels && withOptional ? withOptional : required;
         const prefix = actionPrefix(parts, command.arguments);
         if (prefix.every((part, index) => content[index]?.text === part)) {
-          if (studio && (head?.text === 'draw' || head?.text === 'place'))
+          if (
+            studio &&
+            (head?.text === 'draw' ||
+              head?.text === 'place' ||
+              Object.hasOwn(command.arguments, 'bitmapName'))
+          )
             highlightStageAction(content, parts, command.arguments, commandWords);
           if (
             command === contract.actions.startTimer ||
@@ -569,6 +577,10 @@ function signatures(scope: Scope, name: string) {
     const signature = studioGeometryReaders[name as keyof typeof studioGeometryReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
+  if (scope.event && name === 'getPixel') {
+    const signature = studioBitmapReaders.getPixel;
+    return [{ args: [...signature.args], result: signature.result }];
+  }
   if (isStudioMessageEvent(scope.event) && Object.hasOwn(studioMessageReaders, name))
     return [
       {
@@ -636,6 +648,7 @@ function argumentTypes(
         Object.hasOwn(studioGeometryReaders, name) &&
         (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
       keyCode: builtin && !previous.length && name === 'keyPressed',
+      bitmapName: builtin && !previous.length && name === 'getPixel',
       selectionAttribute: builtin && previous.length === 1 && name === 'selectionStyle',
       fieldId:
         builtin &&
@@ -977,6 +990,7 @@ function candidateList(
     calls.push(...studioBuiltinNames.filter((name) => !scope.functions.has(name)));
   if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
+  if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
   if (
     studio &&
     currentEvent &&
@@ -1063,9 +1077,12 @@ function candidateList(
     if (!args)
       return operands(
         first === 'draw' ||
+          first === 'fill' ||
+          first === 'copy' ||
+          first === 'create' ||
           first === 'place' ||
           (first === 'set' &&
-            (second === 'position' || second === 'fieldSelection') &&
+            (second === 'position' || second === 'fieldSelection' || second === 'pixel') &&
             third === 'of')
           ? 'number'
           : undefined,
@@ -1077,6 +1094,10 @@ function candidateList(
           : []),
         ...scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
       ];
+    if (args.bitmapName)
+      return operands('text').map((item) =>
+        item.label === '""' ? { label: '"name"', detail: 'Bitmap name', cursor: 1 } : item,
+      );
     if (args.fieldId)
       return [
         ...(Object.hasOwn(eventFields, 'event.spriteId')
@@ -1123,6 +1144,7 @@ function candidateList(
   const matchingActions = actions.flatMap((entry) => {
     const { required, withOptional } = actionParts(entry.syntax);
     if (required[0] !== first) return [];
+    const bitmap = Object.hasOwn(entry.arguments, 'bitmapName');
     const arguments_ = { ...entry.arguments, ...entry.optionalArguments } as Record<
       string,
       SourceType
@@ -1143,7 +1165,9 @@ function candidateList(
             quoted:
               entry === contract.actions.placeSprite
                 ? { label: part, detail: 'Exact Cast member name', cursor: 1 }
-                : messageChoice,
+                : bitmap
+                  ? { label: part, detail: 'Bitmap name', cursor: 1 }
+                  : messageChoice,
           };
         if (part === entry.result?.name && index === parts.length - 1) {
           return {
@@ -1202,7 +1226,11 @@ function candidateList(
         );
       if (studio && (last === 'sprite' || (first === 'set' && second === 'layer' && last === 'to')))
         return options.map((item) => (item.label === '0' ? choice('1', 'One-based index') : item));
-      if (entry === contract.actions.placeSprite && last === 'size')
+      if (bitmap && (last === 'color' || (first === 'set' && last === 'to')))
+        return options.map((item) =>
+          item.label === '""' ? choice('"#21765fff"', 'Hex color with alpha') : item,
+        );
+      if ((entry === contract.actions.placeSprite || bitmap) && last === 'size')
         return options.map((item) =>
           item.label === '0' ? choice('100', 'Positive integer') : item,
         );

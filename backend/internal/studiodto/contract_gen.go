@@ -1171,6 +1171,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
+	StudioRuntimeBitmaps            *bool    `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
 	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
@@ -1343,6 +1344,7 @@ type StudioBehaviorRunProjection struct {
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
 	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
+	RuntimeBitmaps     *[]StudioRuntimeBitmap                              `json:"runtimeBitmaps,omitempty"`
 	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
@@ -1560,6 +1562,11 @@ func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVarian
 func (*StudioBehaviorTrialEffectDrawEllipse) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectDrawLine) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectEraseDrawing) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectCreateBitmap) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectPaintBitmap) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetPixel) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectCopyPixels) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectPlaceBitmap) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectPlaceSprite) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectRemoveSprite) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetSpriteAngle) isStudioBehaviorTrialEffectVariant()      {}
@@ -1597,6 +1604,11 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawEllipse"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "x2", "y2", "width", "color"}, path: []string{"kind"}, values: []string{"drawLine"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"eraseDrawing"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "bitmap", "width", "height"}, path: []string{"kind"}, values: []string{"createBitmap"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "bitmap", "shape", "filled", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"paintBitmap"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "bitmap", "x", "y", "color"}, path: []string{"kind"}, values: []string{"setPixel"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "source", "bitmap", "x", "y"}, path: []string{"kind"}, values: []string{"copyPixels"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "bitmap", "x", "y", "width", "height"}, path: []string{"kind"}, values: []string{"placeBitmap"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "member", "x", "y", "width", "height"}, path: []string{"kind"}, values: []string{"placeSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"removeSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "angle"}, path: []string{"kind"}, values: []string{"setSpriteAngle"}},
@@ -1668,22 +1680,32 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 25:
 		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
 	case 26:
-		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
+		decoded = new(StudioBehaviorTrialEffectCreateBitmap)
 	case 27:
-		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
+		decoded = new(StudioBehaviorTrialEffectPaintBitmap)
 	case 28:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
+		decoded = new(StudioBehaviorTrialEffectSetPixel)
 	case 29:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+		decoded = new(StudioBehaviorTrialEffectCopyPixels)
 	case 30:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+		decoded = new(StudioBehaviorTrialEffectPlaceBitmap)
 	case 31:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
 	case 32:
-		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
 	case 33:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
 	case 34:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+	case 35:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+	case 36:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
+	case 37:
+		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
+	case 38:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+	case 39:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1748,24 +1770,34 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 24
 	case *StudioBehaviorTrialEffectEraseDrawing:
 		expected = 25
-	case *StudioBehaviorTrialEffectPlaceSprite:
+	case *StudioBehaviorTrialEffectCreateBitmap:
 		expected = 26
-	case *StudioBehaviorTrialEffectRemoveSprite:
+	case *StudioBehaviorTrialEffectPaintBitmap:
 		expected = 27
-	case *StudioBehaviorTrialEffectSetSpriteAngle:
+	case *StudioBehaviorTrialEffectSetPixel:
 		expected = 28
-	case *StudioBehaviorTrialEffectSetSpriteVisible:
+	case *StudioBehaviorTrialEffectCopyPixels:
 		expected = 29
-	case *StudioBehaviorTrialEffectSetSpriteLayer:
+	case *StudioBehaviorTrialEffectPlaceBitmap:
 		expected = 30
-	case *StudioBehaviorTrialEffectSetSpriteText:
+	case *StudioBehaviorTrialEffectPlaceSprite:
 		expected = 31
-	case *StudioBehaviorTrialEffectPuppetSprite:
+	case *StudioBehaviorTrialEffectRemoveSprite:
 		expected = 32
-	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+	case *StudioBehaviorTrialEffectSetSpriteAngle:
 		expected = 33
-	case *StudioBehaviorTrialEffectSetSpriteRect:
+	case *StudioBehaviorTrialEffectSetSpriteVisible:
 		expected = 34
+	case *StudioBehaviorTrialEffectSetSpriteLayer:
+		expected = 35
+	case *StudioBehaviorTrialEffectSetSpriteText:
+		expected = 36
+	case *StudioBehaviorTrialEffectPuppetSprite:
+		expected = 37
+	case *StudioBehaviorTrialEffectSetSpriteMoveable:
+		expected = 38
+	case *StudioBehaviorTrialEffectSetSpriteRect:
+		expected = 39
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3386,7 +3418,16 @@ type StudioRunState struct {
 	Trace         []StudioScoreTraceRow        `json:"trace"`
 }
 
-// StudioRuntimeSprite. A Cast placement owned by the run. The same member placed again on this channel keeps its spriteId, angle, visibility, layer and text. A different member starts with a new spriteId, zero angle, visible and layer equal to channel.
+// StudioRuntimeBitmap. A temporary image shared across handlers. Match castId against runtimeSprites to find its placements. Images can also exist without a placement.
+type StudioRuntimeBitmap struct {
+	CastID    string `json:"castId"`
+	Height    int64  `json:"height"`
+	Name      string `json:"name"`
+	PngBase64 string `json:"pngBase64"`
+	Width     int64  `json:"width"`
+}
+
+// StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
 type StudioRuntimeSprite struct {
 	Angle    int64   `json:"angle"`
 	CastID   string  `json:"castId"`
@@ -3725,7 +3766,7 @@ type StageFrameExportSourceSaved struct {
 	Position    *StudioPosition `json:"position,omitempty"`
 }
 
-// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, followed by active script drawings.
+// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings.
 type StageFrameExportSourceRun struct {
 	BaseVersion int64  `json:"baseVersion"`
 	Kind        string `json:"kind"`
@@ -4548,6 +4589,66 @@ type StudioBehaviorTrialEffectEraseDrawing struct {
 	Kind   string `json:"kind"`
 	Line   int64  `json:"line"`
 	Name   string `json:"name"`
+}
+
+// StudioBehaviorTrialEffectCreateBitmap. Create a transparent image or clear and resize the existing one under the same name. All placements keep the same castId.
+type StudioBehaviorTrialEffectCreateBitmap struct {
+	Bitmap string `json:"bitmap"`
+	Column int64  `json:"column"`
+	Height int64  `json:"height"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Width  int64  `json:"width"`
+}
+
+// StudioBehaviorTrialEffectPaintBitmap. Paint a solid shape when filled is true or a one-pixel outline otherwise. Clip to the bitmap.
+type StudioBehaviorTrialEffectPaintBitmap struct {
+	Bitmap string `json:"bitmap"`
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Filled bool   `json:"filled"`
+	Height int64  `json:"height"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Shape  string `json:"shape"`
+	Width  int64  `json:"width"`
+	X      int64  `json:"x"`
+	Y      int64  `json:"y"`
+}
+
+type StudioBehaviorTrialEffectSetPixel struct {
+	Bitmap string `json:"bitmap"`
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	X      int64  `json:"x"`
+	Y      int64  `json:"y"`
+}
+
+// StudioBehaviorTrialEffectCopyPixels. Copy the whole source into the destination bitmap at x,y. Clip to the destination. An optional mask uses the alpha channel of an image the size of the source.
+type StudioBehaviorTrialEffectCopyPixels struct {
+	Bitmap string  `json:"bitmap"`
+	Column int64   `json:"column"`
+	Kind   string  `json:"kind"`
+	Line   int64   `json:"line"`
+	Mask   *string `json:"mask,omitempty"`
+	Source string  `json:"source"`
+	X      int64   `json:"x"`
+	Y      int64   `json:"y"`
+}
+
+// StudioBehaviorTrialEffectPlaceBitmap. Place this temporary bitmap on a runtime sprite channel in Stage pixels. Every sprite with this source sees subsequent pixel edits.
+type StudioBehaviorTrialEffectPlaceBitmap struct {
+	Bitmap  string `json:"bitmap"`
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Height  int64  `json:"height"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Width   int64  `json:"width"`
+	X       int64  `json:"x"`
+	Y       int64  `json:"y"`
 }
 
 type StudioBehaviorTrialEffectPlaceSprite struct {

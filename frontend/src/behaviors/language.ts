@@ -4,11 +4,13 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
+  STUDIO_BITMAP_SIDE_LIMIT,
   STUDIO_PLACEMENT_LIMIT,
   STUDIO_SCORE_CHANNEL_LIMIT,
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioBitmapReaders,
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
@@ -567,8 +569,25 @@ export type StudioDrawingAction = BehaviorLocation &
     | ({ kind: 'drawLine' } & DrawingLine<number, string>)
     | { kind: 'eraseDrawing'; name: string }
   );
+type BitmapWrite<N, T> = { bitmap: string } & (
+  | { kind: 'createBitmap'; width: N; height: N }
+  | {
+      kind: 'paintBitmap';
+      shape: 'rectangle' | 'ellipse';
+      filled: boolean;
+      x: N;
+      y: N;
+      width: N;
+      height: N;
+      color: T;
+    }
+  | { kind: 'setPixel'; x: N; y: N; color: T }
+  | { kind: 'copyPixels'; source: string; x: N; y: N; mask?: string }
+);
+export type StudioBitmapAction = BehaviorLocation & BitmapWrite<number, string>;
 type StudioPlacement<N, B, T> = { channel: N } & (
   | { kind: 'placeSprite'; member: string; x: N; y: N; width: N; height: N }
+  | { kind: 'placeBitmap'; bitmap: string; x: N; y: N; width: N; height: N }
   | { kind: 'removeSprite' }
   | { kind: 'setSpriteAngle'; angle: N }
   | { kind: 'setSpriteVisible'; visible: B }
@@ -576,11 +595,16 @@ type StudioPlacement<N, B, T> = { channel: N } & (
   | { kind: 'setSpriteText'; text: T }
 );
 export type StudioPlacementAction = BehaviorLocation & StudioPlacement<number, boolean, string>;
+export type StudioBitmapOperation =
+  | StudioBitmapAction
+  | Extract<StudioPlacementAction, { kind: 'placeBitmap' }>
+  | { kind: 'getPixel'; bitmap: string; x: number; y: number };
 
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | StudioDrawingAction
+    | StudioBitmapAction
     | StudioPlacementAction
     | { kind: 'puppetSprite'; scoreChannel?: number; enabled: boolean }
     | { kind: 'setSpriteMoveable'; scoreChannel?: number; enabled: boolean }
@@ -645,6 +669,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   spriteMessageListeners?: () => readonly string[];
   spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
   spriteHit?: (firstId: string, secondId: string) => StudioSpriteHit | undefined;
+  bitmap?: (operation: StudioBitmapOperation) => string | void;
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
   onReadField?: (spriteId: string) => void;
@@ -689,6 +714,7 @@ type Expression =
       args: Expression[];
       builtin?: true;
       spriteGeometry?: true;
+      bitmap?: true;
       keyboard?: true;
       field?: true;
     });
@@ -782,6 +808,7 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | StudioPlacement<Expression, Expression, Expression>
+    | BitmapWrite<Expression, Expression>
     | { kind: 'puppetSprite' | 'setSpriteMoveable'; scoreChannel?: Expression; enabled: Expression }
     | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
     | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
@@ -900,6 +927,7 @@ export interface BehaviorProgram {
   readonly usesMoveableSprite?: true;
   readonly usesSpriteConstraint?: true;
   readonly usesSpriteHits?: true;
+  readonly usesBitmaps?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1140,6 +1168,37 @@ function drawingSize(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, 100_000, where, 'Stage size', 1);
 }
 
+function bitmapName(value: BehaviorValue, where: BehaviorLocation) {
+  const name = signalName(value, where, 'A bitmap name');
+  if (name.trim() !== name)
+    fail('type', where, 'Remove leading and trailing spaces from the bitmap name.');
+  return name;
+}
+
+function bitmapLiteral(token: Token) {
+  return bitmapName(stringValue(token), token);
+}
+
+function bitmapSize(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, STUDIO_BITMAP_SIDE_LIMIT, where, 'Bitmap size', 1);
+}
+
+function bitmapCoordinate(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(
+    value,
+    STUDIO_BITMAP_SIDE_LIMIT,
+    where,
+    'Bitmap coordinate',
+    -STUDIO_BITMAP_SIDE_LIMIT,
+  );
+}
+
+function bitmapColor(value: BehaviorValue, where: BehaviorLocation) {
+  if (typeof value !== 'string' || !/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(value))
+    fail('type', where, 'Use a color in #RRGGBB or #RRGGBBAA format.');
+  return value;
+}
+
 function spriteChannel(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite channel', 1);
 }
@@ -1260,6 +1319,7 @@ class Parser {
   private usesMoveableSprite = false;
   private usesSpriteConstraint = false;
   private usesSpriteHits = false;
+  private usesBitmaps = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1403,6 +1463,7 @@ class Parser {
       ...(this.usesMoveableSprite && { usesMoveableSprite: true as const }),
       ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
       ...(this.usesSpriteHits && { usesSpriteHits: true as const }),
+      ...(this.usesBitmaps && { usesBitmaps: true as const }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -1918,6 +1979,8 @@ class Parser {
         return { ...where, kind: 'openReserve', resource };
       }
       case 'create': {
+        if (this.studio && line.peek().text === 'bitmap')
+          return this.parseBitmapWrite(line, event, start);
         const args = this.actionArguments('createNode', event, start);
         line.expect('node');
         const nodeType = this.parseExpression(line, event, args.type);
@@ -1951,7 +2014,13 @@ class Parser {
         line.finish();
         return { ...where, kind: 'eraseDrawing', name };
       }
+      case 'copy':
+      case 'fill':
+        if (this.studio) return this.parseBitmapWrite(line, event, start);
+        break;
       case 'draw': {
+        if (this.studio && line.peek(1).text === 'on' && line.peek(2).text === 'bitmap')
+          return this.parseBitmapWrite(line, event, start);
         if (this.studio) return this.parseStageDrawing(line, event, start);
         const shape = line.take();
         if (shape.text !== 'line' && shape.text !== 'rectangle')
@@ -2125,7 +2194,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, place, puppetSprite, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2164,6 +2233,17 @@ class Parser {
     line.expect('sprite');
     const channel = this.stageArgument(line, event, args.channel, spriteChannel);
     line.expect('from');
+    if (line.accept('bitmap')) {
+      this.usesBitmaps = true;
+      const bitmap = bitmapLiteral(line.take());
+      const box = this.parseStageBox(
+        line,
+        event,
+        this.actionArguments('placeBitmap', event, start),
+      );
+      line.finish();
+      return { ...location(start), kind: 'placeBitmap', channel, bitmap, ...box };
+    }
     line.expect('member');
     // Keep an exact, statically discoverable Cast reference for Player packaging.
     const literal = line.take();
@@ -2172,6 +2252,93 @@ class Parser {
     const box = this.parseStageBox(line, event, args);
     line.finish();
     return { ...location(start), kind: 'placeSprite', channel, member, ...box };
+  }
+
+  private parseBitmapWrite(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+  ): Statement {
+    this.usesBitmaps = true;
+    const where = location(start);
+    const target = () => {
+      line.expect('bitmap');
+      return bitmapLiteral(line.take());
+    };
+    const point = (args: Record<'x' | 'y', BehaviorParameterType>) => {
+      line.expect('at');
+      const x = this.stageArgument(line, event, args.x, bitmapCoordinate);
+      line.expect(',');
+      const y = this.stageArgument(line, event, args.y, bitmapCoordinate);
+      return { x, y };
+    };
+    const size = (args: Record<'width' | 'height', BehaviorParameterType>) => {
+      line.expect('size');
+      const width = this.stageArgument(line, event, args.width, bitmapSize);
+      line.expect(',');
+      const height = this.stageArgument(line, event, args.height, bitmapSize);
+      return { width, height };
+    };
+    if (start.text === 'create') {
+      const args = this.actionArguments('createBitmap', event, start);
+      const bitmap = target();
+      const dimensions = size(args);
+      line.finish();
+      return { ...where, kind: 'createBitmap', bitmap, ...dimensions };
+    }
+    if (start.text === 'copy') {
+      const args = this.actionArguments('copyPixels', event, start);
+      line.expect('pixels');
+      line.expect('from');
+      const source = target();
+      line.expect('to');
+      const bitmap = target();
+      const position = point(args);
+      const mask = line.accept('mask') ? bitmapLiteral(line.take()) : undefined;
+      line.finish();
+      return { ...where, kind: 'copyPixels', source, bitmap, ...position, ...(mask && { mask }) };
+    }
+    if (start.text === 'set') {
+      const args = this.actionArguments('setPixel', event, start);
+      line.expect('pixel');
+      line.expect('of');
+      const bitmap = target();
+      const position = point(args);
+      line.expect('to');
+      const color = this.stageArgument(line, event, args.color, bitmapColor);
+      line.finish();
+      return { ...where, kind: 'setPixel', bitmap, ...position, color };
+    }
+    const shape = line.take();
+    if (shape.text !== 'rectangle' && shape.text !== 'ellipse')
+      fail('syntax', shape, 'Expected rectangle or ellipse.');
+    const filled = start.text === 'fill';
+    const action =
+      shape.text === 'rectangle'
+        ? filled
+          ? 'fillBitmapRectangle'
+          : 'drawBitmapRectangle'
+        : filled
+          ? 'fillBitmapEllipse'
+          : 'drawBitmapEllipse';
+    const args = this.actionArguments(action, event, start);
+    line.expect('on');
+    const bitmap = target();
+    const position = point(args);
+    const dimensions = size(args);
+    line.expect('color');
+    const color = this.stageArgument(line, event, args.color, bitmapColor);
+    line.finish();
+    return {
+      ...where,
+      kind: 'paintBitmap',
+      shape: shape.text,
+      filled,
+      bitmap,
+      ...position,
+      ...dimensions,
+      color,
+    };
   }
 
   private parseStageDrawing(
@@ -2413,6 +2580,8 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'pixel' && line.peek(1).text === 'of')
+        return this.parseBitmapWrite(line, event, start);
       if (property === 'moveableSprite' && line.peek(1).text === 'of') {
         line.take();
         line.take();
@@ -2946,6 +3115,25 @@ class Parser {
         ...(field ? { field: true as const } : { keyboard: true as const }),
         type: signature.result,
         name,
+        args,
+      };
+    }
+    if (!definition && token.text === 'getPixel') {
+      if (this.currentFunction)
+        fail('context', token, 'Read bitmap pixels only in a Studio event handler.');
+      const { args: signature, result } = studioBitmapReaders.getPixel;
+      if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
+        fail('type', token, `Expected getPixel(${signature.join(', ')}).`);
+      args.forEach((arg, index) => {
+        if (arg.kind === 'literal') (index === 0 ? bitmapName : bitmapCoordinate)(arg.value, arg);
+      });
+      this.usesBitmaps = true;
+      return {
+        ...location(token),
+        kind: 'call',
+        bitmap: true,
+        type: result,
+        name: token.text,
         args,
       };
     }
@@ -3824,6 +4012,25 @@ export function runBehavior(
     return value.text;
   }
 
+  // The host stages bitmap operations in source order. A later getPixel in
+  // this handler sees earlier writes, including writes inside a repeat block.
+  function bitmapOperation(operation: StudioBitmapOperation, where: BehaviorLocation) {
+    if (!options.bitmap) fail('binding', where, 'Runtime bitmaps are unavailable in this host.');
+    try {
+      return options.bitmap(operation);
+    } catch (error) {
+      fail(
+        'binding',
+        where,
+        (error instanceof Error && error.message) || 'The bitmap operation failed.',
+      );
+    }
+  }
+  function bitmapEffect(action: Exclude<StudioBitmapOperation, { kind: 'getPixel' }>) {
+    bitmapOperation(action, action);
+    actions.push(action);
+  }
+
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
     if (expression.field) return fieldCall(expression);
@@ -3842,6 +4049,16 @@ export function runBehavior(
       return options.keyboard?.heldCodes.includes(code) ?? false;
     }
     if (expression.spriteGeometry) return geometryCall(expression);
+    if (expression.bitmap) {
+      const [name, horizontal, vertical] = expression.args;
+      const bitmap = bitmapName(read(name), name);
+      const x = bitmapCoordinate(read(horizontal), horizontal);
+      const y = bitmapCoordinate(read(vertical), vertical);
+      const result = bitmapOperation({ kind: 'getPixel', bitmap, x, y }, expression);
+      if (typeof result !== 'string' || !/^#[\da-f]{8}$/i.test(result))
+        fail('binding', expression, 'Expected a pixel in #RRGGBBAA format.');
+      return result.toLowerCase();
+    }
     const args = expression.args.map(evaluate);
     const separator = expression.name.indexOf('.');
     const imported =
@@ -4152,22 +4369,44 @@ export function runBehavior(
           });
           break;
         }
+        case 'createBitmap': {
+          const width = bitmapSize(read(statement.width), statement.width);
+          const height = bitmapSize(read(statement.height), statement.height);
+          bitmapEffect({ ...where, kind: statement.kind, bitmap: statement.bitmap, width, height });
+          break;
+        }
+        case 'copyPixels':
+        case 'setPixel':
+        case 'paintBitmap': {
+          const x = bitmapCoordinate(read(statement.x), statement.x);
+          const y = bitmapCoordinate(read(statement.y), statement.y);
+          const base = { ...where, bitmap: statement.bitmap, x, y };
+          if (statement.kind === 'copyPixels') {
+            const { source, mask } = statement;
+            bitmapEffect({ ...base, kind: statement.kind, source, ...(mask && { mask }) });
+          } else if (statement.kind === 'setPixel') {
+            const color = bitmapColor(read(statement.color), statement.color);
+            bitmapEffect({ ...base, kind: statement.kind, color });
+          } else {
+            const width = bitmapSize(read(statement.width), statement.width);
+            const height = bitmapSize(read(statement.height), statement.height);
+            const color = bitmapColor(read(statement.color), statement.color);
+            const { shape, filled } = statement;
+            bitmapEffect({ ...base, kind: statement.kind, shape, filled, width, height, color });
+          }
+          break;
+        }
+        case 'placeBitmap':
         case 'placeSprite': {
           const channel = spriteChannel(read(statement.channel), statement.channel);
           const x = stageCoordinate(read(statement.x), statement.x);
           const y = stageCoordinate(read(statement.y), statement.y);
           const width = drawingSize(read(statement.width), statement.width);
           const height = drawingSize(read(statement.height), statement.height);
-          actions.push({
-            ...where,
-            kind: statement.kind,
-            channel,
-            member: statement.member,
-            x,
-            y,
-            width,
-            height,
-          });
+          const box = { ...where, channel, x, y, width, height };
+          if (statement.kind === 'placeBitmap')
+            bitmapEffect({ ...box, kind: statement.kind, bitmap: statement.bitmap });
+          else actions.push({ ...box, kind: statement.kind, member: statement.member });
           break;
         }
         case 'removeSprite':

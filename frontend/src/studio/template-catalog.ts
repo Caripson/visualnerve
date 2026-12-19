@@ -22,6 +22,7 @@ export type StudioTemplateKey =
   | 'studio-proof'
   | 'studio-sunrise'
   | 'studio-pinwheels'
+  | 'studio-pixel-arcade'
   | 'studio-handoff'
   | 'studio-moveable'
   | 'studio-minimap'
@@ -188,6 +189,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'Two copies of the same blades spin independently. Open Script channels in Score to inspect them.',
     edit: 'Edit Breeze in Cast. Change the step in the timer or the size of the first wheel.',
+  },
+  {
+    key: 'studio-pixel-arcade',
+    name: 'Pixel arcade',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Draw a pixel robot in a movie script and share its bitmap between two sprites.',
+    assumptions:
+      'The script creates the robots at playback. Reset clears their pixels and leaves Cast unchanged.',
+    steps: [
+      'Choose Window → Layout sets → Movie scripting → Apply layout. Review and allow Pulse twins in Code.',
+      'Choose Preview Stage and Play. Click anywhere to put both robots to sleep. Click again to wake them up.',
+    ],
+    result: 'Both robots change expression together at different sizes and angles.',
+    edit: 'In Pulse twins, change both eye colors on Visor. The script reads the new color from Scout with getPixel.',
   },
   {
     key: 'studio-handoff',
