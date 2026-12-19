@@ -15,6 +15,7 @@ import {
   type BehaviorProgram,
   type BehaviorProperty,
   type BehaviorStudioEvent,
+  type StudioMessagePayload,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
 import {
@@ -372,6 +373,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
 
 interface StudioSpriteMessage {
   name: string;
+  payload?: StudioMessagePayload;
   recipientSpriteId: string;
   senderSpriteId: string;
   senderBindingId: string;
@@ -386,6 +388,7 @@ export interface StudioSpriteMessageTrace extends StudioSpriteMessage {
 
 export interface StudioSpriteMessageProposal {
   name: string;
+  payload?: StudioMessagePayload;
   recipientSpriteId: string;
   senderSpriteId: string;
   delayTicks: number;
@@ -824,6 +827,7 @@ export class StudioBehaviorRuntime {
       spanId: spanId ?? '',
       bodyId: this.bodyBySprite.get(spriteId) ?? '',
       message: name,
+      ...(message.payload && { payload: message.payload }),
       senderSpriteId,
       senderBindingId,
     };
@@ -969,6 +973,7 @@ export class StudioBehaviorRuntime {
               const { line, column } = effect;
               const message = this.sendSpriteMessage({
                 name: effect.name,
+                ...(effect.payload && { payload: effect.payload }),
                 recipientSpriteId: effect.spriteId,
                 senderSpriteId: 'spriteId' in event ? event.spriteId : '',
                 delayTicks: effect.delayTicks ?? 0,

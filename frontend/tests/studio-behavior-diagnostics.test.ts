@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
@@ -147,6 +148,114 @@ end`,
     expect(
       parseStudioBehaviorTrialEvent({ ...event, senderBindingId: '' }, 'sprite'),
     ).toMatchObject({ ok: false, path: 'event.senderBindingId' });
+  });
+
+  it('retains the declared payload type in a trial and leaves older messages unchanged', () => {
+    const message = defaultStudioBehaviorTrialEvent('spriteMessage');
+    const source = {
+      version: 4,
+      source: 'on spriteMessage\n  signal score event.payloadType\nend',
+    };
+    for (const payload of [
+      undefined,
+      { type: 'number', value: -7 },
+      { type: 'decimal', value: 3 },
+      { type: 'text', value: '' },
+      { type: 'boolean', value: false },
+    ]) {
+      const event = { ...message, ...(payload && { payload }) };
+      const trial = evaluateStudioBehaviorTrial({
+        source,
+        scope: 'sprite',
+        event: JSON.stringify(event),
+      });
+      expect(trial).toMatchObject({
+        ok: true,
+        effects: [{ kind: 'signalScore', signal: payload?.type ?? 'none' }],
+      });
+      if (trial.ok) expect(trial.event).toStrictEqual(event);
+    }
+  });
+
+  it('rejects malformed or misplaced payloads, including nested accessors, without executing them', () => {
+    const message = defaultStudioBehaviorTrialEvent('spriteMessage');
+    const read = vi.fn();
+    for (const payload of [
+      undefined,
+      null,
+      { type: 'number', value: 0.1 },
+      { type: 'number', value: Number.MAX_SAFE_INTEGER + 1 },
+      { type: 'decimal', value: Infinity },
+      { type: 'text', value: false },
+      { type: 'boolean', value: 'false' },
+      { type: 'boolean', value: true, extra: 1 },
+      { type: 'list', value: [] },
+      '{"type":"text","value":"hello"}',
+      Object.defineProperty({ type: 'text' }, 'value', { enumerable: true, get: read }),
+    ]) {
+      expect(parseStudioBehaviorTrialEvent({ ...message, payload }, 'sprite')).toMatchObject({
+        ok: false,
+        path: 'event.payload',
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(
+      parseStudioBehaviorTrialEvent(
+        {
+          ...message,
+          payload: { type: 'text', value: 'x'.repeat(BEHAVIOR_LIMITS.sourceLength + 1) },
+        },
+        'sprite',
+      ),
+    ).toMatchObject({ ok: false, path: 'event.payload', diagnostic: { code: 'limit' } });
+    expect(
+      parseStudioBehaviorTrialEvent(
+        {
+          ...defaultStudioBehaviorTrialEvent('spriteActivated'),
+          payload: { type: 'text', value: 'hi' },
+        },
+        'sprite',
+      ),
+    ).toMatchObject({ ok: false, path: 'event.payload' });
+  });
+
+  it('previews ordered group deliveries with the same typed payload and delay for each occurrence', () => {
+    const left = '00000000-0000-4000-8000-000000000033';
+    const right = '00000000-0000-4000-8000-000000000044';
+    const source = {
+      version: 4,
+      source: `parameter left as text
+parameter right as text
+on spriteMessage
+  send "bump" to sprites [left, right, left] with event.numberValue after 10 ticks
+end`,
+    };
+    const payload = { type: 'number', value: 2 };
+    const request = {
+      source,
+      scope: 'sprite' as const,
+      parameters: { left, right },
+      event: { ...defaultStudioBehaviorTrialEvent('spriteMessage'), payload },
+    };
+    expect(evaluateStudioBehaviorTrial(request)).toMatchObject({
+      ok: true,
+      effects: [left, right, left].map((spriteId) => ({
+        kind: 'spriteSend',
+        name: 'bump',
+        spriteId,
+        payload,
+        delayTicks: 10,
+      })),
+    });
+    expect(
+      evaluateStudioBehaviorTrial({
+        ...request,
+        event: {
+          ...request.event,
+          payload: { type: 'decimal', value: 2 },
+        },
+      }),
+    ).toMatchObject({ ok: false, stage: 'evaluate' });
   });
 
   it('reports the failing event field and leaves accessors unread', () => {

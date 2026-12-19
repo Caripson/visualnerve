@@ -115,6 +115,15 @@ export function highlightBehaviorSource(source: string, version: number) {
         commandWords.add(head);
       if (head?.text === 'parent' && second?.text === 'extends') commandWords.add(second);
       if (head?.text === 'instance' && content[3]?.text === 'new') commandWords.add(content[3]);
+      if (head?.text === 'send' && content[2]?.text === 'to') {
+        const target = content[3];
+        if (target?.text === 'sprite' || target?.text === 'sprites') {
+          commandWords.add(target);
+          const suffix =
+            target.text === 'sprite' ? 5 : content.findIndex(({ text }) => text === ']') + 1;
+          if (content[suffix]?.text === 'with') commandWords.add(content[suffix]);
+        }
+      }
       if (head?.text === 'end' && second?.text === 'function') commandWords.add(second);
       for (const [index, token] of content.entries()) {
         if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
@@ -515,6 +524,48 @@ function completePattern(
   return [];
 }
 
+/** Studio messages accept either target form, then independently optional payload and delay. */
+function spriteSendChoices(
+  tokens: BehaviorSourceToken[],
+  scope: Scope,
+  contract: SourceContract,
+  operands: (type?: SourceType) => Candidate[],
+) {
+  if (!tokens[1]) return [messageChoice];
+  if (tokens[1].kind !== 'string') return [];
+  if (!tokens[2]) return [choice('to')];
+  if (tokens[2].text !== 'to') return [];
+  if (!tokens[3]) return [choice('sprite'), choice('sprites', 'Ordered list of sprite parameters')];
+  const targets = scope.bindingTargets.map((name) => choice(name, 'Required text parameter'));
+  let index = 4;
+  if (tokens[3].text === 'sprites') {
+    if (!tokens[index]) return [choice('[')];
+    if (tokens[index++].text !== '[') return [];
+    for (let count = 1; ; count++) {
+      if (!tokens[index]) return targets;
+      if (tokens[index++].kind !== 'word') return [];
+      const full = count >= contract.limits.spriteMessageTargets;
+      if (!tokens[index]) return full ? [choice(']')] : [choice(','), choice(']')];
+      if (tokens[index++].text === ']') break;
+      if (full || tokens[index - 1].text !== ',') return [];
+    }
+  } else {
+    if (tokens[3].text !== 'sprite') return [];
+    if (!tokens[index]) return targets;
+    if (tokens[index++].kind !== 'word') return [];
+  }
+  if (!tokens[index])
+    return [choice('with', 'Typed message payload'), choice('after', 'Delay in ticks')];
+  const last = tokens.at(-1)!.text;
+  // Let the normal expression completer handle a nested argument or an unfinished sum.
+  if (last === '(' || last === ',' || arithmeticOperators.includes(last)) return;
+  const pattern: (string | SyntaxValue)[] = [];
+  if (tokens[index].text === 'with')
+    pattern.push('with', { type: 'number', alternatives: ['decimal', 'text', 'boolean'] });
+  pattern.push('after', { type: 'number' }, 'ticks');
+  return completePattern(tokens.slice(index), pattern, operands, true);
+}
+
 /** A dynamic call takes a method name, then an instance or a list of instances. */
 function dispatchChoices(
   tokens: BehaviorSourceToken[],
@@ -718,6 +769,10 @@ function candidateList(
     ];
   }
 
+  if (studio && currentEvent && first === 'send') {
+    const suggestions = spriteSendChoices(tokens, scope, contract, operands);
+    if (suggestions) return suggestions;
+  }
   if (studio && currentEvent && (first === 'call' || first === 'callAncestor')) {
     const suggestions = dispatchChoices(tokens, scope, operands);
     if (suggestions) return suggestions;
@@ -759,11 +814,7 @@ function candidateList(
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
-        if (
-          studio &&
-          part === 'target' &&
-          (entry === contract.actions.spriteSend || entry === contract.actions.gotoScoreMarker)
-        )
+        if (studio && part === 'target' && entry === contract.actions.gotoScoreMarker)
           return {
             type: 'text',
             identifier: true,

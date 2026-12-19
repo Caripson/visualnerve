@@ -183,7 +183,7 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on spriteStep` | Sprite or Score span | Active sprite on each Score arrival | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteExited` | Sprite or Score span | Active span exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteActivated` | Sprite or Score span | Sprite activated in Stage preview or Player | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.input` (text) |
-| `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text) |
+| `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text), `event.payloadType` (text), `event.numberValue` (number), `event.decimalValue` (decimal), `event.textValue` (text), `event.booleanValue` (boolean) |
 | `on spriteContact` | Sprite or Score span | Legacy name for a contact begin | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactBegin` | Sprite or Score span | Shapes start touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactImpact` | Sprite or Score span | Impact meets the solver threshold | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
@@ -214,7 +214,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 <!-- vn-registry: studio-actions -->
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
-| `send "message name" to sprite target [after delay ticks]` | All Studio handlers | Deliver a name to a saved sprite. Bind a required text parameter to the recipient. |
+| `send "message name" to sprite target [with value] [after delay ticks]` | All Studio handlers | Send a name and optional value. For a group use `to sprites [left, right]`. Bind each required text parameter to a saved sprite. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
@@ -274,6 +274,45 @@ end
 ```
 
 Review and allow both sources. Start playback and activate the sender. The recipient changes to 60 percent opacity after half a second on the simulation clock. A zero or omitted delay schedules the next tick. **Hold Score** keeps the message clock running. **Pause** freezes it. The message's due tick and outcome appear in **Window → Behavior diagnostics**.
+
+## Send a value to several sprites
+
+To increase two counters with one click, attach this script to a button. Set **Message recipient · left** and **Message recipient · right** to two different sprites.
+
+<!-- vn-script: send-group v4 -->
+```text
+parameter left as text
+parameter right as text
+on spriteActivated
+  send "bump" to sprites [left, right] with 2 after 1500 ticks
+end
+```
+
+Attach the following script to each counter. Each attachment starts at zero.
+
+<!-- vn-script: receive-group v4 -->
+```text
+property total as number = 0
+on spriteMessage
+  if event.message == "bump" and event.payloadType == "number" then
+    set total to total + event.numberValue
+  end if
+end
+```
+
+After reviewing and enabling the scripts, click the button. Half a second later, each active counter gains 2. Open **Window → Behavior diagnostics** and choose **Use event in trial** on a handled message. Change **Payload value** to 5 and run the isolated trial. The trial starts from zero and shows 5. The running counters keep their values.
+
+For a single recipient use `send "bump" to sprite left with 2`. A group contains 1–16 parameter names. A repeated name schedules another delivery. Studio evaluates the value and delay once and sends in the written order. Each recipient counts toward the handler's action and message limits.
+
+| Value after `with` | `event.payloadType` | Read with |
+| --- | --- | --- |
+| `2` | `"number"` | `event.numberValue` |
+| `2.0` | `"decimal"` | `event.decimalValue` |
+| `"correct"` | `"text"` | `event.textValue` |
+| `false` | `"boolean"` | `event.booleanValue` |
+| Omit `with` | `"none"` | Only the message name and regular event fields are available. |
+
+Check the type before reading a value. A mismatched field stops the handler and reports the source line. A message carries one scalar. Lists and maps stay in script state.
 
 ## Studio functions and collections
 

@@ -729,6 +729,7 @@ export class StudioWorkerRun {
 
   private queueSpriteMessage({
     name,
+    payload,
     recipientSpriteId,
     senderSpriteId,
     delayTicks,
@@ -740,6 +741,7 @@ export class StudioWorkerRun {
     const dueTick = sentTick + Math.max(1, delayTicks);
     const message = {
       name,
+      ...(payload && { payload }),
       recipientSpriteId,
       senderSpriteId,
       senderBindingId: source.instanceId,

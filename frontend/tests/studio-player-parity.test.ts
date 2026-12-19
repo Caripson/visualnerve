@@ -181,6 +181,70 @@ function through(run: StudioWorkerRun, tick: number) {
   throw new Error(`Studio did not complete tick ${tick} within the expected slices.`);
 }
 
+it('retains the second group recipient and delivers its delayed payload in the reopened Player', async () => {
+  const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const [send, left, right] = project.behaviorInstances!;
+  const definitions = graph.diagram.settings.behaviors!.definitions;
+  const sender = definitions.find(({ id }) => id === send.definitionId)!;
+  const recipient = definitions.find(({ id }) => id === left.definitionId)!;
+  sender.source = `parameter left as text
+parameter right as text
+on spriteActivated
+  send "show" to sprites [left, right] with 42 after 10 ticks
+end`;
+  recipient.source = `on spriteMessage
+  set opacity of sprite to event.numberValue
+end`;
+  send.parameters = { left: left.spriteId, right: right.spriteId };
+  left.parameters = {};
+  right.definitionId = recipient.id;
+  // Only the second recipient can bring this otherwise unselected scene into the package.
+  const sceneId = crypto.randomUUID();
+  const channelId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Results', frameCount: 20 });
+  project.channels.push({ id: channelId, sceneId, name: 'Results' });
+  project.markers = [{ id: markerId, name: 'Results', sceneId, frame: 0 }];
+  project.spans.push({
+    id: crypto.randomUUID(),
+    channelId,
+    spriteId: right.spriteId,
+    firstFrame: 0,
+    endFrame: 20,
+  });
+  const { editor, player, content } = await comparableRuns(
+    graph,
+    { seed: 1, durationSeconds: 1 },
+    project.scenes[0].id,
+  );
+  expect(getStudioProject(content.graph)?.scenes).toEqual(project.scenes);
+  for (const run of [editor, player]) {
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    through(run, 0);
+    const tick = history.apply(run, {
+      kind: 'studio-input',
+      intent: { kind: 'sprite-activate', spriteId: send.spriteId, input: 'keyboard' },
+    });
+    through(run, tick);
+    history.apply(run, { kind: 'studio-input', intent: { kind: 'goto', markerId } });
+    expect(through(run, tick + 9).behaviors?.spriteOpacity).toEqual([]);
+    const state = through(run, tick + 10);
+    expect(state.behaviors?.spriteOpacity).toMatchObject([
+      { spriteId: left.spriteId, percent: 42 },
+      { spriteId: right.spriteId, percent: 42 },
+    ]);
+    history.apply(run, { kind: 'studio-pause' });
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let i = 0; i < 40 && !verified; i++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  }
+  expect(player.state().behaviors).toEqual(editor.state().behaviors);
+});
+
 function sharedScriptFixture() {
   const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
   const project = getStudioProject(graph)!;

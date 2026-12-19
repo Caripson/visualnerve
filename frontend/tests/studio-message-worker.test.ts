@@ -70,6 +70,135 @@ end`;
 const messageTrace = (run: StudioWorkerRun) =>
   run.state().behaviors?.trace.filter(({ message }) => message) ?? [];
 
+it('carries typed payloads in group order through Hold, paused replay, delivery and reset', () => {
+  const other = crypto.randomUUID();
+  const config = capture(
+    `parameter target as text
+parameter other as text
+on frameEntered
+  send "points" to sprites [other, target] with 0 after 10 ticks
+  send "enabled" to sprite target with false
+  send "caption" to sprite target with "Ready"
+  send "scale" to sprite target with 0.25 after 2 ticks
+  send "ping" to sprite other
+end`,
+    `property points as number = 7
+property enabled as boolean = true
+property caption as text = ""
+property scales as list of decimal = []
+property lastType as text = ""
+on spriteMessage
+  set lastType to event.payloadType
+  if lastType == "number" then
+    set points to event.numberValue
+  end if
+  if lastType == "boolean" then
+    set enabled to event.booleanValue
+  end if
+  if lastType == "text" then
+    set caption to event.textValue
+  end if
+  if lastType == "decimal" then
+    set scales to append(scales, event.decimalValue)
+  end if
+end`,
+  );
+  const { project } = config;
+  project.frameBehaviors![0].parameters = { target: receiver, other };
+  project.sprites.push({ ...project.sprites[0], id: other });
+  project.behaviorInstances!.push({
+    ...project.behaviorInstances![0],
+    id: 'other-binding',
+    spriteId: other,
+  });
+  const run = new StudioWorkerRun(config);
+  const initial = run.state();
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } });
+  run.advance(2);
+  history.apply(run, { kind: 'studio-pause' });
+  const paused = run.state();
+  expect(paused.behaviors?.instanceProperties).toMatchObject([
+    { spriteId: receiver, values: { points: 7, enabled: false, caption: 'Ready', scales: [0.25] } },
+    { spriteId: other, values: { points: 7, lastType: 'none' } },
+  ]);
+  const zero = { type: 'number', value: 0 };
+  expect(run.replayProjection().spriteMessages).toMatchObject([
+    { message: { recipientSpriteId: other, sequence: 1, dueTick: 10, payload: zero } },
+    { message: { recipientSpriteId: receiver, sequence: 2, dueTick: 10, payload: zero } },
+  ]);
+  for (const { event, message } of messageTrace(run).filter(
+    (row) => row.message?.name === 'ping',
+  )) {
+    expect(message).not.toHaveProperty('payload');
+    expect(event).not.toHaveProperty('payload');
+  }
+  run.advance(12);
+  expect(run.state()).toEqual(paused);
+  const replay = history.prepare(run);
+  let verified = false;
+  for (let i = 0; i < 40 && !verified; i++) verified = replay.advance();
+  expect(verified).toBe(true);
+  for (const candidate of [run, replay.candidate]) {
+    candidate.play();
+    candidate.advance(10);
+  }
+  expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  expect(run.state().score.held).toBe(true);
+  expect(messageTrace(run).slice(-2)).toMatchObject(
+    [other, receiver].map((spriteId) => ({
+      event: { kind: 'spriteMessage', tick: 10, spriteId, payload: zero },
+      message: { name: 'points', outcome: 'handled', payload: zero },
+    })),
+  );
+  expect(run.state().behaviors?.instanceProperties.map((row) => row.values.points)).toEqual([0, 0]);
+  run.reset();
+  expect(run.state()).toEqual(initial);
+  run.play();
+  run.advance(0);
+  expect(run.replayProjection().spriteMessages).toHaveLength(6);
+  run.reset();
+  expect(run.replayProjection().spriteMessages).toEqual([]);
+});
+
+it.each(['', ' with false'])(
+  'faults on a missing or wrong number payload%s without publishing writes',
+  (payload) => {
+    const run = new StudioWorkerRun(
+      capture(
+        `parameter target as text
+on frameEntered
+  send "bump" to sprite target${payload}
+end`,
+        `property countSoFar as number = 3
+on spriteMessage
+  set countSoFar to 7
+  set countSoFar to countSoFar + event.numberValue
+end`,
+      ),
+    );
+    run.play();
+    run.advance(2);
+    const expected = payload ? { payload: { type: 'boolean', value: false } } : {};
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 1,
+      behaviorFault: {
+        line: 4,
+        instanceId: 'sprite-receiver',
+        event: { kind: 'spriteMessage', ...expected },
+      },
+      behaviors: { instanceProperties: [{ values: { countSoFar: 3 } }] },
+    });
+    expect(messageTrace(run).at(-1)?.message).toMatchObject({
+      name: 'bump',
+      outcome: 'faulted',
+      ...expected,
+    });
+  },
+);
+
 it('delivers by due tick and send order while Score stays held, including after Replay and resume', () => {
   const run = new StudioWorkerRun(
     capture(

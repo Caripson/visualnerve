@@ -8,8 +8,9 @@ import {
   type BehaviorParameterType,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
+  type StudioMessagePayload,
 } from '../behaviors/language';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import type { StudioSimulationView } from '../simulation/service';
 import {
   defaultStudioBehaviorTrialEvent,
@@ -39,6 +40,14 @@ type Inspection = {
 };
 type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
+type PayloadType = StudioMessagePayload['type'] | 'none';
+const payloadDefaults: Record<PayloadType, string> = {
+  none: '',
+  number: '0',
+  decimal: '0',
+  text: '',
+  boolean: 'false',
+};
 
 const rowsPerPage = 80;
 const traceLabels: Record<string, string> = {
@@ -133,6 +142,60 @@ function trialValue(value: string, type: TrialValueType) {
 function trialParameterType(type: BehaviorParameterType): TrialValueType {
   if (type === 'decimal') return 'number';
   return type === 'number' || type === 'boolean' ? type : 'text';
+}
+
+function PayloadFields({
+  type,
+  value,
+  onChange,
+}: {
+  type: PayloadType;
+  value: string;
+  onChange: (type: PayloadType, value: string) => void;
+}) {
+  return (
+    <>
+      <label>
+        Payload type
+        <select
+          value={type}
+          onChange={(event) => {
+            const next = event.currentTarget.value as PayloadType;
+            onChange(next, payloadDefaults[next]);
+          }}
+        >
+          {Object.keys(payloadDefaults).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      {type !== 'none' && (
+        <label>
+          Payload value
+          {type === 'text' ? (
+            <textarea
+              rows={2}
+              maxLength={BEHAVIOR_LIMITS.sourceLength}
+              value={value}
+              onChange={(event) => onChange(type, event.currentTarget.value)}
+            />
+          ) : type === 'boolean' ? (
+            <select value={value} onChange={(event) => onChange(type, event.currentTarget.value)}>
+              <option>false</option>
+              <option>true</option>
+            </select>
+          ) : (
+            <input
+              type="number"
+              step="any"
+              value={value}
+              onChange={(event) => onChange(type, event.currentTarget.value)}
+            />
+          )}
+        </label>
+      )}
+    </>
+  );
 }
 
 function GlobalVariables({ capture, live }: { capture?: StudioSimulationView; live: boolean }) {
@@ -317,12 +380,15 @@ function HandlerTrial({
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
   const eventFields = Object.entries(initialEvent ?? {})
-    .filter(([name]) => name !== 'kind')
+    .filter(([name]) => name !== 'kind' && name !== 'payload')
     .map(([name, value]) => ({
       name,
       type: typeof value === 'number' ? ('number' as const) : ('text' as const),
       value: eventEdits[name] ?? String(value ?? ''),
     }));
+  const initialPayload = initialEvent?.kind === 'spriteMessage' ? initialEvent.payload : undefined;
+  const payloadType = (eventEdits.payloadType ?? initialPayload?.type ?? 'none') as PayloadType;
+  const payloadValue = eventEdits.payloadValue ?? String(initialPayload?.value ?? '');
   const initialParameters = fromCapture?.parameters ?? {};
   const resetInputs = () => {
     setHandlerKind('');
@@ -356,7 +422,17 @@ function HandlerTrial({
             source,
             definitions: library,
             scope,
-            event: { kind, ...values },
+            event: {
+              kind,
+              ...values,
+              ...(kind === 'spriteMessage' &&
+                payloadType !== 'none' && {
+                  payload: {
+                    type: payloadType,
+                    value: trialValue(payloadValue, trialParameterType(payloadType)),
+                  },
+                }),
+            },
             parameters,
           }),
         );
@@ -459,6 +535,16 @@ function HandlerTrial({
                 }}
               />
             ))}
+            {kind === 'spriteMessage' && (
+              <PayloadFields
+                type={payloadType}
+                value={payloadValue}
+                onChange={(payloadType, payloadValue) => {
+                  setEventEdits((before) => ({ ...before, payloadType, payloadValue }));
+                  setResult(undefined);
+                }}
+              />
+            )}
           </div>
         </fieldset>
       )}
@@ -701,6 +787,10 @@ export function StudioBehaviorDiagnostics({
                 {matching.slice(0, limit).map((entry) => {
                   const { key, row, target, scene, source, parameters, recipient } = entry;
                   const { event } = row;
+                  const incoming = event.kind === 'spriteMessage' ? event.payload : undefined;
+                  const sending =
+                    row.message?.outcome === 'queued' || row.message?.outcome === 'beyond-horizon';
+                  const payload = row.message?.payload ?? (sending ? undefined : incoming);
                   const saved = savedTargets?.get(row.instanceId);
                   const canOpenTarget = saved?.definitionId === row.definitionId;
                   const seed: TrialSeed | undefined =
@@ -740,6 +830,16 @@ export function StudioBehaviorDiagnostics({
                         <small>
                           Message {row.message.name} to {recipient} · {row.message.outcome} ·
                           Sequence {row.message.sequence} · Due tick {row.message.dueTick}
+                        </small>
+                      )}
+                      {payload && (
+                        <small>
+                          Payload · {payload.type} · {JSON.stringify(payload.value)}
+                        </small>
+                      )}
+                      {sending && incoming && (
+                        <small>
+                          Event payload · {incoming.type} · {JSON.stringify(incoming.value)}
                         </small>
                       )}
                       {event.kind === 'spriteMessage' && (

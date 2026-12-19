@@ -683,6 +683,39 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioMessagePayloadSchema(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	for _, flag := range []string{"studioMessagePayloads", "studioMessageGroups"} {
+		if capabilities["properties"].(object)[flag].(object)["type"] != "boolean" || slices.Contains(capabilities["required"].([]any), any(flag)) {
+			t.Errorf("expected optional %s flag", flag)
+		}
+	}
+	tags := map[string]any{}
+	for _, variant := range schemas["StudioMessagePayload"].(object)["oneOf"].([]any) {
+		props := variant.(object)["properties"].(object)
+		tags[props["type"].(object)["enum"].([]any)[0].(string)] = props["value"].(object)["type"]
+	}
+	if !reflect.DeepEqual(tags, map[string]any{"text": "string", "number": "integer", "decimal": "number", "boolean": "boolean"}) {
+		t.Fatalf("unexpected payload tags: %v", tags)
+	}
+	check := func(name string, schema object) {
+		if schema["properties"].(object)["payload"].(object)["$ref"] != "#/components/schemas/StudioMessagePayload" || slices.Contains(schema["required"].([]any), "payload") {
+			t.Errorf("%s must accept optional typed message data", name)
+		}
+	}
+	for _, name := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent", "StudioBehaviorMessageTrace"} {
+		check(name, schemas[name].(object))
+	}
+	for _, variant := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
+		if variant.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0] == "spriteSend" {
+			check("spriteSend", variant.(object))
+			return
+		}
+	}
+	t.Fatal("missing spriteSend trial effect")
+}
+
 func TestStudioInheritanceAndGlobalValues(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	for schema, fields := range map[string][]string{

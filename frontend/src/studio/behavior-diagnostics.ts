@@ -6,6 +6,7 @@ import {
   createBehaviorGlobalState,
   createBehaviorInstanceState,
   isBehaviorMessageName,
+  isStudioMessagePayload,
   runBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
@@ -148,6 +149,27 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
+function eventPayload(input: unknown) {
+  if (input && typeof input === 'object') {
+    const payload = readObject(input, 'event.payload');
+    if (isStudioMessagePayload(payload)) return payload;
+    if (
+      payload.type === 'text' &&
+      typeof payload.value === 'string' &&
+      payload.value.length > BEHAVIOR_LIMITS.sourceLength
+    )
+      throw new TrialInputError(
+        'event.payload',
+        `Use at most ${BEHAVIOR_LIMITS.sourceLength} characters for a text payload.`,
+        'limit',
+      );
+  }
+  throw new TrialInputError(
+    'event.payload',
+    'Choose a matching payload type and value. Numbers must be safe integers and decimals must be finite.',
+  );
+}
+
 export function studioBehaviorEventScope(kind: StudioBehaviorTrialEventKind): BehaviorStudioScope {
   const { context } = studioBehaviorLanguageContract().events[kind];
   return studioBehaviorScopes.find((scope) => context === `studio-${scope}`)!;
@@ -204,9 +226,11 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
   if (!kind)
     throw new TrialInputError('event.kind', `Choose a Studio event for ${scope} scope.`, 'context');
   const shape = defaultStudioBehaviorTrialEvent(kind);
-  for (const field of Object.keys(record))
+  for (const field of Object.keys(record)) {
+    if (kind === 'spriteMessage' && field === 'payload') continue;
     if (!Object.hasOwn(shape, field))
       throw new TrialInputError(`event.${field}`, `The ${kind} event has no ${field} field.`);
+  }
 
   const position = {
     sceneId: eventText(record.sceneId, 'sceneId'),
@@ -239,6 +263,7 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
       ...sprite,
       kind,
       message: record.message,
+      ...(Object.hasOwn(record, 'payload') && { payload: eventPayload(record.payload) }),
       senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
       senderBindingId: eventText(record.senderBindingId, 'senderBindingId'),
     };

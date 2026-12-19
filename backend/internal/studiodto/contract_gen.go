@@ -1159,6 +1159,8 @@ type StudioAuthoringCapabilities struct {
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
+	StudioMessageGroups             *bool    `json:"studioMessageGroups,omitempty"`
+	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
@@ -1178,6 +1180,7 @@ type StudioBehaviorEvent struct {
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
+	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
@@ -1197,14 +1200,15 @@ type StudioBehaviorFault struct {
 }
 
 type StudioBehaviorMessageTrace struct {
-	DueTick           int64  `json:"dueTick"`
-	Name              string `json:"name"`
-	Outcome           string `json:"outcome"`
-	RecipientSpriteID string `json:"recipientSpriteId"`
-	SenderBindingID   string `json:"senderBindingId"`
-	SenderSpriteID    string `json:"senderSpriteId"`
-	SentTick          int64  `json:"sentTick"`
-	Sequence          int64  `json:"sequence"`
+	DueTick           int64                 `json:"dueTick"`
+	Name              string                `json:"name"`
+	Outcome           string                `json:"outcome"`
+	Payload           *StudioMessagePayload `json:"payload,omitempty"`
+	RecipientSpriteID string                `json:"recipientSpriteId"`
+	SenderBindingID   string                `json:"senderBindingId"`
+	SenderSpriteID    string                `json:"senderSpriteId"`
+	SentTick          int64                 `json:"sentTick"`
+	Sequence          int64                 `json:"sequence"`
 }
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
@@ -1557,7 +1561,7 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts an optional typed payload. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.
 type StudioBehaviorTrialEvent struct {
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
@@ -1571,6 +1575,7 @@ type StudioBehaviorTrialEvent struct {
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
+	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
@@ -2219,6 +2224,73 @@ func (value StudioMediaAssetMetadata) MarshalJSON() ([]byte, error) {
 
 // StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.
 type StudioMediaData string
+
+type StudioMessagePayload struct{ Value StudioMessagePayloadVariant }
+
+type StudioMessagePayloadVariant interface{ isStudioMessagePayloadVariant() }
+
+func (*StudioMessagePayloadText) isStudioMessagePayloadVariant()    {}
+func (*StudioMessagePayloadNumber) isStudioMessagePayloadVariant()  {}
+func (*StudioMessagePayloadDecimal) isStudioMessagePayloadVariant() {}
+func (*StudioMessagePayloadBoolean) isStudioMessagePayloadVariant() {}
+
+var rulesForStudioMessagePayload = []variantRule{
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"text"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"number"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"decimal"}},
+	{token: objectToken, required: []string{"type", "value"}, path: []string{"type"}, values: []string{"boolean"}},
+}
+
+func (value *StudioMessagePayload) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioMessagePayload)
+	if err != nil {
+		return fmt.Errorf("StudioMessagePayload: %w", err)
+	}
+	var decoded StudioMessagePayloadVariant
+	switch index {
+	case 0:
+		decoded = new(StudioMessagePayloadText)
+	case 1:
+		decoded = new(StudioMessagePayloadNumber)
+	case 2:
+		decoded = new(StudioMessagePayloadDecimal)
+	case 3:
+		decoded = new(StudioMessagePayloadBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioMessagePayload: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioMessagePayload) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioMessagePayloadText:
+		expected = 0
+	case *StudioMessagePayloadNumber:
+		expected = 1
+	case *StudioMessagePayloadDecimal:
+		expected = 2
+	case *StudioMessagePayloadBoolean:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioMessagePayload needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioMessagePayload)
+	if err != nil {
+		return nil, fmt.Errorf("StudioMessagePayload: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioMessagePayload variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
 
 type StudioMovieBinding struct {
 	DefinitionID string                                       `json:"definitionId"`
@@ -3756,12 +3828,13 @@ type StudioBehaviorTrialEffectSignalScore struct {
 }
 
 type StudioBehaviorTrialEffectSpriteSend struct {
-	Column     int64  `json:"column"`
-	DelayTicks *int64 `json:"delayTicks,omitempty"`
-	Kind       string `json:"kind"`
-	Line       int64  `json:"line"`
-	Name       string `json:"name"`
-	SpriteID   string `json:"spriteId"`
+	Column     int64                 `json:"column"`
+	DelayTicks *int64                `json:"delayTicks,omitempty"`
+	Kind       string                `json:"kind"`
+	Line       int64                 `json:"line"`
+	Name       string                `json:"name"`
+	Payload    *StudioMessagePayload `json:"payload,omitempty"`
+	SpriteID   string                `json:"spriteId"`
 }
 
 type StudioBehaviorTrialEffectGotoScoreMarker struct {
@@ -4354,6 +4427,26 @@ type StudioMediaAssetMetadataVideo struct {
 	MIME          string `json:"mime"`
 	Sha256        string `json:"sha256"`
 	WidthPx       int64  `json:"widthPx"`
+}
+
+type StudioMessagePayloadText struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type StudioMessagePayloadNumber struct {
+	Type  string `json:"type"`
+	Value int64  `json:"value"`
+}
+
+type StudioMessagePayloadDecimal struct {
+	Type  string  `json:"type"`
+	Value float64 `json:"value"`
+}
+
+type StudioMessagePayloadBoolean struct {
+	Type  string `json:"type"`
+	Value bool   `json:"value"`
 }
 
 type StudioMovieBindingParametersValue struct {

@@ -172,6 +172,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         result.parameters.add(current.name);
       } else if (current.kind === 'field') {
         result.fields.add(current.name);
+        // A message can arrive from any sender. Its payload has no declared ID domain.
+        if (current.name === 'event.textValue') result.computed ??= current;
       } else if (current.kind === 'global') {
         // Other attachments can replace the value between any two handler calls.
         result.computed ??= current;
@@ -224,7 +226,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         targets.set(statement.control, 'exploreControls');
         break;
       case 'spriteSend':
-        targets.set(statement.target, 'sprites');
+        for (const target of statement.targets) targets.set(target, 'sprites');
+        if (statement.payload) recordSharedValue(statement.payload);
         break;
       case 'gotoScoreMarker':
         targets.set(statement.target, 'markers');

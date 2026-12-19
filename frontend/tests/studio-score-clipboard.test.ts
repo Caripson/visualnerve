@@ -286,6 +286,39 @@ it('pastes the recorded shape with its current shared Cast content and rejects a
   expect(changed).toEqual(original);
 });
 
+it('remaps grouped recipients inside the Score selection and tracks external recipients', () => {
+  const { graph, selection, target, definition, behavior, video, ball } = fixture();
+  const project = getStudioProject(graph)!;
+  const floor = project.sprites.find(({ name }) => name === 'Floor')!;
+  const binding = project.behaviorInstances!.find(({ id }) => id === behavior.id)!;
+  binding.parameters = { first: video.id, second: ball.id, last: floor.id };
+  const script = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definition.id)!;
+  script.source = `parameter first as text
+parameter second as text
+parameter last as text
+on spriteActivated
+  send "ready" to sprites [first, second, last] with 2
+end`;
+  const clipboard = copyStudioScoreSprites(graph, selection);
+  const pasted = pasteStudioScoreSprites(graph, clipboard, target);
+  const copy = getStudioProject(pasted.graph)!;
+  const [motion, media] = copy.spans.slice(project.spans.length);
+  expect(copy.behaviorInstances!.find(({ spanId }) => spanId === motion.id)?.parameters).toEqual({
+    first: media.spriteId,
+    second: motion.spriteId,
+    last: floor.id,
+  });
+  const stale = structuredClone(graph);
+  const current = getStudioProject(stale)!;
+  current.behaviorInstances = current.behaviorInstances!.filter(({ id }) => id !== binding.id);
+  current.spans = current.spans.filter(({ spriteId }) => spriteId !== floor.id);
+  current.sprites = current.sprites.filter(({ id }) => id !== floor.id);
+  validateStudioGraph(stale);
+  expect(() => pasteStudioScoreSprites(stale, clipboard, target)).toThrow(
+    expect.objectContaining({ code: 'STUDIO_SCORE_COPY_DEPENDENCY_CHANGED', status: 409 }),
+  );
+});
+
 it('retains shared scripts and rejects stale nested imports, ancestors and drafts on paste', () => {
   const { graph, selection, target, definition, moving } = fixture();
   const library = getBehaviorLibrary(graph);

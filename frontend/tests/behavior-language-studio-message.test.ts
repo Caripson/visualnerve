@@ -6,6 +6,7 @@ import {
   compileStudioBehavior,
   createBehaviorBudget,
   createBehaviorInstanceState,
+  isStudioMessagePayload,
   runBehavior,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
@@ -41,6 +42,157 @@ function program(source: string, scope: BehaviorStudioScope) {
 }
 
 describe('Visual Nerve Script v4 sprite messages', () => {
+  it.each([
+    ['text', '""', ''],
+    ['number', '-2', -2],
+    ['decimal', '4.0', 4],
+    ['boolean', 'false', false],
+  ] as const)(
+    'preserves %s data from a sender through its typed event field',
+    (type, literal, value) => {
+      const sent = runBehavior(
+        program(frameSender(' with ' + literal), 'frame'),
+        { recipient },
+        frame,
+      );
+      if (!sent.ok || sent.actions[0].kind !== 'spriteSend')
+        throw Error('Expected a sprite message');
+      const payload = sent.actions[0].payload;
+      expect(payload).toEqual({ type, value });
+      const receiver = program(
+        `on spriteMessage
+  if event.payloadType == "${type}" and event.${type}Value == ${literal} then
+    signal score "match"
+  end if
+end`,
+        'sprite',
+      );
+      expect(runBehavior(receiver, {}, { ...message, payload })).toMatchObject({
+        ok: true,
+        actions: [{ kind: 'signalScore', signal: 'match' }],
+      });
+      expect(runBehavior(receiver, {}, message)).toEqual({ ok: true, actions: [] });
+    },
+  );
+
+  it('distinguishes no data from a wrong type, and checks scalars before dispatch', () => {
+    const receiver = program(
+      'on spriteMessage\n  set opacity of sprite to event.numberValue\nend',
+      'sprite',
+    );
+    for (const event of [message, { ...message, payload: { type: 'decimal', value: 1 } as const }])
+      expect(runBehavior(receiver, {}, event)).toMatchObject({
+        ok: false,
+        error: { code: 'type', line: 2, message: expect.stringContaining('event.payloadType') },
+      });
+    for (const payload of [
+      null,
+      [],
+      { type: 'number', value: 1.5 },
+      { type: 'number', value: 2 ** 53 },
+      { type: 'decimal', value: Infinity },
+      { type: 'text', value: 'x'.repeat(16385) },
+      { type: 'boolean', value: 'true' },
+      { type: 'number', value: 2, extra: true },
+      { type: 'none', value: 0 },
+      { type: 'number' },
+    ])
+      expect(isStudioMessagePayload(payload)).toBe(false);
+    expect(isStudioMessagePayload({ type: 'text', value: 'x'.repeat(16384) })).toBe(true);
+    expect(
+      compileStudioBehavior(
+        'on spriteEntered\n  set opacity of sprite to event.numberValue\nend',
+        4,
+        'sprite',
+      ),
+    ).toMatchObject({ ok: false });
+    expect(
+      compileStudioBehavior(
+        'parameter recipient as text\nproperty items as list of number = []\non spriteEntered\n send "name" to sprite recipient with items\nend',
+        4,
+        'sprite',
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'type' } });
+  });
+
+  it('evaluates group arguments and delays once in source order and keeps repeated recipients', () => {
+    const other = '11111111-2222-4333-8444-555555555556';
+    const result = compileStudioBehavior(
+      `instance counter = new "counter"
+parameter first as text
+parameter second as text
+on frameEntered
+  send "pulse" to sprites [second, first, second] with counter.bump() after counter.bump() ticks
+end`,
+      4,
+      'frame',
+      [
+        {
+          id: 'counter',
+          version: 4,
+          source: `parent
+property hits as number = 0
+function bump() as number
+  set hits to hits + 1
+  return hits
+end function`,
+        },
+      ],
+    );
+    if (!result.ok) throw Error(result.error.message);
+    expect(runBehavior(result.program, { first: recipient, second: other }, frame)).toMatchObject({
+      ok: true,
+      state: { 'counter.hits': 2 },
+      actions: [other, recipient, other].map((spriteId) => ({
+        kind: 'spriteSend',
+        spriteId,
+        delayTicks: 2,
+        payload: { type: 'number', value: 1 },
+      })),
+    });
+    expect(runBehavior(result.program, { first: 'invalid', second: other }, frame)).toMatchObject({
+      ok: false,
+      error: { code: 'type' },
+    });
+  });
+
+  it('validates every target, and charges each recipient against action and message budgets', () => {
+    const header = 'parameter recipient as text\non frameEntered\n';
+    const group = (size: number) =>
+      'send "pulse" to sprites [' + Array(size).fill('recipient').join(', ') + ']';
+    for (const bad of [
+      group(0),
+      group(17),
+      group(1).replace('recipient', 'event.sceneId'),
+      group(1).replace(']', ',]'),
+      group(1) + ' with',
+    ])
+      expect(compileStudioBehavior(header + bad + '\nend', 4, 'frame'), bad).toMatchObject({
+        ok: false,
+      });
+    const full = program(header + group(16) + '\n' + group(16) + '\nend', 'frame');
+    const budget = createBehaviorBudget();
+    budget.chargeScoreSignals(
+      Array.from({ length: 97 }, () => ({ line: 1, column: 1 })),
+      frame.tick,
+      0,
+    );
+    expect(runBehavior(full, { recipient }, frame, { budget })).toMatchObject({
+      ok: false,
+      error: { code: 'limit' },
+    });
+    const permitted = program(header + group(16) + '\n' + group(15) + '\nend', 'frame');
+    expect(runBehavior(permitted, { recipient }, frame, { budget })).toMatchObject({ ok: true });
+    const excessive = program(
+      header + 'signal score "a"\n' + group(16) + '\n' + group(16) + '\nend',
+      'frame',
+    );
+    expect(runBehavior(excessive, { recipient }, frame)).toMatchObject({
+      ok: false,
+      error: { code: 'limit', line: 5 },
+    });
+  });
+
   it('advertises the sprite event and direct send while keeping earlier language contracts', () => {
     const registry = studioBehaviorLanguageContract();
     expect(registry.events.spriteMessage).toMatchObject({
@@ -136,7 +288,7 @@ end`,
       {
         kind: 'spriteSend',
         message: 'Pulse',
-        target: { kind: 'parameter', name: 'recipient', type: 'text' },
+        targets: [{ kind: 'parameter', name: 'recipient', type: 'text' }],
       },
     ]);
     const expected = {

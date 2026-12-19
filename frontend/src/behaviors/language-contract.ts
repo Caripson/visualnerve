@@ -14,6 +14,7 @@ export const STUDIO_FUNCTION_LIMITS = {
 
 export const BEHAVIOR_LIMITS = {
   globals: 16,
+  spriteMessageTargets: 16,
   sourceLength: 16_384,
   lines: 256,
   parameters: 16,
@@ -419,6 +420,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
         'event.message': 'text',
         'event.senderSpriteId': 'text',
         'event.senderBindingId': 'text',
+        'event.payloadType': 'text',
+        'event.numberValue': 'number',
+        'event.decimalValue': 'decimal',
+        'event.textValue': 'text',
+        'event.booleanValue': 'boolean',
       },
     },
     spriteContact: {
@@ -465,7 +471,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   },
   actions: {
     spriteSend: {
-      syntax: 'send "message name" to sprite target [after delay ticks]',
+      syntax: 'send "message name" to sprite target [with value] [after delay ticks]',
       events: studioEvents,
       arguments: { message: 'text', target: 'text' },
       optionalArguments: { delay: 'number' },

@@ -437,6 +437,8 @@ At one logical timestamp, use this order. A boundary is published after all of i
 | 6 | Resolve Score signals, hold/resume and jumps in acceptance or handler trace order. A directed transition supersedes an automatic frame at the same timestamp. Exit deactivated spans, enter newly active spans, then run destination cues in stored order. Distinct visits have distinct arrival ordinals. Any cue-driven transition appends to a bounded queue at this timestamp. Reject an unbounded same-timestamp loop with a trace. |
 | 7 | Derive the new read-only Stage, Score, Charts and Player projections. |
 
+A group send resolves 1–16 bound sprite parameters in source order and evaluates the payload and delay once. Each occurrence gets its own sequence and delivery outcome. Each queued message preserves its optional typed scalar and publishes the same payload on the trace and received event. A disabled or inactive receiver does not change delivery to its peers. Capture, replay, copies and Player packaging follow every recipient. Text values are data, and a computed ID carried between scripts can prevent safe retargeting.
+
 The sprite message queue holds up to 256 pending messages and accepts up to 128 for the same delivery tick. A message due beyond the capture horizon is recorded and skipped. A recipient inactive at delivery or without an eligible handler receives no effect. Reset clears the queue. Replay compares pending messages, delivery sequence and the resulting state at the target boundary.
 
 ### Controls and lifetime

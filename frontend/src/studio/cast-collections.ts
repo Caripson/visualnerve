@@ -408,7 +408,7 @@ function behaviorReferences(
             add('marker', statement.target.name, stringDefault(statement.target.name));
             break;
           case 'spriteSend':
-            add('sprite', statement.target.name);
+            for (const target of statement.targets) add('sprite', target.name);
             break;
           case 'openReserve':
             operand('resource', statement.resource);

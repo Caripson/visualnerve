@@ -4064,7 +4064,7 @@ test('delivers a delayed sprite message while Score waits in an offline Player Z
     source: `parameter recipient as text
 on spriteActivated
   set opacity of sprite to 90
-  send "show-result" to sprite recipient after 4500 ticks
+  send "show-result" to sprite recipient with 60 after 4500 ticks
 end`,
   };
   const receiver = {
@@ -4072,8 +4072,8 @@ end`,
     name: 'Reveal result artwork',
     version: 4,
     source: `on spriteMessage
-  if event.message == "show-result" then
-    set opacity of sprite to 60
+  if event.message == "show-result" and event.payloadType == "number" then
+    set opacity of sprite to event.numberValue
   end if
 end`,
   };

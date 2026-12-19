@@ -300,6 +300,31 @@ end`,
   expect(() => importStudioCastCollection(graph, collection, selection)).toThrow(/circular/);
 });
 
+it('previews each group recipient and any event identity sent in a payload', () => {
+  const caller = {
+    id: 'group',
+    name: 'Group',
+    version: 4,
+    source: `parameter left as text
+parameter right as text
+on frameEntered
+  send "ready" to sprites [left, right] with event.sceneId
+end`,
+    draftSource:
+      'parameter other as text\non frameEntered\n  send "ready" to sprites [other] with 3\nend',
+  };
+  const graph = setBehaviorLibrary(blankGraph('Groups'), { definitions: [caller], bindings: [] });
+  const selection = { memberIds: [], behaviorIds: [caller.id] };
+  const collection = createStudioCastCollection(graph, 'Shared', selection);
+  const preview = previewStudioCastCollectionImport(graph, collection, selection);
+  expect(preview.behaviors[0].references).toEqual([
+    { kind: 'sprite', name: 'left' },
+    { kind: 'sprite', name: 'right' },
+    { kind: 'scene', name: 'Computed value' },
+    { kind: 'sprite', name: 'other', draft: true },
+  ]);
+});
+
 it('flags computed global references when previewing Cast scripts', () => {
   const caller = {
     id: 'caller',

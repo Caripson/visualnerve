@@ -192,6 +192,51 @@ on spriteActivated
     ).toEqual(['ticks']);
   });
 
+  it('completes ordered sprite groups, scalar payloads and independently optional tick delays', () => {
+    const source = `parameter left as text
+parameter right as text
+parameter caption as text = "ready"
+property scores as list of number = []
+on spriteMessage
+  send "bump" to `;
+    const options = (tail: string) => suggestions(source + tail, 4);
+    expect(options('')).toEqual(['sprite', 'sprites']);
+    expect(options('sprite ')).toEqual(['left', 'right']);
+    expect(options('sprites ')).toEqual(['[']);
+    expect(options('sprites [')).toEqual(['left', 'right']);
+    expect(options('sprites [left, ')).toEqual(['left', 'right']);
+    expect(options('sprites [left, ri')).toEqual(['right']);
+    expect(options('sprites [' + 'left, '.repeat(16))).toEqual([]);
+    expect(options('sprites [left, right] ')).toEqual(['with', 'after']);
+    expect(options('sprite right ')).toEqual(['with', 'after']);
+    expect(options('sprite right with ')).toEqual(
+      expect.arrayContaining([
+        '0',
+        '0.5',
+        '""',
+        'false',
+        'caption',
+        'event.payloadType',
+        'event.numberValue',
+        'event.decimalValue',
+        'event.textValue',
+        'event.booleanValue',
+      ]),
+    );
+    expect(options('sprite right with ')).not.toContain('scores');
+    expect(options('sprites [left, right] with count(sc')).toEqual(['scores']);
+    expect(options('sprites [left, right] with count(scores) + 2 ')).toEqual(['after']);
+    expect(options('sprite right with "done" after event.')).toContain('event.tick');
+    expect(options('sprite left with 2 after 10 ')).toEqual(['ticks']);
+    expect(options('sprites [left] after 10 ')).toEqual(['ticks']);
+    expect(options('sprites [left] with true after 10 ticks ')).toEqual([]);
+    const highlighted = highlightBehaviorSource(source + 'sprites [left, right] with false', 4).at(
+      -1,
+    );
+    expect(highlighted).toContainEqual({ kind: 'keyword', text: 'sprites' });
+    expect(highlighted).toContainEqual({ kind: 'keyword', text: 'with' });
+  });
+
   it('preserves contextual Studio names, syntax, whitespace and matching event scopes', () => {
     const source = `property list as list of decimal = []
 function bonus(map as map of number) as number

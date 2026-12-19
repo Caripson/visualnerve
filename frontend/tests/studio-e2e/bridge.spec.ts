@@ -353,8 +353,9 @@ test('delivers an activated sprite message through REST and MCP while Score is h
     ...fixture.definition,
     name: 'Send a Stage update',
     source: `parameter recipient as text
+parameter observer as text
 on spriteActivated
-  send "${messageName}" to sprite recipient after ${delayTicks} ticks
+  send "${messageName}" to sprites [recipient, observer] with 37 after ${delayTicks} ticks
 end`,
   };
   const recipient = {
@@ -363,9 +364,9 @@ end`,
     version: 4,
     source: `property receivedFrom as text = ""
 on spriteMessage
-  if event.message == "${messageName}" then
+  if event.message == "${messageName}" and event.payloadType == "number" then
     set receivedFrom to event.senderBindingId
-    set opacity of sprite to 37
+    set opacity of sprite to event.numberValue
   end if
 end`,
   };
@@ -382,7 +383,10 @@ end`,
     },
   ];
   project.behaviorInstances = [
-    { ...fixture.binding, parameters: { recipient: recipientSpriteId } },
+    {
+      ...fixture.binding,
+      parameters: { recipient: recipientSpriteId, observer: fixture.spriteId },
+    },
     {
       id: receiverBindingId,
       spriteId: recipientSpriteId,
@@ -406,6 +410,8 @@ end`,
     const runs = `${studio}/runs`;
     const document = await rest<StudioDocument>(studio);
     expect(document.capabilities.studioMessages).toBe(true);
+    expect(document.capabilities.studioMessagePayloads).toBe(true);
+    expect(document.capabilities.studioMessageGroups).toBe(true);
     expect(document.capabilities.studioFunctions).toBe(true);
     const start = { baseVersion: document.baseVersion, durationSeconds: 20 };
     await approveScriptedStageSource(page, { ...fixture, definition: sender });
@@ -457,7 +463,9 @@ end`,
     });
     const trace = state!.behaviors!.trace.filter((entry) => entry.message);
     const sentTick = activated.acceptedActivationTick!;
+    const payload = { type: 'number', value: 37 };
     const details = {
+      payload,
       name: messageName,
       recipientSpriteId,
       senderSpriteId: fixture.spriteId,
@@ -473,6 +481,14 @@ end`,
         message: { ...details, outcome: 'queued' },
       },
       {
+        message: {
+          ...details,
+          sequence: 2,
+          recipientSpriteId: fixture.spriteId,
+          outcome: 'queued',
+        },
+      },
+      {
         instanceId: receiverBindingId,
         event: {
           ...held.position,
@@ -481,10 +497,62 @@ end`,
           spanId: recipientSpanId,
           tick: details.dueTick,
           message: messageName,
+          payload,
         },
         message: { ...details, outcome: 'handled' },
       },
+      {
+        message: {
+          ...details,
+          sequence: 2,
+          recipientSpriteId: fixture.spriteId,
+          outcome: 'unhandled',
+        },
+      },
     ]);
+
+    const savedTrial = {
+      source: {
+        kind: 'saved',
+        scope: 'sprite',
+        definitionId: recipient.id,
+        baseVersion: document.baseVersion,
+      },
+      event: { ...trace[2].event, payload: { type: 'number', value: 42 } },
+    };
+    const trials = studio + '/behavior-trials';
+    const trial = await mcp(trials, 'POST', savedTrial);
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        event: savedTrial.event,
+        effects: [{ kind: 'setSpriteOpacity', percent: 42 }],
+      },
+    });
+    expect(await rest(trials, 'POST', savedTrial)).toEqual(trial);
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const diagnostics = page.getByRole('region', {
+      name: 'Behavior diagnostics panel',
+      exact: true,
+    });
+    const delivery = diagnostics.locator(
+      '[data-event="spriteMessage"][data-message-outcome="handled"]',
+    );
+    await expect(delivery).toContainText('Payload · number · 37');
+    await delivery.getByRole('button', { name: 'Use event in trial' }).click();
+    const value = diagnostics.getByRole('spinbutton', { name: 'Payload value', exact: true });
+    await expect(
+      diagnostics.getByRole('combobox', { name: 'Payload type', exact: true }),
+    ).toHaveValue('number');
+    await expect(value).toHaveValue('37');
+    await value.fill('42');
+    await diagnostics.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(
+      diagnostics.getByRole('region', { name: 'Trial result', exact: true }),
+    ).toContainText('"percent": 42');
+    await expect(artwork).toHaveCSS('opacity', '0.37');
+    expect((await rest<Run>(run)).state!.behaviors).toEqual(state!.behaviors);
     expect(await rest<Graph>(graphPath)).toEqual(saved);
   } finally {
     await request.dispose();

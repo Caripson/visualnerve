@@ -35,6 +35,8 @@ const exampleVersions = {
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
+  'send-group': 4,
+  'receive-group': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -257,6 +259,43 @@ describe('published Visual Nerve Script reference', () => {
       ok: true,
       actions: [{ kind: 'setSpriteOpacity', spriteId: recipientSpriteId, percent: 60 }],
     });
+  });
+
+  it('delivers the group example to both counters and preserves typed message values', () => {
+    const left = '00000000-0000-4000-8000-000000000033';
+    const right = '00000000-0000-4000-8000-000000000034';
+    const position = { sceneId: 'intro', frame: 0, tick: 0, arrivalOrdinal: 1, spanId: '' };
+    const sent = execute(
+      'send-group',
+      { left, right },
+      { ...position, kind: 'spriteActivated', spriteId: 'button', input: 'pointer' },
+    );
+    expect(sent.actions).toMatchObject(
+      [left, right].map((spriteId) => ({
+        kind: 'spriteSend',
+        name: 'bump',
+        spriteId,
+        payload: { type: 'number', value: 2 },
+        delayTicks: 1500,
+      })),
+    );
+    for (const effect of sent.actions) {
+      if (effect.kind !== 'spriteSend') throw Error('Expected a message');
+      const event = {
+        ...position,
+        kind: 'spriteMessage' as const,
+        tick: effect.delayTicks!,
+        spriteId: effect.spriteId,
+        message: effect.name,
+        payload: effect.payload,
+        senderSpriteId: 'button',
+        senderBindingId: 'sender',
+      };
+      expect(execute('receive-group', {}, event).state).toEqual({ total: 2 });
+      expect(
+        execute('receive-group', {}, { ...event, payload: { type: 'number', value: 5 } }).state,
+      ).toEqual({ total: 5 });
+    }
   });
 
   it('executes the Studio highlight example with its documented color and duration', () => {

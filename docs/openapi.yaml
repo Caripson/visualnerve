@@ -40794,6 +40794,14 @@
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
+          "studioMessageGroups": {
+            "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters.",
+            "type": "boolean"
+          },
+          "studioMessagePayloads": {
+            "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces.",
+            "type": "boolean"
+          },
           "studioMessages": {
             "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
             "type": "boolean"
@@ -40904,6 +40912,9 @@
           "otherColliderId": {
             "format": "uuid",
             "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/StudioMessagePayload"
           },
           "sceneId": {
             "format": "uuid",
@@ -41024,6 +41035,9 @@
               "faulted"
             ],
             "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/StudioMessagePayload"
           },
           "recipientSpriteId": {
             "format": "uuid",
@@ -41855,6 +41869,9 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "payload": {
+                "$ref": "#/components/schemas/StudioMessagePayload"
+              },
               "spriteId": {
                 "format": "uuid",
                 "type": "string"
@@ -41905,7 +41922,7 @@
       },
       "StudioBehaviorTrialEvent": {
         "additionalProperties": false,
-        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.",
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only a spriteMessage event accepts an optional typed payload. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite.",
         "properties": {
           "arrivalOrdinal": {
             "maximum": 9007199254740991,
@@ -41988,6 +42005,9 @@
             "maxLength": 16384,
             "minLength": 1,
             "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/StudioMessagePayload"
           },
           "sceneId": {
             "description": "A saved or explicit test identifier.",
@@ -44345,6 +44365,89 @@
         },
         "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
+      },
+      "StudioMessagePayload": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 16384,
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "decimal"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "boolean"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "StudioMovieBinding": {
         "additionalProperties": false,

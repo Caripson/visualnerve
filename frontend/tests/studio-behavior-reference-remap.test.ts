@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { compileStudioBehavior, runBehavior } from '../src/behaviors/language';
 import { blankGraph } from '../src/model/types';
-import { withStudioProject } from '../src/studio/authoring';
+import { removeStudioSprite, withStudioProject } from '../src/studio/authoring';
 import { studioEventComparisonRemovalMessage } from '../src/studio/behavior-event-usage';
 import {
   remapStudioBehaviorDefinitionReferences,
@@ -356,6 +356,87 @@ end`;
     ]);
     clone.frameBehaviors![0].parameters.recipient = original;
     expect(() => validateStudioGraph(cloned)).toThrow(/message recipient/);
+  });
+
+  it('remaps every grouped recipient in order, preserving a separate text payload', () => {
+    const graph = boundFrame('on frameEntered\nend', {});
+    const project = getStudioProject(graph)!;
+    project.sprites.push({ ...project.sprites[0], id: originalAlternate, name: 'Actor 2' });
+    const binding = project.frameBehaviors![0];
+    binding.parameters = { left: original, right: originalAlternate, detail: original };
+    const source = `parameter left as text
+parameter right as text
+parameter detail as text
+on frameEntered
+  if event.frame == 0 then
+    send "ready" to sprites [right, left, right] with detail after 10 ticks
+  end if
+end`;
+    const saved = setBehaviorLibrary(graph, { definitions: [definition(source)], bindings: [] });
+    const copy = remapStudioGraph(saved, new Map(), { clone: true });
+    const cloned = getStudioProject(copy)!;
+    const [left, right] = cloned.sprites;
+    expect(cloned.frameBehaviors![0].parameters).toEqual({
+      left: left.id,
+      right: right.id,
+      detail: original,
+    });
+    expect(frameActions(copy)).toMatchObject({
+      ok: true,
+      actions: [right, left, right].map(({ id }) => ({
+        kind: 'spriteSend',
+        spriteId: id,
+        delayTicks: 10,
+        payload: { type: 'text', value: original },
+      })),
+    });
+    for (const recipient of [left, right])
+      expect(() => removeStudioSprite(copy, recipient.id)).toThrow(/sends messages/);
+    cloned.frameBehaviors![0].parameters.left = original;
+    expect(() => validateStudioGraph(copy)).toThrow(/message recipient.*left/);
+  });
+
+  it('keeps message targets separate from opaque payloads across saved code and drafts', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  send "ready" to sprite recipient with 2
+end`;
+    const draft = source.replace('with 2', 'with recipient');
+    const graph = boundFrame(source, { recipient: original }, draft);
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/ordinary text/);
+    const shared = boundFrame(source.replace('with 2', 'with event.sceneId'), {
+      recipient: original,
+    });
+    const after = getStudioProject(shared)!;
+    const before = {
+      ...after,
+      scenes: [...after.scenes, { id: originalAlternate, name: 'Old', frameCount: 2 }],
+    };
+    expect(studioEventComparisonRemovalMessage(shared, before, after)).toContain('Copied Behavior');
+    expect(() => remapStudioGraph(shared, new Map(), { clone: true })).toThrow(/computed ID/);
+  });
+
+  it('protects IDs read through a text payload and allows ordinary message text', () => {
+    const saved = definition(`on spriteMessage
+  local target as text = event.textValue
+  if target == event.senderSpriteId then
+    signal score "again"
+  end if
+  remove body target
+  set control target to false
+end`);
+    const result = compileStudioBehavior(saved.source, 4, 'sprite');
+    if (!result.ok) throw new Error(result.error.message);
+    expect(studioBehaviorTargetsBody(result.program, {}, body)).toBe(true);
+    expect(studioBehaviorTargetsExploreControl(result.program, {}, control)).toBe(true);
+    for (const domain of [
+      { sprites: maps.sprites },
+      { bodies: maps.bodies },
+      { exploreControls: maps.exploreControls },
+    ])
+      expect(() => remapStudioBehaviorDefinitionReferences(saved, domain)).toThrow(/computed ID/);
+    const label = definition('on spriteMessage\n  signal score event.textValue\nend');
+    expect(remapStudioBehaviorDefinitionReferences(label, maps)).toBe(label);
   });
 
   it('rejects a copied sprite target that also supplies a saved Score signal', () => {

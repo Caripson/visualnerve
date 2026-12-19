@@ -99,7 +99,8 @@ export function studioMessageTargetParameters(program: BehaviorProgram): Readonl
   const names = new Set<string>();
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
-      if (statement.kind === 'spriteSend') names.add(statement.target.name);
+      if (statement.kind === 'spriteSend')
+        for (const target of statement.targets) names.add(target.name);
   return names;
 }
 
@@ -309,7 +310,7 @@ function studioBehaviorTargets(
           return true;
         break;
       case 'field':
-        if (fields[value.name] === targetId) return true;
+        if (value.name === 'event.textValue' || fields[value.name] === targetId) return true;
         break;
       case 'property':
         if (

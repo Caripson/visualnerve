@@ -577,6 +577,8 @@ func addStudioSchemas(schemas object) {
 		"stageFrameExport":         object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
 		"spanBehaviorBindings":     object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
+		"studioMessagePayloads":    object{"type": "boolean", "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces."},
+		"studioMessageGroups":      object{"type": "boolean", "description": "Studio v4 can send one message to an ordered group of 1–16 saved sprite parameters."},
 		"studioMessages":           object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
 		"spriteHighlights":         object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
 
@@ -722,10 +724,10 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": spriteReference,
 		"bodyId": spriteReference, "colliderId": id, "otherBodyId": id, "otherColliderId": id, "input": activationInput,
 		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
-		"message": signal, "senderSpriteId": spriteReference, "senderBindingId": id,
+		"message": signal, "senderSpriteId": spriteReference, "senderBindingId": id, "payload": ref("StudioMessagePayload"),
 	})
 	schemas["StudioBehaviorMessageTrace"] = strictObject([]string{"name", "recipientSpriteId", "senderSpriteId", "senderBindingId", "sequence", "sentTick", "dueTick", "outcome"}, object{
-		"name": signal, "recipientSpriteId": id, "senderSpriteId": spriteReference, "senderBindingId": id,
+		"name": signal, "recipientSpriteId": id, "senderSpriteId": spriteReference, "senderBindingId": id, "payload": ref("StudioMessagePayload"),
 		"sequence": ordinal, "sentTick": count, "dueTick": count,
 		"outcome": behaviorChoice("queued", "beyond-horizon", "inactive", "unhandled", "handled", "faulted"),
 	})

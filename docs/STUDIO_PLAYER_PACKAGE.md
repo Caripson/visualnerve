@@ -124,6 +124,8 @@ An active sprite with a saved activation can receive a click, tap, Enter or Spac
 
 A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
 
+For a group send, verify the bindings of every listed recipient. Player schedules one delivery per occurrence in the script and preserves the payload type, including whole-valued decimals, through pause and replay.
+
 The export also retains recipients bound by enabled sprite message senders, including the authored scenes and spans that determine when the recipient is active. Check referenced scenes during package review. Player delivers pending messages on the simulation clock, including while Score waits. Exact source approval applies to the sender and any published receiving handler. [Sprite message example](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)
 
 The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, frames, scenes and movies. Package preparation and loading check the source, scope, required parameters and known physics and Explore arguments of each retained attachment. A referenced body can start absent when its definition is retained. The Player checks event-dependent arguments during playback and reports the binding and source location if they cause a fault.
