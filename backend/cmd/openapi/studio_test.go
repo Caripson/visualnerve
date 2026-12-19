@@ -1524,6 +1524,43 @@ func studioTrialEffectsByKind(schemas object) map[string]object {
 	return effects
 }
 
+func TestStudioGeometryValueContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioGeometryValues"].(object)["type"] != "boolean" {
+		t.Fatal("Missing point and rectangle capability")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	resize := effects["setSpriteRect"]
+	required := []any{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}
+	if resize["additionalProperties"] != false || !reflect.DeepEqual(resize["required"], required) {
+		t.Fatal("Setting a rectangle requires all four edges and the event sprite", resize)
+	}
+	fields := resize["properties"].(object)
+	if len(fields) != len(required) ||
+		!reflect.DeepEqual(fields["spriteId"], effects["setSpritePosition"]["properties"].(object)["spriteId"]) {
+		t.Fatal("Expected the same sprite identifier as a position effect")
+	}
+	for _, edge := range []string{"left", "top", "right", "bottom"} {
+		if !reflect.DeepEqual(fields[edge], properties("StudioSpriteGeometry")[edge]) {
+			t.Errorf("%s must use the same Stage pixel bounds as geometry reads", edge)
+		}
+	}
+	position := properties("StudioBehaviorRunProjection")["spritePosition"].(object)["items"].(object)
+	for _, key := range []string{"widthPx", "heightPx"} {
+		size := position["properties"].(object)[key].(object)
+		if size["type"] != "number" || size["minimum"] != float64(0) || size["exclusiveMinimum"] != true || size["maximum"] != float64(2000000) ||
+			slices.Contains(position["required"].([]any), any(key)) {
+			t.Errorf("Expected an optional positive %s", key)
+		}
+	}
+	if !reflect.DeepEqual(position["not"], object{"oneOf": []any{
+		object{"required": []any{"widthPx"}}, object{"required": []any{"heightPx"}},
+	}}) {
+		t.Error("Width and height overrides must appear together")
+	}
+}
+
 func TestStudioMoveableSpriteContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
@@ -1637,9 +1674,10 @@ func TestStudioRuntimeSpriteContract(t *testing.T) {
 			t.Errorf("Moved runtime sprite %s must allow fractional offsets within the Stage limits", key)
 		}
 	}
+	position := properties("StudioBehaviorRunProjection")["spritePosition"].(object)["items"].(object)["properties"].(object)
 	for _, key := range []string{"width", "height"} {
-		if !reflect.DeepEqual(sprite[key], properties("StudioDrawRectangle")[key]) {
-			t.Errorf("Runtime sprite %s must have the same limits as drawing geometry", key)
+		if !reflect.DeepEqual(sprite[key], position[key+"Px"]) {
+			t.Errorf("Runtime sprite %s must support the same dimensions as a live size override", key)
 		}
 	}
 	channel := properties("StudioSpriteGeometry")["channel"].(object)
@@ -1667,7 +1705,7 @@ func TestStudioRuntimeSpriteContract(t *testing.T) {
 				if member["type"] != "string" || member["pattern"] != `\S` || member["maxLength"] != float64(16384) {
 					t.Error("A placed member requires a nonblank literal within the script size limit")
 				}
-			} else if arg == "x" || arg == "y" {
+			} else if arg == "x" || arg == "y" || arg == "width" || arg == "height" {
 				if !reflect.DeepEqual(props[arg], properties("StudioDrawRectangle")[arg]) {
 					t.Errorf("placeSprite.%s requires whole Stage pixels", arg)
 				}

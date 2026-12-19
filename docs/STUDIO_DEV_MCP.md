@@ -83,6 +83,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-moveable` | [Try Parcel sorting](#try-parcel-sorting). Drag one parcel freely and keep another within a scripted boundary. |
+| `studio-minimap` | [Try Map explorer](#try-map-explorer). Map points and rectangles between views. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -285,6 +286,30 @@ end
 ```
 
 In another handler, use `moveableSprite(event.spriteId)` and `spriteConstraint(event.spriteId)` to inspect the effective setting and limit. Use `set moveableSprite of channel 2 to false` to disable dragging on the second saved Score channel. [Moveable sprites and position ownership](STUDIO_DEV_CONTRACT.md#moveable-sprites)
+
+### Try Map explorer
+
+Create a freeform **Map explorer** copy with `POST /diagrams` and `{"name":"Harbor","template":"studio-minimap"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioGeometryValues`. Find **Mini marker** and **Large marker** in `project.sprites`. They share a 24 × 24 starting size. Review and allow **Navigate** on the small marker and **Follow marker** on the large one, then [start playback](#start-a-studio-run).
+
+1. Read `GET /diagrams/{diagramId}/studio/runs/{runId}`. In `state.behaviors.spritePosition`, the large marker starts at (336, 156) with `widthPx: 48` and `heightPx: 48`. The detail map is twice the size of the overview.
+2. [Send primary pointer observations](#inspect-a-stage-pointer-event) to **Mini marker**. Use `down` at (82, 174), then `drag` and `up` at (142, 198). The small marker's top left moves to (130, 186). Its twin moves to (456, 204). Two red ticks mark the twin's center at (480, 228).
+3. Pause and [try the last handled message](#try-a-studio-behavior-handler) for **Follow marker**. Its `spriteGeometry` includes the small marker and both maps. The proposed `setSpriteRect` effect has `left: 456`, `top: 204`, `right: 504` and `bottom: 252`. Two `drawLine` effects position the ticks.
+4. Resume and [send an ArrowRight press and release](#try-simultaneous-keys) to **Mini marker**. The `set loc of sprite` command moves its registration point four pixels to the right. The large marker moves eight pixels and keeps its size.
+
+The receiver uses one expression to convert between the two map frames. Bind `dot`, `mini` and `view` to the sprite UUIDs of **Mini marker**, **Small map** and **Large map**.
+
+```text
+parameter dot as text
+parameter mini as text
+parameter view as text
+on spriteMessage
+  if event.message == "sync" then
+    set rect of sprite to map(spriteRect(dot), spriteRect(mini), spriteRect(view))
+  end if
+end
+```
+
+In the full example, `spriteLoc(dot) + point(12, 12)` gives the center of the small marker. Mapping that point positions the two ticks. [Geometry values and size limits](STUDIO_DEV_CONTRACT.md#points-and-rectangles)
 
 ## Start a Studio run
 

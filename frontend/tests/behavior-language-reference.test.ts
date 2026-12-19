@@ -64,6 +64,7 @@ const exampleVersions = {
   'swap-word': 4,
   'slide-handle': 4,
   'lift-sun': 4,
+  'move-and-resize': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -158,6 +159,24 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('moves and resizes the clicked sprite using points and rectangles', () => {
+    const pointer = defaultStudioBehaviorTrialEvent('spritePointer');
+    if (pointer.kind !== 'spritePointer') throw Error('Expected pointer');
+    const click = (shift: boolean) =>
+      execute(
+        'move-and-resize',
+        {},
+        { ...pointer, shift },
+        {
+          spriteGeometry: () => ({ x: 10, y: 15, left: 10, top: 15, right: 110, bottom: 95 }),
+        },
+      ).actions;
+    expect(click(false)).toMatchObject([{ kind: 'setSpritePosition', x: 22, y: 15 }]);
+    expect(click(true)).toMatchObject([
+      { kind: 'setSpriteRect', left: 10, top: 15, right: 130, bottom: 105 },
+    ]);
+  });
+
   it('holds the activated card and returns the first saved channel to the Score after two seconds', () => {
     expect(
       execute('hold-card', {}, defaultStudioBehaviorTrialEvent('spriteActivated')).actions,

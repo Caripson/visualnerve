@@ -48,12 +48,15 @@ import {
 } from './behavior-host-validation';
 import { validateStudioMessageTargets } from './behavior-references';
 import {
+  fitStudioSpriteRect,
   measureStudioSprite,
   moveStudioSprite,
   type StudioSpriteLayout,
 } from './behavior-sprite-geometry';
 import {
   studioBehaviorInstances,
+  studioTrackProperties,
+  type StudioTrackProperty,
   type ScoreSpan,
   type StudioBehaviorInstance,
   type StudioCastBehaviorInstance,
@@ -388,6 +391,8 @@ export interface StudioSpritePositionOverride {
   instanceId: string;
   xPx: number;
   yPx: number;
+  widthPx?: number;
+  heightPx?: number;
   constraintId?: string;
 }
 
@@ -577,7 +582,7 @@ export class StudioBehaviorRuntime {
   private readonly spritesByBody = new Map<string, string[]>();
   private readonly absentBodies: Set<string>;
   private readonly scheduledSprites: ReadonlySet<string>;
-  private readonly keyframedProperties: Map<'opacity' | 'color' | 'position', Set<string>>;
+  private readonly keyframedProperties: Map<StudioTrackProperty, Set<string>>;
   private readonly modelBoundProperties = new Map<string, string>();
   private readonly propertyBindings: ActiveBinding[] = [];
   private readonly globalDeclarations: readonly BehaviorProperty[];
@@ -643,7 +648,7 @@ export class StudioBehaviorRuntime {
     for (const ids of this.spritesByBody.values()) ids.sort();
     this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
     this.keyframedProperties = new Map(
-      (['opacity', 'color', 'position'] as const).map((property) => [
+      studioTrackProperties.map((property) => [
         property,
         new Set(
           project.tracks
@@ -653,8 +658,7 @@ export class StudioBehaviorRuntime {
       ]),
     );
     for (const { id, spriteId, target } of project.propertyBindings ?? []) {
-      if (target.kind === 'opacity' || target.kind === 'color' || target.kind === 'position')
-        this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
+      this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
     }
     const plan = compileStudioBehaviorPlan(project, sources);
     this.globalDeclarations = plan.globals;
@@ -963,7 +967,7 @@ export class StudioBehaviorRuntime {
     )
       return;
     const saved = this.transforms.get(spriteId);
-    const layout = saved
+    let layout = saved
       ? { transform: saved, scale: 1 }
       : this.projectLayout?.(
           spriteId,
@@ -972,15 +976,27 @@ export class StudioBehaviorRuntime {
         );
     if (!layout) return;
     const bitmap = this.bitmapCasts.has(castId);
-    const current = measureStudioSprite(layout, bitmap, this.positions.get(spriteId));
+    const position = this.positions.get(spriteId);
+    if (position?.widthPx !== undefined && position.heightPx !== undefined) {
+      const { widthPx, heightPx } = position;
+      layout = { ...layout, transform: { ...layout.transform, widthPx, heightPx } };
+    }
+    const current = measureStudioSprite(layout, bitmap, position);
     if (current) return { current, layout, bitmap };
   }
 
-  private setLivePoint(spriteId: string, point: { xPx: number; yPx: number }) {
+  private setLivePoint(
+    spriteId: string,
+    point: { xPx: number; yPx: number; widthPx?: number; heightPx?: number },
+  ) {
     const live = this.runtimeSprites.get(spriteId);
     if (!live) return;
     live.x = point.xPx;
     live.y = point.yPx;
+    if (point.widthPx !== undefined && point.heightPx !== undefined) {
+      live.width = point.widthPx;
+      live.height = point.heightPx;
+    }
     this.transforms.set(spriteId, runtimeTransform(live));
   }
 
@@ -1050,15 +1066,18 @@ export class StudioBehaviorRuntime {
         spriteId,
         spanId,
         instanceId: previous?.instanceId ?? '',
+        ...previous,
         ...point,
-        ...(constraintId && { constraintId }),
       });
     }
     if (phase !== 'drag') this.drag = undefined;
   }
 
   private moveSprite(
-    effect: Extract<BehaviorStudioAction, { kind: 'setSpritePosition' | 'setSpriteConstraint' }>,
+    effect: Extract<
+      BehaviorStudioAction,
+      { kind: 'setSpritePosition' | 'setSpriteConstraint' | 'setSpriteRect' }
+    >,
     projection: Pick<StudioSpritePositionOverride, 'spriteId' | 'instanceId' | 'spanId'>,
   ) {
     const { spriteId } = effect;
@@ -1089,27 +1108,39 @@ export class StudioBehaviorRuntime {
       if (!bounds)
         throw new Error('A constraint requires an active target with valid Stage geometry.');
     }
+    const { layout, current } =
+      effect.kind === 'setSpriteRect'
+        ? fitStudioSpriteRect(source.layout, source.bitmap, effect)
+        : source;
     const point = moveStudioSprite(
-      source.current,
+      current,
       effect.kind === 'setSpritePosition' ? effect : {},
       bounds,
     );
-    const moved = measureStudioSprite(source.layout, source.bitmap, point);
+    const moved = measureStudioSprite(layout, source.bitmap, point);
     if (!moved)
       throw new Error(
         `The sprite position and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,
       );
     // Keep channel coordinates, rotation checks and Stage overrides on the same box.
     // A custom movement handler owns the rest of this gesture.
-    if (effect.kind === 'setSpritePosition' && this.drag?.spriteId === spriteId)
+    if (effect.kind !== 'setSpriteConstraint' && this.drag?.spriteId === spriteId)
       this.drag = undefined;
-    this.setLivePoint(spriteId, point);
-    this.positions.set(spriteId, {
+    const { widthPx, heightPx } = layout.transform;
+    const position = {
       ...projection,
       ...point,
+      ...((effect.kind === 'setSpriteRect' || previous?.widthPx !== undefined) && {
+        widthPx,
+        heightPx,
+      }),
       ...(constraintId && { constraintId }),
-    });
-    const { x, y } = moved.geometry;
+    };
+    this.setLivePoint(spriteId, position);
+    this.positions.set(spriteId, position);
+    const { x, y, left, top, right, bottom } = moved.geometry;
+    if (effect.kind === 'setSpriteRect')
+      return `Rectangle: ${left}, ${top}, ${right}, ${bottom}.${constraintId ? ` Constrained to ${constraintId}.` : ''}`;
     return `Position: ${x}, ${y}.${constraintId ? ` Constrained to ${constraintId}.` : ''}`;
   }
 
@@ -2219,6 +2250,7 @@ export class StudioBehaviorRuntime {
           (effect.kind === 'setSpriteOpacity' ||
             effect.kind === 'setSpriteColor' ||
             effect.kind === 'setSpritePosition' ||
+            effect.kind === 'setSpriteRect' ||
             effect.kind === 'setSpriteConstraint') &&
           'spanId' in event
         ) {
@@ -2235,24 +2267,29 @@ export class StudioBehaviorRuntime {
                 ? this.color
                 : this.positions
           ).get(effect.spriteId);
-          const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${property}`);
+          const affected: StudioTrackProperty[] =
+            effect.kind === 'setSpriteRect' ? ['position', 'rotation', 'scale'] : [property];
+          const bound = affected.find((key) =>
+            this.modelBoundProperties.has(`${effect.spriteId}:${key}`),
+          );
+          const animated = affected.find((key) =>
+            this.keyframedProperties.get(key)?.has(event.spanId),
+          );
           if (leftSpan()) {
             record('conflict', effect, 'The sprite has left the span.');
           } else if (!this.castBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'The script removed this sprite.');
           } else if (property === 'position' && this.bodyBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'Physics controls position on this sprite.');
-          } else if (modelBinding) {
+          } else if (bound) {
+            const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${bound}`);
             record(
               'conflict',
               effect,
-              `Property binding ${modelBinding} controls ${property} on this sprite.`,
+              `Property binding ${modelBinding} controls ${bound} on this sprite.`,
             );
-          } else if (
-            this.keyframedProperties.get(property)?.has(event.spanId) &&
-            !this.puppets.get(effect.spriteId)
-          ) {
-            record('conflict', effect, `A Score keyframe track controls ${property} in this span.`);
+          } else if (animated && !this.puppets.get(effect.spriteId)) {
+            record('conflict', effect, `A Score keyframe track controls ${animated} in this span.`);
           } else if (driver?.instanceId && driver.instanceId !== entry.binding.id) {
             record(
               'conflict',

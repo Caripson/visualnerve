@@ -261,6 +261,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set moveableSprite of channel scoreChannel to enabled` | All Studio handlers | Enable or disable dragging the current sprite on a saved Score channel. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
 | `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
+| `set loc of sprite to p` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to a `point`. |
+| `set rect of sprite to area` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move and resize the event sprite to fit a `rect`. |
 | `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
 | `set y of sprite to y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the vertical position. |
 | `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
@@ -492,7 +494,7 @@ For a single recipient use `send "bump" to sprite left with 2`. A group contains
 | `false` | `"boolean"` | `event.booleanValue` |
 | Omit `with` | `"none"` | `event.argumentCount` is 0. |
 
-The fields above read the first argument even when several arrive together. A message accepts up to 16 scalar arguments. All text arguments together can contain 16,384 UTF-16 code units. Lists and maps stay in script state.
+The fields above read the first argument even when several arrive together. A message accepts up to 16 scalar arguments. All text arguments together can contain 16,384 UTF-16 code units. Points, rectangles, lists and maps stay in script state. To send a point, pass `locH(p), locV(p)` as two numbers.
 
 ## Broadcast typed arguments to active sprites
 
@@ -903,6 +905,43 @@ end
 
 **Check unexpected movement.** Use integer pixels from −1,000,000 to 1,000,000. The target must be active. A physics body, a position binding, a position track or a different script instance can already control movement. Open **Window → Behavior diagnostics → Trace** to see a conflict. Choose **Use event in trial** to inspect and vary the recorded bounds. A trial leaves the live film unchanged. Leaving the span or resetting the run clears its temporary movement.
 
+### Move and resize a sprite with points and rectangles
+
+Draw a rectangle and attach this version 4 script to its sprite. Press **Play**. Click the sprite to move it 12 pixels to the right. Hold **Shift** and click to grow it by 20 pixels horizontally and 10 vertically while keeping the top left fixed.
+
+<!-- vn-script: move-and-resize v4 -->
+```text
+property nudge as point = point(12, 0)
+on spritePointer
+  if event.phase == "down" and event.button == "primary" then
+    if event.shift then
+      local area as rect = spriteRect(event.spriteId)
+      set rect of sprite to rect(left(area), top(area), right(area) + 20, bottom(area) + 10)
+    else
+      set loc of sprite to spriteLoc(event.spriteId) + nudge
+    end if
+  end if
+end
+```
+
+`spriteLoc(event.spriteId)` gives the registration point. `spriteRect(event.spriteId)` gives the horizontal and vertical bounds around the artwork, including its rotation and scale. Both read the start of the handler. To measure a second sprite, bind a required text parameter to it and use `spriteRect(track)` or `spriteLoc(track)`.
+
+| Task | Expression |
+| --- | --- |
+| Make a point | `point(30, 50)`. Use `locH(p)` for x and `locV(p)` for y. |
+| Make a rectangle | `rect(10, 20, 70, 60)` takes left, top, right and bottom edges. You can also use `rect(point(10, 20), point(70, 60))`. This box is 60 pixels wide and 40 high. |
+| Read edges and size | `left(area)`, `top(area)`, `right(area)`, `bottom(area)`, `width(area)` and `height(area)`. |
+| Check containment | `inside(p, area)` includes the left and top edges and excludes the right and bottom. `inside(box, area)` checks whether the entire nonempty box fits. |
+| Combine boxes | `intersect(a, b)` returns the overlap or `rect(0, 0, 0, 0)` if there is none. `union(a, b)` returns the smallest rectangle covering both nonempty regions. |
+| Translate and scale | `offset(area, 12, -5)` shifts the box right and up. `map(p, source, target)` converts a point between two coordinate systems. Pass a rectangle to convert both corners. Give the source a positive width and height. |
+| Show the value | `asText(p)` produces text such as `"point(30, 50)"`. It also accepts a rectangle. |
+
+Add or subtract two points component by component. With an integer `n`, use `p + n`, `p - n`, `p * n` or `p / n` to change both coordinates. `n + p` and `n * p` work too. Division and mapping round to the nearest integer, with ties away from zero. Compare like values with `==` and `!=`.
+
+Use `point` and `rect` for locals, properties, globals and function arguments or results. Initialize a property or global with literal coordinates. In a handler, use expressions to compute new values. The right edge must be at least the left edge, and the bottom at least the top. An empty rectangle can represent an empty intersection.
+
+**Stage limits.** A sprite needs a positive width and height. Keep every assigned coordinate within ±1,000,000 pixels. Studio preserves rotation and scale when fitting the requested bounds. At some angles a requested shape is impossible. A movement constraint can shift the registration point after resizing. Physics and bindings retain control of the properties they drive. Take [script control](#hold-a-sprite-while-the-score-advances) before resizing a sprite with position, rotation or scale keyframes.
+
 ## Studio functions and collections
 
 Choose **New diagram → Studio examples → Multiplication quiz** and open the **Score answers** script on **Result**. The two answer buttons send the text `"42"` or `"48"`. This script gives each answer a score, saves the answer by attempt number and compares the new score with the highest in the round.
@@ -993,7 +1032,7 @@ end
 
 Choose **Save and attach → Review saved source**. Check all three scripts, choose **Allow reviewed sources** and enable the attachment. In **Window → Behavior diagnostics → Handler trial**, choose the movie script and run the trial. Look for `left.total` at 7, `right.total` at 4 and `combined` at 11. Each trial starts fresh. During playback, each attachment keeps its own values until Reset.
 
-A module can use other modules. A parent method can also read and update its own properties. Declare imports before properties, globals, parameters and functions. Use at most 16 imports per script, counting a base parent. Write each alias once and call instance methods from event handlers. A parent instance can override scalar properties with typed literals. The attachment and its instances share the limit of 16 properties, including inherited properties. All calls share the handler's work limits.
+A module can use other modules. A parent method can also read and update its own properties. Declare imports before properties, globals, parameters and functions. Use at most 16 imports per script, counting a base parent. Write each alias once and call instance methods from event handlers. A parent instance can override scalar, `point` and `rect` properties with matching literal values. The attachment and its instances share the limit of 16 properties, including inherited properties. All calls share the handler's work limits.
 
 Renaming a Cast script keeps its links intact. A changed source needs fresh review before playback. When copying a Cast collection, Studio includes referenced helpers, including complete references in drafts, and updates the IDs in the copied declarations. An offline Player contains only the saved scripts needed for its selected playback. It asks for approval separately.
 
@@ -1053,7 +1092,7 @@ If a single receiver lacks the method, the handler fails. A bracketed list skips
 
 Use a property for each instance's private state. Use a global for information shared across attachments in one run. Declare each global at the top of every script that reads or writes it, using the same case, type and initial value. Conflicting declarations prevent playback. Handlers and parent methods can use globals. Modules stay stateless.
 
-One run can share 16 distinct global names. Initialize `number`, `text` or `boolean` with a literal, or a typed list or map with `[]` or `{}`. A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
+One run can share 16 distinct global names. Initialize `number`, `text` or `boolean` with a literal. For geometry use `point(0, 0)` or `rect(0, 0, 10, 10)`. Start a typed list or map with `[]` or `{}`. A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
 
 If you're coming from Director, Lingo could share globals across movies and `clearGlobals` set them to `VOID`. Studio limits globals to the current run and restores their typed defaults. Select a saved base with `parent extends` instead of assigning an ancestor at runtime. Use a quoted method name such as `"bump"` where Lingo used a symbol such as `#bump`. In Visual Nerve Script, `#` starts a comment.
 

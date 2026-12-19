@@ -16,6 +16,7 @@ import { createStudioHeadlineExample } from './headline-example';
 import { createStudioProofExample } from './proof-example';
 import { createStudioPinwheelsExample } from './pinwheels-example';
 import { createStudioMoveableExample } from './moveable-example';
+import { createStudioMinimapExample } from './minimap-example';
 import { createStudioHandoffExample } from './handoff-example';
 import { createStudioSunriseExample } from './sunrise-example';
 import { createStudioFieldExample } from './field-example';
@@ -272,6 +273,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-pinwheels': createStudioPinwheelsExample,
   'studio-handoff': createStudioHandoffExample,
   'studio-moveable': createStudioMoveableExample,
+  'studio-minimap': createStudioMinimapExample,
   'studio-redundancy': redundancyGraph,
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
   'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),

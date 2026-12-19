@@ -24,6 +24,7 @@ export type StudioTemplateKey =
   | 'studio-pinwheels'
   | 'studio-handoff'
   | 'studio-moveable'
+  | 'studio-minimap'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -214,6 +215,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'The top parcel moves freely. The bottom parcel stays on its rail and earns a check mark when delivered.',
     edit: 'Select the Free parcel span in Score. Clear Moveable to prevent dragging that copy.',
+  },
+  {
+    key: 'studio-minimap',
+    name: 'Map explorer',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Drag a marker around the harbor and follow its twin on a larger map.',
+    assumptions: 'The two maps share one Cast image. The two markers share one shape.',
+    steps: [
+      'Review and allow Navigate on Mini marker and Follow marker on Large marker.',
+      'Choose Preview Stage and Play. Drag the red dot on the small map or use the arrow keys.',
+    ],
+    result: 'The large marker doubles in size. Two red ticks track its center along the map edges.',
+    edit: 'Move Large map on Stage and play again. The script reads its new bounds.',
   },
   {
     key: 'studio-redundancy',

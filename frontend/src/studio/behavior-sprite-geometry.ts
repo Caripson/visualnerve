@@ -1,5 +1,6 @@
 import { isStudioSpriteGeometry, type StudioSpriteGeometry } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import type { StudioRect } from '../behaviors/geometry-values';
 import type { SpriteInstance } from './document';
 
 export interface StudioSpriteLayout {
@@ -52,6 +53,45 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
   };
   if (!isStudioSpriteGeometry(geometry)) return;
   return { xPx, yPx, offsetX, offsetY, geometry };
+}
+
+/** Invert the centered scale and rotation used by Stage. The requested rectangle
+ * describes the outside edges, not the unrotated Cast artwork. */
+export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean, area: StudioRect) {
+  const { transform, scale } = layout;
+  const { rotationRad } = transform;
+  const cos = Math.abs(Math.cos(rotationRad));
+  const sin = Math.abs(Math.sin(rotationRad));
+  const width = (area.right - area.left) / scale;
+  const height = (area.bottom - area.top) / scale;
+  const det = cos * cos - sin * sin;
+  let widthPx: number, heightPx: number;
+  if (Math.abs(det) < 1e-10) {
+    // At 45 degrees only a square bounding box is possible. Keep the aspect ratio.
+    if (width !== height) throw new RangeError('This rotation requires a square Stage rectangle.');
+    const ratio = width / (cos * transform.widthPx + sin * transform.heightPx);
+    widthPx = transform.widthPx * ratio;
+    heightPx = transform.heightPx * ratio;
+  } else {
+    widthPx = (width * cos - height * sin) / det;
+    heightPx = (height * cos - width * sin) / det;
+  }
+  const max = 2 * BEHAVIOR_LIMITS.studioPointerCoordinate;
+  if (!(widthPx > 0 && heightPx > 0 && widthPx <= max && heightPx <= max))
+    throw new RangeError('The rectangle cannot be fitted at this rotation and scale.');
+  const xPx = (area.left + area.right - widthPx) / 2;
+  const yPx = (area.top + area.bottom - heightPx) / 2;
+  const resized = { scale, transform: { ...transform, xPx, yPx, widthPx, heightPx } };
+  const current = measureStudioSprite(resized, bitmap);
+  if (
+    !current ||
+    current.geometry.left !== area.left ||
+    current.geometry.top !== area.top ||
+    current.geometry.right !== area.right ||
+    current.geometry.bottom !== area.bottom
+  )
+    throw new RangeError('The sprite rectangle exceeds the supported Stage geometry.');
+  return { layout: resized, current };
 }
 
 /** Convert requested registration coordinates back to Stage transform offsets.

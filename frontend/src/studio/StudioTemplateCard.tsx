@@ -60,6 +60,25 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-minimap' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#f8f6ed" />
+            {['translate(10 23) scale(.5)', 'translate(50 11)'].map((transform) => (
+              <g key={transform} transform={transform}>
+                <rect width="66" height="44" fill="#5bb2c3" />
+                <path
+                  d="M0 24L13 19L16 13L29 10L32 0H0Z M0 31L15 27L23 31L39 20L55 29L66 21V44H0Z"
+                  fill="#e2e8c1"
+                />
+                <path d="M0 6L10 7L16 4L19 0H0Z M48 44L57 34L66 32V44Z" fill="#65a980" />
+                <path d="M2 37L21 36L40 26L56 35L66 30M10 15L17 36" stroke="#fff" strokeWidth="2" />
+                <rect width="66" height="44" stroke="#123f48" strokeWidth="1.5" />
+                <circle cx="23" cy="16" r="6" fill="#e34829" stroke="#fff" strokeWidth="1.5" />
+              </g>
+            ))}
+            <path d="M73 6V11M45 27H50" stroke="#e34829" strokeWidth="2.5" />
+          </svg>
+        )}
         {template.key === 'studio-moveable' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#e3ece8" />

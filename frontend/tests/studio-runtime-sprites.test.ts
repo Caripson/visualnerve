@@ -314,3 +314,28 @@ end`,
   expect(run.state().behaviors?.spritePosition).toBeUndefined();
   verify();
 });
+
+it('a movie script can place two copies and a Cast click can resize just its rotated target', () => {
+  const { run, project, press, slot, sprites, verify } = movie(
+    `on startMovie
+  place sprite 1 from member "Blue vane" at 0, 0 size 40, 50
+  set angle of sprite 1 to 90
+  place sprite 2 from member "Blue vane" at 80, 90 size 50, 60
+end`,
+    `on castPointer
+  set rect of sprite to rect(20, 40, 100, 80)
+end`,
+  );
+  press(slot(1).spriteId);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(slot(1)).toMatchObject({ x: 40, y: 20, angle: 90 });
+  expect(slot(1).width).toBeCloseTo(40);
+  expect(slot(1).height).toBeCloseTo(80);
+  const projected = withRuntimeSprites(project, sprites());
+  expect(projected.sprites[0].transform).toMatchObject({
+    widthPx: slot(1).width,
+    heightPx: slot(1).height,
+  });
+  expect(slot(2)).toMatchObject({ x: 80, y: 90, width: 50, height: 60 });
+  verify();
+});

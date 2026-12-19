@@ -108,7 +108,9 @@ export function projectStudioSpriteProperties(
   const { xPx, yPx } = body
     ? (bodyTransform ?? sprite.transform)
     : (binding?.position?.value ?? positionEffect ?? animation?.position ?? sprite.transform);
-  const { widthPx, heightPx } = bodyTransform ?? sprite.transform;
+  const resize = !body && !binding?.position ? positionEffect : undefined;
+  const widthPx = resize?.widthPx ?? sprite.transform.widthPx;
+  const heightPx = resize?.heightPx ?? sprite.transform.heightPx;
   const rotationRad = body
     ? (bodyTransform ?? sprite.transform).rotationRad
     : (binding?.rotation?.value ?? animation?.rotationRad ?? sprite.transform.rotationRad);

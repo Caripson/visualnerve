@@ -255,3 +255,31 @@ end`);
   });
   verify();
 });
+
+it('preserves script size across dragging, cancellation, release and projection until span exit', () => {
+  const capture = fixture(`on spriteEntered
+  set rect of sprite to rect(10,20,90,80)
+end`);
+  capture.project.spans[0].endFrame = 5;
+  const { run, point, advance, verify } = start(capture);
+  const initial = { xPx: 10, yPx: 20, widthPx: 80, heightPx: 60 };
+  expect(run.state().behaviors?.spritePosition).toMatchObject([initial]);
+  point('down', 20);
+  expect(point('drag', 40).behaviors?.spritePosition).toMatchObject([{ ...initial, xPx: 30 }]);
+  expect(point('cancel', 40).behaviors?.spritePosition).toMatchObject([initial]);
+  point('down', 20);
+  const released = point('up', 60);
+  const positionOverride = released.behaviors?.spritePosition?.[0];
+  const animation = projectStudioKeyframes(capture.project, { sceneId: 'scene', frame: 0 }).get(
+    one,
+  );
+  const rendered = projectStudioSpriteProperties(
+    capture.project.sprites[0],
+    capture.project.cast[0].content,
+    { positionOverride, animation },
+  );
+  expect(rendered?.transform).toMatchObject({ ...initial, xPx: 50 });
+  expect(rendered?.sources.position).toEqual({ kind: 'behavior', id: 'script' });
+  expect(advance(800).behaviors?.spritePosition).toBeUndefined();
+  verify();
+});

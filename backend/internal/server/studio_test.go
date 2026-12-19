@@ -195,6 +195,18 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 	})
 }
 
+func TestStudioGeometryValuesMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioGeometryValues", "studio-minimap (Map explorer)", "point(x, y)", "rect(left, top, right, bottom)",
+		"spriteLoc(event.spriteId)", "spriteRect(event.spriteId)", "setSpritePosition", "setSpriteRect",
+		"state.behaviors.spritePosition", "widthPx and heightPx", "spriteGeometry",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing geometry value guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioMoveableSpritesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioMoveableSprites", "studio-moveable (Parcel sorting)", "span.moveable",

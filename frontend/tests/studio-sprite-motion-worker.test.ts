@@ -477,3 +477,117 @@ end`),
   expect(run.state().behaviors?.spritePosition).toBeUndefined();
   verify();
 });
+
+it('clamps a resized bitmap by its new center and exposes the updated edges on the next event', () => {
+  const capture = fixture(`property location as point = point(0,0)
+property area as rect = rect(0,0,0,0)
+on spriteActivated
+  set location to spriteLoc(actor)
+  set area to spriteRect(actor)
+  set constraint of sprite to track
+  set rect of sprite to rect(100, 50, 141, 81)
+end`);
+  capture.project.cast[0].content = { kind: 'asset', assetId: 'bitmap' };
+  const { click, verify } = start(capture);
+  expect(click().behaviors?.spritePosition).toMatchObject([
+    { xPx: 89.5, yPx: 44.5, widthPx: 41, heightPx: 31, constraintId: track },
+  ]);
+  expect(click().behaviors?.instanceProperties[0].values).toEqual({
+    location: { x: 110, y: 60 },
+    area: { left: 90, top: 45, right: 131, bottom: 76 },
+  });
+  verify();
+});
+
+it.each(['rotation', 'scale'] as const)(
+  'respects %s keyframes until puppet control and clears dimensions on release',
+  (property) => {
+    const capture = fixture(`on spriteEntered
+  set rect of sprite to rect(40,20,80,60)
+end
+on spriteActivated
+  set puppet of sprite to true
+  set rect of sprite to rect(40,20,80,60)
+end
+on spriteStep
+  if event.frame == 2 then
+    set puppet of sprite to false
+  end if
+end`);
+    capture.project.spans = [
+      { id: 'motion', channelId: 'controls', spriteId: actor, firstFrame: 0, endFrame: 10 },
+    ];
+    capture.project.tracks = [
+      {
+        id: 'controlled',
+        property,
+        spanId: 'motion',
+        keyframes: [{ id: 'k', frame: 0, value: property === 'rotation' ? Math.PI / 4 : 2 }],
+      },
+    ];
+    const { run, click, verify } = start(capture);
+    run.advance(0);
+    expect(run.state().behaviors?.spritePosition).toBeUndefined();
+    expect(
+      run.state().behaviors?.trace.find((row) => row.outcome === 'conflict')?.detail,
+    ).toContain(property);
+    const changed = click();
+    expect(changed.behaviorFault).toBeUndefined();
+    const resized = changed.behaviors?.spritePosition![0]!;
+    if (property === 'scale')
+      expect(resized).toMatchObject({ widthPx: 20, heightPx: 20, xPx: 50, yPx: 30 });
+    else {
+      expect(resized.widthPx! / resized.heightPx!).toBeCloseTo(21 / 11);
+      expect((resized.widthPx! + resized.heightPx!) / Math.SQRT2).toBeCloseTo(40);
+    }
+    run.advance(200);
+    expect(run.state().behaviors?.spritePosition).toBeUndefined();
+    verify();
+  },
+);
+
+it.each(['rotation', 'scale', 'physics'] as const)(
+  'does not partially resize a sprite under %s control',
+  (kind) => {
+    const capture = fixture(`on spriteStep
+  set rect of sprite to rect(10, 20, 40, 60)
+end`);
+    addBody(capture);
+    if (kind === 'physics') capture.project.sprites[0].bodyId = 'body';
+    else
+      capture.project.propertyBindings = [
+        {
+          id: 'owned',
+          spriteId: actor,
+          source: { kind: 'body', bodyId: 'body', metric: 'xM' },
+          min: 0,
+          max: 2,
+          target: { kind, from: 1, to: 2 },
+        },
+      ];
+    const { run, verify } = start(capture);
+    run.advance(0);
+    expect(run.state().behaviorFault).toBeUndefined();
+    expect(run.state().behaviors?.spritePosition).toBeUndefined();
+    expect(run.state().behaviors?.trace.at(-1)).toMatchObject({
+      outcome: 'conflict',
+      detail: expect.stringMatching(new RegExp(kind, 'i')),
+    });
+    verify();
+  },
+);
+
+it('reports an impossible rotated fit on the source line without changing the saved box', () => {
+  const capture = fixture(`on spriteStep
+  set rect of sprite to rect(0,0,50,80)
+end`);
+  capture.project.sprites[0].transform.rotationRad = Math.PI / 4;
+  const { run, verify } = start(capture);
+  run.advance(0);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 4,
+    message: expect.stringMatching(/square/),
+  });
+  expect(run.state().behaviors?.spritePosition).toBeUndefined();
+  verify();
+});

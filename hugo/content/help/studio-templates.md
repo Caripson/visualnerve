@@ -232,6 +232,17 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+### Map explorer
+
+The two maps share the **Harbor** image in Cast. The two red dots share the **Marker** shape. Only the small dot has **Moveable** enabled.
+
+1. Select **Mini marker** in the **Stage sprite** list. In Inspector, review **Navigate** and choose **Allow saved source**. Repeat for **Large marker** and **Follow marker**.
+2. Select **Preview Stage → Play**. Drag the red dot on the small map to the lighthouse. The dot on the larger map travels twice as far. Two red ticks mark its center along the top and left edges.
+3. Focus the small dot and use the arrow keys to move four pixels at a time. Try dragging beyond the harbor. **Marker bounds** keeps the dot inside the small map.
+4. Choose **Pause → Verify replay**. Export the current frame as SVG or PNG, or download a Player package to try both maps offline.
+
+Open **Follow marker** to see how one script maps two kinds of values. `map(spriteRect(dot), spriteRect(mini), spriteRect(view))` scales the whole marker from 24 to 48 pixels. Mapping its center as a point places the two ticks. To see the effect of a different scale, stop the run, resize **Large map** and play again.
+
 ### Parcel sorting
 
 Two sprites share the **Parcel** Cast member. Both spans have [Moveable](/help/presentations/#let-viewers-drag-a-sprite) turned on. Only the bottom parcel has a script.

@@ -530,6 +530,138 @@ end`;
   }
 });
 
+test('REST and MCP resize with geometry values and replay captured sprite bounds', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId: track } = fixture;
+  const project = getStudioProject(graph)!;
+  fixture.definition.name = 'Fit and move';
+  fixture.definition.source = `parameter track as text
+property area as rect = rect(0, 0, 1, 1)
+global destination as point = point(0, 0)
+on spriteActivated
+  set area to intersect(spriteRect(event.spriteId), rect(35, 25, 100, 65))
+  set destination to map(spriteLoc(event.spriteId), spriteRect(event.spriteId), spriteRect(track))
+  if width(spriteRect(event.spriteId)) > 65 then
+    set rect of sprite to area
+  else
+    set loc of sprite to destination
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { track } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioGeometryValues).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioGeometryValues).toBe(true);
+    await approveScriptedStageSource(page, fixture);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const activate = { kind: 'sprite-activate', spriteId };
+    const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
+    const area = { left: 35, top: 25, right: 100, bottom: 65 };
+    const destination = { x: 15, y: 95 };
+    const resized = {
+      spriteId,
+      instanceId: fixture.binding.id,
+      spanId: '',
+      xPx: 35,
+      yPx: 25,
+      widthPx: 65,
+      heightPx: 40,
+    };
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect(sprite).toHaveCSS('width', '92px');
+    await rest(controls, 'POST', activate);
+    await expect(sprite).toHaveCSS('width', '65px');
+    await expect(sprite).toHaveCSS('height', '40px');
+    expect((await mcp<Run>(run)).state?.behaviors).toMatchObject({
+      spritePosition: [resized],
+      globals: { destination },
+      instanceProperties: [{ instanceId: fixture.binding.id, values: { area } }],
+    });
+    await mcp(controls, 'POST', activate);
+    await expect(sprite).toHaveCSS('top', '95px');
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const state = paused.state!;
+    const behaviors = state.behaviors!;
+    expect(behaviors.spritePosition).toEqual([{ ...resized, xPx: 15, yPx: 95 }]);
+    const events = behaviors.trace.filter(
+      ({ event, outcome }) => event.kind === 'spriteActivated' && outcome === 'handled',
+    );
+    expect(events).toHaveLength(2);
+    const target = { spriteId: track, ...destination, left: 15, top: 95, right: 107, bottom: 145 };
+    const samples = [
+      { spriteId, x: 15, y: 20, left: 15, top: 20, right: 107, bottom: 70 },
+      { spriteId, x: 35, y: 25, ...area },
+    ];
+    const effects = [
+      { kind: 'setSpriteRect', spriteId, ...area, line: 8, column: 5 },
+      { kind: 'setSpritePosition', spriteId, ...destination, line: 10, column: 5 },
+    ];
+    const trials = path + '/behavior-trials';
+    for (const [index, row] of events.entries()) {
+      expect(row.spriteGeometry).toEqual([samples[index], target]);
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: behaviors.trace.indexOf(row),
+      };
+      const trial = await rest(trials, 'POST', { source });
+      expect(trial).toMatchObject({
+        result: {
+          ok: true,
+          spriteGeometry: row.spriteGeometry,
+          properties: { area },
+          globals: { destination },
+          effects: [effects[index]],
+        },
+      });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      if (index === 0) {
+        const spriteGeometry = [{ ...samples[0], left: 110, right: 202, x: 110 }, target];
+        expect(await rest(trials, 'POST', { source, spriteGeometry })).toMatchObject({
+          result: { ok: false, stage: 'evaluate', diagnostic: { code: 'type', line: 8 } },
+        });
+      } else {
+        const spriteGeometry = [samples[index], { ...target, y: 110, top: 110, bottom: 160 }];
+        expect(await mcp(trials, 'POST', { source, spriteGeometry })).toMatchObject({
+          result: { ok: true, effects: [{ ...effects[index], y: 110 }] },
+        });
+      }
+    }
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: 2 });
+    expect(replay.state?.behaviors).toEqual(behaviors);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await mcp<Run>(run)).state?.behaviors?.spritePosition).toBeUndefined();
+    await expect(sprite).toHaveCSS('width', '92px');
+    await expect(sprite).toHaveCSS('top', '20px');
+    expect((await rest<StudioDocument>(path)).project).toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drag moveable Score sprites and replay scripted constraints', async ({
   page,
   playwright,
@@ -15804,6 +15936,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-handoff',
       'studio-headline',
       'studio-mass-and-impulse',
+      'studio-minimap',
       'studio-moveable',
       'studio-pinwheels',
       'studio-proof',
@@ -15892,6 +16025,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-pinwheels', 'freeform'],
       ['studio-handoff', 'freeform'],
       ['studio-moveable', 'freeform'],
+      ['studio-minimap', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

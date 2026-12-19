@@ -30,10 +30,12 @@ import {
   type StudioScriptSource,
 } from './studio-scripts';
 import {
+  geometryOperationType,
   isCollectionType,
+  isGeometryType,
   studioBuiltinNames,
   studioBuiltinSignatures,
-  type CollectionType,
+  type StudioValueType,
 } from './studio-values';
 
 export type BehaviorSource = Readonly<{ name: string; version: number; source: string }>;
@@ -42,7 +44,7 @@ export type BehaviorSourceSelection = BehaviorSource & {
 };
 
 type SourceContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
-type SourceType = BehaviorParameterType | CollectionType;
+type SourceType = BehaviorParameterType | StudioValueType;
 
 function sourceContract(version: number): SourceContract | undefined {
   return version === BEHAVIOR_STUDIO_VERSION
@@ -235,7 +237,7 @@ export function highlightBehaviorSource(source: string, version: number) {
         if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
         if (token.text !== 'as') continue;
         const type = content[index + 1];
-        if (type?.text === 'decimal') typeWords.add(type);
+        if (type && (type.text === 'decimal' || isGeometryType(type.text))) typeWords.add(type);
         if (type?.text !== 'list' && type?.text !== 'map') continue;
         typeWords.add(type);
         if (content[index + 2]?.text === 'of') {
@@ -315,6 +317,8 @@ interface FunctionSignature {
 
 function declaredType(tokens: BehaviorSourceToken[], index: number, contract: SourceContract) {
   const type = tokens[index]?.text;
+  if (contract.version === BEHAVIOR_STUDIO_VERSION && isGeometryType(type))
+    return { type, end: index + 1 };
   if (contract.version === BEHAVIOR_STUDIO_VERSION && tokens[index + 1]?.text === 'of') {
     const collection = `${type} of ${tokens[index + 2]?.text}`;
     if (isCollectionType(collection)) return { type: collection, end: index + 3 };
@@ -460,7 +464,12 @@ function readScope(
       const declaration = declaredType(tokens, 3, contract);
       if (!declaration) continue;
       const { type, end } = declaration;
-      if (head === 'parameter' && !scope.hasHandler && !isCollectionType(type)) {
+      if (
+        head === 'parameter' &&
+        !scope.hasHandler &&
+        !isCollectionType(type) &&
+        !isGeometryType(type)
+      ) {
         scope.parameters.set(second, type);
         if (type === 'text' && !tokens[end]) scope.bindingTargets.push(second);
       }
@@ -468,7 +477,9 @@ function readScope(
         (head === 'property' ||
           (head === 'global' && contract.version === BEHAVIOR_STUDIO_VERSION)) &&
         !scope.hasHandler &&
-        (isCollectionType(type) || contract.properties?.types.some((entry) => entry === type))
+        (isCollectionType(type) ||
+          isGeometryType(type) ||
+          contract.properties?.types.some((entry) => entry === type))
       )
         scope.properties.set(second, type);
       if (
@@ -516,6 +527,7 @@ const sample: Partial<Record<BehaviorParameterType, Candidate[]>> = {
 
 function literals(type: SourceType) {
   if (isCollectionType(type)) return [choice(type.startsWith('list') ? '[]' : '{}', type)];
+  if (isGeometryType(type)) return [];
   return sample[type] ?? [];
 }
 
@@ -529,7 +541,14 @@ function typeChoices(
   if (last === 'as') {
     return [
       ...types.map((type) => choice(type, 'Type')),
-      ...(collections ? [choice('list of', 'Typed list'), choice('map of', 'Text keys')] : []),
+      ...(collections
+        ? [
+            choice('point', 'Stage point'),
+            choice('rect', 'Stage rectangle'),
+            choice('list of', 'Typed list'),
+            choice('map of', 'Text keys'),
+          ]
+        : []),
     ];
   }
   if (!collections) return [];
@@ -559,6 +578,26 @@ function signatures(scope: Scope, name: string) {
   return studioBuiltinSignatures(name);
 }
 
+/** Resolve a completed call before a comma or arithmetic operator, including nested calls. */
+function termType(
+  tokens: BehaviorSourceToken[],
+  end: number,
+  scope: Scope,
+  operandType: (token: BehaviorSourceToken) => SourceType | undefined,
+): SourceType | undefined {
+  const token = tokens[end];
+  if (!token) return;
+  if (token.text !== ')') return operandType(token);
+  let depth = 1;
+  for (let i = end - 1; i > 0; i--) {
+    if (tokens[i].text === ')') depth++;
+    if (tokens[i].text !== '(' || --depth) continue;
+    const results = signatures(scope, tokens[i - 1].text).map(({ result }) => result);
+    if (results.length && results.every((type) => type === results[0])) return results[0];
+    return;
+  }
+}
+
 /** Match the unfinished call nearest the caret, ignoring commas in nested expressions. */
 function argumentTypes(
   tokens: BehaviorSourceToken[],
@@ -571,7 +610,7 @@ function argumentTypes(
     const token = tokens[index];
     if (token.text === ')') depth++;
     if (token.text === ',' && !depth) {
-      previous.push(operandType(tokens[index - 1] ?? token));
+      previous.push(termType(tokens, index - 1, scope, operandType));
     }
     if (token.text !== '(') continue;
     if (depth) {
@@ -863,6 +902,8 @@ function candidateList(
     const declaration = declaredType(tokens, 3, contract);
     if (first !== 'local' && declaration && tokens.length === declaration.end + 1 && last === '=') {
       const { type } = declaration;
+      if (stateDeclaration && isGeometryType(type))
+        return [choice(type === 'point' ? 'point(0, 0)' : 'rect(0, 0, 100, 100)', 'Initial value')];
       if (
         types.some((candidate) => candidate === type) ||
         (stateDeclaration && isCollectionType(type))
@@ -921,13 +962,21 @@ function candidateList(
   const calls = [...scope.functions.keys()].filter(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
-  if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
+  const hasGeometry =
+    studio &&
+    (tokens.some(
+      ({ text }) =>
+        isGeometryType(text) || text === 'loc' || text === 'spriteLoc' || text === 'spriteRect',
+    ) ||
+      [...variables.values()].some(isGeometryType));
+  if (studio && (studioScope || prefix || scope.functions.size || hasGeometry))
+    calls.push(...studioBuiltinNames.filter((name) => !scope.functions.has(name)));
   if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
   if (
     studio &&
     currentEvent &&
-    (studioScope || prefix) &&
+    (studioScope || prefix || hasGeometry) &&
     (scope.bindingTargets.length || Object.hasOwn(eventFields, 'event.spriteId'))
   )
     calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
@@ -1054,9 +1103,15 @@ function candidateList(
   }
   const beforeOperator = tokens.at(-2);
   if (studio && last && beforeOperator && arithmeticOperators.includes(last)) {
-    const leftType = operandType(beforeOperator);
+    const leftType = termType(tokens, tokens.length - 2, scope, operandType);
     if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
+    if (leftType && isGeometryType(leftType))
+      return (['number', 'point'] as const)
+        .filter((right) => geometryOperationType(leftType, last, right))
+        .flatMap(operands);
     if (leftType && leftType !== 'number') return [];
+    if (leftType && geometryOperationType(leftType, last, 'point'))
+      return [...operands('number'), ...operands('point')];
     return operands('number');
   }
   if (first === 'return' && fn && !second) return operands(fn.result);
@@ -1066,7 +1121,7 @@ function candidateList(
     if (required[0] !== first) return [];
     const arguments_ = { ...entry.arguments, ...entry.optionalArguments } as Record<
       string,
-      BehaviorParameterType
+      SourceType
     >;
     let forms = withOptional ? [required, withOptional] : [required];
     if (entry === contract.actions.startTimer && withOptional) {

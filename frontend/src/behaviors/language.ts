@@ -47,12 +47,20 @@ import {
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
 import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
+  geometryOperation,
+  geometryOperationType,
   isCollectionType,
+  isGeometryType,
   runStudioBuiltin,
+  sameGeometry,
   studioReservedBuiltinNames,
   studioBuiltinType,
   validCollection,
+  validGeometry,
   type CollectionType,
+  type GeometryType,
+  type StudioPoint,
+  type StudioRect,
   type StudioValue,
   type StudioValueType,
 } from './studio-values';
@@ -88,7 +96,7 @@ export interface BehaviorParameter extends BehaviorLocation {
 
 export interface BehaviorProperty extends BehaviorLocation {
   name: string;
-  type: 'text' | 'number' | 'boolean' | CollectionType;
+  type: 'text' | 'number' | 'boolean' | CollectionType | GeometryType;
   initialValue: StudioValue;
 }
 
@@ -550,6 +558,14 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpriteMoveable'; scoreChannel?: number; enabled: boolean }
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
+    | {
+        kind: 'setSpriteRect';
+        spriteId: string;
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+      }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'setFieldFocus'; targetId: string }
@@ -614,7 +630,7 @@ type Token = BehaviorLocation & {
   text: string;
 };
 
-type ExpressionType = BehaviorParameterType | CollectionType;
+type ExpressionType = BehaviorParameterType | StudioValueType;
 type Operand = BehaviorLocation & { type: ExpressionType } & (
     | { kind: 'literal'; value: BehaviorValue }
     | { kind: 'empty'; type: CollectionType }
@@ -633,7 +649,7 @@ type Expression =
   | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] })
   | (BehaviorLocation & {
       kind: 'arithmetic';
-      type: 'number' | 'decimal';
+      type: 'number' | 'decimal' | 'point';
       first: Expression;
       operations: { operator: ArithmeticOperator; operand: Expression }[];
     })
@@ -744,6 +760,8 @@ type Statement = BehaviorLocation &
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
     | { kind: 'setSpritePosition'; x?: Expression; y?: Expression }
+    | { kind: 'setSpriteLoc'; p: Expression }
+    | { kind: 'setSpriteRect'; area: Expression }
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'setFieldFocus'; target: Expression }
@@ -1159,6 +1177,40 @@ function literal(token: Token): Operand | undefined {
   }
 }
 
+function valueFailure(error: unknown, where: BehaviorLocation): never {
+  if (error instanceof LanguageError) throw error;
+  if (error instanceof RangeError) fail('limit', where, error.message);
+  if (error instanceof Error) fail('type', where, error.message);
+  throw error;
+}
+
+// State declarations never run script code, even when a user function shadows the constructor.
+function geometryLiteral(line: SourceLine, type: GeometryType): StudioValue {
+  const start = line.peek();
+  line.expect(type);
+  line.expect('(');
+  const points = type === 'rect' && line.peek().text === 'point';
+  const values: StudioValue[] = [];
+  for (let i = 0; i < (type === 'point' || points ? 2 : 4); i++) {
+    if (i) line.expect(',');
+    if (points) {
+      values.push(geometryLiteral(line, 'point'));
+      continue;
+    }
+    const token = line.take();
+    const value = literal(token);
+    if (value?.kind !== 'literal' || value.type !== 'number')
+      fail('type', token, `Expected a whole number literal for ${type}.`);
+    values.push(value.value);
+  }
+  line.expect(')');
+  try {
+    return runStudioBuiltin(type, values, () => {});
+  } catch (error) {
+    valueFailure(error, start);
+  }
+}
+
 function returnsOnAllPaths(body: readonly Statement[]): boolean {
   return body.some(
     (statement) =>
@@ -1373,6 +1425,13 @@ class Parser {
           if (initialized.has(key.text)) fail('syntax', key, 'Duplicate property initializer.');
           initialized.add(key.text);
           line.expect('=');
+          if (isGeometryType(property.type)) {
+            properties.set(key.text, {
+              ...property,
+              initialValue: geometryLiteral(line, property.type),
+            });
+            continue;
+          }
           const value = line.take();
           const entry = literal(value);
           if (entry?.kind !== 'literal' || entry.type !== property.type)
@@ -1471,7 +1530,8 @@ class Parser {
       token.text === 'boolean'
     )
       return token.text;
-    fail('type', token, 'Expected a scalar, list of TYPE or map of TYPE.');
+    if (isGeometryType(token.text)) return token.text;
+    fail('type', token, 'Expected a scalar, point, rect, list of TYPE or map of TYPE.');
   }
 
   private parseFunction(line: SourceLine, start: Token): void {
@@ -1540,11 +1600,17 @@ class Parser {
     const typeToken = line.peek();
     const declared = this.studio ? this.readStudioType(line) : line.take().text;
     const type =
-      this.studio && isCollectionType(declared)
+      this.studio && (isCollectionType(declared) || isGeometryType(declared))
         ? declared
         : contract.types.find((type) => type === declared);
     if (!type) fail('type', typeToken, 'Properties require text, number or boolean.');
     line.expect('=');
+    if (isGeometryType(type)) {
+      const initialValue = geometryLiteral(line, type);
+      line.finish();
+      declarations.set(name.text, { ...location(name), name: name.text, type, initialValue });
+      return;
+    }
     if (isCollectionType(type)) {
       const list = type.startsWith('list');
       line.expect(list ? '[' : '{');
@@ -2176,7 +2242,7 @@ class Parser {
         if (args.length >= BEHAVIOR_LIMITS.spriteMessageArguments)
           fail('limit', line.peek(), 'Too many sprite message arguments.');
         const argument = this.parseExpression(line, event);
-        if (isCollectionType(argument.type))
+        if (isCollectionType(argument.type) || isGeometryType(argument.type))
           fail(
             'type',
             argument,
@@ -2429,11 +2495,26 @@ class Parser {
         line.finish();
         return { ...location(start), kind, text };
       }
-      if (line.peek(1).text === 'of' && ['x', 'y', 'position', 'constraint'].includes(property)) {
+      if (
+        line.peek(1).text === 'of' &&
+        ['x', 'y', 'position', 'loc', 'rect', 'constraint'].includes(property)
+      ) {
         line.take();
         line.take();
         line.expect('sprite');
         line.expect('to');
+        if (property === 'loc') {
+          const args = this.actionArguments('setSpriteLoc', event, start);
+          const p = this.parseExpression(line, event, args.p);
+          line.finish();
+          return { ...location(start), kind: 'setSpriteLoc', p };
+        }
+        if (property === 'rect') {
+          const args = this.actionArguments('setSpriteRect', event, start);
+          const area = this.parseExpression(line, event, args.area);
+          line.finish();
+          return { ...location(start), kind: 'setSpriteRect', area };
+        }
         if (property === 'constraint') {
           const args = this.actionArguments('setSpriteConstraint', event, start);
           const target = this.geometryTarget(
@@ -2705,6 +2786,14 @@ class Parser {
     for (let token = takeOperator(); token; token = takeOperator()) {
       const operator = token.text as ArithmeticOperator;
       const operand = next();
+      if (isGeometryType(type) || isGeometryType(operand.type)) {
+        const result = geometryOperationType(type, operator, operand.type);
+        if (!result)
+          fail('type', token, `Cannot apply ${operator} to ${type} and ${operand.type}.`);
+        type = result;
+        operations.push({ operator, operand });
+        continue;
+      }
       if ((type !== 'number' && type !== 'decimal') || type !== operand.type)
         fail('type', token, 'Arithmetic requires matching numeric types.');
       if (operator === '+' && type !== 'number')
@@ -2715,6 +2804,7 @@ class Parser {
     if (!operations.length) return first;
     const terms = [first, ...operations.map(({ operand }) => operand)];
     if (
+      type === 'number' &&
       operations.every(({ operator }) => operator === '+') &&
       terms.every(
         (term) =>
@@ -2728,7 +2818,7 @@ class Parser {
     return {
       ...location(first),
       kind: 'arithmetic',
-      type: type as 'number' | 'decimal',
+      type: type as 'number' | 'decimal' | 'point',
       first,
       operations,
     };
@@ -3354,7 +3444,9 @@ function copyInstanceState(
       value === undefined ||
       (isCollectionType(property.type)
         ? !validCollection(property.type, value)
-        : typeof value !== typeof property.initialValue) ||
+        : isGeometryType(property.type)
+          ? !validGeometry(property.type, value)
+          : typeof value !== typeof property.initialValue) ||
       (typeof value === 'number' && !Number.isSafeInteger(value)) ||
       (typeof value === 'string' && value.length > maxText)
     )
@@ -3524,7 +3616,7 @@ export function runBehavior(
   // Effects are applied after the handler returns. Keep every read of the same
   // placement on its entry snapshot, including reads through different parameters.
   let geometryById: Map<string, StudioSpriteGeometry | null> | undefined;
-  function geometryCall(expression: Extract<Expression, { kind: 'call' }>): BehaviorValue {
+  function geometryCall(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     const [target, value] = expression.args;
     const raw = read(target);
     const eventTarget = target.kind === 'field' && target.name === 'event.spriteId';
@@ -3550,6 +3642,15 @@ export function runBehavior(
       fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
     }
     switch (expression.name as keyof typeof studioGeometryReaders) {
+      case 'spriteLoc':
+        return { x: geometry.x, y: geometry.y };
+      case 'spriteRect':
+        return {
+          left: geometry.left,
+          top: geometry.top,
+          right: geometry.right,
+          bottom: geometry.bottom,
+        };
       case 'moveableSprite':
         return geometry.moveable === true;
       case 'spriteConstraint':
@@ -3672,9 +3773,7 @@ export function runBehavior(
       try {
         return runStudioBuiltin(expression.name, args, () => step(expression));
       } catch (error) {
-        if (error instanceof RangeError) fail('limit', expression, error.message);
-        if (error instanceof TypeError) fail('type', expression, error.message);
-        throw error;
+        valueFailure(error, expression);
       }
     }
     return invoke(expression, expression.name, method, args, imported);
@@ -3737,11 +3836,19 @@ export function runBehavior(
       return arg.value;
     }
     if (expression.kind === 'arithmetic') {
-      let total = read(expression.first) as number;
+      let total = evaluate(expression.first);
       let integer = expression.first.type === 'number';
       for (const { operator, operand } of expression.operations) {
         step(operand);
-        const n = read(operand) as number;
+        const n = evaluate(operand);
+        if (typeof total !== 'number' || typeof n !== 'number') {
+          try {
+            total = geometryOperation(total, operator, n);
+          } catch (error) {
+            valueFailure(error, operand);
+          }
+          continue;
+        }
         if ((operator === '/' || operator === '%') && n === 0)
           fail('type', operand, 'Cannot divide by zero.');
         switch (operator) {
@@ -3788,6 +3895,10 @@ export function runBehavior(
 
   function test(condition: Condition): boolean {
     step(condition.left);
+    if (condition.kind === 'comparison' && isGeometryType(condition.left.type)) {
+      const equal = sameGeometry(evaluate(condition.left), evaluate(condition.right));
+      return condition.operator === '==' ? equal : !equal;
+    }
     const left = read(condition.left);
     if (condition.kind === 'boolean') return left === true;
     return compare(condition.operator, left, read(condition.right));
@@ -4074,6 +4185,36 @@ export function runBehavior(
             'Sprite opacity percent',
           );
           actions.push({ ...where, kind: 'setSpriteOpacity', spriteId: event.spriteId, percent });
+          break;
+        }
+        case 'setSpriteLoc': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Sprite position requires a Stage sprite.');
+          const { x, y } = evaluate(statement.p) as StudioPoint;
+          actions.push({
+            ...where,
+            kind: 'setSpritePosition',
+            spriteId: event.spriteId,
+            x: stageCoordinate(x, statement.p),
+            y: stageCoordinate(y, statement.p),
+          });
+          break;
+        }
+        case 'setSpriteRect': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Sprite rectangle requires a Stage sprite.');
+          const { left, top, right, bottom } = evaluate(statement.area) as StudioRect;
+          if (left >= right || top >= bottom)
+            fail('type', statement.area, 'A sprite rectangle must have positive width and height.');
+          actions.push({
+            ...where,
+            kind: 'setSpriteRect',
+            spriteId: event.spriteId,
+            left: stageCoordinate(left, statement.area),
+            top: stageCoordinate(top, statement.area),
+            right: stageCoordinate(right, statement.area),
+            bottom: stageCoordinate(bottom, statement.area),
+          });
           break;
         }
         case 'setSpritePosition': {

@@ -46,6 +46,8 @@ export const studioGeometryReaders = {
   spriteRight: spriteNumber,
   spriteTop: spriteNumber,
   spriteBottom: spriteNumber,
+  spriteLoc: { args: ['text'], result: 'point' },
+  spriteRect: { args: ['text'], result: 'rect' },
   constrainH: constrainedNumber,
   constrainV: constrainedNumber,
   moveableSprite: { args: ['text'], result: 'boolean' },
@@ -223,6 +225,8 @@ export type BehaviorActionKind =
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpritePosition'
+  | 'setSpriteLoc'
+  | 'setSpriteRect'
   | 'setSpriteX'
   | 'setSpriteY'
   | 'setSpriteConstraint'
@@ -256,10 +260,19 @@ interface EventContract {
   readonly fields: Readonly<Record<string, BehaviorParameterType>>;
 }
 
-interface ActionContract<Argument extends string, Event extends BehaviorLanguageEventKind> {
+interface ActionContract<Kind extends BehaviorActionKind, Event extends BehaviorLanguageEventKind> {
   readonly syntax: string;
   readonly events: readonly Event[];
-  readonly arguments: Readonly<Record<Argument, BehaviorParameterType>>;
+  readonly arguments: Readonly<
+    Record<
+      ActionArguments[Kind],
+      Kind extends 'setSpriteLoc'
+        ? 'point'
+        : Kind extends 'setSpriteRect'
+          ? 'rect'
+          : BehaviorParameterType
+    >
+  >;
   readonly optionalArguments?: Readonly<Record<string, BehaviorParameterType>>;
   readonly decimalArguments?: readonly string[];
   readonly result?: { readonly name: string; readonly type: BehaviorParameterType };
@@ -299,6 +312,8 @@ interface ActionArguments {
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpritePosition: 'x' | 'y';
+  setSpriteLoc: 'p';
+  setSpriteRect: 'area';
   setSpriteX: 'x';
   setSpriteY: 'y';
   setSpriteConstraint: 'track';
@@ -322,7 +337,7 @@ interface ActionArguments {
 }
 
 type ActionContracts<Event extends BehaviorLanguageEventKind> = {
-  readonly [Kind in BehaviorActionKind]?: ActionContract<ActionArguments[Kind], Event>;
+  readonly [Kind in BehaviorActionKind]?: ActionContract<Kind, Event>;
 };
 
 type BehaviorLimits = { readonly [Key in keyof typeof BEHAVIOR_LIMITS]: number };
@@ -899,6 +914,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { x: 'number', y: 'number' },
       unavailable: positionUnavailable,
+    },
+    setSpriteLoc: {
+      syntax: 'set loc of sprite to p',
+      events: studioSpriteEvents,
+      arguments: { p: 'point' },
+      unavailable: positionUnavailable,
+    },
+    setSpriteRect: {
+      syntax: 'set rect of sprite to area',
+      events: studioSpriteEvents,
+      arguments: { area: 'rect' },
+      unavailable: 'Changing a sprite rectangle requires a sprite event.',
     },
     setSpriteX: {
       syntax: 'set x of sprite to x',

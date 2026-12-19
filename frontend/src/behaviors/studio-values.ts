@@ -1,10 +1,36 @@
 import { SeededRandom } from '../simulation/random';
 import { BEHAVIOR_LIMITS } from './language-contract';
 
+import {
+  isGeometryType,
+  validGeometry,
+  point,
+  rect,
+  inside,
+  intersect,
+  union,
+  offset,
+  mapGeometry,
+  type GeometryType,
+  type StudioPoint,
+  type StudioRect,
+} from './geometry-values';
+
+export {
+  isGeometryType,
+  validGeometry,
+  geometryOperationType,
+  geometryOperation,
+  sameGeometry,
+  type GeometryType,
+  type StudioPoint,
+  type StudioRect,
+} from './geometry-values';
+
 const scalarTypes = ['number', 'text', 'boolean', 'decimal'] as const;
 export type StudioScalar = (typeof scalarTypes)[number];
 export type CollectionType = `list of ${StudioScalar}` | `map of ${StudioScalar}`;
-export type StudioValueType = StudioScalar | CollectionType;
+export type StudioValueType = StudioScalar | CollectionType | GeometryType;
 type ScalarValue = string | number | boolean;
 type StudioList = readonly ScalarValue[];
 type StudioMap = Readonly<Record<string, ScalarValue>>;
@@ -83,7 +109,11 @@ const originalSignatures = {
   concat: [signature('text', 'text', 'text')],
   lower: [signature('text', 'text')],
   upper: [signature('text', 'text')],
-  asText: scalarTypes.map((type) => signature('text', type)),
+  asText: [
+    ...scalarTypes.map((type) => signature('text', type)),
+    signature('text', 'point'),
+    signature('text', 'rect'),
+  ],
   min: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
   max: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
   abs: [signature('number', 'number'), signature('decimal', 'decimal')],
@@ -95,6 +125,24 @@ const originalSignatures = {
 export const studioReservedBuiltinNames: readonly string[] = Object.keys(originalSignatures);
 const signatures = {
   ...originalSignatures,
+  point: [signature('point', 'number', 'number')],
+  rect: [
+    signature('rect', 'number', 'number', 'number', 'number'),
+    signature('rect', 'point', 'point'),
+  ],
+  locH: [signature('number', 'point')],
+  locV: [signature('number', 'point')],
+  left: [signature('number', 'rect')],
+  right: [signature('number', 'rect')],
+  top: [signature('number', 'rect')],
+  bottom: [signature('number', 'rect')],
+  width: [signature('number', 'rect')],
+  height: [signature('number', 'rect')],
+  inside: [signature('boolean', 'point', 'rect'), signature('boolean', 'rect', 'rect')],
+  intersect: [signature('rect', 'rect', 'rect')],
+  union: [signature('rect', 'rect', 'rect')],
+  offset: [signature('rect', 'rect', 'number', 'number')],
+  map: [signature('point', 'point', 'rect', 'rect'), signature('rect', 'rect', 'rect', 'rect')],
   contains: [signature('boolean', 'text', 'text')],
 };
 
@@ -123,6 +171,7 @@ export function studioBuiltinType(
 }
 
 function validValue(type: StudioValueType, value: StudioValue) {
+  if (isGeometryType(type)) return validGeometry(type, value);
   return isCollectionType(type) ? validCollection(type, value) : validScalar(type, value);
 }
 
@@ -150,7 +199,7 @@ export function runStudioBuiltin(
 
 function evaluate(
   name: BuiltinName,
-  [first, second, third]: readonly StudioValue[],
+  [first, second, third, fourth]: readonly StudioValue[],
   step: () => void,
 ): StudioValue {
   // Charge for copied elements, independent of the JS engine's sort algorithm.
@@ -190,7 +239,48 @@ function evaluate(
       return (first as string).toLowerCase();
     case 'upper':
       return (first as string).toUpperCase();
+    case 'point':
+      return point(first as number, second as number);
+    case 'rect':
+      if (typeof first === 'number')
+        return rect(first, second as number, third as number, fourth as number);
+      return rect(
+        (first as StudioPoint).x,
+        (first as StudioPoint).y,
+        (second as StudioPoint).x,
+        (second as StudioPoint).y,
+      );
+    case 'locH':
+      return (first as StudioPoint).x;
+    case 'locV':
+      return (first as StudioPoint).y;
+    case 'left':
+    case 'right':
+    case 'top':
+    case 'bottom':
+      return (first as StudioRect)[name];
+    case 'width':
+      return (first as StudioRect).right - (first as StudioRect).left;
+    case 'height':
+      return (first as StudioRect).bottom - (first as StudioRect).top;
+    case 'inside':
+      return inside(first as StudioPoint | StudioRect, second as StudioRect);
+    case 'intersect':
+      return intersect(first as StudioRect, second as StudioRect);
+    case 'union':
+      return union(first as StudioRect, second as StudioRect);
+    case 'offset':
+      return offset(first as StudioRect, second as number, third as number);
+    case 'map':
+      return mapGeometry(
+        first as StudioPoint | StudioRect,
+        second as StudioRect,
+        third as StudioRect,
+      );
     case 'asText':
+      if (validGeometry('point', first)) return `point(${first.x}, ${first.y})`;
+      if (validGeometry('rect', first))
+        return `rect(${first.left}, ${first.top}, ${first.right}, ${first.bottom})`;
       return String(first);
     case 'min':
       return Math.min(first as number, second as number);

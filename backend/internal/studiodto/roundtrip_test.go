@@ -157,6 +157,17 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioGeometryValuesRoundTrip(t *testing.T) {
+	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const instance = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const values = `{"location":{"x":-4,"y":0},"area":{"left":-4,"top":0,"right":50,"bottom":8}}`
+	const event = `{"kind":"spriteActivated","sceneId":"test","spriteId":` + sprite + `,"spanId":"","bodyId":"","frame":0,"tick":0,"arrivalOrdinal":1,"input":"keyboard"}`
+	const resize = `{"kind":"setSpriteRect","spriteId":` + sprite + `,"left":-4,"top":0,"right":50,"bottom":8,"line":3,"column":3}`
+	const move = `{"kind":"setSpritePosition","spriteId":` + sprite + `,"x":-4,"y":0,"line":4,"column":3}`
+	roundTrip(t, []byte(`{"ok":true,"event":`+event+`,"parameters":{},"initialProperties":{},"properties":`+values+`,"effects":[`+resize+`,`+move+`],"handler":{"line":2,"column":1}}`), &StudioBehaviorTrialSuccess{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"spritePosition":[{"spriteId":`+sprite+`,"spanId":"","instanceId":`+instance+`,"xPx":-4,"yPx":0,"widthPx":13.5,"heightPx":2}],"globals":`+values+`,"instanceProperties":[{"instanceId":`+instance+`,"spriteId":`+sprite+`,"spanId":"","values":`+values+`}],"trace":[]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioMoveableSpritesRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const target = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
@@ -202,6 +213,11 @@ func TestStudioRuntimeSpritesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{`+ids+`,`+moved+`,"angle":45,"visible":true,"layer":1}`), &StudioRuntimeSprite{})
 	if err := json.Unmarshal([]byte(`{"kind":"placeSprite","member":"Badge",`+moved+`,"line":2,"column":3}`), &StudioBehaviorTrialEffect{}); err == nil {
 		t.Fatal("placeSprite requires integer coordinates even when runtime offsets can be fractional")
+	}
+	const resized = `"channel":1,"x":40,"y":50,"width":62.75,"height":18.125`
+	roundTrip(t, []byte(`{`+ids+`,`+resized+`,"angle":30,"visible":true,"layer":1}`), &StudioRuntimeSprite{})
+	if err := json.Unmarshal([]byte(`{"kind":"placeSprite","member":"Badge",`+resized+`,"line":2,"column":3}`), &StudioBehaviorTrialEffect{}); err == nil {
+		t.Fatal("placeSprite requires integer dimensions even when runtime sizes can be fractional")
 	}
 	const geometry = `{"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","x":40,"y":50,"left":40,"top":50,"right":100,"bottom":110`
 	for _, channel := range []string{"", `,"channel":0`, `,"channel":128`} {

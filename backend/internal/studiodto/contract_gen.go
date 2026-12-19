@@ -1159,6 +1159,7 @@ type StudioAuthoringCapabilities struct {
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
+	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
 	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
@@ -1252,7 +1253,7 @@ type StudioBehaviorMessageTrace struct {
 
 type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
 
-// StudioBehaviorPropertyValue. A Studio instance property. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
+// StudioBehaviorPropertyValue. A Studio property or global. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
 type StudioBehaviorPropertyValue struct {
 	Value StudioBehaviorPropertyValueVariant
 }
@@ -1565,6 +1566,7 @@ func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVaria
 func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()       {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1601,6 +1603,7 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "text"}, path: []string{"kind"}, values: []string{"setSpriteText"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"puppetSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}, path: []string{"kind"}, values: []string{"setSpriteRect"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1678,6 +1681,8 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectPuppetSprite)
 	case 33:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
+	case 34:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1757,6 +1762,8 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 32
 	case *StudioBehaviorTrialEffectSetSpriteMoveable:
 		expected = 33
+	case *StudioBehaviorTrialEffectSetSpriteRect:
+		expected = 34
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3374,12 +3381,12 @@ type StudioRuntimeSprite struct {
 	Angle    int64   `json:"angle"`
 	CastID   string  `json:"castId"`
 	Channel  int64   `json:"channel"`
-	Height   int64   `json:"height"`
+	Height   float64 `json:"height"`
 	Layer    int64   `json:"layer"`
 	SpriteID string  `json:"spriteId"`
 	Text     *string `json:"text,omitempty"`
 	Visible  bool    `json:"visible"`
-	Width    int64   `json:"width"`
+	Width    float64 `json:"width"`
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 }
@@ -3525,7 +3532,7 @@ type StudioSpriteGeometry struct {
 	Y            int64   `json:"y"`
 }
 
-// StudioSpriteGeometrySamples. One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample.
+// StudioSpriteGeometrySamples. One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. The same sample supplies spriteLoc, spriteRect and the individual coordinates. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample.
 type StudioSpriteGeometrySamples []StudioSpriteGeometry
 
 type StudioSpriteGroupChanges struct {
@@ -4140,13 +4147,16 @@ type StudioBehaviorRunProjectionSpriteOpacityItem struct {
 	SpriteID   string `json:"spriteId"`
 }
 
+// StudioBehaviorRunProjectionSpritePositionItem. Live top-left transform offsets. A size override from set rect of sprite adds widthPx and heightPx together.
 type StudioBehaviorRunProjectionSpritePositionItem struct {
-	ConstraintID *string `json:"constraintId,omitempty"`
-	InstanceID   string  `json:"instanceId"`
-	SpanID       string  `json:"spanId"`
-	SpriteID     string  `json:"spriteId"`
-	XPx          float64 `json:"xPx"`
-	YPx          float64 `json:"yPx"`
+	ConstraintID *string  `json:"constraintId,omitempty"`
+	HeightPx     *float64 `json:"heightPx,omitempty"`
+	InstanceID   string   `json:"instanceId"`
+	SpanID       string   `json:"spanId"`
+	SpriteID     string   `json:"spriteId"`
+	WidthPx      *float64 `json:"widthPx,omitempty"`
+	XPx          float64  `json:"xPx"`
+	YPx          float64  `json:"yPx"`
 }
 
 type StudioBehaviorRunProjectionTraceItem struct {
@@ -4309,7 +4319,7 @@ func (value StudioBehaviorTrialSource) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEffectSetSpritePosition. One or both registration coordinates before live constraints, ownership and span checks.
+// StudioBehaviorTrialEffectSetSpritePosition. One or both registration coordinates before live constraints, ownership and span checks. Setting loc supplies both coordinates.
 type StudioBehaviorTrialEffectSetSpritePosition struct {
 	Column   int64  `json:"column"`
 	Kind     string `json:"kind"`
@@ -4578,6 +4588,18 @@ type StudioBehaviorTrialEffectSetSpriteMoveable struct {
 	Kind         string `json:"kind"`
 	Line         int64  `json:"line"`
 	ScoreChannel *int64 `json:"scoreChannel,omitempty"`
+}
+
+// StudioBehaviorTrialEffectSetSpriteRect. Set the event sprite's rectangle in Stage pixels. Require right > left and bottom > top.
+type StudioBehaviorTrialEffectSetSpriteRect struct {
+	Bottom   int64  `json:"bottom"`
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Left     int64  `json:"left"`
+	Line     int64  `json:"line"`
+	Right    int64  `json:"right"`
+	SpriteID string `json:"spriteId"`
+	Top      int64  `json:"top"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {

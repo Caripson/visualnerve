@@ -136,6 +136,7 @@ function bonus(value as number, amount as number) as number
     expect(suggestions(handler + '  set ', 4)).not.toContain('total');
     expect(suggestions(handler + '  set scores to sorted(append(scores, bo', 4)).toEqual([
       'bonus()',
+      'bottom()',
     ]);
     expect(suggestions(handler + '  local answer as number = bonus(2, maxP', 4)).toEqual([
       'maxPoints',

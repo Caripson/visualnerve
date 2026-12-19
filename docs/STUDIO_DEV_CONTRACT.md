@@ -547,7 +547,7 @@ Every proposed effect contains `kind`, `channel`, `line` and `column`. Channels 
 
 Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the captured member's `castId` UUID, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
 
-`place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels.
+`place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
 
@@ -563,9 +563,36 @@ A primary [Stage pointer](#stage-pointer-input) `down` preserves the offset from
 
 At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibility and `spriteConstraint(event.spriteId)` reads the target sprite UUID or an empty string. Trace and trial `spriteGeometry` samples supply the optional `moveable` and `constraintId` fields for those reads. Omission means false and no constraint respectively.
 
+### Points and rectangles
+
+With `capabilities.studioGeometryValues`, Studio v4 properties and globals can hold points and rectangles. The run and isolated trials use the existing numeric map representation. Each coordinate is a safe integer from −9,007,199,254,740,991 to 9,007,199,254,740,991. [Try Map explorer](STUDIO_DEV_MCP.md#try-map-explorer)
+
+| Value | VNS 4 example | JSON | Readers |
+| --- | --- | --- | --- |
+| Registration point | `point(15, 20)` | `{"x":15,"y":20}` | `locH`, `locV` |
+| Bounds | `rect(15, 20, 107, 70)` | `{"left":15,"top":20,"right":107,"bottom":70}` | `left`, `top`, `right`, `bottom`, `width`, `height` |
+
+You can also build a rectangle from two points in top-left, bottom-right order. Empty rectangles are valid for calculations. Reversed edges are invalid.
+
+| Expression | Result |
+| --- | --- |
+| `inside(value, bounds)` | A point must be on or inside the left and top edges and strictly inside the right and bottom edges. A nonempty rectangle must fit entirely inside the bounds. |
+| `intersect(a, b)` | The shared area or `rect(0, 0, 0, 0)` if there is no overlap. |
+| `union(a, b)` | The smallest enclosing rectangle, ignoring empty inputs. |
+| `offset(area, dx, dy)` | A rectangle translated by the given distances. |
+| `map(value, source, target)` | A point or rectangle scaled from one coordinate system to the other. The source must have positive width and height. Coordinates round to the nearest integer with ties away from zero. |
+
+`spriteLoc(event.spriteId)` reads the registration point. `spriteRect(event.spriteId)` reads the axis-aligned bounds after scale and rotation. Both also accept a required text parameter bound to a sprite UUID. Reads of the same sprite share a single `spriteGeometry` sample at handler entry. Captured trials reuse the sample. Supply replacement samples to try different coordinates without changing playback.
+
+In a sprite event, `set loc of sprite to p` proposes `setSpritePosition` with both `x` and `y`. The command `set rect of sprite to area` proposes `setSpriteRect` with `left`, `top`, `right` and `bottom`. Both include `spriteId`, `line` and `column`. Use integer Stage pixels from −1,000,000 to 1,000,000. The right edge must exceed the left edge and the bottom edge must exceed the top edge.
+
+The live resize preserves rotation and scale while fitting the requested outer bounds. At 45 degrees the bounds must be square and the sprite keeps its aspect ratio. An impossible fit fails. A position constraint then clamps the registration point to the limiting sprite. Physics and model bindings take precedence. A position, rotation or scale track blocks a resize unless the placement is [pinned](#pinned-score-channels).
+
+After resizing, the sprite's `state.behaviors.spritePosition` entry carries both `widthPx` and `heightPx` with its transform offsets. Each dimension must be positive and at most 2,000,000 pixels. Moving the sprite preserves these dimensions. The saved transform stays unchanged.
+
 ### Scripted Stage positions
 
-When `capabilities.studioSpriteMotion` is available, a live handler can [move the current sprite](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion). Each applied move or constraint stores a run-local `state.behaviors.spritePosition` entry for the sprite, active span and owning instance. Its `xPx` and `yPx` give the unrotated, unscaled top-left transform offsets. These can be fractional even when the registration point is integral. An optional `constraintId` identifies the limiting sprite. Span exit and Reset clear the temporary position. Editing, scrubbing and a fresh run retain the authored transform.
+When `capabilities.studioSpriteMotion` is available, a live handler can [move the current sprite](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion). Each applied move, resize or constraint stores a run-local `state.behaviors.spritePosition` entry for the sprite, active span and owning instance. Its `xPx` and `yPx` give the unrotated, unscaled top-left transform offsets. These can be fractional even when the registration point is integral. An optional `constraintId` identifies the limiting sprite. Span exit and Reset clear the temporary position. Editing, scrubbing and a fresh run retain the authored transform.
 
 Physics, a model position binding, a position track on an unpinned span or an existing script owner prevents another script taking control. Delivery reports a conflict. An invalid target or out-of-range move faults without applying that move. Reads include current keyframes, projected model inputs, physics and already applied script positions. Hiding animations in the workspace changes the display only. Player and replay use the captured projection.
 

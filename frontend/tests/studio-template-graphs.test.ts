@@ -25,6 +25,7 @@ const keys = [
   'studio-pinwheels',
   'studio-handoff',
   'studio-moveable',
+  'studio-minimap',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',
@@ -267,6 +268,53 @@ describe('Studio starter projects', () => {
     });
     run.reset();
     expect(run.state()).toEqual(initial);
+  });
+
+  it('maps a shared harbor marker into the larger frame and constrains both to their maps', () => {
+    const graph = createStudioTemplateGraph('studio-minimap', 'Harbor');
+    const project = getStudioProject(graph)!;
+    const [image] = project.assets;
+    expect(createHash('sha256').update(Buffer.from(image.data, 'base64')).digest('hex')).toBe(
+      image.sha256,
+    );
+    const [small, large, dot, mirror] = project.sprites.slice(-4);
+    expect(small.castId).toBe(large.castId);
+    expect(dot.castId).toBe(mirror.castId);
+    const run = new StudioWorkerRun({
+      project,
+      model: createEmptySimulationModel(),
+      behaviorSources: getBehaviorLibrary(graph).definitions,
+      options: { durationSeconds: 60, seed: 42, runId: 'mini-map' },
+    });
+    const pose = () => {
+      const state = advance(run, run.tick + 100);
+      expect(state.behaviorFault).toBeUndefined();
+      return state.behaviors!.spritePosition!.find(({ spriteId }) => spriteId === mirror.id);
+    };
+    run.play();
+    expect(pose()).toMatchObject({ xPx: 336, yPx: 156, widthPx: 48, heightPx: 48 });
+    const target = { spriteId: dot.id, shift: false, ctrl: false, meta: false, alt: false };
+    run.input({
+      ...target,
+      kind: 'stage-key',
+      phase: 'down',
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+      repeat: false,
+    });
+    expect(pose()).toMatchObject({ xPx: 344, yPx: 156 });
+    const pointer = {
+      ...target,
+      kind: 'stage-pointer',
+      button: 'primary',
+      pointerType: 'mouse',
+    } as const;
+    run.input({ ...pointer, phase: 'down', x: 86, y: 174 });
+    advance(run, run.tick + 100);
+    run.input({ ...pointer, phase: 'drag', x: 310, y: 300 });
+    expect(pose()).toMatchObject({ xPx: 564, yPx: 280, widthPx: 48, heightPx: 48 });
+    run.input({ ...pointer, phase: 'cancel', x: 310, y: 300 });
+    expect(pose()).toMatchObject({ xPx: 344, yPx: 156 });
   });
 
   it('keeps canonical redundancy controls attached to the generated routes', () => {

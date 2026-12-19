@@ -118,7 +118,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"moveable":     object{"type": "boolean", "default": false, "description": "Effective moveableSprite(id) at handler entry."},
 		"constraintId": object{"type": "string", "format": "uuid", "description": "Target sprite UUID returned by spriteConstraint(id). Omit when unconstrained. The reader then returns an empty string."},
 	})
-	schemas["StudioSpriteGeometrySamples"] = object{"type": "array", "maxItems": 17, "items": ref("StudioSpriteGeometry"), "description": "One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample."}
+	schemas["StudioSpriteGeometrySamples"] = object{"type": "array", "maxItems": 17, "items": ref("StudioSpriteGeometry"), "description": "One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. The same sample supplies spriteLoc, spriteRect and the individual coordinates. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample."}
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
@@ -190,7 +190,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	}
 	move := effect("setSpritePosition", []string{"spriteId"}, object{"spriteId": explicitID, "x": coordinate, "y": coordinate})
 	move["anyOf"] = []any{object{"required": []string{"x"}}, object{"required": []string{"y"}}}
-	move["description"] = "One or both registration coordinates before live constraints, ownership and span checks."
+	move["description"] = "One or both registration coordinates before live constraints, ownership and span checks. Setting loc supplies both coordinates."
+	resize := effect("setSpriteRect", []string{"spriteId", "left", "top", "right", "bottom"}, object{
+		"spriteId": explicitID, "left": coordinate, "top": coordinate, "right": coordinate, "bottom": coordinate,
+	})
+	resize["description"] = "Set the event sprite's rectangle in Stage pixels. Require right > left and bottom > top."
 	constraint := effect("setSpriteConstraint", []string{"spriteId"}, object{"spriteId": explicitID, "targetId": id})
 	constraint["description"] = "Constrain this sprite to the target bounds. An omitted targetId clears the constraint."
 	selection := effect("setFieldSelection", []string{"spriteId", "start", "end"}, object{
@@ -233,7 +237,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	runtimeOffset := studioNumber(-1000000, 1000000)
 	runtimeOffset["description"] = "Unrotated top-left transform offset in Stage pixels. A registration-point move can produce a fractional value."
 	schemas["StudioRuntimeSprite"] = strictObject([]string{"spriteId", "castId", "channel", "x", "y", "width", "height", "angle", "visible", "layer"}, object{
-		"spriteId": id, "castId": id, "channel": channel, "x": runtimeOffset, "y": runtimeOffset, "width": dimension, "height": dimension,
+		"spriteId": id, "castId": id, "channel": channel, "x": runtimeOffset, "y": runtimeOffset, "width": studioLiveDimension(), "height": studioLiveDimension(),
 		"angle": angle, "visible": boolean, "layer": channel, "text": fieldText,
 	})
 	schemas["StudioRuntimeSprite"].(object)["description"] = "A Cast placement owned by the run. The same member placed again on this channel keeps its spriteId, angle, visibility, layer and text. A different member starts with a new spriteId, zero angle, visible and layer equal to channel."
@@ -273,7 +277,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteVisible", []string{"channel", "visible"}, object{"channel": channel, "visible": boolean}),
 		effect("setSpriteLayer", []string{"channel", "layer"}, object{"channel": channel, "layer": channel}),
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
-		puppetSprite, setSpriteMoveable,
+		puppetSprite, setSpriteMoveable, resize,
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

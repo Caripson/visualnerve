@@ -150,7 +150,7 @@ func addStudioSchemas(schemas object) {
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	schemas["StudioBehaviorScalar"] = object{"oneOf": []any{text, number, boolean}}
 	schemas["StudioBehaviorPropertyValue"] = object{
-		"description": "A Studio instance property. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+		"description": "A Studio property or global. Points use x and y. Rectangles use left, top, right and bottom. Both serialize as objects with safe integer values. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
 		"oneOf": []any{text, number, boolean,
 			object{
 				"type": "array", "maxItems": 64, "items": ref("StudioBehaviorScalar"),
@@ -618,6 +618,7 @@ func addStudioSchemas(schemas object) {
 		"studioDrawings":           object{"type": "boolean", "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted."},
 		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
+		"studioGeometryValues":     object{"type": "boolean", "description": "Studio v4 supports point and rect values, spriteLoc and spriteRect reads from spriteGeometry, and setting the event sprite's loc or rect."},
 		"studioMoveableSprites":    object{"type": "boolean", "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true."},
 		"studioFunctions":          object{"type": "boolean", "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar."},
 		"decimalPhysicsVectors":    object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity."},
@@ -750,6 +751,11 @@ func studioQueueSignals(signal, closeReserveNodeID object) object {
 	})
 }
 
+func studioLiveDimension() object {
+	return object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 2000000,
+		"description": "Transform dimension in pixels. Resizing a scaled or rotated sprite can produce fractional dimensions."}
+}
+
 func addStudioRunSchemas(schemas object, signal object) {
 	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
@@ -814,12 +820,17 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioPuppetChannel"].(object)["description"] = "The saved placement pinned across Score gaps and replacements. Frame is the zero-based frame within the scene where the pose was sampled. Physics and property bindings retain ownership."
 	positionOwner := clone(spriteReference)
 	positionOwner["description"] = "Owning script instance UUID or an empty string for a direct drag without a script owner. A scripted constraint retains its owner's UUID."
+	spritePosition := strictObject([]string{"spriteId", "spanId", "instanceId", "xPx", "yPx"}, object{
+		"spriteId": id, "spanId": spriteReference, "instanceId": positionOwner, "xPx": number, "yPx": number,
+		"widthPx": studioLiveDimension(), "heightPx": studioLiveDimension(), "constraintId": id,
+	})
+	spritePosition["description"] = "Live top-left transform offsets. A size override from set rect of sprite adds widthPx and heightPx together."
+	// OpenAPI 3.0 has no dependentRequired. Reject exactly one supplied dimension.
+	spritePosition["not"] = object{"oneOf": []any{object{"required": []string{"widthPx"}}, object{"required": []string{"heightPx"}}}}
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"moveableSprites": object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
 		"puppetChannels":  object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
-		"spritePosition": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "xPx", "yPx"}, object{
-			"spriteId": id, "spanId": spriteReference, "instanceId": positionOwner, "xPx": object{"type": "number"}, "yPx": object{"type": "number"}, "constraintId": id,
-		})),
+		"spritePosition":  behaviorArray(spritePosition),
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
 		})),
