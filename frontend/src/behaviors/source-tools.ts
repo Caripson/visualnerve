@@ -6,8 +6,14 @@ import {
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
 } from './language-contract';
-import type { BehaviorLocation } from './language';
+import type { BehaviorLocation, BehaviorStudioScope } from './language';
 import { behaviorLineBreak, scanBehaviorLine, type BehaviorSourceToken } from './source-lexer';
+import {
+  isCollectionType,
+  studioBuiltinNames,
+  studioBuiltinSignatures,
+  type CollectionType,
+} from './studio-values';
 
 export type BehaviorSource = Readonly<{ name: string; version: number; source: string }>;
 export type BehaviorSourceSelection = BehaviorSource & {
@@ -15,6 +21,7 @@ export type BehaviorSourceSelection = BehaviorSource & {
 };
 
 type SourceContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
+type SourceType = BehaviorParameterType | CollectionType;
 
 function sourceContract(version: number): SourceContract | undefined {
   return version === BEHAVIOR_STUDIO_VERSION
@@ -71,14 +78,33 @@ export function highlightBehaviorSource(source: string, version: number) {
   const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
   const types = new Set<string>(contract.parameterTypes);
+  const studio = version === BEHAVIOR_STUDIO_VERSION;
   let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
-    const tokens = [...scanBehaviorLine(line, version === BEHAVIOR_STUDIO_VERSION)];
+    const tokens = [...scanBehaviorLine(line, studio)];
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
-    const [head, second, separator, declaredType] = content;
+    const [head, second] = content;
     if (head?.text === 'on') event = handlerEvent(second, contract);
     const context = event ? contract.events[event] : undefined;
     const commandWords = new Set<BehaviorSourceToken>();
+    const typeWords = new Set<BehaviorSourceToken>();
+    const functionNames = new Set<BehaviorSourceToken>();
+    if (studio) {
+      if (head?.text === 'function' || head?.text === 'return') commandWords.add(head);
+      if (head?.text === 'end' && second?.text === 'function') commandWords.add(second);
+      for (const [index, token] of content.entries()) {
+        if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
+        if (token.text !== 'as') continue;
+        const type = content[index + 1];
+        if (type?.text === 'decimal') typeWords.add(type);
+        if (type?.text !== 'list' && type?.text !== 'map') continue;
+        typeWords.add(type);
+        if (content[index + 2]?.text === 'of') {
+          commandWords.add(content[index + 2]);
+          if (content[index + 3]?.text === 'decimal') typeWords.add(content[index + 3]);
+        }
+      }
+    }
     if (event) {
       for (const command of Object.values(contract.actions)) {
         if (!command.events.includes(event)) continue;
@@ -91,14 +117,12 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (head?.text === 'end' && !second) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
-      if (
-        types.has(text) &&
-        (text !== 'decimal' || (separator?.text === 'as' && token === declaredType))
-      )
+      if (typeWords.has(token) || (text !== 'decimal' && types.has(text)))
         return { kind: 'type', text };
       if (head?.text === 'on' && token === second && context) return { kind: 'event', text };
       if (context && Object.hasOwn(context.fields, text)) return { kind: 'field', text };
       if (contract.keywords.has(text) || commandWords.has(token)) return { kind: 'keyword', text };
+      if (functionNames.has(token)) return { kind: 'function', text };
       return { kind, text };
     });
   });
@@ -118,36 +142,81 @@ export interface BehaviorCompletion extends Candidate {
 interface Scope {
   event?: BehaviorLanguageEventKind;
   hasHandler: boolean;
+  functions: Map<string, FunctionSignature>;
+  currentFunction?: FunctionSignature;
   blocks: {
     kind: 'if' | 'repeat';
     otherwise?: boolean;
-    locals: Map<string, BehaviorParameterType>;
+    locals: Map<string, SourceType>;
   }[];
-  locals: Map<string, BehaviorParameterType>;
+  locals: Map<string, SourceType>;
   parameters: Map<string, BehaviorParameterType>;
-  properties: Map<string, BehaviorParameterType>;
+  bindingTargets: string[];
+  properties: Map<string, SourceType>;
+}
+
+interface FunctionSignature {
+  args: Map<string, SourceType>;
+  result: SourceType;
+}
+
+function declaredType(tokens: BehaviorSourceToken[], index: number, contract: SourceContract) {
+  const type = tokens[index]?.text;
+  if (contract.version === BEHAVIOR_STUDIO_VERSION && tokens[index + 1]?.text === 'of') {
+    const collection = `${type} of ${tokens[index + 2]?.text}`;
+    if (isCollectionType(collection)) return { type: collection, end: index + 3 };
+  }
+  const scalar = contract.parameterTypes.find((candidate) => candidate === type);
+  if (scalar) return { type: scalar, end: index + 1 };
+}
+
+function functionSignature(tokens: BehaviorSourceToken[], contract: SourceContract) {
+  if (tokens[1]?.kind !== 'word' || tokens[2]?.text !== '(') return;
+  const args = new Map<string, SourceType>();
+  let index = 3;
+  while (tokens[index]?.text !== ')') {
+    const name = tokens[index];
+    if (name?.kind !== 'word' || tokens[index + 1]?.text !== 'as') return;
+    const arg = declaredType(tokens, index + 2, contract);
+    if (!arg) return;
+    args.set(name.text, arg.type);
+    index = arg.end;
+    if (tokens[index]?.text === ',') index++;
+  }
+  if (tokens[index + 1]?.text !== 'as') return;
+  const result = declaredType(tokens, index + 2, contract);
+  if (result) return { args, result: result.type };
 }
 
 function readScope(lines: string[], contract: SourceContract): Scope {
   const scope: Scope = {
     hasHandler: false,
+    functions: new Map(),
     blocks: [],
     locals: new Map(),
     parameters: new Map(),
+    bindingTargets: [],
     properties: new Map(),
   };
   for (const line of lines) {
     const tokens = words(line, contract.version === BEHAVIOR_STUDIO_VERSION);
-    const [head, second, separator, type] = tokens.map(({ text }) => text);
-    if (head === 'on') {
+    const [head, second, separator] = tokens.map(({ text }) => text);
+    if (contract.version === BEHAVIOR_STUDIO_VERSION && head === 'function') {
+      scope.currentFunction = functionSignature(tokens, contract);
+      if (scope.currentFunction) scope.functions.set(second, scope.currentFunction);
+      scope.locals = new Map(scope.currentFunction?.args);
+      scope.blocks = [];
+    } else if (head === 'on') {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
+      scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals.clear();
     } else if (head === 'end') {
       if (second && scope.blocks.at(-1)?.kind === second) scope.blocks.pop();
-      if (!second) {
+      if (!second || (scope.currentFunction && second === 'function')) {
         scope.event = undefined;
+        scope.currentFunction = undefined;
         scope.blocks = [];
         scope.locals.clear();
       }
@@ -158,28 +227,32 @@ function readScope(lines: string[], contract: SourceContract): Scope {
         block.locals.clear();
       }
     } else if (
-      scope.event &&
+      (scope.event || scope.currentFunction) &&
       (head === 'if' || (head === 'repeat' && contract.repeatCount !== undefined))
     ) {
       scope.blocks.push({ kind: head, locals: new Map() });
     } else if (separator === 'as' && tokens[1]?.kind === 'word') {
-      const registered = contract.parameterTypes.find((candidate) => candidate === type);
-      if (!registered) continue;
-      if (head === 'parameter' && !scope.hasHandler) scope.parameters.set(second, registered);
+      const declaration = declaredType(tokens, 3, contract);
+      if (!declaration) continue;
+      const { type, end } = declaration;
+      if (head === 'parameter' && !scope.hasHandler && !isCollectionType(type)) {
+        scope.parameters.set(second, type);
+        if (type === 'text' && !tokens[end]) scope.bindingTargets.push(second);
+      }
       if (
         head === 'property' &&
         !scope.hasHandler &&
-        contract.properties?.types.some((type) => type === registered)
+        (isCollectionType(type) || contract.properties?.types.some((entry) => entry === type))
       )
-        scope.properties.set(second, registered);
+        scope.properties.set(second, type);
       if (
         head === 'local' &&
-        scope.event &&
+        (scope.event || scope.currentFunction) &&
         contract.keywords.has('local') &&
-        tokens[4]?.text === '=' &&
-        tokens[5]
+        tokens[end]?.text === '=' &&
+        tokens[end + 1]
       )
-        (scope.blocks.at(-1)?.locals ?? scope.locals).set(second, registered);
+        (scope.blocks.at(-1)?.locals ?? scope.locals).set(second, type);
     } else if (scope.event && tokens.at(-2)?.text === 'as') {
       const name = tokens.at(-1);
       if (name?.kind !== 'word' || name.text.includes('.') || contract.keywords.has(name.text))
@@ -215,20 +288,100 @@ const sample: Partial<Record<BehaviorParameterType, Candidate[]>> = {
   boolean: [choice('true', 'Boolean literal'), choice('false', 'Boolean literal')],
 };
 
+function literals(type: SourceType) {
+  if (isCollectionType(type)) return [choice(type.startsWith('list') ? '[]' : '{}', type)];
+  return sample[type] ?? [];
+}
+
+function typeChoices(
+  tokens: BehaviorSourceToken[],
+  types: readonly BehaviorParameterType[],
+  contract: SourceContract,
+  collections: boolean,
+) {
+  const last = tokens.at(-1)?.text;
+  if (last === 'as') {
+    return [
+      ...types.map((type) => choice(type, 'Type')),
+      ...(collections ? [choice('list of', 'Typed list'), choice('map of', 'Text keys')] : []),
+    ];
+  }
+  if (!collections) return [];
+  if (last === 'list' || last === 'map') return [choice('of')];
+  if (last === 'of') return contract.parameterTypes.map((type) => choice(type, 'Type'));
+  return [];
+}
+
+function signatures(scope: Scope, name: string) {
+  const declared = scope.functions.get(name);
+  return declared
+    ? [{ args: [...declared.args.values()], result: declared.result }]
+    : studioBuiltinSignatures(name);
+}
+
+/** Match the unfinished call nearest the caret, ignoring commas in nested expressions. */
+function argumentTypes(
+  tokens: BehaviorSourceToken[],
+  scope: Scope,
+  operandType: (token: BehaviorSourceToken) => SourceType | undefined,
+) {
+  let depth = 0;
+  const previous: (SourceType | undefined)[] = [];
+  for (let index = tokens.length - 1; index >= 0; index--) {
+    const token = tokens[index];
+    if (token.text === ')') depth++;
+    if (token.text === ',' && !depth) {
+      previous.push(operandType(tokens[index - 1] ?? token));
+    }
+    if (token.text !== '(') continue;
+    if (depth) {
+      depth--;
+      continue;
+    }
+    const name = tokens[index - 1]?.text;
+    if (!name) return;
+    const overloads = signatures(scope, name);
+    if (!overloads.length) return;
+    previous.reverse();
+    const types = overloads
+      .filter(({ args }) => previous.every((type, i) => !type || type === args[i]))
+      .flatMap(({ args }) => args.slice(previous.length, previous.length + 1));
+    return { types, builtin: !scope.functions.has(name) };
+  }
+}
+
 interface SyntaxValue {
-  type: BehaviorParameterType;
+  type: SourceType;
   alternatives?: readonly BehaviorParameterType[];
   message?: boolean;
   preferred?: Candidate[];
-  declaration?: boolean;
+  identifier?: boolean;
+}
+
+const arithmeticOperators = ['+', '-', '*', '/', '%'];
+
+/** Skip a complete term, including nested calls, when matching the next command argument. */
+function afterTerm(tokens: BehaviorSourceToken[], index: number) {
+  if (
+    tokens[index].kind === 'word' &&
+    tokens[index + 1]?.text === '(' &&
+    tokens[index + 1].kind === 'symbol'
+  )
+    index++;
+  if (tokens[index].text !== '(' || tokens[index].kind !== 'symbol') return index + 1;
+  let depth = 1;
+  while (++index < tokens.length) {
+    if (tokens[index].text === '(') depth++;
+    if (tokens[index].text === ')' && --depth === 0) return index + 1;
+  }
+  return -1;
 }
 
 function completePattern(
   tokens: BehaviorSourceToken[],
   pattern: (string | SyntaxValue)[],
-  operands: (type?: BehaviorParameterType) => Candidate[],
+  operands: (type?: SourceType) => Candidate[],
   extended: boolean,
-  operandType?: (token: BehaviorSourceToken) => BehaviorParameterType | undefined,
 ): Candidate[] {
   let index = 0;
   for (const part of pattern) {
@@ -241,7 +394,7 @@ function completePattern(
       if (!current) return [messageChoice];
       if (current.kind !== 'string') return [];
       index += 1;
-    } else if (part.declaration) {
+    } else if (part.identifier) {
       if (!current) return part.preferred ?? [];
       if (current.kind !== 'word') return [];
       index += 1;
@@ -251,13 +404,18 @@ function completePattern(
           ...(part.preferred ?? []),
           ...[part.type, ...(part.alternatives ?? [])].flatMap((type) => operands(type)),
         ];
-      index += 1;
-      const integerExpression =
-        part.type === 'number' && (!part.alternatives || operandType?.(current) === 'number');
-      while (extended && integerExpression && tokens[index]?.text === '+') {
+      index = afterTerm(tokens, index);
+      if (index < 0) return [];
+      while (
+        extended &&
+        part.type === 'number' &&
+        tokens[index]?.kind === 'symbol' &&
+        arithmeticOperators.includes(tokens[index].text)
+      ) {
         index += 1;
         if (!tokens[index]) return operands('number');
-        index += 1;
+        index = afterTerm(tokens, index);
+        if (index < 0) return [];
       }
     }
   }
@@ -268,58 +426,80 @@ function candidateList(
   tokens: BehaviorSourceToken[],
   scope: Scope,
   contract: SourceContract,
+  studioScope: BehaviorStudioScope | undefined,
+  prefix: string,
 ): Candidate[] {
-  const [first, second, third, fourth] = tokens.map(({ text }) => text);
+  const [first, second, third] = tokens.map(({ text }) => text);
+  const studio = contract.version === BEHAVIOR_STUDIO_VERSION;
+  const fn = scope.currentFunction;
+  const last = tokens.at(-1)?.text;
   if (first === 'on') {
-    if (scope.event || second) return [];
-    return Object.entries(contract.events).map(([event, entry]) =>
-      event === 'message' ? messageChoice : choice(event, `${entry.context} event`),
-    );
+    if (scope.event || fn || second) return [];
+    return Object.entries(contract.events)
+      .filter(([, entry]) => !studioScope || entry.context === `studio-${studioScope}`)
+      .map(([event, entry]) =>
+        event === 'message' ? messageChoice : choice(event, `${entry.context} event`),
+      );
+  }
+  if (first === 'function' && studio && !scope.hasHandler && !fn) {
+    if (
+      last === ')' ||
+      (tokens.length > 3 && tokens.at(-2)?.text === '(') ||
+      tokens.at(-2)?.text === ','
+    )
+      return [choice('as')];
+    return typeChoices(tokens, contract.parameterTypes, contract, true);
   }
   if (first === 'parameter' || first === 'property' || first === 'local') {
     const types = first === 'property' ? contract.properties?.types : contract.parameterTypes;
     if (
       !types ||
-      (first === 'local' ? !scope.event || !contract.keywords.has('local') : scope.hasHandler)
+      (first === 'local'
+        ? (!scope.event && !fn) || !contract.keywords.has('local')
+        : scope.hasHandler || fn)
     )
       return [];
     if (!second) return [];
     if (!third) return [choice('as')];
-    if (third === 'as' && !fourth) return types.map((type) => choice(type, 'Type'));
-    if (
-      tokens[4]?.text === '=' &&
-      tokens.length === 5 &&
-      first !== 'local' &&
-      types.some((type) => type === fourth)
-    )
-      return sample[fourth as BehaviorParameterType] ?? [];
+    if (third === 'as' && !tokens.some(({ text }) => text === '='))
+      return typeChoices(tokens, types, contract, studio && first !== 'parameter');
+    const declaration = declaredType(tokens, 3, contract);
+    if (first !== 'local' && declaration && tokens.length === declaration.end + 1 && last === '=') {
+      const { type } = declaration;
+      if (
+        types.some((candidate) => candidate === type) ||
+        (first === 'property' && isCollectionType(type))
+      )
+        return literals(type);
+    }
   }
   const event = scope.event;
   const currentEvent = event ? contract.events[event] : undefined;
-  if (!event || !currentEvent) {
+  if (!currentEvent && !fn) {
     if (tokens.length) return [];
     return [
       choice('on', 'Event handler'),
+      ...(studio && !scope.hasHandler ? [choice('function', 'Reusable function')] : []),
       ...(!scope.hasHandler ? [choice('parameter', 'Parameter declaration')] : []),
       ...(!scope.hasHandler && contract.properties ? [choice('property', 'Simulation state')] : []),
     ];
   }
   const extended = contract.keywords.has('local');
   const usesProperties =
-    currentEvent.context === contract.properties?.context ||
-    contract.properties?.additionalContexts?.includes(currentEvent.context);
+    currentEvent &&
+    (currentEvent.context === contract.properties?.context ||
+      contract.properties?.additionalContexts?.includes(currentEvent.context));
   const assignable = new Map([
     ...(usesProperties ? scope.properties : []),
     ...scope.locals,
     ...scope.blocks.flatMap(({ locals }) => [...locals]),
   ]);
-  const variables = new Map([...scope.parameters, ...assignable]);
-  const fields = Object.entries(currentEvent.fields);
-  const operandType = (token: BehaviorSourceToken): BehaviorParameterType | undefined =>
+  const variables = new Map([...(fn ? [] : scope.parameters), ...assignable]);
+  const eventFields = currentEvent?.fields ?? {};
+  const fields = Object.entries(eventFields);
+  const operandType = (token: BehaviorSourceToken): SourceType | undefined =>
     variables.get(token.text) ??
-    (Object.hasOwn(currentEvent.fields, token.text)
-      ? currentEvent.fields[token.text]
-      : undefined) ??
+    (Object.hasOwn(eventFields, token.text) ? eventFields[token.text] : undefined) ??
     (token.kind === 'number'
       ? token.text.includes('.')
         ? 'decimal'
@@ -329,19 +509,32 @@ function candidateList(
         : ['true', 'false'].includes(token.text)
           ? 'boolean'
           : undefined);
-  const operands = (type?: BehaviorParameterType) => [
+  const calls = [...scope.functions.keys()];
+  if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
+  const operands = (type?: SourceType) => [
     ...fields
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, `${value} event field`)),
     ...[...variables]
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, value)),
-    ...(type
-      ? (sample[type] ?? [])
-      : contract.parameterTypes.flatMap((candidate) => sample[candidate] ?? [])),
+    ...(type ? literals(type) : contract.parameterTypes.flatMap(literals)),
+    ...calls.flatMap((name) => {
+      const signature = signatures(scope, name).find(({ result }) => !type || result === type);
+      if (!signature) return [];
+      return [
+        {
+          label: `${name}()`,
+          detail: `(${signature.args.join(', ')}) → ${signature.result}`,
+          cursor: name.length + (signature.args.length ? 1 : 2),
+        },
+      ];
+    }),
   ];
 
-  const actions = Object.values(contract.actions).filter((entry) => entry.events.includes(event));
+  const actions = Object.values(contract.actions).filter(
+    (entry) => event && entry.events.includes(event),
+  );
   const block = scope.blocks.at(-1);
   if (!first) {
     return [
@@ -352,13 +545,30 @@ function candidateList(
         return choice(prefix.join(' '), entry.syntax);
       }),
       choice('if', 'Conditional block'),
-      choice(block ? `end ${block.kind}` : 'end'),
+      choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
+      ...(fn ? [choice('return', fn.result)] : []),
       ...(extended && block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
       ...(extended ? [choice('local', 'Local declaration')] : []),
       ...(assignable.size ? [choice('set', 'Assignment')] : []),
       ...(contract.repeatCount !== undefined ? [choice('repeat', 'Repeat block')] : []),
     ];
   }
+
+  if (studio && (last === '(' || last === ',')) {
+    const args = argumentTypes(tokens, scope, operandType);
+    if (!args) return operands();
+    return args.types
+      .flatMap(operands)
+      .filter(({ label }) => !args.builtin || (label !== '[]' && label !== '{}'));
+  }
+  const beforeOperator = tokens.at(-2);
+  if (studio && last && beforeOperator && arithmeticOperators.includes(last)) {
+    const leftType = operandType(beforeOperator);
+    if (leftType === 'decimal') return last === '+' ? [] : operands('decimal');
+    if (leftType && leftType !== 'number') return [];
+    return operands('number');
+  }
+  if (first === 'return' && fn && !second) return operands(fn.result);
 
   const matchingActions = actions.flatMap((entry) => {
     const { required, withOptional } = actionParts(entry.syntax);
@@ -374,13 +584,23 @@ function candidateList(
         if (part === entry.result?.name && index === parts.length - 1) {
           return {
             type: entry.result.type,
-            declaration: true,
+            identifier: true,
             preferred: [choice('card', 'Name for the new node')],
           };
         }
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
+        if (
+          studio &&
+          part === 'target' &&
+          (entry === contract.actions.spriteSend || entry === contract.actions.gotoScoreMarker)
+        )
+          return {
+            type: 'text',
+            identifier: true,
+            preferred: scope.bindingTargets.map((name) => choice(name, 'Required text parameter')),
+          };
         return {
           type: arguments_[part],
           alternatives: entry.decimalArguments?.includes(part) ? ['decimal'] : undefined,
@@ -392,7 +612,7 @@ function candidateList(
               : undefined,
         };
       });
-      return completePattern(tokens, pattern, operands, extended, operandType);
+      return completePattern(tokens, pattern, operands, extended);
     });
   });
   if (first === 'set') {
@@ -405,15 +625,16 @@ function candidateList(
         ...completePattern(tokens, ['set', second, 'to', { type }], operands, extended),
       ];
   }
-  if (
-    first === 'local' &&
-    third === 'as' &&
-    tokens[4]?.text === '=' &&
-    contract.parameterTypes.some((type) => type === fourth)
-  ) {
+  if (first === 'local' && third === 'as') {
+    const declaration = declaredType(tokens, 3, contract);
+    if (!declaration || tokens[declaration.end]?.text !== '=') return [];
     return completePattern(
       tokens,
-      ['local', second, 'as', fourth, '=', { type: fourth as BehaviorParameterType }],
+      [
+        ...tokens.slice(0, declaration.end).map(({ text }) => text),
+        '=',
+        { type: declaration.type },
+      ],
       operands,
       extended,
     );
@@ -421,13 +642,22 @@ function candidateList(
   if (first === 'repeat' && contract.repeatCount !== undefined)
     return completePattern(tokens, ['repeat', { type: 'number' }], operands, extended);
   if (first === 'end' && block && !second) return [choice(block.kind)];
+  if (first === 'end' && fn && !second) return [choice('function')];
   if (first === 'if') {
     const condition = tokens.slice(
       Math.max(0, tokens.map(({ text }) => text).lastIndexOf('and')) + 1,
     );
     const last = condition.at(-1);
     if (!last) return operands();
-    const leftType = operandType(condition[0]);
+    const results =
+      studio && condition[1]?.text === '('
+        ? signatures(scope, condition[0].text).map(({ result }) => result)
+        : [];
+    const leftType =
+      results.length && results.every((type) => type === results[0])
+        ? results[0]
+        : operandType(condition[0]);
+    if (leftType && isCollectionType(leftType)) return [];
     if (last.text === '+' && extended) return leftType === 'decimal' ? [] : operands('number');
     const comparison = condition.findIndex(({ text }) =>
       contract.comparisons.some((operator) => operator === text),
@@ -454,6 +684,7 @@ export function behaviorCompletions(
   source: string,
   version: number,
   cursor: number,
+  studioScope?: BehaviorStudioScope,
 ): BehaviorCompletion[] {
   const contract = sourceContract(version);
   if (!contract) return [];
@@ -482,7 +713,13 @@ export function behaviorCompletions(
   const end = fragment ? start + fragment.text.length : before.length;
   const tokens = words(before.slice(0, start), allowDecimals);
   const existing = new Set<string>();
-  return candidateList(tokens, readScope(previous, contract), contract)
+  const hasArguments = line[end] === '(';
+  return candidateList(tokens, readScope(previous, contract), contract, studioScope, prefix)
+    .map((candidate) =>
+      hasArguments && candidate.label.endsWith('()')
+        ? { ...candidate, label: candidate.label.slice(0, -2), cursor: candidate.label.length - 1 }
+        : candidate,
+    )
     .filter(({ label }) => {
       if (
         !label.toLowerCase().startsWith(prefix.toLowerCase()) ||

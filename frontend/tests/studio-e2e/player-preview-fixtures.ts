@@ -151,7 +151,8 @@ export async function openExport(page: Page) {
 export async function review(dialog: Locator) {
   await button(dialog, 'Review package').click();
   const review = dialog.getByRole('region', { name: 'Package content', exact: true });
-  await expect(review).toBeVisible();
+  // The dev server compiles the production Player on the first package request.
+  await expect(review).toBeVisible({ timeout: 45_000 });
   return review;
 }
 

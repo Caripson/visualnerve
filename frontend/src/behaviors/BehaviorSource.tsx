@@ -8,9 +8,10 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type RefObject,
 } from 'react';
-import { behaviorLanguageContract } from './language-contract';
-import type { BehaviorLocation } from './language';
+import { BEHAVIOR_STUDIO_VERSION, behaviorLanguageContract } from './language-contract';
+import type { BehaviorLocation, BehaviorStudioScope } from './language';
 import {
   behaviorCompletions,
   behaviorSourceOffset,
@@ -105,12 +106,19 @@ interface SourceEditorProps {
   version: number;
   maxLength: number;
   diagnosticId?: string;
+  studioScope?: BehaviorStudioScope;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  disabled?: boolean;
   onChange(next: string): void;
 }
 
 export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceEditorProps>(
-  function BehaviorCodeEditor({ value, version, maxLength, diagnosticId, onChange }, ref) {
-    const input = useRef<HTMLTextAreaElement>(null);
+  function BehaviorCodeEditor(
+    { value, version, maxLength, diagnosticId, onChange, studioScope, inputRef, disabled },
+    ref,
+  ) {
+    const internalInput = useRef<HTMLTextAreaElement>(null);
+    const input = inputRef ?? internalInput;
     const overlay = useRef<HTMLPreElement>(null);
     const list = useRef<HTMLUListElement>(null);
     const composing = useRef(false);
@@ -120,18 +128,19 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
     const [open, setOpen] = useState(false);
     const [showEmpty, setShowEmpty] = useState(false);
     const [active, setActive] = useState(0);
-    const supported = !!behaviorLanguageContract(version);
+    const supported = version === BEHAVIOR_STUDIO_VERSION || !!behaviorLanguageContract(version);
     const editorValue = value.replace(/\r\n|\r/gu, '\n');
     const lines = useMemo(
       () => highlightBehaviorSource(editorValue, version),
       [editorValue, version],
     );
     const options = useMemo(
-      () => (open ? behaviorCompletions(editorValue, version, cursor) : []),
-      [open, editorValue, version, cursor],
+      () =>
+        open && !disabled ? behaviorCompletions(editorValue, version, cursor, studioScope) : [],
+      [open, disabled, editorValue, version, cursor, studioScope],
     );
     const choiceIndex = Math.min(active, Math.max(0, options.length - 1));
-    const visible = open && (!!options.length || showEmpty);
+    const visible = open && !disabled && (!!options.length || showEmpty);
 
     useImperativeHandle(
       ref,
@@ -213,7 +222,9 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
 
     return (
       <div className="behavior-code-editor">
-        <label htmlFor={id}>Behavior source</label>
+        <label htmlFor={id}>
+          {studioScope ? `Visual Nerve Script · v${version}` : 'Behavior source'}
+        </label>
         <div
           className={`behavior-code-input${supported ? ' behavior-code-input-highlighted' : ''}`}
         >
@@ -235,7 +246,8 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            rows={9}
+            rows={studioScope ? 7 : 9}
+            disabled={disabled}
             wrap="off"
             aria-invalid={!!diagnosticId}
             aria-describedby={diagnosticId}
@@ -245,7 +257,7 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
             aria-activedescendant={options.length ? `${id}-suggestion-${choiceIndex}` : undefined}
             onChange={(event) => {
               onChange(event.target.value);
-              if (supported && !composing.current) {
+              if (supported && !composing.current && (!studioScope || open)) {
                 setCursor(event.target.selectionStart);
                 setActive(0);
                 setShowEmpty(false);
@@ -274,6 +286,7 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
             type="button"
             className="behavior-suggestions-toggle"
             title="Show source suggestions (Ctrl+Space)"
+            disabled={disabled}
             aria-expanded={visible}
             onClick={visible ? () => setOpen(false) : show}
           >

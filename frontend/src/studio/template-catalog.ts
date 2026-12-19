@@ -15,6 +15,7 @@ export type StudioTemplateKey =
   | 'studio-whiteboard'
   | 'studio-queue'
   | 'studio-countdown'
+  | 'studio-quiz'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -76,6 +77,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The card animates through its saved keys and Go! appears near the end.',
     edit: 'Select the card’s span in Score. Open a keyframe to change its value or easing.',
+  },
+  {
+    key: 'studio-quiz',
+    name: 'Multiplication quiz',
+    type: 'flowchart',
+    nodes: 0,
+    summary: 'Answer 6 × 7 and compare scores with a script.',
+    assumptions: 'Each round keeps up to ten answers and a sorted list of scores.',
+    steps: [
+      'Review and allow the scripts on Answer 42, Answer 48 and Result.',
+      'Choose Preview Stage, press Play and try both answers.',
+    ],
+    result: '42 earns ten points and turns the bar green. 48 earns zero and turns it red.',
+    edit: 'Select Result and edit the points function in Score answers to change the scoring.',
   },
   {
     key: 'studio-redundancy',

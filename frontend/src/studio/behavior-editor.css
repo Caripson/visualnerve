@@ -24,14 +24,10 @@
 }
 
 .studio-behavior-source textarea {
-  box-sizing: border-box;
-  width: 100%;
   resize: vertical;
-  font: inherit;
-  font-family: monospace;
 }
 
-.studio-behavior-source pre {
+.studio-behavior-source > pre {
   max-height: 12rem;
   overflow: auto;
   white-space: pre-wrap;

@@ -2,6 +2,7 @@ import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
+  STUDIO_FUNCTION_LIMITS,
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
@@ -13,6 +14,16 @@ import {
   type BehaviorParameterType,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
+import {
+  isCollectionType,
+  runStudioBuiltin,
+  studioBuiltinNames,
+  studioBuiltinType,
+  validCollection,
+  type CollectionType,
+  type StudioValue,
+  type StudioValueType,
+} from './studio-values';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
 
 export {
@@ -44,11 +55,11 @@ export interface BehaviorParameter extends BehaviorLocation {
 
 export interface BehaviorProperty extends BehaviorLocation {
   name: string;
-  type: 'text' | 'number' | 'boolean';
-  initialValue: BehaviorValue;
+  type: 'text' | 'number' | 'boolean' | CollectionType;
+  initialValue: StudioValue;
 }
 
-export type BehaviorInstanceState = Readonly<Record<string, BehaviorValue>>;
+export type BehaviorInstanceState = Readonly<Record<string, StudioValue>>;
 
 export type BehaviorEditorEvent = {
   kind: 'connectionAdded';
@@ -166,17 +177,41 @@ type Token = BehaviorLocation & {
   text: string;
 };
 
-type Operand = BehaviorLocation & { type: BehaviorParameterType } & (
+type ExpressionType = BehaviorParameterType | CollectionType;
+type Operand = BehaviorLocation & { type: ExpressionType } & (
     | { kind: 'literal'; value: BehaviorValue }
+    | { kind: 'empty'; type: CollectionType }
     | { kind: 'parameter' | 'field' | 'property'; name: string }
     | { kind: 'local'; slot: number }
   );
-type Expression = Operand | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] });
+type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
+type Expression =
+  | Operand
+  | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] })
+  | (BehaviorLocation & {
+      kind: 'arithmetic';
+      type: 'number' | 'decimal';
+      first: Expression;
+      operations: { operator: ArithmeticOperator; operand: Expression }[];
+    })
+  | (BehaviorLocation & {
+      kind: 'call';
+      type: StudioValueType;
+      name: string;
+      args: Expression[];
+    });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
 
 interface LocalVariable {
   slot: number;
-  type: BehaviorParameterType;
+  type: ExpressionType;
+}
+
+interface StudioFunction {
+  name: string;
+  args: (LocalVariable & { name: string })[];
+  result: StudioValueType;
+  body: readonly Statement[];
 }
 
 type Operator = BehaviorComparison;
@@ -194,6 +229,7 @@ type Statement = BehaviorLocation &
         otherwise?: readonly Statement[];
       }
     | { kind: 'writeLocal'; slot: number; value: Expression }
+    | { kind: 'return'; value: Expression }
     | { kind: 'writeProperty'; name: string; value: Expression }
     | { kind: 'repeat'; count: Expression; body: readonly Statement[] }
     | { kind: 'rename'; target: Expression; title: Expression }
@@ -257,6 +293,7 @@ export type BehaviorStudioScope = 'sprite' | 'frame';
 
 export interface BehaviorProgram {
   readonly version: number;
+  readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
   readonly contexts: readonly BehaviorContext[];
@@ -344,7 +381,18 @@ function tokenize(
 class SourceLine {
   private index = 0;
 
-  constructor(private readonly tokens: readonly Token[]) {}
+  constructor(private readonly tokens: Token[]) {}
+
+  // The lexer preserves signed literals for existing commands with adjacent coordinates.
+  // In an infix position the sign in "n-1" is a subtraction operator instead.
+  takeOperator(operators: readonly string[], splitSign: boolean): Token | undefined {
+    const token = this.peek();
+    if (operators.includes(token.text)) return this.take();
+    if (splitSign && token.kind === 'number' && token.text.startsWith('-')) {
+      this.tokens[this.index] = { ...token, text: token.text.slice(1), column: token.column + 1 };
+      return { ...token, text: '-', kind: 'symbol' };
+    }
+  }
 
   peek(ahead = 0): Token {
     return this.tokens[Math.min(this.index + ahead, this.tokens.length - 1)];
@@ -452,11 +500,24 @@ function literal(token: Token): Operand | undefined {
   }
 }
 
+function returnsOnAllPaths(body: readonly Statement[]): boolean {
+  return body.some(
+    (statement) =>
+      statement.kind === 'return' ||
+      (statement.kind === 'if' &&
+        statement.otherwise &&
+        returnsOnAllPaths(statement.body) &&
+        returnsOnAllPaths(statement.otherwise)),
+  );
+}
+
 class Parser {
   private index = 0;
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
   private readonly handlers: Handler[] = [];
+  private readonly functions = new Map<string, StudioFunction>();
+  private currentFunction?: StudioFunction;
   private locals = new Map<string, LocalVariable>();
   private nextLocal = 0;
 
@@ -470,6 +531,10 @@ class Parser {
     return this.contract.repeatCount !== undefined;
   }
 
+  private get studio() {
+    return this.contract.version === BEHAVIOR_STUDIO_VERSION;
+  }
+
   parse(): BehaviorProgram {
     let line = this.nextLine();
     while (line) {
@@ -477,6 +542,7 @@ class Parser {
       if (start.text === 'parameter') this.parseParameter(line, start);
       else if (start.text === 'property' && this.contract.properties)
         this.parseProperty(line, start, this.contract.properties);
+      else if (this.studio && start.text === 'function') this.parseFunction(line, start);
       else if (start.text === 'on') this.parseHandler(line, start);
       else
         fail(
@@ -498,6 +564,7 @@ class Parser {
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
+      ...(this.functions.size ? { functions: [...this.functions.values()] } : {}),
       ...(this.properties.size ? { properties: [...this.properties.values()] } : {}),
     };
   }
@@ -565,6 +632,61 @@ class Parser {
       : 'Expected text, number, boolean, node or resource.';
   }
 
+  private readStudioType(line: SourceLine): StudioValueType {
+    const token = line.take();
+    if (token.text === 'list' || token.text === 'map') {
+      line.expect('of');
+      const element = line.take();
+      const collection = `${token.text} of ${element.text}`;
+      if (!isCollectionType(collection)) fail('type', element, this.parameterTypeMessage());
+      return collection;
+    }
+    if (
+      token.text === 'number' ||
+      token.text === 'text' ||
+      token.text === 'decimal' ||
+      token.text === 'boolean'
+    )
+      return token.text;
+    fail('type', token, 'Expected a scalar, list of TYPE or map of TYPE.');
+  }
+
+  private parseFunction(line: SourceLine, start: Token): void {
+    if (this.handlers.length) fail('syntax', start, 'Declare functions before the first handler.');
+    const name = line.take();
+    this.checkVariableName(name, 'function');
+    if (this.functions.has(name.text) || studioBuiltinNames.some((value) => value === name.text))
+      fail('syntax', name, `Function "${name.text}" is already declared.`);
+    const args: StudioFunction['args'] = [];
+    line.expect('(');
+    if (!line.accept(')')) {
+      do {
+        const argument = line.take();
+        if (args.length >= STUDIO_FUNCTION_LIMITS.arguments)
+          fail('limit', argument, 'Too many function arguments.');
+        this.checkVariableName(argument, 'argument');
+        if (args.some((arg) => arg.name === argument.text))
+          fail('syntax', argument, 'Duplicate function argument.');
+        line.expect('as');
+        args.push({ name: argument.text, slot: this.nextLocal++, type: this.readStudioType(line) });
+      } while (line.accept(','));
+      line.expect(')');
+    }
+    line.expect('as');
+    const result = this.readStudioType(line);
+    line.finish();
+    const definition: StudioFunction = { name: name.text, args, result, body: [] };
+    this.functions.set(name.text, definition);
+    this.currentFunction = definition;
+    this.locals = new Map(args.map(({ name, slot, type }) => [name, { slot, type }]));
+    // Functions share the block grammar, but have no event fields, actions or instance state.
+    definition.body = this.parseBlock('frameEntered', 0, 'function').body;
+    if (!returnsOnAllPaths(definition.body))
+      fail('syntax', name, 'Every path through a function must return a value.');
+    this.locals.clear();
+    this.currentFunction = undefined;
+  }
+
   private parseProperty(
     line: SourceLine,
     start: Token,
@@ -577,10 +699,27 @@ class Parser {
     if (this.parameters.has(name.text) || this.properties.has(name.text))
       fail('syntax', name, `"${name.text}" is already declared.`);
     line.expect('as');
-    const typeToken = line.take();
-    const type = contract.types.find((type) => type === typeToken.text);
+    const typeToken = line.peek();
+    const declared = this.studio ? this.readStudioType(line) : line.take().text;
+    const type =
+      this.studio && isCollectionType(declared)
+        ? declared
+        : contract.types.find((type) => type === declared);
     if (!type) fail('type', typeToken, 'Properties require text, number or boolean.');
     line.expect('=');
+    if (isCollectionType(type)) {
+      const list = type.startsWith('list');
+      line.expect(list ? '[' : '{');
+      line.expect(list ? ']' : '}');
+      line.finish();
+      this.properties.set(name.text, {
+        ...location(name),
+        name: name.text,
+        type,
+        initialValue: list ? [] : {},
+      });
+      return;
+    }
     const initial = line.take();
     const expression = literal(initial);
     if (expression?.kind !== 'literal' || expression.type !== type)
@@ -638,7 +777,7 @@ class Parser {
   private parseBlock(
     event: BehaviorEvent['kind'],
     depth: number,
-    endKeyword?: 'if' | 'repeat',
+    endKeyword?: 'if' | 'repeat' | 'function',
     allowElse = false,
   ): { body: Statement[]; hasElse?: true } {
     const body: Statement[] = [];
@@ -676,6 +815,29 @@ class Parser {
     depth: number,
   ): Statement {
     const where = location(start);
+    if (this.currentFunction) {
+      if (start.text === 'return') {
+        const value = this.parseExpression(line, event, this.currentFunction.result);
+        line.finish();
+        return { ...where, kind: 'return', value };
+      }
+      if (start.text === 'set') {
+        const name = line.take();
+        const variable = this.locals.get(name.text);
+        if (!variable)
+          fail('context', name, 'A function can only assign its own locals and arguments.');
+        line.expect('to');
+        const value = this.parseExpression(line, event, variable.type);
+        line.finish();
+        return { ...where, kind: 'writeLocal', slot: variable.slot, value };
+      }
+      if (!['if', 'repeat', 'local'].includes(start.text))
+        fail(
+          'context',
+          start,
+          'A function can only compute a result from its arguments and locals.',
+        );
+    }
     switch (start.text) {
       case 'if': {
         if (depth >= this.contract.limits.nestingDepth)
@@ -916,9 +1078,12 @@ class Parser {
     const name = line.take();
     this.checkAvailableLocal(name);
     line.expect('as');
-    const typeToken = line.take();
-    const type = this.contract.parameterTypes.find((type) => type === typeToken.text);
+    const typeToken = line.peek();
+    const type = this.studio
+      ? this.readStudioType(line)
+      : this.contract.parameterTypes.find((type) => type === typeToken.text);
     if (!type) fail('type', typeToken, this.parameterTypeMessage());
+    if (!this.studio) line.take();
     line.expect('=');
     const value = this.parseExpression(line, event, type);
     line.finish();
@@ -931,13 +1096,15 @@ class Parser {
     this.checkVariableName(name, 'local variable');
     if (
       this.locals.has(name.text) ||
-      this.parameters.has(name.text) ||
-      this.properties.has(name.text)
+      (!this.currentFunction && (this.parameters.has(name.text) || this.properties.has(name.text)))
     )
       fail('syntax', name, `"${name.text}" is already in scope.`);
   }
 
-  private checkVariableName(name: Token, kind: 'local variable' | 'property') {
+  private checkVariableName(
+    name: Token,
+    kind: 'local variable' | 'property' | 'function' | 'argument',
+  ) {
     if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text))
       fail('syntax', name, `Expected a ${kind} name.`);
     if (name.text.length > this.contract.limits.parameterNameLength)
@@ -958,6 +1125,7 @@ class Parser {
         event,
         type,
         definition?.decimalArguments?.includes(name) ? 'decimal' : undefined,
+        name === 'x',
       );
     const x = component('x', args.x);
     const y = component('y', args.y);
@@ -1103,6 +1271,8 @@ class Parser {
 
   private parseCondition(line: SourceLine, event: BehaviorEvent['kind']): Condition {
     const left = this.parseExpression(line, event);
+    if (isCollectionType(left.type))
+      fail('type', left, 'Compare collection entries or counts individually.');
     const token = line.peek();
     const operator = this.contract.comparisons.find((operator) => operator === token.text);
     if (!operator) {
@@ -1131,20 +1301,26 @@ class Parser {
   private parseExpression(
     line: SourceLine,
     event: BehaviorEvent['kind'],
-    expected?: BehaviorParameterType,
+    expected?: ExpressionType,
     alternative?: BehaviorParameterType,
+    followedByCoordinate = false,
   ): Expression {
-    const first = this.parseOperand(line, event);
-    let expression: Expression = first;
-    if (this.extended && line.accept('+')) {
-      if (first.type !== 'number') fail('type', first, 'Addition requires number values.');
-      const terms = [first];
-      do {
-        const term = this.parseOperand(line, event);
-        if (term.type !== 'number') fail('type', term, 'Addition requires number values.');
-        terms.push(term);
-      } while (line.accept('+'));
-      expression = { ...location(first), kind: 'sum', type: 'number', terms };
+    let expression: Expression;
+    if (this.studio) {
+      expression = this.parseArithmetic(line, event, 0, false, expected, followedByCoordinate);
+    } else {
+      const first = this.parseOperand(line, event);
+      expression = first;
+      if (this.extended && line.accept('+')) {
+        if (first.type !== 'number') fail('type', first, 'Addition requires number values.');
+        const terms = [first];
+        do {
+          const term = this.parseOperand(line, event);
+          if (term.type !== 'number') fail('type', term, 'Addition requires number values.');
+          terms.push(term);
+        } while (line.accept('+'));
+        expression = { ...location(first), kind: 'sum', type: 'number', terms };
+      }
     }
     if (expected && expression.type !== expected && expression.type !== alternative)
       fail(
@@ -1157,11 +1333,123 @@ class Parser {
     return expression;
   }
 
+  private parseArithmetic(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    product: boolean,
+    expected?: ExpressionType,
+    followedByCoordinate = false,
+  ): Expression {
+    const next = () =>
+      product
+        ? this.parsePrimary(line, event, depth, expected, followedByCoordinate)
+        : this.parseArithmetic(line, event, depth, true, expected, followedByCoordinate);
+    const first: Expression = next();
+    const operations: { operator: ArithmeticOperator; operand: Expression }[] = [];
+    let type = first.type;
+    const operators = this.contract.precedence[product ? 0 : 1];
+    const takeOperator = () => line.takeOperator(operators, !product && !followedByCoordinate);
+    for (let token = takeOperator(); token; token = takeOperator()) {
+      const operator = token.text as ArithmeticOperator;
+      const operand = next();
+      if ((type !== 'number' && type !== 'decimal') || type !== operand.type)
+        fail('type', token, 'Arithmetic requires matching numeric types.');
+      if (operator === '+' && type !== 'number')
+        fail('type', first, 'Addition requires number values.');
+      if (operator === '/') type = 'decimal';
+      operations.push({ operator, operand });
+    }
+    if (!operations.length) return first;
+    const terms = [first, ...operations.map(({ operand }) => operand)];
+    if (
+      operations.every(({ operator }) => operator === '+') &&
+      terms.every(
+        (term) => term.kind !== 'call' && term.kind !== 'arithmetic' && term.kind !== 'sum',
+      )
+    )
+      return { ...location(first), kind: 'sum', type: 'number', terms };
+    return {
+      ...location(first),
+      kind: 'arithmetic',
+      type: type as 'number' | 'decimal',
+      first,
+      operations,
+    };
+  }
+
+  private parsePrimary(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    depth: number,
+    expected?: ExpressionType,
+    followedByCoordinate = false,
+  ): Expression {
+    const token = line.peek();
+    if (depth > STUDIO_FUNCTION_LIMITS.expressionDepth)
+      fail('limit', token, 'Expressions are nested too deeply.');
+    if (line.accept('(')) {
+      const value = this.parseArithmetic(line, event, depth + 1, false, expected);
+      line.expect(')');
+      return value;
+    }
+    if (expected && isCollectionType(expected) && (token.text === '[' || token.text === '{')) {
+      const list = expected.startsWith('list');
+      line.expect(list ? '[' : '{');
+      line.expect(list ? ']' : '}');
+      return { ...location(token), kind: 'empty', type: expected };
+    }
+    if (
+      token.kind !== 'word' ||
+      line.peek(1).text !== '(' ||
+      (followedByCoordinate && line.peek(1).column > token.column + token.text.length)
+    )
+      return this.parseOperand(line, event);
+    line.take();
+    line.take();
+    const definition = this.functions.get(token.text);
+    const args: Expression[] = [];
+    if (!line.accept(')')) {
+      do {
+        if (args.length >= STUDIO_FUNCTION_LIMITS.arguments)
+          fail('limit', line.peek(), 'Too many function arguments.');
+        const parameter = definition?.args[args.length];
+        const argument = this.parseArithmetic(line, event, depth + 1, false, parameter?.type);
+        if (parameter && parameter.type !== argument.type)
+          fail('type', argument, `Expected ${parameter.type} for "${parameter.name}".`);
+        args.push(argument);
+      } while (line.accept(','));
+      line.expect(')');
+    }
+    if (definition && definition.args.length !== args.length)
+      fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
+    let type = definition?.result;
+    if (!type) {
+      try {
+        type = studioBuiltinType(
+          token.text,
+          args.map((arg) => arg.type as StudioValueType),
+        );
+      } catch (error) {
+        if (error instanceof TypeError) fail('type', token, error.message);
+        throw error;
+      }
+    }
+    if (!type) fail('syntax', token, `Unknown function "${token.text}".`);
+    return { ...location(token), kind: 'call', type, name: token.text, args };
+  }
+
   private parseOperand(line: SourceLine, event: BehaviorEvent['kind']): Operand {
     const token = line.take();
     let expression = literal(token);
     if (!expression) {
       const name = token.text;
+      if (this.currentFunction) {
+        const local = this.locals.get(name);
+        if (!local)
+          fail('context', token, 'Functions can only read arguments and local variables.');
+        return { ...location(token), kind: 'local', ...local };
+      }
       const fields = this.contract.events[event]?.fields ?? {};
       if (Object.hasOwn(fields, name)) {
         expression = { ...location(token), kind: 'field', name, type: fields[name] };
@@ -1455,7 +1743,10 @@ function compare(operator: Operator, left: BehaviorValue, right: BehaviorValue):
 
 export function createBehaviorInstanceState(program: BehaviorProgram): BehaviorInstanceState {
   return Object.fromEntries(
-    (program.properties ?? []).map(({ name, initialValue }) => [name, initialValue]),
+    (program.properties ?? []).map(({ name, initialValue }) => [
+      name,
+      typeof initialValue === 'object' ? structuredClone(initialValue) : initialValue,
+    ]),
   );
 }
 
@@ -1463,13 +1754,15 @@ function copyInstanceState(
   properties: readonly BehaviorProperty[],
   state: BehaviorInstanceState,
   maxText: number,
-): Result<{ state: Record<string, BehaviorValue> }> {
-  const entries: [string, BehaviorValue][] = [];
+): Result<{ state: Record<string, StudioValue> }> {
+  const entries: [string, StudioValue][] = [];
   for (const property of properties) {
     const value = Object.hasOwn(state, property.name) ? state[property.name] : undefined;
     if (
       value === undefined ||
-      typeof value !== typeof property.initialValue ||
+      (isCollectionType(property.type)
+        ? !validCollection(property.type, value)
+        : typeof value !== typeof property.initialValue) ||
       (typeof value === 'number' && !Number.isSafeInteger(value)) ||
       (typeof value === 'string' && value.length > maxText)
     )
@@ -1481,7 +1774,7 @@ function copyInstanceState(
           message: `Property "${property.name}" state requires a valid ${property.type}.`,
         },
       };
-    entries.push([property.name, value]);
+    entries.push([property.name, typeof value === 'object' ? structuredClone(value) : value]);
   }
   return { ok: true, state: Object.fromEntries(entries) };
 }
@@ -1502,7 +1795,7 @@ export function runBehavior(
     studioOpacityPercent = 0,
   } = contract;
   const handler = findHandler(program, event);
-  let stagedState: Record<string, BehaviorValue> | undefined;
+  let stagedState: Record<string, StudioValue> | undefined;
   if (propertiesAvailable(contract, event.kind) && program.properties?.length) {
     const copied = copyInstanceState(
       program.properties,
@@ -1520,11 +1813,14 @@ export function runBehavior(
   if (!resolved.ok) return resolved;
   const actions: BehaviorAction[] = [];
   const fields = eventFields(event);
-  const locals = new Map<number, BehaviorValue>();
+  let locals = new Map<number, StudioValue>();
   const depth = options.depth ?? 0;
   let instructions = 0;
+  let calls = 0;
+  let callDepth = 0;
 
-  function readOperand(expression: Operand): BehaviorValue {
+  function readOperand(expression: Operand): StudioValue {
+    if (expression.kind === 'empty') return expression.type.startsWith('list') ? [] : {};
     if (expression.kind === 'literal') return expression.value;
     if (expression.kind === 'local') return locals.get(expression.slot)!;
     if (expression.kind === 'property') return stagedState![expression.name];
@@ -1532,6 +1828,75 @@ export function runBehavior(
   }
 
   function read(expression: Expression): BehaviorValue {
+    const result = evaluate(expression);
+    if (typeof result === 'object') fail('type', expression, 'Expected a scalar value.');
+    return result;
+  }
+
+  function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
+    step(expression);
+    if (++calls > STUDIO_FUNCTION_LIMITS.callsPerHandler)
+      fail('limit', expression, 'Too many calls in one handler.');
+    const args = expression.args.map(evaluate);
+    const definition = program.functions?.find((fn) => fn.name === expression.name);
+    if (!definition) {
+      try {
+        return runStudioBuiltin(expression.name, args, () => step(expression));
+      } catch (error) {
+        if (error instanceof RangeError) fail('limit', expression, error.message);
+        if (error instanceof TypeError) fail('type', expression, error.message);
+        throw error;
+      }
+    }
+    if (callDepth >= STUDIO_FUNCTION_LIMITS.callDepth)
+      fail('limit', expression, 'Function call stack is too deep.');
+    const caller = locals;
+    locals = new Map(definition.args.map(({ slot }, index) => [slot, args[index]]));
+    callDepth++;
+    try {
+      const result = execute(definition.body);
+      if (result === undefined) fail('type', expression, 'Function ended without a return value.');
+      return result;
+    } finally {
+      callDepth--;
+      locals = caller;
+    }
+  }
+
+  function evaluate(expression: Expression): StudioValue {
+    if (expression.kind === 'call') return call(expression);
+    if (expression.kind === 'arithmetic') {
+      let total = read(expression.first) as number;
+      let integer = expression.first.type === 'number';
+      for (const { operator, operand } of expression.operations) {
+        step(operand);
+        const n = read(operand) as number;
+        if ((operator === '/' || operator === '%') && n === 0)
+          fail('type', operand, 'Cannot divide by zero.');
+        switch (operator) {
+          case '+':
+            total += n;
+            break;
+          case '-':
+            total -= n;
+            break;
+          case '*':
+            total *= n;
+            break;
+          case '/':
+            total /= n;
+            integer = false;
+            break;
+          case '%':
+            total %= n;
+            break;
+        }
+        if (integer && !Number.isSafeInteger(total))
+          fail('type', operand, 'Arithmetic exceeded the safe integer range.');
+        if (!Number.isFinite(total)) fail('type', operand, 'Expected a finite decimal.');
+      }
+      return total;
+    }
     if (expression.kind !== 'sum') return readOperand(expression);
     const [first, ...terms] = expression.terms;
     let result = readOperand(first) as number;
@@ -1557,27 +1922,30 @@ export function runBehavior(
     return compare(condition.operator, left, read(condition.right));
   }
 
-  function execute(body: readonly Statement[]): void {
+  function execute(body: readonly Statement[]): StudioValue | undefined {
     for (const statement of body) {
       step(statement);
+      if (statement.kind === 'return') return evaluate(statement.value);
       if (statement.kind === 'if') {
-        if (statement.conditions.every(test)) execute(statement.body);
-        else if (statement.otherwise) execute(statement.otherwise);
+        const branch = statement.conditions.every(test) ? statement.body : statement.otherwise;
+        const result = branch && execute(branch);
+        if (result !== undefined) return result;
         continue;
       }
       if (statement.kind === 'writeLocal') {
-        locals.set(statement.slot, read(statement.value));
+        locals.set(statement.slot, evaluate(statement.value));
         continue;
       }
       if (statement.kind === 'writeProperty') {
-        stagedState![statement.name] = read(statement.value);
+        stagedState![statement.name] = evaluate(statement.value);
         continue;
       }
       if (statement.kind === 'repeat') {
         const count = integerInRange(read(statement.count), repeatCount, statement, 'Repeat count');
         for (let index = 0; index < count; index += 1) {
           step(statement);
-          execute(statement.body);
+          const result = execute(statement.body);
+          if (result !== undefined) return result;
         }
         continue;
       }

@@ -683,6 +683,35 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	if capabilities["properties"].(object)["studioFunctions"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioFunctions") {
+		t.Fatal("Studio functions must be discoverable and optional on older browsers")
+	}
+	variants := schemas["StudioBehaviorPropertyValue"].(object)["oneOf"].([]any)
+	for _, spec := range []struct {
+		shape         object
+		member, limit string
+	}{
+		{variants[3].(object), "items", "maxItems"},
+		{variants[4].(object), "additionalProperties", "maxProperties"},
+	} {
+		if spec.shape[spec.limit] != float64(64) ||
+			spec.shape[spec.member].(object)["$ref"] != "#/components/schemas/StudioBehaviorScalar" {
+			t.Fatal("Studio collections hold at most 64 scalars", spec.shape)
+		}
+		var types []string
+		for _, option := range spec.shape["anyOf"].([]any) {
+			types = append(types, option.(object)[spec.member].(object)["type"].(string))
+		}
+		if !slices.Equal(types, []string{"string", "number", "boolean"}) {
+			t.Fatal("collection members must share a scalar type", types)
+		}
+	}
+}
+
 func TestStudioHighlightAdvertisesAnOptionalRuntimeProjection(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)["properties"].(map[string]any)

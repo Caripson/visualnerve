@@ -440,7 +440,7 @@ export class StudioBehaviorRuntime {
             instanceId: binding.id,
             ...(spriteId === undefined ? {} : { spriteId }),
             ...(spanId === undefined ? {} : { spanId }),
-            values: { ...state },
+            values: structuredClone(state),
           },
         ];
       }),

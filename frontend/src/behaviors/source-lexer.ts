@@ -16,6 +16,7 @@ export function* scanBehaviorLine(
     [
       /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
       (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
+      ...(allowDecimals ? [/[()[\]{},*/%-]/.source] : []),
       /[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/u.source,
     ].join('|'),
     'uy',
@@ -38,7 +39,7 @@ export function* scanBehaviorLine(
     }
     if (/^\s/u.test(text)) kind = 'space';
     else if (text.startsWith('"')) kind = 'string';
-    else if (/^[-\d]/u.test(text)) kind = 'number';
+    else if (/^-?\d/u.test(text)) kind = 'number';
     else if (behaviorIdentifierStart.test(text)) kind = 'word';
     yield { kind, text, column: start + 1 };
   }

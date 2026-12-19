@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
+import { BehaviorCodeEditor } from '../behaviors/BehaviorSource';
 import {
   behaviorDocumentLimits,
   getBehaviorLibrary,
@@ -597,19 +598,15 @@ export function StudioBehaviorEditor({
           onChange={(event) => changeDraft({ ...draft, name: event.target.value })}
         />
       </label>
-      <label>
-        Visual Nerve Script · v{BEHAVIOR_STUDIO_VERSION}
-        <textarea
-          ref={draftSourceField}
-          value={draft.source}
-          rows={7}
-          maxLength={behaviorDocumentLimits.source}
-          spellCheck={false}
-          autoCapitalize="off"
-          disabled={busy}
-          onChange={(event) => changeDraft({ ...draft, source: event.target.value })}
-        />
-      </label>
+      <BehaviorCodeEditor
+        inputRef={draftSourceField}
+        studioScope={scope}
+        version={BEHAVIOR_STUDIO_VERSION}
+        value={draft.source}
+        maxLength={behaviorDocumentLimits.source}
+        disabled={busy}
+        onChange={(source) => changeDraft({ ...draft, source })}
+      />
       {draftCheck && !draftCheck.ok && (
         <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
       )}

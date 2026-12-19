@@ -17,6 +17,7 @@ import {
   studioBehaviorLanguageContract,
 } from '../src/behaviors/language-contract';
 import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
+import quiz from '../src/studio/template-fixtures/quiz.json';
 import { getDrawingLayer } from '../src/drawing/types';
 import { blankGraph, newNode } from '../src/model/types';
 
@@ -34,6 +35,7 @@ const exampleVersions = {
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
+  'score-quiz': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -107,6 +109,13 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('publishes the same score function used by the interactive quiz', () => {
+    const score = quiz.graph.diagram.settings.behaviors.definitions.find(
+      (d) => d.name === 'Score answers',
+    );
+    expect(examples.find((e) => e.id === 'score-quiz')!.source).toBe(score!.source);
+  });
+
   it('identifies each published example and its language version', () => {
     expect(examples.map(({ id, version }) => [id, version])).toEqual(
       Object.entries(exampleVersions),

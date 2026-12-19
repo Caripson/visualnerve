@@ -11723,6 +11723,7 @@
                         "studio-whiteboard",
                         "studio-queue",
                         "studio-countdown",
+                        "studio-quiz",
                         "studio-redundancy",
                         "studio-bouncing-ball",
                         "studio-mass-and-impulse"
@@ -11745,7 +11746,8 @@
                   },
                   "template": {
                     "enum": [
-                      "studio-whiteboard"
+                      "studio-whiteboard",
+                      "studio-quiz"
                     ],
                     "type": "string"
                   },
@@ -11986,6 +11988,7 @@
               "studio-whiteboard",
               "studio-queue",
               "studio-countdown",
+              "studio-quiz",
               "studio-redundancy",
               "studio-bouncing-ball",
               "studio-mass-and-impulse"
@@ -40775,6 +40778,10 @@
             "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs.",
             "type": "boolean"
           },
+          "studioFunctions": {
+            "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar.",
+            "type": "boolean"
+          },
           "studioMessages": {
             "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
             "type": "boolean"
@@ -41032,6 +41039,81 @@
         ],
         "type": "object"
       },
+      "StudioBehaviorProperties": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/StudioBehaviorPropertyValue"
+        },
+        "maxProperties": 16,
+        "type": "object"
+      },
+      "StudioBehaviorPropertyValue": {
+        "description": "A Studio instance property. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              }
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StudioBehaviorScalar"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StudioBehaviorScalar"
+            },
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              }
+            ],
+            "maxProperties": 64,
+            "type": "object"
+          }
+        ]
+      },
       "StudioBehaviorRunProjection": {
         "additionalProperties": false,
         "properties": {
@@ -41060,20 +41142,7 @@
                   "type": "string"
                 },
                 "values": {
-                  "additionalProperties": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "boolean"
-                      }
-                    ]
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/StudioBehaviorProperties"
                 }
               },
               "required": [
@@ -41236,6 +41305,19 @@
           "trace"
         ],
         "type": "object"
+      },
+      "StudioBehaviorScalar": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
       },
       "StudioBehaviorTarget": {
         "description": "Select one sprite, saved Score span or absolute scene frame. A span binding derives its sprite from the saved span and follows that span when moved.",
@@ -42155,20 +42237,7 @@
             "$ref": "#/components/schemas/StudioBehaviorTrialLocation"
           },
           "initialProperties": {
-            "additionalProperties": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            },
-            "type": "object"
+            "$ref": "#/components/schemas/StudioBehaviorProperties"
           },
           "ok": {
             "enum": [
@@ -42193,20 +42262,7 @@
             "type": "object"
           },
           "properties": {
-            "additionalProperties": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            },
-            "type": "object"
+            "$ref": "#/components/schemas/StudioBehaviorProperties"
           }
         },
         "required": [

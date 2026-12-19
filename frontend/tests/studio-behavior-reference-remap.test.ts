@@ -3,11 +3,17 @@ import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/documen
 import { compileStudioBehavior, runBehavior } from '../src/behaviors/language';
 import { blankGraph } from '../src/model/types';
 import { withStudioProject } from '../src/studio/authoring';
+import { studioEventComparisonRemovalMessage } from '../src/studio/behavior-event-usage';
 import {
   remapStudioBehaviorDefinitionReferences,
   StudioBehaviorReferenceRemapError,
   studioBehaviorParameterUses,
+  studioPhysicsIdentityFilter,
 } from '../src/studio/behavior-reference-remap';
+import {
+  studioBehaviorTargetsBody,
+  studioBehaviorTargetsExploreControl,
+} from '../src/studio/behavior-references';
 import { createStudioIdMap, emptyStudioProject, getStudioProject } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
@@ -83,6 +89,109 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('protects computed body and control targets, without changing unrelated IDs', () => {
+    const source = `parameter destination as text
+function selectId(value as text) as text
+  return value
+end function
+on frameEntered
+  apply force 1 -2 to body selectId(destination)
+  local selected as text = concat("${original}", "")
+  set control selected to false
+end`;
+    const saved = definition(source);
+    const compiled = compileStudioBehavior(source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const bindings = { destination: original };
+    expect(studioBehaviorTargetsBody(compiled.program, bindings, original)).toBe(true);
+    expect(studioBehaviorTargetsExploreControl(compiled.program, bindings, original)).toBe(true);
+    expect(studioBehaviorParameterUses(compiled.program).get('destination')!.targets.size).toBe(0);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, { bodies: maps.bodies })).toThrow(
+      expect.objectContaining({ line: 6, message: expect.stringContaining('computed ID') }),
+    );
+    expect(() =>
+      remapStudioBehaviorDefinitionReferences(saved, { exploreControls: maps.exploreControls }),
+    ).toThrow(expect.objectContaining({ line: 7 }));
+    expect(
+      remapStudioBehaviorDefinitionReferences(saved, {
+        sprites: maps.sprites,
+        bodies: new Map([[original, original]]),
+      }),
+    ).toBe(saved);
+  });
+
+  it('does not replace a mixed computed target with its property initializer', () => {
+    const draft = `property choice as text = "${original}"
+on frameEntered
+  if event.frame == 2 then
+    set choice to lower("${originalAlternate}")
+  end if
+  remove body choice
+end`;
+    const saved = definition('on frameEntered\nend', draft);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, maps)).toThrow(
+      expect.objectContaining({ field: 'draftSource', line: 4 }),
+    );
+  });
+
+  it('tracks computed comparisons through collections and across event domains', () => {
+    const source = `property seen as map of boolean = {}
+on spriteContactBegin
+  set seen to put(seen, event.otherColliderId, true)
+  local known as boolean = has(seen, "${original}")
+  if known then
+    signal score "again"
+  end if
+end`;
+    const saved = definition(source);
+    const compiled = compileStudioBehavior(source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(studioPhysicsIdentityFilter(compiled.program, body, original)({})).toBe(true);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, maps)).toThrow(
+      expect.objectContaining({ line: 4 }),
+    );
+    expect(remapStudioBehaviorDefinitionReferences(saved, { bodies: maps.bodies })).toBe(saved);
+  });
+
+  it('protects scene comparisons during removal and copy, leaving ordinary text untouched', () => {
+    const source = `on frameEntered
+  if event.sceneId == lower("${original}") then
+    signal score "current"
+  end if
+end`;
+    const graph = boundFrame(source, {});
+    const after = getStudioProject(graph)!;
+    const before = {
+      ...after,
+      scenes: [...after.scenes, { id: original, name: 'Old', frameCount: 1 }],
+    };
+    expect(studioEventComparisonRemovalMessage(graph, before, after)).toContain('Copied Behavior');
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), maps)).toThrow(
+      expect.objectContaining({ line: 2 }),
+    );
+    const ordinary = definition(source.replace('event.sceneId', '"a label"'));
+    expect(remapStudioBehaviorDefinitionReferences(ordinary, maps)).toBe(ordinary);
+  });
+
+  it('finds comparisons inside nested helpers without running them', () => {
+    const saved = definition(`function choose(value as text) as text
+  if value == "${original}" then
+    return "start"
+  end if
+  return "stop"
+end function
+function route(id as text) as text
+  return choose(id)
+end function
+on frameEntered
+  signal score route(event.sceneId)
+end`);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, maps)).toThrow(
+      expect.objectContaining({ line: 8, message: expect.stringContaining('computed ID') }),
+    );
+    expect(remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites })).toBe(saved);
+  });
+
   it('rejects a copied sprite target that also supplies a saved Score signal', () => {
     const graph = boundFrame(
       `parameter recipient as text

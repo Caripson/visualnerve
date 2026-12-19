@@ -406,6 +406,7 @@ end`,
     const runs = `${studio}/runs`;
     const document = await rest<StudioDocument>(studio);
     expect(document.capabilities.studioMessages).toBe(true);
+    expect(document.capabilities.studioFunctions).toBe(true);
     const start = { baseVersion: document.baseVersion, durationSeconds: 20 };
     await approveScriptedStageSource(page, { ...fixture, definition: sender });
     expect(await mcp(runs, 'POST', start, 403)).toMatchObject({
@@ -13649,6 +13650,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-countdown',
       'studio-mass-and-impulse',
       'studio-queue',
+      'studio-quiz',
       'studio-redundancy',
       'studio-whiteboard',
     ]);
@@ -13721,6 +13723,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-blank', 'blank'],
       ['studio-queue', 'process-simulator'],
       ['studio-countdown', 'freeform'],
+      ['studio-quiz', 'flowchart'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
@@ -13735,6 +13738,10 @@ test('REST and MCP discover Studio templates and make independent editable copie
       const document = await rest<StudioDocument>(`/diagrams/${created.id}/studio`);
       expect(document.project).toBeTruthy();
       expect(document.activeRunId).toBeUndefined();
+      if (templateKey === 'studio-quiz') {
+        expect(document.capabilities.studioFunctions).toBe(true);
+        expect(document.project?.behaviorInstances).toHaveLength(3);
+      }
       if (templateKey === 'studio-blank') {
         expect(document.project).toMatchObject({
           cast: [],

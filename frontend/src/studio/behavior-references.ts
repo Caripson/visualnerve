@@ -232,6 +232,9 @@ function studioBehaviorTargets(
   );
   for (const value of operands) {
     switch (value.kind) {
+      case 'call':
+        // A runtime result could select any member of this command's target collection.
+        return true;
       case 'literal':
         if (value.value === targetId) return true;
         break;

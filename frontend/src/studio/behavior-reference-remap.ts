@@ -68,6 +68,7 @@ type ValueOrigins = {
   literals: Set<LiteralOrigin>;
   parameters: Set<string>;
   fields: Set<string>;
+  computed?: BehaviorLocation;
 };
 type EventComparison = {
   targets: ReadonlySet<StudioBehaviorEventTarget>;
@@ -100,9 +101,33 @@ function referencedEventDomains({ fields }: ValueOrigins) {
 }
 
 function analyzeStudioReferences(program: BehaviorProgram) {
-  const statements = program.handlers.flatMap(({ body }) => [...studioBehaviorStatements(body)]);
+  const scopes = [...program.handlers, ...(program.functions ?? [])];
+  const statements = scopes.flatMap(({ body }) => [...studioBehaviorStatements(body)]);
   const properties = new Map<string, LiteralOrigin>();
   const writes = new Map<string, Expression[]>();
+  const inputs = new Map<string, BehaviorLocation>();
+  function recordWrite(key: string, value: Expression) {
+    const earlier = writes.get(key);
+    if (earlier) earlier.push(value);
+    else writes.set(key, [value]);
+  }
+  // An ID can be compared inside a helper even if its caller only displays the result.
+  // Treat each argument as a possible write to the function's unique local slot.
+  if (program.functions?.length) {
+    const functions = new Map(program.functions.map((fn) => [fn.name, fn]));
+    function indexCalls(value: unknown) {
+      if (!value || typeof value !== 'object') return;
+      const expression = value as Expression;
+      if (expression.kind === 'call')
+        functions.get(expression.name)?.args.forEach(({ slot }, index) => {
+          const key = localKey(slot);
+          recordWrite(key, expression.args[index]);
+          inputs.set(key, expression);
+        });
+      for (const child of Object.values(value)) indexCalls(child);
+    }
+    for (const { body } of scopes) indexCalls(body);
+  }
   for (const property of program.properties ?? []) {
     if (typeof property.initialValue === 'string') {
       properties.set(propertyKey(property.name), {
@@ -116,12 +141,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   for (const statement of statements) {
     if (statement.kind !== 'writeLocal' && statement.kind !== 'writeProperty') continue;
     const { value } = statement;
-    if (value.type !== 'text') continue;
     const key =
       statement.kind === 'writeLocal' ? localKey(statement.slot) : propertyKey(statement.name);
-    const earlier = writes.get(key);
-    if (earlier) earlier.push(value);
-    else writes.set(key, [value]);
+    recordWrite(key, value);
   }
 
   const cache = new Map<Expression, ValueOrigins>();
@@ -139,10 +161,19 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         result.parameters.add(current.name);
       } else if (current.kind === 'field') {
         result.fields.add(current.name);
+      } else if (current.kind === 'call') {
+        // Arguments can reveal the affected event domain, never the ID returned by a call.
+        result.computed ??= current;
+        pending.push(...current.args);
+      } else if (current.kind === 'arithmetic') {
+        pending.push(current.first, ...current.operations.map(({ operand }) => operand));
+      } else if (current.kind === 'sum') {
+        pending.push(...current.terms);
       } else {
         const key = aliasKey(current);
         if (!key || visited.has(key)) continue;
         visited.add(key);
+        result.computed ??= inputs.get(key);
         const initial = properties.get(key);
         if (initial) result.literals.add(initial);
         pending.push(...(writes.get(key) ?? []));
@@ -154,6 +185,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
 
   const targets = new Map<Expression, ReferenceUse>();
   const crossDomainComparisons: CrossDomainComparison[] = [];
+  const computedComparisons = new Map<StudioBehaviorEventTarget, BehaviorLocation>();
   for (const statement of statements) {
     switch (statement.kind) {
       case 'physics':
@@ -171,10 +203,21 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
       case 'if':
         for (const condition of statement.conditions) {
-          if (condition.kind !== 'comparison' || condition.left.type !== 'text') continue;
+          const leftOrigins = origins(condition.left);
+          const rightOrigins =
+            condition.kind === 'comparison' ? origins(condition.right) : undefined;
+          const computed = leftOrigins.computed ?? rightOrigins?.computed;
+          if (computed) {
+            for (const source of [leftOrigins, rightOrigins]) {
+              if (!source) continue;
+              for (const domain of referencedEventDomains(source))
+                computedComparisons.set(domain, computed);
+            }
+            continue;
+          }
+          if (!rightOrigins || condition.kind !== 'comparison' || condition.left.type !== 'text')
+            continue;
           const { left, right } = condition;
-          const leftOrigins = origins(left);
-          const rightOrigins = origins(right);
           const leftDomains = referencedEventDomains(leftOrigins);
           const rightDomains = referencedEventDomains(rightOrigins);
           if (leftDomains.size && (rightOrigins.literals.size || rightOrigins.parameters.size))
@@ -187,12 +230,19 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
     }
   }
-  return { statements, targets, origins, crossDomainComparisons };
+  return { statements, targets, origins, crossDomainComparisons, computedComparisons };
 }
 
 /** A mixed alias can still read the event identity on one path. */
 export function* studioBehaviorEventReferences(program: BehaviorProgram) {
-  const { targets, origins } = analyzeStudioReferences(program);
+  const { targets, origins, computedComparisons } = analyzeStudioReferences(program);
+  for (const target of computedComparisons.keys())
+    yield {
+      target,
+      computed: true,
+      literals: new Set<LiteralOrigin>(),
+      parameters: new Set<string>(),
+    };
   for (const [operand, use] of targets) {
     if (typeof use === 'string') continue;
     const { literals, parameters } = origins(operand);
@@ -206,9 +256,10 @@ export function studioPhysicsIdentityFilter(
   colliderId: string,
 ): (bindings: BehaviorBindings) => boolean {
   const referencedParameters: { name: string; id: string }[] = [];
-  for (const { target, literals, parameters } of studioBehaviorEventReferences(program)) {
+  for (const { target, literals, parameters, computed } of studioBehaviorEventReferences(program)) {
     const id = target === 'bodies' ? bodyId : target === 'colliders' ? colliderId : undefined;
     if (id === undefined) continue;
+    if (computed) return () => true;
     if ([...literals].some(({ value }) => value === id)) return () => true;
     for (const name of parameters) referencedParameters.push({ name, id });
   }
@@ -241,7 +292,7 @@ function mapStudioBehaviorReference(
   return sprite ?? frame ?? value;
 }
 
-function studioEventIdentityMaps(maps: ReferenceMaps, target: StudioBehaviorEventTarget) {
+function studioIdentityMaps(maps: ReferenceMaps, target: StudioBehaviorReferenceTarget) {
   return target === 'senderBindings'
     ? [maps.behaviorInstances, maps.frameBehaviors]
     : [maps[target]];
@@ -276,10 +327,10 @@ function assertStableEventComparisons(
         const key = [leftDomain, rightDomain].sort().join('/');
         if (checked.has(key)) continue;
         checked.add(key);
-        const changes = studioEventIdentityMaps(maps, leftDomain).some(
+        const changes = studioIdentityMaps(maps, leftDomain).some(
           (leftIds) =>
             leftIds?.size &&
-            studioEventIdentityMaps(maps, rightDomain).some(
+            studioIdentityMaps(maps, rightDomain).some(
               (rightIds) => rightIds?.size && changesKnownIdentityEquality(leftIds, rightIds),
             ),
         );
@@ -305,7 +356,7 @@ function mapStudioTargetValue(
   const replacements: string[] = [];
   const absentDomains: ReadonlyMap<string, string>[] = [];
   for (const target of use.targets) {
-    const identities = studioEventIdentityMaps(maps, target).filter((map) => map !== undefined);
+    const identities = studioIdentityMaps(maps, target).filter((map) => map !== undefined);
     if (completeEventMaps && identities.every((ids) => !ids.has(value))) {
       absentDomains.push(...identities);
     } else {
@@ -351,7 +402,14 @@ function* ordinaryTextOperands({
   targets,
 }: ReturnType<typeof analyzeStudioReferences>): Generator<Expression> {
   for (const statement of statements) {
-    if (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') continue;
+    // A direct assignment passes an alias on to its eventual use. Functions consume the
+    // actual text, even when the result is stored in another local or property.
+    if (
+      (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') &&
+      statement.value.kind !== 'call' &&
+      statement.value.kind !== 'arithmetic'
+    )
+      continue;
     for (const [key, value] of Object.entries(statement)) {
       if (key === 'body' || key === 'otherwise') continue;
       for (const expression of textReads(value)) if (!targets.has(expression)) yield expression;
@@ -374,9 +432,11 @@ export function studioBehaviorParameterUses(
   const parameters = new Map<string, ParameterUses>(
     program.parameters.map((parameter) => [parameter.name, { parameter, targets: new Map() }]),
   );
-  for (const [operand, target] of targets)
-    for (const name of origins(operand).parameters)
-      parameters.get(name)!.targets.set(target, operand);
+  for (const [operand, target] of targets) {
+    const source = origins(operand);
+    if (source.computed) continue;
+    for (const name of source.parameters) parameters.get(name)!.targets.set(target, operand);
+  }
   for (const operand of ordinaryTextOperands(analysis))
     for (const name of origins(operand).parameters) parameters.get(name)!.ordinary ??= operand;
   return parameters;
@@ -499,12 +559,28 @@ function remapSource(source: string, maps: ReferenceMaps, completeEventMaps: boo
   const compiled = compileStudioBehavior(source);
   if (!compiled.ok) return source;
   const analysis = analyzeStudioReferences(compiled.program);
-  const { targets, origins, crossDomainComparisons } = analysis;
+  const { targets, origins, crossDomainComparisons, computedComparisons } = analysis;
   assertStableEventComparisons(crossDomainComparisons, maps);
+  function checkComputed(target: StudioBehaviorReferenceTarget, location: BehaviorLocation) {
+    for (const ids of studioIdentityMaps(maps, target)) {
+      if (!ids) continue;
+      for (const [oldId, newId] of ids)
+        if (oldId !== newId)
+          throw new StudioBehaviorReferenceRemapError(
+            location,
+            'A computed ID cannot be remapped safely. Use a direct ID or a dedicated text parameter before copying.',
+          );
+    }
+  }
+  for (const [target, location] of computedComparisons) checkComputed(target, location);
   const edits: SourceEdit[] = [];
   const indirect = new Map<LiteralOrigin, { value: string; location: BehaviorLocation }[]>();
   for (const [operand, target] of targets) {
-    const { literals, parameters, fields } = origins(operand);
+    const { literals, parameters, fields, computed } = origins(operand);
+    if (computed && typeof target === 'string') {
+      checkComputed(target, computed);
+      continue;
+    }
     const first = literals.values().next().value;
     if (!first) continue;
     if (

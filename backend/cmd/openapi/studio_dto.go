@@ -301,7 +301,11 @@ func (g *studioDTOGenerator) fieldType(name string, shape *studioDTOSchema) (str
 		}
 		return name, g.add(name, shape)
 	}
-	if len(shape.AnyOf) != 0 {
+	// A typed collection may also constrain its elements to one shared scalar
+	// type with anyOf. The transport uses the declared item or map value schema.
+	typedCollection := shape.Type == "array" && shape.Items != nil ||
+		shape.Type == "object" && len(shape.AdditionalProperties) > 0 && shape.AdditionalProperties[0] == '{'
+	if len(shape.AnyOf) != 0 && !typedCollection {
 		return "", fmt.Errorf("unexpected anyOf in a data type")
 	}
 	switch shape.Type {

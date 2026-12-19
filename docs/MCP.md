@@ -568,6 +568,8 @@ Send `goto` with a `markerId` from the run's captured revision. A marker absent 
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
+Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
+
 When `capabilities.studioMessages` is available, use `behavior.binding.upsert` to bind a v4 sprite send to a saved recipient UUID. Authorized playback of the reviewed sender source schedules the message. Read the resulting `spriteMessage` event and message sequence, timing and outcome from the same Studio run projection. [Author and inspect a sprite message](STUDIO_DEV_MCP.md#inspect-a-sprite-message)
 
 When `capabilities.spriteHighlights` is available, a reviewed sprite handler can use `highlight sprite with COLOR for DURATION ticks`. The usual run GET reports active outlines with their source attachment and exclusive expiry tick. [Inspect a Stage highlight](STUDIO_DEV_MCP.md#inspect-a-stage-highlight)

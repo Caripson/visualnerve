@@ -81,7 +81,12 @@ it.each([false, true])(
     rerender(toolbar({ ...request, diagramId: 'different-diagram' }));
     expect(screen.queryByRole('button', { name: 'Behavior library' })).not.toBeInTheDocument();
     rerender(toolbar(request));
-    const dialog = await screen.findByRole('dialog', { name: 'Behavior library menu' });
+    // The first valid request loads the editor chunk before the dialog can mount.
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Behavior library menu' },
+      { timeout: 4000 },
+    );
     const trigger = screen.getByRole('button', { name: 'Behavior library' });
     expect(trigger.closest('.compact-editor-toolbar') !== null).toBe(compact);
     expect(within(dialog).getByLabelText('Behavior source')).toHaveValue(second.source);

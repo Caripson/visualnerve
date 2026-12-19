@@ -4,6 +4,12 @@ export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
 export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
+export const STUDIO_FUNCTION_LIMITS = {
+  expressionDepth: 16,
+  callDepth: 8,
+  callsPerHandler: 32,
+  arguments: 16,
+} as const;
 
 export const BEHAVIOR_LIMITS = {
   sourceLength: 16_384,
@@ -361,7 +367,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
   comparisons,
-  precedence: developmentContract.precedence,
+  precedence: [['*', '/', '%'], ['+', '-'], comparisons, ['and']],
   events: {
     spriteEntered: {
       context: 'studio-sprite',

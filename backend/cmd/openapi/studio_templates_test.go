@@ -31,6 +31,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 	enum := properties["template"].(object)["enum"].([]any)
 	want := map[string]string{
 		"studio-blank":      "blank",
+		"studio-quiz":       "flowchart",
 		"studio-whiteboard": "flowchart", "studio-queue": "process-simulator", "studio-countdown": "freeform",
 		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank", "studio-mass-and-impulse": "blank",
 	}

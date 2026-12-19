@@ -56,7 +56,9 @@ export function studioEventComparisonRemovalMessage(
       const { definitionId, parameters } = attachment;
       const program = byDefinition.get(definitionId);
       if (!program) continue;
-      const hasReference = program.comparisons.some(({ target, literals, parameters: used }) => {
+      const hasReference = program.comparisons.some((reference) => {
+        if (reference.computed) return true;
+        const { target, literals, parameters: used } = reference;
         const ids = removed[target]!;
         return (
           [...literals].some(({ value }) => ids.has(value)) ||

@@ -1156,6 +1156,7 @@ type StudioAuthoringCapabilities struct {
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
@@ -1202,12 +1203,151 @@ type StudioBehaviorMessageTrace struct {
 	Sequence          int64  `json:"sequence"`
 }
 
+type StudioBehaviorProperties map[string]StudioBehaviorPropertyValue
+
+// StudioBehaviorPropertyValue. A Studio instance property. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.
+type StudioBehaviorPropertyValue struct {
+	Value StudioBehaviorPropertyValueVariant
+}
+
+type StudioBehaviorPropertyValueVariant interface{ isStudioBehaviorPropertyValueVariant() }
+
+func (*StudioBehaviorPropertyValueString) isStudioBehaviorPropertyValueVariant()  {}
+func (*StudioBehaviorPropertyValueNumber) isStudioBehaviorPropertyValueVariant()  {}
+func (*StudioBehaviorPropertyValueBoolean) isStudioBehaviorPropertyValueVariant() {}
+func (*StudioBehaviorPropertyValueArray) isStudioBehaviorPropertyValueVariant()   {}
+func (*StudioBehaviorPropertyValueObject) isStudioBehaviorPropertyValueVariant()  {}
+
+var rulesForStudioBehaviorPropertyValue = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+	{token: arrayToken},
+	{token: objectToken},
+}
+
+func (value *StudioBehaviorPropertyValue) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorPropertyValue)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorPropertyValue: %w", err)
+	}
+	var decoded StudioBehaviorPropertyValueVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorPropertyValueString)
+	case 1:
+		decoded = new(StudioBehaviorPropertyValueNumber)
+	case 2:
+		decoded = new(StudioBehaviorPropertyValueBoolean)
+	case 3:
+		decoded = new(StudioBehaviorPropertyValueArray)
+	case 4:
+		decoded = new(StudioBehaviorPropertyValueObject)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorPropertyValue: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorPropertyValueString:
+		expected = 0
+	case *StudioBehaviorPropertyValueNumber:
+		expected = 1
+	case *StudioBehaviorPropertyValueBoolean:
+		expected = 2
+	case *StudioBehaviorPropertyValueArray:
+		expected = 3
+	case *StudioBehaviorPropertyValueObject:
+		expected = 4
+	default:
+		return nil, fmt.Errorf("StudioBehaviorPropertyValue needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorPropertyValue)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorPropertyValue: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorPropertyValue variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 type StudioBehaviorRunProjection struct {
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
 	Trace              []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
+}
+
+type StudioBehaviorScalar struct{ Value StudioBehaviorScalarVariant }
+
+type StudioBehaviorScalarVariant interface{ isStudioBehaviorScalarVariant() }
+
+func (*StudioBehaviorScalarString) isStudioBehaviorScalarVariant()  {}
+func (*StudioBehaviorScalarNumber) isStudioBehaviorScalarVariant()  {}
+func (*StudioBehaviorScalarBoolean) isStudioBehaviorScalarVariant() {}
+
+var rulesForStudioBehaviorScalar = []variantRule{
+	{token: stringToken},
+	{token: numberToken},
+	{token: boolToken},
+}
+
+func (value *StudioBehaviorScalar) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioBehaviorScalar)
+	if err != nil {
+		return fmt.Errorf("StudioBehaviorScalar: %w", err)
+	}
+	var decoded StudioBehaviorScalarVariant
+	switch index {
+	case 0:
+		decoded = new(StudioBehaviorScalarString)
+	case 1:
+		decoded = new(StudioBehaviorScalarNumber)
+	case 2:
+		decoded = new(StudioBehaviorScalarBoolean)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioBehaviorScalar: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioBehaviorScalar) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioBehaviorScalarString:
+		expected = 0
+	case *StudioBehaviorScalarNumber:
+		expected = 1
+	case *StudioBehaviorScalarBoolean:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioBehaviorScalar needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioBehaviorScalar)
+	if err != nil {
+		return nil, fmt.Errorf("StudioBehaviorScalar: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioBehaviorScalar variant does not match its JSON discriminator")
+	}
+	return data, nil
 }
 
 // StudioBehaviorTarget. Select one sprite, saved Score span or absolute scene frame. A span binding derives its sprite from the saved span and follows that span when moved.
@@ -1522,13 +1662,13 @@ type StudioBehaviorTrialSavedSource struct {
 }
 
 type StudioBehaviorTrialSuccess struct {
-	Effects           []StudioBehaviorTrialEffect                                 `json:"effects"`
-	Event             StudioBehaviorTrialEvent                                    `json:"event"`
-	Handler           StudioBehaviorTrialLocation                                 `json:"handler"`
-	InitialProperties map[string]StudioBehaviorTrialSuccessInitialPropertiesValue `json:"initialProperties"`
-	Ok                bool                                                        `json:"ok"`
-	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue        `json:"parameters"`
-	Properties        map[string]StudioBehaviorTrialSuccessPropertiesValue        `json:"properties"`
+	Effects           []StudioBehaviorTrialEffect                          `json:"effects"`
+	Event             StudioBehaviorTrialEvent                             `json:"event"`
+	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
+	InitialProperties StudioBehaviorProperties                             `json:"initialProperties"`
+	Ok                bool                                                 `json:"ok"`
+	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
+	Properties        StudioBehaviorProperties                             `json:"properties"`
 }
 
 type StudioBindingInput struct {
@@ -3351,11 +3491,21 @@ type StudioActionSpriteGroupUpdate struct {
 	Type      string                   `json:"type"`
 }
 
+type StudioBehaviorPropertyValueString string
+
+type StudioBehaviorPropertyValueNumber float64
+
+type StudioBehaviorPropertyValueBoolean bool
+
+type StudioBehaviorPropertyValueArray []StudioBehaviorScalar
+
+type StudioBehaviorPropertyValueObject map[string]StudioBehaviorScalar
+
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {
-	InstanceID string                                                                  `json:"instanceId"`
-	SpanID     *string                                                                 `json:"spanId,omitempty"`
-	SpriteID   *string                                                                 `json:"spriteId,omitempty"`
-	Values     map[string]StudioBehaviorRunProjectionInstancePropertiesItemValuesValue `json:"values"`
+	InstanceID string                   `json:"instanceId"`
+	SpanID     *string                  `json:"spanId,omitempty"`
+	SpriteID   *string                  `json:"spriteId,omitempty"`
+	Values     StudioBehaviorProperties `json:"values"`
 }
 
 type StudioBehaviorRunProjectionSpriteColorItem struct {
@@ -3383,6 +3533,12 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Name         string                      `json:"name"`
 	Outcome      string                      `json:"outcome"`
 }
+
+type StudioBehaviorScalarString string
+
+type StudioBehaviorScalarNumber float64
+
+type StudioBehaviorScalarBoolean bool
 
 type StudioBehaviorTargetSpriteID struct {
 	SpriteID string `json:"spriteId"`
@@ -3714,72 +3870,6 @@ type StudioBehaviorTrialPhysicsVelocity struct {
 	Y            float64  `json:"y"`
 }
 
-type StudioBehaviorTrialSuccessInitialPropertiesValue struct {
-	Value StudioBehaviorTrialSuccessInitialPropertiesValueVariant
-}
-
-type StudioBehaviorTrialSuccessInitialPropertiesValueVariant interface{ isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() }
-
-func (*StudioBehaviorTrialSuccessInitialPropertiesValueString) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
-}
-func (*StudioBehaviorTrialSuccessInitialPropertiesValueNumber) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
-}
-func (*StudioBehaviorTrialSuccessInitialPropertiesValueBoolean) isStudioBehaviorTrialSuccessInitialPropertiesValueVariant() {
-}
-
-var rulesForStudioBehaviorTrialSuccessInitialPropertiesValue = []variantRule{
-	{token: stringToken},
-	{token: numberToken},
-	{token: boolToken},
-}
-
-func (value *StudioBehaviorTrialSuccessInitialPropertiesValue) UnmarshalJSON(data []byte) error {
-	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessInitialPropertiesValue)
-	if err != nil {
-		return fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
-	}
-	var decoded StudioBehaviorTrialSuccessInitialPropertiesValueVariant
-	switch index {
-	case 0:
-		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueString)
-	case 1:
-		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueNumber)
-	case 2:
-		decoded = new(StudioBehaviorTrialSuccessInitialPropertiesValueBoolean)
-	}
-	if err := json.Unmarshal(data, decoded); err != nil {
-		return fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
-	}
-	value.Value = decoded
-	return nil
-}
-
-func (value StudioBehaviorTrialSuccessInitialPropertiesValue) MarshalJSON() ([]byte, error) {
-	var expected int
-	switch value.Value.(type) {
-	case *StudioBehaviorTrialSuccessInitialPropertiesValueString:
-		expected = 0
-	case *StudioBehaviorTrialSuccessInitialPropertiesValueNumber:
-		expected = 1
-	case *StudioBehaviorTrialSuccessInitialPropertiesValueBoolean:
-		expected = 2
-	default:
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue needs a variant")
-	}
-	data, err := json.Marshal(value.Value)
-	if err != nil {
-		return nil, err
-	}
-	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessInitialPropertiesValue)
-	if err != nil {
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue: %w", err)
-	}
-	if index != expected {
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessInitialPropertiesValue variant does not match its JSON discriminator")
-	}
-	return data, nil
-}
-
 type StudioBehaviorTrialSuccessParametersValue struct {
 	Value StudioBehaviorTrialSuccessParametersValueVariant
 }
@@ -3842,72 +3932,6 @@ func (value StudioBehaviorTrialSuccessParametersValue) MarshalJSON() ([]byte, er
 	}
 	if index != expected {
 		return nil, fmt.Errorf("StudioBehaviorTrialSuccessParametersValue variant does not match its JSON discriminator")
-	}
-	return data, nil
-}
-
-type StudioBehaviorTrialSuccessPropertiesValue struct {
-	Value StudioBehaviorTrialSuccessPropertiesValueVariant
-}
-
-type StudioBehaviorTrialSuccessPropertiesValueVariant interface{ isStudioBehaviorTrialSuccessPropertiesValueVariant() }
-
-func (*StudioBehaviorTrialSuccessPropertiesValueString) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
-}
-func (*StudioBehaviorTrialSuccessPropertiesValueNumber) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
-}
-func (*StudioBehaviorTrialSuccessPropertiesValueBoolean) isStudioBehaviorTrialSuccessPropertiesValueVariant() {
-}
-
-var rulesForStudioBehaviorTrialSuccessPropertiesValue = []variantRule{
-	{token: stringToken},
-	{token: numberToken},
-	{token: boolToken},
-}
-
-func (value *StudioBehaviorTrialSuccessPropertiesValue) UnmarshalJSON(data []byte) error {
-	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessPropertiesValue)
-	if err != nil {
-		return fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
-	}
-	var decoded StudioBehaviorTrialSuccessPropertiesValueVariant
-	switch index {
-	case 0:
-		decoded = new(StudioBehaviorTrialSuccessPropertiesValueString)
-	case 1:
-		decoded = new(StudioBehaviorTrialSuccessPropertiesValueNumber)
-	case 2:
-		decoded = new(StudioBehaviorTrialSuccessPropertiesValueBoolean)
-	}
-	if err := json.Unmarshal(data, decoded); err != nil {
-		return fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
-	}
-	value.Value = decoded
-	return nil
-}
-
-func (value StudioBehaviorTrialSuccessPropertiesValue) MarshalJSON() ([]byte, error) {
-	var expected int
-	switch value.Value.(type) {
-	case *StudioBehaviorTrialSuccessPropertiesValueString:
-		expected = 0
-	case *StudioBehaviorTrialSuccessPropertiesValueNumber:
-		expected = 1
-	case *StudioBehaviorTrialSuccessPropertiesValueBoolean:
-		expected = 2
-	default:
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue needs a variant")
-	}
-	data, err := json.Marshal(value.Value)
-	if err != nil {
-		return nil, err
-	}
-	index, err := selectVariant(data, rulesForStudioBehaviorTrialSuccessPropertiesValue)
-	if err != nil {
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue: %w", err)
-	}
-	if index != expected {
-		return nil, fmt.Errorf("StudioBehaviorTrialSuccessPropertiesValue variant does not match its JSON discriminator")
 	}
 	return data, nil
 }
@@ -4804,72 +4828,6 @@ type StudioActionPhysicsMaterialUpdateChanges struct {
 	Restitution   *float64 `json:"restitution,omitempty"`
 }
 
-type StudioBehaviorRunProjectionInstancePropertiesItemValuesValue struct {
-	Value StudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant
-}
-
-type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant interface{ isStudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant() }
-
-func (*StudioBehaviorRunProjectionInstancePropertiesItemValuesValueString) isStudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant() {
-}
-func (*StudioBehaviorRunProjectionInstancePropertiesItemValuesValueNumber) isStudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant() {
-}
-func (*StudioBehaviorRunProjectionInstancePropertiesItemValuesValueBoolean) isStudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant() {
-}
-
-var rulesForStudioBehaviorRunProjectionInstancePropertiesItemValuesValue = []variantRule{
-	{token: stringToken},
-	{token: numberToken},
-	{token: boolToken},
-}
-
-func (value *StudioBehaviorRunProjectionInstancePropertiesItemValuesValue) UnmarshalJSON(data []byte) error {
-	index, err := selectVariant(data, rulesForStudioBehaviorRunProjectionInstancePropertiesItemValuesValue)
-	if err != nil {
-		return fmt.Errorf("StudioBehaviorRunProjectionInstancePropertiesItemValuesValue: %w", err)
-	}
-	var decoded StudioBehaviorRunProjectionInstancePropertiesItemValuesValueVariant
-	switch index {
-	case 0:
-		decoded = new(StudioBehaviorRunProjectionInstancePropertiesItemValuesValueString)
-	case 1:
-		decoded = new(StudioBehaviorRunProjectionInstancePropertiesItemValuesValueNumber)
-	case 2:
-		decoded = new(StudioBehaviorRunProjectionInstancePropertiesItemValuesValueBoolean)
-	}
-	if err := json.Unmarshal(data, decoded); err != nil {
-		return fmt.Errorf("StudioBehaviorRunProjectionInstancePropertiesItemValuesValue: %w", err)
-	}
-	value.Value = decoded
-	return nil
-}
-
-func (value StudioBehaviorRunProjectionInstancePropertiesItemValuesValue) MarshalJSON() ([]byte, error) {
-	var expected int
-	switch value.Value.(type) {
-	case *StudioBehaviorRunProjectionInstancePropertiesItemValuesValueString:
-		expected = 0
-	case *StudioBehaviorRunProjectionInstancePropertiesItemValuesValueNumber:
-		expected = 1
-	case *StudioBehaviorRunProjectionInstancePropertiesItemValuesValueBoolean:
-		expected = 2
-	default:
-		return nil, fmt.Errorf("StudioBehaviorRunProjectionInstancePropertiesItemValuesValue needs a variant")
-	}
-	data, err := json.Marshal(value.Value)
-	if err != nil {
-		return nil, err
-	}
-	index, err := selectVariant(data, rulesForStudioBehaviorRunProjectionInstancePropertiesItemValuesValue)
-	if err != nil {
-		return nil, fmt.Errorf("StudioBehaviorRunProjectionInstancePropertiesItemValuesValue: %w", err)
-	}
-	if index != expected {
-		return nil, fmt.Errorf("StudioBehaviorRunProjectionInstancePropertiesItemValuesValue variant does not match its JSON discriminator")
-	}
-	return data, nil
-}
-
 type StudioBehaviorTrialResultBehaviorTrialSuccess StudioBehaviorTrialSuccess
 
 type StudioBehaviorTrialResultBehaviorTrialFailure StudioBehaviorTrialFailure
@@ -4947,23 +4905,11 @@ type StudioBehaviorTrialInputSourceSaved StudioBehaviorTrialSavedSelector
 
 type StudioBehaviorTrialInputSourceCaptured StudioBehaviorTrialCapturedSelector
 
-type StudioBehaviorTrialSuccessInitialPropertiesValueString string
-
-type StudioBehaviorTrialSuccessInitialPropertiesValueNumber float64
-
-type StudioBehaviorTrialSuccessInitialPropertiesValueBoolean bool
-
 type StudioBehaviorTrialSuccessParametersValueString string
 
 type StudioBehaviorTrialSuccessParametersValueNumber float64
 
 type StudioBehaviorTrialSuccessParametersValueBoolean bool
-
-type StudioBehaviorTrialSuccessPropertiesValueString string
-
-type StudioBehaviorTrialSuccessPropertiesValueNumber float64
-
-type StudioBehaviorTrialSuccessPropertiesValueBoolean bool
 
 type StudioBindingInputParametersValueString string
 
@@ -5474,12 +5420,6 @@ type StudioSpriteBindingParametersValueString string
 type StudioSpriteBindingParametersValueNumber float64
 
 type StudioSpriteBindingParametersValueBoolean bool
-
-type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueString string
-
-type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueNumber float64
-
-type StudioBehaviorRunProjectionInstancePropertiesItemValuesValueBoolean bool
 
 type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool
 

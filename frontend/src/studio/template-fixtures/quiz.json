@@ -1,0 +1,228 @@
+{
+  "format": "visual-nerve-studio",
+  "formatVersion": 1,
+  "graph": {
+    "format": "visual-nerve",
+    "formatVersion": 1,
+    "diagram": {
+      "id": "d61cf000-6a5a-45b7-9487-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z",
+      "name": "Multiplication quiz",
+      "type": "flowchart",
+      "favorite": false,
+      "tags": [],
+      "metadata": {},
+      "settings": {
+        "grid": true,
+        "snap": false,
+        "behaviors": {
+          "definitions": [
+            {
+              "name": "Submit 42",
+              "id": "d61cf000-6a5a-45b7-9487-000000000020",
+              "version": 4,
+              "source": "parameter recipient as text\non spriteActivated\n  send \"42\" to sprite recipient\nend"
+            },
+            {
+              "name": "Submit 48",
+              "id": "d61cf000-6a5a-45b7-9487-000000000021",
+              "version": 4,
+              "source": "parameter recipient as text\non spriteActivated\n  send \"48\" to sprite recipient\nend"
+            },
+            {
+              "name": "Score answers",
+              "id": "d61cf000-6a5a-45b7-9487-000000000022",
+              "version": 4,
+              "source": "property scores as list of number = []\nproperty answers as map of text = {}\n\nfunction points(answer as text) as number\n  local result as number = 0\n  if answer == \"42\" then\n    set result to 10\n  end if\n  return result\nend function\n\non spriteMessage\n  if count(scores) == 10 then\n    set scores to []\n    set answers to {}\n  end if\n  local scoreValue as number = points(event.message)\n  set answers to put(answers, asText(count(scores) + 1), event.message)\n  set scores to sorted(append(scores, scoreValue))\n  if scoreValue == at(scores, count(scores)) and scoreValue > 0 then\n    set color of sprite to \"#167048\"\n  else\n    set color of sprite to \"#b3312c\"\n  end if\nend"
+            }
+          ],
+          "bindings": []
+        },
+        "studio": {
+          "schemaVersion": 1,
+          "stageFrame": {
+            "widthPx": 360,
+            "heightPx": 208,
+            "background": "#ffffff"
+          },
+          "assets": [],
+          "cast": [
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000004",
+              "name": "Question",
+              "content": {
+                "kind": "text",
+                "text": "What is 6 × 7?",
+                "style": {
+                  "fontSizePx": 24,
+                  "fontWeight": "bold",
+                  "textAlign": "center",
+                  "color": "#163c31"
+                }
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000005",
+              "name": "Answer 42",
+              "content": {
+                "kind": "button",
+                "text": "42"
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000006",
+              "name": "Answer 48",
+              "content": {
+                "kind": "button",
+                "text": "48"
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000007",
+              "name": "Result",
+              "content": {
+                "kind": "shape",
+                "shape": "rectangle",
+                "style": {
+                  "fill": "#ced8d6"
+                }
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000008",
+              "name": "Scoring key",
+              "content": {
+                "kind": "text",
+                "text": "Green = correct    Red = try again",
+                "style": {
+                  "fontSizePx": 15,
+                  "textAlign": "center",
+                  "color": "#163c31"
+                }
+              }
+            }
+          ],
+          "sprites": [
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000010",
+              "castId": "d61cf000-6a5a-45b7-9487-000000000004",
+              "name": "Question",
+              "transform": {
+                "xPx": 16,
+                "yPx": 12,
+                "widthPx": 328,
+                "heightPx": 48,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000011",
+              "castId": "d61cf000-6a5a-45b7-9487-000000000005",
+              "name": "Answer 42",
+              "transform": {
+                "xPx": 50,
+                "yPx": 72,
+                "widthPx": 110,
+                "heightPx": 52,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000012",
+              "castId": "d61cf000-6a5a-45b7-9487-000000000006",
+              "name": "Answer 48",
+              "transform": {
+                "xPx": 200,
+                "yPx": 72,
+                "widthPx": 110,
+                "heightPx": 52,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000013",
+              "castId": "d61cf000-6a5a-45b7-9487-000000000007",
+              "name": "Result",
+              "transform": {
+                "xPx": 50,
+                "yPx": 146,
+                "widthPx": 260,
+                "heightPx": 14,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000014",
+              "castId": "d61cf000-6a5a-45b7-9487-000000000008",
+              "name": "Scoring key",
+              "transform": {
+                "xPx": 16,
+                "yPx": 167,
+                "widthPx": 328,
+                "heightPx": 32,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            }
+          ],
+          "scenes": [
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000002",
+              "name": "Multiplication",
+              "frameCount": 900
+            }
+          ],
+          "channels": [],
+          "spans": [],
+          "cues": [
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000003",
+              "sceneId": "d61cf000-6a5a-45b7-9487-000000000002",
+              "frame": 0,
+              "action": {
+                "kind": "wait",
+                "signal": "finish"
+              }
+            }
+          ],
+          "behaviorInstances": [
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000030",
+              "spriteId": "d61cf000-6a5a-45b7-9487-000000000011",
+              "definitionId": "d61cf000-6a5a-45b7-9487-000000000020",
+              "enabled": true,
+              "parameters": {
+                "recipient": "d61cf000-6a5a-45b7-9487-000000000013"
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000031",
+              "spriteId": "d61cf000-6a5a-45b7-9487-000000000012",
+              "definitionId": "d61cf000-6a5a-45b7-9487-000000000021",
+              "enabled": true,
+              "parameters": {
+                "recipient": "d61cf000-6a5a-45b7-9487-000000000013"
+              }
+            },
+            {
+              "id": "d61cf000-6a5a-45b7-9487-000000000032",
+              "spriteId": "d61cf000-6a5a-45b7-9487-000000000013",
+              "definitionId": "d61cf000-6a5a-45b7-9487-000000000022",
+              "enabled": true,
+              "parameters": {}
+            }
+          ]
+        }
+      }
+    },
+    "nodes": [],
+    "edges": [],
+    "owners": []
+  }
+}

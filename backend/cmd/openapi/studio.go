@@ -101,6 +101,25 @@ func addStudioSchemas(schemas object) {
 	addStudioProjectTransferSchemas(schemas)
 	addStudioBehaviorTrialSchemas(schemas)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
+	schemas["StudioBehaviorScalar"] = object{"oneOf": []any{text, number, boolean}}
+	schemas["StudioBehaviorPropertyValue"] = object{
+		"description": "A Studio instance property. Lists and text-keyed maps hold one declared scalar type. Text values and map keys together may use up to 16,384 UTF-16 code units per collection.",
+		"oneOf": []any{text, number, boolean,
+			object{
+				"type": "array", "maxItems": 64, "items": ref("StudioBehaviorScalar"),
+				"anyOf": []any{behaviorArray(text), behaviorArray(number), behaviorArray(boolean)},
+			},
+			object{
+				"type": "object", "maxProperties": 64, "additionalProperties": ref("StudioBehaviorScalar"),
+				"anyOf": []any{
+					object{"type": "object", "additionalProperties": text},
+					object{"type": "object", "additionalProperties": number},
+					object{"type": "object", "additionalProperties": boolean},
+				},
+			},
+		},
+	}
+	schemas["StudioBehaviorProperties"] = object{"type": "object", "maxProperties": 16, "additionalProperties": ref("StudioBehaviorPropertyValue")}
 	name := object{"type": "string", "minLength": 1}
 	id, revision, frame := studioUUID(), behaviorInteger(1), behaviorInteger(0)
 	signal := object{"type": "string", "minLength": 1, "maxLength": 80, "description": "Nonblank printable name, matched exactly."}
@@ -530,6 +549,7 @@ func addStudioSchemas(schemas object) {
 		"physicsEnableBodyId":      object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
 		"exploreAdmission":         object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
 		"decimalExploreValues":     object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
+		"studioFunctions":          object{"type": "boolean", "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar."},
 		"decimalPhysicsVectors":    object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity."},
 		"scheduleAdditionalSpan":   object{"type": "boolean", "description": "The connected browser accepts allowAdditionalSpan on sprite.scheduleAtPlayhead for an existing timed sprite."},
 		"stageFrameExport":         object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
@@ -651,7 +671,6 @@ func studioQueueSignals(signal, closeReserveNodeID object) object {
 func addStudioRunSchemas(schemas object, signal object) {
 	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
-	scalar := object{"oneOf": []any{text, number, boolean}}
 	spriteReference := object{"oneOf": []any{id, object{"type": "string", "maxLength": 0}}}
 	schemas["StudioSpriteActivationInput"] = behaviorChoice("pointer", "touch", "keyboard", "api")
 	activationInput := ref("StudioSpriteActivationInput")
@@ -707,7 +726,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		})),
 		"spriteHighlights": behaviorArray(ref("StudioSpriteHighlight")),
 		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
-			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": object{"type": "object", "additionalProperties": scalar},
+			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": ref("StudioBehaviorProperties"),
 		})),
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),

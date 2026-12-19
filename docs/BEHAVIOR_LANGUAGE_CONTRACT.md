@@ -38,6 +38,14 @@ Bind the saved UUID to a text parameter for a reusable attachment. The **Explore
 
 Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Addition, timing, repeat counts and numeric instance properties use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+## Studio version 4 functions and collections
+
+Studio accepts typed `function name(arg as TYPE) as TYPE` blocks before handlers. Close with `end function`. Only arguments and locals are visible inside a function. It can call built-ins, earlier functions or itself. All paths must return the declared type. Function calls and parenthesized expressions work inside expressions. A signed literal following the first physics coordinate still denotes the second coordinate. Parenthesize subtraction in the first coordinate to remove ambiguity. Versions 1–3 keep their original grammar.
+
+Properties, locals and function arguments and results can hold a homogeneous list or text-keyed map of a scalar type. Collections are immutable, with a maximum of 64 entries and 16,384 UTF-16 code units across keys and text values. The empty initializers are `[]` and `{}`. Collection updates return new values. The language reference lists [built-ins, arithmetic and a runnable quiz](../hugo/content/help/visual-nerve-script.md#studio-functions-and-collections). Parameters remain scalar.
+
+Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
+
 ## Studio version 4 Stage activation
 
 `on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.

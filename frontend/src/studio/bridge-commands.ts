@@ -247,6 +247,7 @@ export interface StudioBridgeProjection {
     spanBehaviorBindings: boolean;
     behaviorFaultPause: boolean;
     studioMessages: boolean;
+    studioFunctions?: boolean;
     spriteHighlights: boolean;
     replacePreview: boolean;
     replaceReady?: boolean;
@@ -402,6 +403,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       spanBehaviorBindings: true,
       behaviorFaultPause: true,
       studioMessages: true,
+      studioFunctions: true,
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,

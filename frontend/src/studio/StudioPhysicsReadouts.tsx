@@ -30,7 +30,8 @@ export function StudioPhysicsReadouts({
               Object.entries(values).map(([name, value]) => (
                 <span key={`${instanceId}:${name}`}>
                   {name[0]?.toUpperCase()}
-                  {name.slice(1)} {String(value)}
+                  {name.slice(1)}{' '}
+                  {typeof value === 'object' ? JSON.stringify(value) : String(value)}
                 </span>
               )),
             )}

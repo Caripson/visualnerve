@@ -114,6 +114,111 @@ on frameEntered
     expect(suggestions(source + '  set velocity 0.5 strength angular -0.25 ', 4)).toEqual(['of']);
   });
 
+  it('scopes Studio function arguments and local assignments to the function body', () => {
+    const source = `parameter maxPoints as number = 20
+property scores as list of number = []
+function bonus(value as number, amount as number) as number
+  local total as number = (value + amount) * 2
+`;
+    expect(suggestions('', 4)).toContain('function');
+    expect(suggestions('', 3)).not.toContain('function');
+    expect(suggestions('function bonus(value as ', 4)).toContain('number');
+    expect(suggestions('function bonus(value as number) ', 4)).toEqual(['as']);
+    expect(suggestions(source + '  set ', 4)).toEqual(['value', 'amount', 'total']);
+    expect(suggestions(source + '  ', 4)).toContain('return');
+    expect(suggestions(source + '  ', 4)).not.toContain('signal score');
+    expect(suggestions(source + '  return am', 4)).toEqual(['amount']);
+    expect(suggestions(source + '  return maxP', 4)).toEqual([]);
+    expect(suggestions(source + '  return event.', 4)).toEqual([]);
+    expect(suggestions(source + '  end ', 4)).toEqual(['function']);
+    const handler = source + '  return total\nend function\non frameEntered\n';
+    expect(suggestions(handler + '  set ', 4)).toContain('scores');
+    expect(suggestions(handler + '  set ', 4)).not.toContain('total');
+    expect(suggestions(handler + '  set scores to sorted(append(scores, bo', 4)).toEqual([
+      'bonus()',
+    ]);
+    expect(suggestions(handler + '  local answer as number = bonus(2, maxP', 4)).toEqual([
+      'maxPoints',
+    ]);
+    expect(suggestions(handler + '  local answer as number = (event.frame - 1) * maxP', 4)).toEqual(
+      ['maxPoints'],
+    );
+    expect(suggestions(handler + '  local label as text = bo', 4)).toEqual([]);
+  });
+
+  it('completes typed collection declarations and built-in arguments in a Studio draft', () => {
+    expect(suggestions('property scores as ', 4)).toContain('list of');
+    expect(suggestions('property scores as list of ', 4)).toContain('decimal');
+    expect(suggestions('property scores as list of number = ', 4)).toEqual(['[]']);
+    expect(suggestions('property scores as map of text = ', 4)).toEqual(['{}']);
+    expect(suggestions('parameter scores as ', 4)).not.toContain('map of');
+    expect(suggestions('property scores as ', 2)).not.toContain('list of');
+    const source = `property scores as map of number = {}
+on frameEntered
+  local names as list of text = keys(scores)
+`;
+    expect(suggestions(source + '  set scores to pu', 4)).toEqual(['put()']);
+    expect(suggestions(source + '  set scores to put(sc', 4)).toEqual(['scores']);
+    expect(suggestions(source + '  set scores to put(scores, event.', 4)).toEqual([
+      'event.sceneId',
+    ]);
+    expect(suggestions(source + '  set scores to put(scores, at(names, 1), event.', 4)).toContain(
+      'event.tick',
+    );
+    expect(suggestions(source + '  set names to app', 4)).toEqual(['append()']);
+    expect(suggestions(source + '  set names to append(na', 4)).toEqual(['names']);
+    expect(suggestions(source + '  set names to append(names, sam', 4)).toEqual([]);
+    expect(suggestions(source + '  local n as number = co', 4)).toEqual(['count()']);
+    expect(suggestions(source + '  set names to append(names, "co', 4)).toEqual([]);
+  });
+
+  it('keeps existing arguments and follows calls in conditions and Studio actions', () => {
+    const source = `parameter destination as text
+parameter label as text = "ready"
+property scores as list of number = []
+on spriteActivated
+`;
+    const typo = source + '  set scores to sord(scores)';
+    const [option] = behaviorCompletions(typo, 4, typo.indexOf('sord') + 3, 'sprite');
+    const next = typo.slice(0, option.from) + option.label + typo.slice(option.to);
+    expect(next).toBe(typo.replace('sord', 'sorted'));
+    expect(suggestions(source + '  if count(scores) ', 4)).toContain('>');
+    expect(suggestions(source + '  if scores ', 4)).toEqual([]);
+    expect(suggestions(source + '  apply force max(2, 1) (3 - 1) * 2 ', 4)).toEqual(['to']);
+    expect(suggestions(source + '  send "reset" to sprite ', 4)).toEqual(['destination']);
+    expect(suggestions(source + '  go to marker ', 4)).toEqual(['destination']);
+    expect(
+      suggestions(source + '  send "reset" to sprite destination after count(scores) ', 4),
+    ).toEqual(['ticks']);
+  });
+
+  it('preserves contextual Studio names, syntax, whitespace and matching event scopes', () => {
+    const source = `property list as list of decimal = []
+function bonus(map as map of number) as number
+  return get(map, "total") * (3 - 1)
+end function
+on frameEntered
+  set list to sorted(list)
+end`;
+    const lines = highlightBehaviorSource(source, 4);
+    expect(lines[0]).toContainEqual({ kind: 'word', text: 'list' });
+    expect(lines[0]).toContainEqual({ kind: 'type', text: 'list' });
+    expect(lines[0]).toContainEqual({ kind: 'type', text: 'decimal' });
+    expect(lines[1]).toContainEqual({ kind: 'keyword', text: 'function' });
+    expect(lines[1]).toContainEqual({ kind: 'function', text: 'bonus' });
+    expect(lines[2]).toContainEqual({ kind: 'keyword', text: 'return' });
+    expect(lines[2]).toContainEqual({ kind: 'function', text: 'get' });
+    expect(lines[2]).toContainEqual({ kind: 'word', text: 'map' });
+    expect(lines[2]).toContainEqual({ kind: 'symbol', text: '*' });
+    expect(lines.map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(source);
+    expect(behaviorCompletions('on ', 4, 3, 'frame').map(({ label }) => label)).toEqual([
+      'frameEntered',
+    ]);
+    expect(behaviorCompletions('on ', 4, 3, 'sprite').map(({ label }) => label)).not.toContain(
+      'frameEntered',
+    );
+  });
+
   it('replaces a complete word at the caret and avoids suggestions inside comments and literals', () => {
     const source = 'on connectionAdded\r\n  rename event.targt to "title"\rend';
     const offset = source.indexOf('event.targt') + 8;

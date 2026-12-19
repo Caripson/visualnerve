@@ -209,6 +209,12 @@ Compare two workloads at a checkout that serves one item at a time in 0.2 second
 
 Select **Play** in Score. The 30-frame-per-second scene counts **3**, **2**, **1**, **Go!** on Stage. Scrub the playhead to see the animated card's position, color, scale and opacity at a specific frame. Try editing a keyframe on one of the card's Score rows. Choose **Return to live Score** to leave the scrub preview and **Reset** to return the run to its start. [Edit keyframes on Score and Stage](/help/presentations/#animate-a-sprite-in-studio)
 
+### Multiplication quiz
+
+Select each of **Answer 42**, **Answer 48** and **Result**. Review its script and choose **Allow saved source**. Select **Preview Stage** and **Play**. Try **42** to earn ten points and turn the bar green. Try **48** to earn zero and turn it red. The eleventh answer starts a new round. Pause and choose **Verify replay** to check the run. **Reset** clears the answers and scores.
+
+Open **Score answers** on **Result** and change the points awarded by the `points` function. Review the edited source before playing again. [Read the full quiz script](/help/visual-nerve-script/#studio-functions-and-collections)
+
 ### Network redundancy
 
 Choose **Explain → Preview saved step** to start with both routes open. Use the next-step arrow to switch to the reserve and try a full outage. **Experiment results** shows the latest route and delivery counts as you make changes. Choose **Restart Explain** to return to the first step with the original load and both routes open. Include the steps and their controls when you [review a Player package](/help/presentations/#share-a-studio-presentation-with-player).

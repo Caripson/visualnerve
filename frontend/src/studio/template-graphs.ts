@@ -15,6 +15,7 @@ import { defaultStudioStageFrame, setStudioStageFrame } from './stage-frame-auth
 import type { StudioTemplateKey } from './template-catalog';
 import whiteboard from './template-fixtures/checkout-whiteboard.png?inline';
 import countdown from './template-fixtures/countdown.json';
+import quiz from './template-fixtures/quiz.json';
 
 const uuid = () => crypto.randomUUID();
 
@@ -164,14 +165,25 @@ function checkoutGraph(name: string) {
   return withStudioProject(graph, project);
 }
 
-function countdownGraph(name: string) {
-  const graph = structuredClone((countdown as StudioEnvelope).graph);
+function fixtureGraph(fixture: StudioEnvelope, name: string, description: string) {
+  const graph = structuredClone(fixture.graph);
+  const studio = getStudioProject(graph)!;
+  // Studio remaps the instance and its recipient. Give each copy its own script definitions too.
+  const definitions = new Map<string, string>();
+  for (const definition of graph.diagram.settings.behaviors?.definitions ?? []) {
+    const id = uuid();
+    definitions.set(definition.id, id);
+    definition.id = id;
+  }
+  for (const instance of [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])]) {
+    instance.definitionId = definitions.get(instance.definitionId) ?? instance.definitionId;
+  }
+  graph.diagram.settings.studio = studio;
   graph.diagram = {
     ...graph.diagram,
     ...base(),
     name,
-    description:
-      'A five-second Score counts 3, 2, 1, Go! at 30 frames per second. Edit the card’s keyframes or the number spans in Score.',
+    description,
   };
   return remapStudioGraph(graph, new Map(), { clone: true });
 }
@@ -232,7 +244,18 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-blank': blankStudioGraph,
   'studio-whiteboard': whiteboardGraph,
   'studio-queue': checkoutGraph,
-  'studio-countdown': countdownGraph,
+  'studio-countdown': (name) =>
+    fixtureGraph(
+      countdown as StudioEnvelope,
+      name,
+      'A five-second Score counts 3, 2, 1, Go! at 30 frames per second. Edit the card’s keyframes or the number spans in Score.',
+    ),
+  'studio-quiz': (name) =>
+    fixtureGraph(
+      quiz as StudioEnvelope,
+      name,
+      'Answer 6 × 7 on Stage. The Result sprite receives each answer and keeps a sorted list of scores for up to ten attempts.',
+    ),
   'studio-redundancy': redundancyGraph,
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
   'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),

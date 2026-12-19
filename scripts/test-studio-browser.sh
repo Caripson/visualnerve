@@ -29,6 +29,7 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   media-score.spec.ts \
   physics-controls.spec.ts \
   property-sources.spec.ts \
+  quiz.spec.ts \
   score-editor-tools.spec.ts \
   score-replay.spec.ts \
   score-timeline.spec.ts \

@@ -84,7 +84,8 @@
   background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
-:is(.behavior-code-input, .behavior-source-code) :is([data-token='keyword'], [data-token='event']) {
+:is(.behavior-code-input, .behavior-source-code)
+  :is([data-token='keyword'], [data-token='event'], [data-token='function']) {
   color: var(--accent);
 }
 

@@ -34,7 +34,7 @@ Charts holds the diagram and its process model. Cast holds reusable artwork, tex
 
 Attach a saved Behavior to a whole Stage sprite, an exact Score span, or an absolute Score frame. In **Cast**, choose **Attach Behavior** to select a target with the keyboard. Every attachment keeps its own parameters and runtime properties. A span attachment follows that span when it moves. Use the same definition with different values on multiple sprites or spans. Studio validates the source, scope and required parameters before playback. A run can include up to 500 enabled v4 attachments.
 
-Version 4 has `text`, `number` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in sprite, span and frame contexts. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
+Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in sprite, span and frame contexts. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
 
 ## Source and identifiers
 
@@ -214,7 +214,7 @@ For `set control`, use a text parameter and choose a saved target under **Explor
 
 Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. To set the rate per attachment, declare `parameter rate as decimal = 1800.5` and use `set control target to rate`. Studio v4 also accepts `local NAME as decimal` and comparisons between two decimals. A decimal literal has digits on both sides of the point. Use `number` for integer addition, loop counts and timing. The saved control defines the allowed range, increments or choices.
 
-For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
+For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. If a function computes a target ID or compares an event ID, Studio may be unable to identify the referenced object. This can prevent copying with new IDs or removing objects of that type. Use a direct ID or a dedicated text parameter and compare event IDs in the handler. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
 A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
 
@@ -255,6 +255,53 @@ end
 ```
 
 Review and allow both sources. Start playback and activate the sender. The recipient changes to 60 percent opacity after half a second on the simulation clock. A zero or omitted delay schedules the next tick. **Hold Score** keeps the message clock running. **Pause** freezes it. The message's due tick and outcome appear in **Window → Behavior diagnostics**.
+
+## Studio functions and collections
+
+Choose **New diagram → Studio examples → Multiplication quiz** and open the **Score answers** script on **Result**. The two answer buttons send the text `"42"` or `"48"`. This script gives each answer a score, saves the answer by attempt number and compares the new score with the highest in the round.
+
+<!-- vn-script: score-quiz v4 -->
+```text
+property scores as list of number = []
+property answers as map of text = {}
+
+function points(answer as text) as number
+  local result as number = 0
+  if answer == "42" then
+    set result to 10
+  end if
+  return result
+end function
+
+on spriteMessage
+  if count(scores) == 10 then
+    set scores to []
+    set answers to {}
+  end if
+  local scoreValue as number = points(event.message)
+  set answers to put(answers, asText(count(scores) + 1), event.message)
+  set scores to sorted(append(scores, scoreValue))
+  if scoreValue == at(scores, count(scores)) and scoreValue > 0 then
+    set color of sprite to "#167048"
+  else
+    set color of sprite to "#b3312c"
+  end if
+end
+```
+
+Declare a function before the first handler. Give each argument and the result a type. Every path must `return` a result of that type. A function can use its arguments, its own locals, built-ins, previously declared functions and itself. Pass event fields and properties as arguments. Keep changes to the sprite and its properties in the event handler. Press **Ctrl+Space** in the editor for suggestions.
+
+Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `text` and `boolean`. Map keys are text. Initialize a collection property with `[]` or `{}`. Assign the result of a change back to the variable. Existing copies keep their values. An attachment has its own properties and **Reset** starts it over.
+
+| Task | Functions and rules |
+| --- | --- |
+| Keep a list | `append(items, value)` adds one entry. `sorted(items)` orders ascending. `at(items, 1)` reads the first entry. Check `count(items)` before indexing. |
+| Look up a value | `put(table, key, value)` adds or replaces an entry. Use `has(table, key)` before `get(table, key)`. `keys(table)` returns a sorted list of keys. `count(table)` counts entries. |
+| Format text | `concat(a, b)`, `lower(text)`, `upper(text)` and `asText(value)` return text. `count(text)` counts UTF-16 code units. Text sorts by UTF-16 code unit. |
+| Calculate | Use `min(a, b)`, `max(a, b)`, `abs(value)` and `round(decimal)`. Parentheses group expressions. Multiplication, division and remainder (`*`, `/`, `%`) come before `+` and `-`, then comparisons and finally `and`. Use matching numeric types. Addition takes integers. Division returns a decimal. Use `round` to get an integer. |
+| Repeat a draw | `sample(seed, limit)` uses two integers and returns a value from 1 through the positive limit. Reusing the same seed and limit gives the same draw. Vary the seed to change the draw. |
+
+Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
 
 ## Studio property ownership
 

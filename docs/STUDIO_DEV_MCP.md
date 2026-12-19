@@ -74,6 +74,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-whiteboard` | Read `GET /diagrams/{diagramId}` for **Intake → Review** and `GET /diagrams/{diagramId}/studio` for the sketch. Add a scene and channel before creating timed spans. |
 | `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
+| `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -178,6 +179,8 @@ The browser keeps the Ready run until the candidate confirms its paused start an
 A missing `baseVersion` returns 428 and invalid fields return 422. A stale revision or run token, a queued input, or an earlier command still waiting for the worker returns 409. A newer control can interrupt preparation with 409. Missing candidate confirmation returns 504. Until publication succeeds, the existing run remains under its original authority.
 
 ## Inspect a sprite message
+
+Use `capabilities.studioFunctions` to detect typed functions and collections. Trial `initialProperties` and `properties` and run `state.behaviors.instanceProperties[].values` may contain lists and text-keyed maps of up to 64 scalars of one type. Preserve array order and text keys. Supply only scalars as attachment parameters. [Language and limits](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-functions-and-collections)
 
 `GET /studio` advertises `capabilities.studioMessages`. Save an exact v4 source with `send "show-result" to sprite recipient after 1500 ticks` in a Studio handler. Declare `parameter recipient as text` with no default and set `parameters: {recipient: "<saved sprite UUID>"}` in its `behavior.binding.upsert` action. Attach an `on spriteMessage` source to the recipient. Review both sources in the connected browser before starting the capture. [Complete sender and recipient sources](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)
 

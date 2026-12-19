@@ -29,6 +29,7 @@ export function StudioTemplateCard({
           </div>
         )}
         {template.key === 'studio-countdown' && <div className="studio-template-countdown">3</div>}
+        {template.key === 'studio-quiz' && <div className="studio-template-countdown">6 × 7</div>}
         {template.key === 'studio-redundancy' && (
           <div className="studio-template-network">
             <div />

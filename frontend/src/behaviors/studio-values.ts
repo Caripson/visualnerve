@@ -1,0 +1,201 @@
+import { SeededRandom } from '../simulation/random';
+import { BEHAVIOR_LIMITS } from './language-contract';
+
+const scalarTypes = ['number', 'text', 'boolean', 'decimal'] as const;
+export type StudioScalar = (typeof scalarTypes)[number];
+export type CollectionType = `list of ${StudioScalar}` | `map of ${StudioScalar}`;
+export type StudioValueType = StudioScalar | CollectionType;
+type ScalarValue = string | number | boolean;
+type StudioList = readonly ScalarValue[];
+type StudioMap = Readonly<Record<string, ScalarValue>>;
+export type CollectionValue = StudioList | StudioMap;
+export type StudioValue = ScalarValue | CollectionValue;
+
+export const STUDIO_COLLECTION_LIMIT = 64;
+
+const collections = scalarTypes.map((scalar) => ({
+  scalar,
+  list: `list of ${scalar}` as const,
+  map: `map of ${scalar}` as const,
+}));
+
+export function isCollectionType(type: string): type is CollectionType {
+  return collections.some(({ list, map }) => type === list || type === map);
+}
+
+function validScalar(type: StudioScalar, value: unknown): value is ScalarValue {
+  switch (type) {
+    case 'number':
+      return Number.isSafeInteger(value);
+    case 'decimal':
+      return Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'text':
+      return typeof value === 'string' && value.length <= BEHAVIOR_LIMITS.sourceLength;
+  }
+}
+
+/** Snapshot values must round-trip through JSON, including maps with arbitrary text keys. */
+export function validCollection(type: CollectionType, value: unknown): value is CollectionValue {
+  if (!value || typeof value !== 'object') return false;
+  const isList = Array.isArray(value);
+  const entry = collections.find(({ list, map }) => (isList ? list : map) === type);
+  if (!entry) return false;
+  if (!isList && ![null, Object.prototype].includes(Object.getPrototypeOf(value))) return false;
+  const keys = Reflect.ownKeys(value);
+  if (isList && (keys.pop() !== 'length' || keys.length !== value.length)) return false;
+  if (keys.length > STUDIO_COLLECTION_LIMIT) return false;
+  let textLength = 0;
+  for (const [index, key] of keys.entries()) {
+    if (typeof key !== 'string' || (isList && key !== String(index))) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable) return false;
+    const item = descriptor.value;
+    if (!validScalar(entry.scalar, item)) return false;
+    if (!isList) textLength += key.length;
+    if (typeof item === 'string') textLength += item.length;
+    if (textLength > BEHAVIOR_LIMITS.sourceLength) return false;
+  }
+  return true;
+}
+
+function signature(result: StudioValueType, ...args: StudioValueType[]) {
+  return { result, args };
+}
+
+// Keep overloads shared by the compiler and interpreter. Empty collections have their declared type.
+const signatures = {
+  count: [
+    signature('number', 'text'),
+    ...collections.flatMap(({ list, map }) => [
+      signature('number', list),
+      signature('number', map),
+    ]),
+  ],
+  append: collections.map(({ list, scalar }) => signature(list, list, scalar)),
+  sorted: collections.map(({ list }) => signature(list, list)),
+  at: collections.map(({ list, scalar }) => signature(scalar, list, 'number')),
+  put: collections.map(({ map, scalar }) => signature(map, map, 'text', scalar)),
+  get: collections.map(({ map, scalar }) => signature(scalar, map, 'text')),
+  has: collections.map(({ map }) => signature('boolean', map, 'text')),
+  keys: collections.map(({ map }) => signature('list of text', map)),
+  concat: [signature('text', 'text', 'text')],
+  lower: [signature('text', 'text')],
+  upper: [signature('text', 'text')],
+  asText: scalarTypes.map((type) => signature('text', type)),
+  min: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
+  max: [signature('number', 'number', 'number'), signature('decimal', 'decimal', 'decimal')],
+  abs: [signature('number', 'number'), signature('decimal', 'decimal')],
+  round: [signature('number', 'decimal')],
+  sample: [signature('number', 'number', 'number')],
+};
+
+type BuiltinName = keyof typeof signatures;
+export const studioBuiltinNames: readonly string[] = Object.keys(signatures);
+
+function isBuiltin(name: string): name is BuiltinName {
+  return Object.hasOwn(signatures, name);
+}
+
+export function studioBuiltinSignatures(name: string) {
+  return isBuiltin(name) ? signatures[name] : [];
+}
+
+export function studioBuiltinType(
+  name: string,
+  args: readonly StudioValueType[],
+): StudioValueType | undefined {
+  if (!isBuiltin(name)) return undefined;
+  const match = signatures[name].find(
+    (signature) =>
+      signature.args.length === args.length && signature.args.every((type, i) => type === args[i]),
+  );
+  if (!match) throw new TypeError(`Invalid argument types for ${name}(${args.join(', ')}).`);
+  return match.result;
+}
+
+function validValue(type: StudioValueType, value: StudioValue) {
+  return isCollectionType(type) ? validCollection(type, value) : validScalar(type, value);
+}
+
+export function runStudioBuiltin(
+  name: string,
+  args: readonly StudioValue[],
+  step: () => void,
+): StudioValue {
+  if (!isBuiltin(name)) throw new TypeError(`Unknown function "${name}".`);
+  const match = signatures[name].find(
+    (signature) =>
+      signature.args.length === args.length &&
+      signature.args.every((type, i) => validValue(type, args[i])),
+  );
+  if (!match) throw new TypeError(`Invalid argument values for ${name}.`);
+  const result = evaluate(name, args, step);
+  if (!validValue(match.result, result)) {
+    if (match.result === 'number') throw new RangeError(`${name} exceeded the safe integer range.`);
+    throw new RangeError(
+      `${name} exceeded the limit of ${STUDIO_COLLECTION_LIMIT} entries or ${BEHAVIOR_LIMITS.sourceLength} text characters.`,
+    );
+  }
+  return result;
+}
+
+function evaluate(
+  name: BuiltinName,
+  [first, second, third]: readonly StudioValue[],
+  step: () => void,
+): StudioValue {
+  // Charge for copied elements, independent of the JS engine's sort algorithm.
+  if (name === 'append' || name === 'sorted' || name === 'put' || name === 'keys') {
+    for (const _key of Object.keys(first)) step();
+  }
+  switch (name) {
+    case 'count':
+      return typeof first === 'string' || Array.isArray(first)
+        ? first.length
+        : Object.keys(first).length;
+    case 'append':
+      return [...(first as StudioList), second as ScalarValue];
+    case 'sorted':
+      return [...(first as StudioList)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    case 'at': {
+      const index = second as number;
+      const list = first as StudioList;
+      if (index < 1 || index > list.length) throw new RangeError('List position is out of range.');
+      return list[index - 1];
+    }
+    case 'put':
+      return { ...(first as StudioMap), [second as string]: third as ScalarValue };
+    case 'get':
+      if (!Object.hasOwn(first as StudioMap, second as string))
+        throw new RangeError('Map key does not exist.');
+      return (first as StudioMap)[second as string];
+    case 'has':
+      return Object.hasOwn(first as StudioMap, second as string);
+    case 'keys':
+      return Object.keys(first).sort();
+    case 'concat':
+      return (first as string) + (second as string);
+    case 'lower':
+      return (first as string).toLowerCase();
+    case 'upper':
+      return (first as string).toUpperCase();
+    case 'asText':
+      return String(first);
+    case 'min':
+      return Math.min(first as number, second as number);
+    case 'max':
+      return Math.max(first as number, second as number);
+    case 'abs':
+      return Math.abs(first as number);
+    case 'round':
+      return Math.round(first as number);
+    case 'sample': {
+      const limit = second as number;
+      if (limit < 1) throw new RangeError('The sample limit must be positive.');
+      const draw = new SeededRandom(first as number, 'studio.sample').next();
+      return 1 + Math.floor(draw * limit);
+    }
+  }
+}
