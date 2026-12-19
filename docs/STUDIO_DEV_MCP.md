@@ -252,6 +252,35 @@ Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or 
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
 
+### Inspect a Stage pointer event
+
+1. Check `capabilities.studioPointerEvents`. Attach the [pointer release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) to a visible rectangle, review it and enable it.
+2. Start playback. Read `state.behaviors.pointerTargets` and `state.behaviors.pointerPhases`. Replace the sample ID below with the captured sprite ID. A target list containing `""` also accepts the background, addressed with an empty `spriteId`.
+3. Send this observation to `/diagrams/{diagramId}/studio/runs/{runId}/controls` with `visual_nerve_request` and POST. The coordinates represent a position on Stage. The caller supplies the target, as it would for a captured drag outside the sprite.
+
+```json
+{
+  "kind": "stage-pointer",
+  "spriteId": "00000000-0000-4000-8000-000000000033",
+  "phase": "down",
+  "pointerType": "mouse",
+  "button": "primary",
+  "x": 40,
+  "y": 30,
+  "shift": false,
+  "ctrl": false,
+  "alt": false,
+  "meta": false
+}
+```
+
+4. Match `acceptedActivationTick` with `state.inputs[].tick` and the handled `spritePointer` row in `state.behaviors.trace`. The opacity should be 55%. Change `phase` to `upOutside` and send a new operation with the same sprite ID. The rectangle turns orange and returns to 100% opacity. Reusing an operation ID only retries the original input.
+5. Pause and use the handled trace index, run ID and current snapshot ID for a captured Behavior trial. Change the phase to `up` in the complete event to try the green release. The trial leaves the running project's colors unchanged.
+
+A 409 can also indicate a [journal reservation](STUDIO_DEV_CONTRACT.md#stage-pointer-input). Check the recorded count and pending inputs before retrying. Movement sampling stops at 3,840 inputs. At 4,032 only release and cancellation phases remain. From 4,064 the remaining 32 slots are reserved for other controls.
+
+For explicit trials include `sceneId`, `frame`, `arrivalOrdinal`, `tick`, the four IDs (`spriteId`, `castId`, `spanId`, `bodyId`) and all pointer fields. Use empty strings for inapplicable IDs and zeros for all three text indices when the pointer missed text. [Event order, positions and text hits](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
+
 ### Inspect a run clock
 
 1. Check `capabilities.studioTimers`. Attach the [movie and sprite scripts](../hugo/content/help/visual-nerve-script.md#dim-a-sprite-after-a-delay). Set the movie binding's `parameters.artwork` to the captured sprite UUID. Review and enable the scripts in Studio.

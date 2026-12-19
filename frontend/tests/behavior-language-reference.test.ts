@@ -46,6 +46,7 @@ const exampleVersions = {
   'member-forward': 4,
   'movie-clocks': 4,
   'sprite-clock': 4,
+  'pointer-release': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -400,6 +401,24 @@ describe('published Visual Nerve Script reference', () => {
     ).toMatchObject([{ kind: 'setSpriteOpacity', spriteId: artwork, percent: 35 }]);
   });
 
+  it('dims, releases or cancels the documented rectangle on its original placement', () => {
+    const event = defaultStudioBehaviorTrialEvent('spritePointer');
+    if (event.kind !== 'spritePointer') throw Error('Expected pointer event');
+    const on = (phase: typeof event.phase, button: typeof event.button = 'primary') =>
+      execute('pointer-release', {}, { ...event, button, phase }).actions;
+    expect(on('down')).toMatchObject([{ kind: 'setSpriteOpacity', percent: 55 }]);
+    expect(on('down', 'secondary')).toEqual([]);
+    expect(on('up')).toMatchObject([
+      { kind: 'setSpriteColor', color: '#198361' },
+      { kind: 'setSpriteOpacity', percent: 100 },
+    ]);
+    expect(on('upOutside')).toMatchObject([
+      { kind: 'setSpriteColor', color: '#df8025' },
+      { kind: 'setSpriteOpacity', percent: 100 },
+    ]);
+    expect(on('cancel')).toMatchObject([{ kind: 'setSpriteOpacity', percent: 100 }]);
+  });
+
   it('tries the documented Cast handler with both forwarding and local consumption', () => {
     const run = (message: string) =>
       execute(
@@ -555,6 +574,7 @@ describe('published Visual Nerve Script reference', () => {
       'Active named Studio timers': integer(limits.studioTimers),
       'Timer firings per Studio run': integer(limits.studioTimerFirings),
       'Studio timer period in milliseconds': `1–${integer(limits.studioTimerPeriodMs)}`,
+      'Maximum absolute Stage pointer coordinate': `${integer(limits.studioPointerCoordinate)} px`,
       'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
       'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });

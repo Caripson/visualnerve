@@ -1,5 +1,6 @@
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { StudioRunState, StudioStageActivityIntent } from '../simulation/protocol';
+import { stagePointerHit } from './stage-pointer-hit';
 
 export function studioStageActivityMode(state?: StudioRunState) {
   if (state?.status === 'running' && !state.preview && !state.behaviorFault)
@@ -25,6 +26,15 @@ export function studioStageActivityEvents(
   function pointer(event: PointerEvent) {
     const target = stageTarget(event);
     if (!target || target.closest('button[data-stage-activation]')) return;
+    // A delivered pointer down restarts the same inactivity clock in the worker.
+    if (
+      event.isPrimary &&
+      event.button >= 0 &&
+      event.button <= 2 &&
+      state?.behaviors?.pointerPhases?.includes('down') !== false &&
+      stagePointerHit(target)
+    )
+      return;
     send({ kind: 'stage-activity', input: 'pointer' });
   }
   function keyboard(event: KeyboardEvent) {

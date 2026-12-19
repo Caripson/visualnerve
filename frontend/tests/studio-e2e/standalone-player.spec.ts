@@ -6339,3 +6339,155 @@ for (const example of scoreCases) {
     }
   });
 }
+
+test('captures Stage pointer drags, text hits and releases outside the offline Player ZIP', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const target = project.sprites.find(({ id }) => id === fixture.spriteId)!;
+  // The axis-aligned text fragments of adjacent narrow glyphs overlap at 45 degrees.
+  target.transform.rotationRad = Math.PI / 4;
+  project.cast.find(({ id }) => id === target.castId)!.content = { kind: 'text', text: 'A iii' };
+  const definition = {
+    ...fixture.definition,
+    name: 'Capture the pointer',
+    source: `on spritePointer
+  if event.phase == "down" then
+    set opacity of sprite to 80
+  end if
+  if event.phase == "drag" then
+    set opacity of sprite to 55
+  end if
+  if event.phase == "upOutside" then
+    set opacity of sprite to 25
+  end if
+  if event.phase == "doubleClick" then
+    set opacity of sprite to 75
+  end if
+end
+on spriteActivated
+  set opacity of sprite to 95
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [fixture.sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildFixturePackage(content, baseURL);
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const journal = await page.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let state: StudioRunState | undefined;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', ({ data }) => {
+            if (data.kind === 'studio-state') state = data.state;
+          });
+        }
+      };
+      return () => state?.inputs.map(({ intent }) => intent) ?? [];
+    });
+    await open.setInputFiles({
+      name: 'pointer.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+    await playerButton(sources, `Allow ${definition.name}`).click();
+    await playerButton(player, 'Play').click();
+    const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    await expect(sprite).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    await sprite.scrollIntoViewIfNeeded();
+    const point = await sprite.locator('.studio-stage-shape').evaluate((shape) => {
+      const range = document.createRange();
+      const text = (shape.querySelector('.studio-stage-text-content') ?? shape).firstChild!;
+      range.setStart(text, 3);
+      range.setEnd(text, 4);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+    const surface = (await stage.locator('.standalone-stage-surface').boundingBox())!;
+    const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
+    const zoom = frame.width / 300;
+    await page.mouse.move(point.x, point.y);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.keyboard.up('Shift');
+    await expect(sprite).toHaveCSS('opacity', '0.8');
+    const first = await journal.evaluate((read) => read()[0]);
+    expect(first).toMatchObject({
+      kind: 'stage-pointer',
+      phase: 'down',
+      spriteId: fixture.spriteId,
+      pointerType: 'mouse',
+      button: 'primary',
+      shift: true,
+      charIndex: 4,
+      wordIndex: 2,
+      lineIndex: 1,
+    });
+    if (first.kind !== 'stage-pointer') throw new Error('Expected pointer journal entry.');
+    expect(Math.abs(first.x - (point.x - frame.x) / zoom)).toBeLessThan(2);
+    expect(Math.abs(first.y - (point.y - frame.y) / zoom)).toBeLessThan(2);
+    await page.mouse.move(point.x, surface.y - 6, { steps: 12 });
+    await expect(sprite).toHaveCSS('opacity', '0.55');
+    await page.mouse.up();
+    await expect(sprite).toHaveCSS('opacity', '0.25');
+    const drag = await journal.evaluate((read) => read());
+    expect(drag.at(-1)).toMatchObject({
+      kind: 'stage-pointer',
+      phase: 'upOutside',
+      spriteId: fixture.spriteId,
+    });
+    expect(drag.some(({ kind }) => kind === 'sprite-activate')).toBe(false);
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await expect
+      .poll(() => journal.evaluate((read) => read().at(-1)))
+      .toMatchObject({
+        kind: 'stage-pointer',
+        phase: 'down',
+        button: 'secondary',
+      });
+    await page.mouse.dblclick(point.x, point.y);
+    await expect
+      .poll(() =>
+        journal.evaluate((read) => read().filter(({ kind }) => kind === 'sprite-activate').length),
+      )
+      .toBe(2);
+    await expect
+      .poll(() =>
+        journal.evaluate((read) =>
+          read().some(
+            (intent) => intent.kind === 'stage-pointer' && intent.phase === 'doubleClick',
+          ),
+        ),
+      )
+      .toBe(true);
+    await playerButton(player, 'Pause').click();
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});

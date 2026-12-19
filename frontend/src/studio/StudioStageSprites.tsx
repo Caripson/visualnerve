@@ -361,6 +361,7 @@ export function StudioStageSprites({
   onOpenScript,
   onDropBehavior,
   spriteActivationIds,
+  pointerTargets,
   onActivateSprite,
   buttonAvailable,
   audienceFrame,
@@ -400,6 +401,7 @@ export function StudioStageSprites({
   onOpenScript?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
+  pointerTargets?: ReadonlySet<string>;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
   audienceFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
@@ -856,6 +858,11 @@ export function StudioStageSprites({
               scale,
             );
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
+          const pointerTarget =
+            !interactive &&
+            !invisible &&
+            scale > 0 &&
+            (pointerTargets?.has('') || pointerTargets?.has(sprite.id));
           const isSelected =
             interactive && (selectedSprites?.has(sprite.id) ?? selection === sprite.id);
           const sizing =
@@ -909,7 +916,12 @@ export function StudioStageSprites({
           return (
             <div
               key={sprite.id}
-              className="studio-stage-sprite"
+              className={pointerTarget ? 'studio-stage-sprite nopan' : 'studio-stage-sprite'}
+              data-stage-pointer-sprite={pointerTarget || undefined}
+              data-stage-pointer-text={(pointerTarget && content.kind === 'text') || undefined}
+              data-stage-pointer-angle={
+                pointerTarget && content.kind === 'text' && rotationRad ? rotationRad : undefined
+              }
               data-sprite-id={sprite.id}
               data-span-id={pose?.spanId}
               data-body-id={body?.id}

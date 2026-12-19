@@ -1165,6 +1165,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
 	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
+	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -1173,33 +1174,45 @@ type StudioAuthoringCapabilities struct {
 
 type StudioBehaviorEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
+	Alt                  *bool                        `json:"alt,omitempty"`
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
+	Button               *string                      `json:"button,omitempty"`
 	CastID               *string                      `json:"castId,omitempty"`
+	CharIndex            *int64                       `json:"charIndex,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
+	Ctrl                 *bool                        `json:"ctrl,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
 	Iteration            *int64                       `json:"iteration,omitempty"`
 	Kind                 string                       `json:"kind"`
+	LineIndex            *int64                       `json:"lineIndex,omitempty"`
 	Message              *string                      `json:"message,omitempty"`
+	Meta                 *bool                        `json:"meta,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
 	Persistent           *bool                        `json:"persistent,omitempty"`
+	Phase                *StudioPointerPhase          `json:"phase,omitempty"`
+	PointerType          *string                      `json:"pointerType,omitempty"`
 	Repeating            *bool                        `json:"repeating,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
+	Shift                *bool                        `json:"shift,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
 	TimerName            *string                      `json:"timerName,omitempty"`
+	WordIndex            *int64                       `json:"wordIndex,omitempty"`
+	X                    *int64                       `json:"x,omitempty"`
+	Y                    *int64                       `json:"y,omitempty"`
 }
 
 type StudioBehaviorFault struct {
@@ -1307,6 +1320,8 @@ type StudioBehaviorRunProjection struct {
 	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
 	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
+	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
+	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
@@ -1619,36 +1634,48 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background.
 type StudioBehaviorTrialEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
+	Alt                  *bool                        `json:"alt,omitempty"`
 	Args                 *StudioMessageArguments      `json:"args,omitempty"`
 	ArrivalOrdinal       int64                        `json:"arrivalOrdinal"`
 	BodyID               *string                      `json:"bodyId,omitempty"`
+	Button               *string                      `json:"button,omitempty"`
 	CastID               *string                      `json:"castId,omitempty"`
+	CharIndex            *int64                       `json:"charIndex,omitempty"`
 	ColliderID           *string                      `json:"colliderId,omitempty"`
 	ContactID            *string                      `json:"contactId,omitempty"`
 	ContactKind          *string                      `json:"contactKind,omitempty"`
+	Ctrl                 *bool                        `json:"ctrl,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
 	Iteration            *int64                       `json:"iteration,omitempty"`
 	Kind                 string                       `json:"kind"`
+	LineIndex            *int64                       `json:"lineIndex,omitempty"`
 	Message              *string                      `json:"message,omitempty"`
+	Meta                 *bool                        `json:"meta,omitempty"`
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
 	Persistent           *bool                        `json:"persistent,omitempty"`
+	Phase                *StudioPointerPhase          `json:"phase,omitempty"`
+	PointerType          *string                      `json:"pointerType,omitempty"`
 	Repeating            *bool                        `json:"repeating,omitempty"`
 	SceneID              string                       `json:"sceneId"`
 	SenderBindingID      *string                      `json:"senderBindingId,omitempty"`
 	SenderSpriteID       *string                      `json:"senderSpriteId,omitempty"`
+	Shift                *bool                        `json:"shift,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
 	Tick                 int64                        `json:"tick"`
 	TimerName            *string                      `json:"timerName,omitempty"`
+	WordIndex            *int64                       `json:"wordIndex,omitempty"`
+	X                    *int64                       `json:"x,omitempty"`
+	Y                    *int64                       `json:"y,omitempty"`
 }
 
 type StudioBehaviorTrialFailure struct {
@@ -2614,6 +2641,8 @@ type StudioPlayerSelection struct {
 	SceneIDs           []string  `json:"sceneIds"`
 }
 
+type StudioPointerPhase string
+
 type StudioPosition struct {
 	Frame   int64  `json:"frame"`
 	SceneID string `json:"sceneId"`
@@ -2901,6 +2930,7 @@ func (*StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePrevie
 func (*StudioRunControlReplay) isStudioRunControlVariant()         {}
 func (*StudioRunControlGoto) isStudioRunControlVariant()           {}
 func (*StudioRunControlSignal) isStudioRunControlVariant()         {}
+func (*StudioRunControlStagePointer) isStudioRunControlVariant()   {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant() {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()  {}
 func (*StudioRunControlStageActivity) isStudioRunControlVariant()  {}
@@ -2913,6 +2943,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"replay"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
@@ -2937,16 +2968,18 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 3:
 		decoded = new(StudioRunControlSignal)
 	case 4:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStagePointer)
 	case 5:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 6:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 7:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 8:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 9:
+		decoded = new(StudioRunControlExploreSet)
+	case 10:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -2967,18 +3000,20 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 2
 	case *StudioRunControlSignal:
 		expected = 3
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStagePointer:
 		expected = 4
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 5
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 6
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 7
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 8
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 9
+	case *StudioRunControlPhysicsCommand:
+		expected = 10
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -5055,6 +5090,24 @@ type StudioRunControlSignal struct {
 	Signal         string `json:"signal"`
 }
 
+// StudioRunControlStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+type StudioRunControlStagePointer struct {
+	Alt         bool               `json:"alt"`
+	Button      string             `json:"button"`
+	CharIndex   *int64             `json:"charIndex,omitempty"`
+	Ctrl        bool               `json:"ctrl"`
+	Kind        string             `json:"kind"`
+	LineIndex   *int64             `json:"lineIndex,omitempty"`
+	Meta        bool               `json:"meta"`
+	Phase       StudioPointerPhase `json:"phase"`
+	PointerType string             `json:"pointerType"`
+	Shift       bool               `json:"shift"`
+	SpriteID    string             `json:"spriteId"`
+	WordIndex   *int64             `json:"wordIndex,omitempty"`
+	X           int64              `json:"x"`
+	Y           int64              `json:"y"`
+}
+
 type StudioRunControlSpriteActivate struct {
 	Kind     string `json:"kind"`
 	SpriteID string `json:"spriteId"`
@@ -5856,6 +5909,7 @@ func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVaria
 func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()             {}
 func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()      {}
 func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()      {}
+func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()     {}
 func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()         {}
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()     {}
@@ -5866,6 +5920,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -5889,10 +5944,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 4:
 		decoded = new(StudioRunStateInputsItemIntentStageActivity)
 	case 5:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStagePointer)
 	case 6:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 7:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 8:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -5915,12 +5972,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 3
 	case *StudioRunStateInputsItemIntentStageActivity:
 		expected = 4
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStagePointer:
 		expected = 5
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 6
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 7
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 8
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -6049,6 +6108,24 @@ type StudioRunStateInputsItemIntentChartActivate struct {
 type StudioRunStateInputsItemIntentStageActivity struct {
 	Input string `json:"input"`
 	Kind  string `json:"kind"`
+}
+
+// StudioRunStateInputsItemIntentStagePointer. Live Stage observation. Use a sprite UUID or an empty string for the background. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal.
+type StudioRunStateInputsItemIntentStagePointer struct {
+	Alt         bool               `json:"alt"`
+	Button      string             `json:"button"`
+	CharIndex   *int64             `json:"charIndex,omitempty"`
+	Ctrl        bool               `json:"ctrl"`
+	Kind        string             `json:"kind"`
+	LineIndex   *int64             `json:"lineIndex,omitempty"`
+	Meta        bool               `json:"meta"`
+	Phase       StudioPointerPhase `json:"phase"`
+	PointerType string             `json:"pointerType"`
+	Shift       bool               `json:"shift"`
+	SpriteID    string             `json:"spriteId"`
+	WordIndex   *int64             `json:"wordIndex,omitempty"`
+	X           int64              `json:"x"`
+	Y           int64              `json:"y"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

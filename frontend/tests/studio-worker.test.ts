@@ -978,6 +978,37 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('acknowledges pointer motion without publishing the full journal twice per frame', async () => {
+    const config = capture([], 1);
+    config.project.movieBehaviors = [{ id: 'p', definitionId: 'p', enabled: true, parameters: {} }];
+    config.behaviorSources = [
+      { id: 'p', name: 'Mouse', version: 4, source: 'on moviePointer\n  stopEvent\nend' },
+    ];
+    send({ kind: 'studio-start', capture: config });
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(1);
+    const before = messages.length;
+    const intent = {
+      kind: 'stage-pointer',
+      spriteId: '',
+      phase: 'move',
+      pointerType: 'mouse',
+      button: 'none',
+      x: 10,
+      y: 15,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    } as const;
+    send({ kind: 'studio-activation-command', requestId: 'sample', intent });
+    expect(messages.slice(before)).toEqual([
+      { kind: 'studio-activation-result', requestId: 'sample', tick: 1 },
+    ]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(state().inputs[0].intent).toEqual(intent);
+  });
+
   it('reports a Play rejection without publishing an error for the Score preview', () => {
     send({ kind: 'studio-start', capture: capture() });
     send({ kind: 'studio-preview', position: normal(5) });

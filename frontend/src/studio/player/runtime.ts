@@ -14,6 +14,7 @@ import {
   type StudioRunCapture,
   type StudioRunState,
   type StudioStageActivityIntent,
+  type StudioStagePointerIntent,
   type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
@@ -615,15 +616,23 @@ export class StudioPlayerRuntime {
 
   /** An observation belongs only to the current running presentation. It must
    * never start playback or block the queue for a deliberate viewer action. */
-  async stageActivity(intent: StudioStageActivityIntent) {
+  async stageActivity(intent: StudioStageActivityIntent | StudioStagePointerIntent) {
     const run = this.run;
-    const mode = studioStageActivityMode(this.view.live);
+    const live = this.view.live;
+    const mode = studioStageActivityMode(live);
+    const targets = live?.behaviors?.pointerTargets;
     if (
       !run ||
       run.workerError ||
       run.stopping ||
       this.resetPending ||
-      (mode !== 'both' && mode !== intent.input)
+      (intent.kind === 'stage-activity'
+        ? mode !== 'both' && mode !== intent.input
+        : live?.status !== 'running' ||
+          live.preview ||
+          live.behaviorFault ||
+          (!targets?.includes('') && !targets?.includes(intent.spriteId)) ||
+          live.behaviors?.pointerPhases?.includes(intent.phase) === false)
     )
       return;
     const signal = this.interactionSignal(run.lifetime.signal);
@@ -637,7 +646,7 @@ export class StudioPlayerRuntime {
   }
 
   private async activate(
-    intent: Exclude<StudioActivationIntent, StudioStageActivityIntent>,
+    intent: Exclude<StudioActivationIntent, StudioStageActivityIntent | StudioStagePointerIntent>,
     selection: PlayerRunSelection | undefined,
     requestSignal: AbortSignal,
   ) {

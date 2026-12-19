@@ -688,6 +688,27 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioPointerContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		fields := schemas[key].(object)["properties"].(object)
+		for _, kind := range []string{"primaryPointer", "spritePointer", "castPointer", "framePointer", "moviePointer"} {
+			if !slices.Contains(fields["kind"].(object)["enum"].([]any), any(kind)) {
+				t.Errorf("%s missing %s", key, kind)
+			}
+		}
+		for _, field := range []string{"phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta", "charIndex", "wordIndex", "lineIndex"} {
+			if fields[field] == nil {
+				t.Errorf("%s missing %s", key, field)
+			}
+		}
+	}
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioPointerEvents"].(object)["type"] != "boolean" ||
+		!slices.Contains(schemas["StudioPointerPhase"].(object)["enum"].([]any), any("upOutside")) {
+		t.Error("Stage pointer support and phases must be discoverable")
+	}
+}
+
 func TestStudioTimerContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
@@ -1211,6 +1232,13 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	state := properties(schemas["StudioRunState"].(map[string]any))
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
+	pointer := findActivation(controls, "stage-pointer")
+	pointerIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-pointer")
+	if !reflect.DeepEqual(pointer, pointerIntent) || pointer["additionalProperties"] != false ||
+		!reflect.DeepEqual(pointer["required"], []any{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}) ||
+		properties(pointer)["x"].(object)["minimum"] != float64(-1000000) {
+		t.Fatal("Pointer controls and journal must preserve phase, signed coordinates and modifiers", pointer)
+	}
 	intent := findActivation(properties(inputs)["intent"].(map[string]any), "sprite-activate")
 	if intent["additionalProperties"] != false || !reflect.DeepEqual(intent["required"], []any{"kind", "spriteId", "input"}) ||
 		properties(intent)["input"].(map[string]any)["$ref"] != inputRef ||

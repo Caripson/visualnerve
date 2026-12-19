@@ -18,6 +18,7 @@ import {
   validateBehaviorBindings,
 } from '../behaviors/language';
 import { studioScriptClosure, studioScriptKind } from '../behaviors/studio-scripts';
+import { studioBehaviorLanguageContract } from '../behaviors/language-contract';
 import {
   approveBehaviorSource,
   behaviorTrust,
@@ -669,6 +670,13 @@ export function StudioBehaviorEditor({
     requestAnimationFrame(() => savedBehavior.current?.focus());
   }
 
+  const starterEvents =
+    draft && !draft.original && scope !== 'module' && scope !== 'parent'
+      ? Object.entries(studioBehaviorLanguageContract().events)
+          .filter(([, event]) => event.context === `studio-${scope}`)
+          .map(([name]) => name)
+      : [];
+  const starterEvent = starterEvents.find((event) => draft?.source === `on ${event}\nend`);
   const draftForm = draft && (
     <form
       className="studio-behavior-source"
@@ -696,6 +704,22 @@ export function StudioBehaviorEditor({
         disabled={busy}
         onChange={(source) => changeDraft({ ...draft, source })}
       />
+      {starterEvent && (
+        <label>
+          Starter event
+          <select
+            value={starterEvent}
+            disabled={busy}
+            onChange={(event) =>
+              changeDraft({ ...draft, source: `on ${event.currentTarget.value}\nend` })
+            }
+          >
+            {starterEvents.map((event) => (
+              <option key={event}>{event}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <StudioScriptImports
         definitions={definitions}
         scope={scope}
@@ -797,7 +821,11 @@ export function StudioBehaviorEditor({
               disabled={busy}
               onChange={(event) => {
                 const next = event.currentTarget.value as StudioScriptScope;
-                if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
+                if (
+                  draft &&
+                  !draft.original &&
+                  (starterEvent || draft.source === studioBehaviorStarterSource(scope))
+                )
                   setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
                 setSourceScope(next);
                 setReview(undefined);
@@ -813,7 +841,8 @@ export function StudioBehaviorEditor({
           </label>
           {scope === 'cast' && (
             <p>
-              Attach this script to a Cast member to handle messages for all its Stage placements.
+              Attach this script to a Cast member to handle messages and pointer events for all its
+              Stage placements.
             </p>
           )}
           {scope === 'module' && (
@@ -865,7 +894,9 @@ export function StudioBehaviorEditor({
       aria-label={scope === 'movie' ? editorLabel : `${editorLabel} for ${targetLabel}`}
     >
       <h3>{editorLabel}</h3>
-      {scope === 'cast' && <p>Handles messages for every Stage placement of this Cast member.</p>}
+      {scope === 'cast' && (
+        <p>Handles messages and pointer events for every Stage placement of this Cast member.</p>
+      )}
       <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
         Studio events and actions
       </a>

@@ -14,6 +14,9 @@ import {
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
+  studioPointerButtons,
+  studioPointerPhases,
+  studioPointerTypes,
   studioTimeoutActivities,
 } from '../behaviors/language-contract';
 import type { StudioSimulationView } from '../simulation/service';
@@ -28,6 +31,7 @@ import {
   type StudioBehaviorTrialSeed as TrialSeed,
 } from './behavior-diagnostics';
 import type { StudioBehaviorTrace } from './behavior-runtime';
+import { PointerTraceDetails } from './StudioBehaviorTrace';
 import {
   matchingStudioCastTargets,
   studioCastBindingTargets,
@@ -82,11 +86,26 @@ const traceLabels: Record<string, string> = {
   repeating: 'Repeating',
   persistent: 'Persistent',
   activity: 'Activity',
+  phase: 'Phase',
+  pointerType: 'Pointer type',
+  button: 'Button',
+  x: 'Stage X (px)',
+  y: 'Stage Y (px)',
+  shift: 'Shift',
+  ctrl: 'Ctrl',
+  alt: 'Alt',
+  meta: 'Meta',
+  charIndex: 'Character index',
+  wordIndex: 'Word index',
+  lineIndex: 'Line index',
 };
 const fieldOptions: Partial<Record<string, readonly string[]>> = {
   input: ['pointer', 'touch', 'keyboard', 'api'],
   contactKind: ['begin', 'impact', 'end'],
   activity: studioTimeoutActivities,
+  phase: studioPointerPhases,
+  pointerType: studioPointerTypes,
+  button: studioPointerButtons,
 };
 
 function traceTarget(
@@ -97,12 +116,13 @@ function traceTarget(
   spans: ReadonlyMap<string, { firstFrame: number; endFrame: number }>,
 ): TraceTarget {
   const scene = scenes.get(event.sceneId) ?? event.sceneId;
-  if (event.kind === 'castMessage')
+  const scope = studioBehaviorEventScope(event.kind);
+  if ('castId' in event && scope === 'cast')
     return {
       id: `cast:${event.castId}`,
       label: `Cast · ${members.get(event.castId) ?? event.castId}`,
     };
-  if ('spriteId' in event && !('castId' in event)) {
+  if ('spriteId' in event && scope === 'sprite') {
     const sprite = sprites.get(event.spriteId) ?? event.spriteId;
     const span = spans.get(event.spanId);
     return {
@@ -112,7 +132,6 @@ function traceTarget(
         : sprite,
     };
   }
-  const scope = studioBehaviorEventScope(event.kind);
   if (scope === 'movie') return { id: 'movie', label: 'Movie' };
   if (scope === 'scene') return { id: `scene:${event.sceneId}`, label: `Scene · ${scene}` };
   return {
@@ -319,6 +338,28 @@ function CaptureStatus({ capture, live, subject }: RunCapture & { subject: strin
       {' · '}
       {state.status} · Saved revision {capture.diagramVersion} · Tick {state.tick}
     </p>
+  );
+}
+
+function PointerCapture({ capture }: { capture: StudioSimulationView }) {
+  const targets = capture.state?.behaviors?.pointerTargets;
+  const phases = capture.state?.behaviors?.pointerPhases;
+  if (!targets?.length) return null;
+  const names = new Map(capture.project.sprites.map(({ id, name }) => [id, name]));
+  return (
+    <details className="studio-pointer-capture">
+      <summary>Pointer input</summary>
+      {phases?.length ? <p>Phases · {phases.join(', ')}</p> : null}
+      {targets.includes('') ? (
+        <p>All sprites and Stage background</p>
+      ) : (
+        <ul aria-label="Pointer targets">
+          {targets.map((id) => (
+            <li key={id}>{names.get(id) ?? id}</li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 
@@ -726,6 +767,15 @@ function HandlerTrial({
       {eventFields.length > 0 && (
         <fieldset>
           <legend>Event values</legend>
+          {initialEvent && 'phase' in initialEvent && (
+            <small>
+              {scope === 'movie' || scope === 'frame'
+                ? 'Leave all target IDs empty for the Stage background. '
+                : 'Enter both the sprite and Cast member IDs. '}
+              Text hits use one-based character, word and line indices. Set all three to zero for a
+              miss.
+            </small>
+          )}
           <div className="studio-diagnostics-fields">
             {eventFields.map(({ name, type, value }) => (
               <ValueField
@@ -822,7 +872,7 @@ export function StudioBehaviorDiagnostics({
   }, [run]);
   const capture = run?.state ? run : lastRun.current;
   const [view, setView] = useState<'trace' | 'trial' | 'globals' | 'timers'>('trace');
-  const [filters, setFilters] = useState({ source: '', target: '', event: '' });
+  const [filters, setFilters] = useState({ source: '', target: '', event: '', phase: '' });
   const [limit, setLimit] = useState(rowsPerPage);
   const [inspection, setInspection] = useState<Inspection>();
   const [trial, setTrial] = useState<{ seed: TrialSeed; key: number }>();
@@ -869,6 +919,10 @@ export function StudioBehaviorDiagnostics({
           key: `${identity}:${occurrence}`,
           row,
           target: traceTarget(event, sprites, members, scenes, spans),
+          pointerTarget:
+            'phase' in event
+              ? (sprites.get(event.spriteId) ?? (event.spriteId || 'Stage background'))
+              : undefined,
           recipient: row.message
             ? (sprites.get(row.message.recipientSpriteId) ?? row.message.recipientSpriteId)
             : undefined,
@@ -886,14 +940,23 @@ export function StudioBehaviorDiagnostics({
   const sourceFilter = sourceOptions.has(filters.source) ? filters.source : '';
   const targetFilter = targetOptions.has(filters.target) ? filters.target : '';
   const eventFilter = eventOptions.some((kind) => kind === filters.event) ? filters.event : '';
+  const phaseOptions = [
+    ...new Set(
+      rows.flatMap(({ row: { event } }) =>
+        'phase' in event && (!eventFilter || event.kind === eventFilter) ? [event.phase] : [],
+      ),
+    ),
+  ];
+  const phaseFilter = phaseOptions.some((phase) => phase === filters.phase) ? filters.phase : '';
   const matching = rows.filter(
     ({ row, target }) =>
       (!sourceFilter || sourceFilter === row.definitionId) &&
       (!targetFilter || targetFilter === target.id) &&
-      (!eventFilter || eventFilter === row.event.kind),
+      (!eventFilter || eventFilter === row.event.kind) &&
+      (!phaseFilter || ('phase' in row.event && row.event.phase === phaseFilter)),
   );
   const changeFilter = (key: keyof typeof filters, value: string) => {
-    setFilters((before) => ({ ...before, [key]: value }));
+    setFilters((before) => ({ ...before, ...(key === 'event' && { phase: '' }), [key]: value }));
     setLimit(rowsPerPage);
   };
   const useTrial = (seed: TrialSeed) => {
@@ -947,6 +1010,7 @@ export function StudioBehaviorDiagnostics({
             {capture.diagramVersion}
           </p>
         )}
+        {capture && <PointerCapture capture={capture} />}
         {inspection && (
           <section className="studio-diagnostics-source" aria-label="Captured Behavior source">
             <h3>{inspection.seed.source.name}</h3>
@@ -1011,6 +1075,20 @@ export function StudioBehaviorDiagnostics({
                   ))}
                 </select>
               </label>
+              {phaseOptions.length > 0 && (
+                <label>
+                  Pointer phase
+                  <select
+                    value={phaseFilter}
+                    onChange={(event) => changeFilter('phase', event.currentTarget.value)}
+                  >
+                    <option value="">All phases</option>
+                    {phaseOptions.map((phase) => (
+                      <option key={phase}>{phase}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             {matching.length > 0 ? (
               <ol className="studio-diagnostics-rows" aria-label="Behavior trace rows">
@@ -1043,6 +1121,7 @@ export function StudioBehaviorDiagnostics({
                       data-tick={event.tick}
                       data-message-outcome={row.message?.outcome}
                       data-timer-outcome={row.timerOutcome}
+                      data-pointer-phase={'phase' in event ? event.phase : undefined}
                     >
                       <strong>
                         {row.name} · {row.outcome}
@@ -1069,6 +1148,9 @@ export function StudioBehaviorDiagnostics({
                         <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
                       {row.propagation && <small>Propagation · {row.propagation}</small>}
+                      {'phase' in event && (
+                        <PointerTraceDetails event={event} target={entry.pointerTarget} />
+                      )}
                       {'senderBindingId' in event && (
                         <small>Sender binding {event.senderBindingId}</small>
                       )}

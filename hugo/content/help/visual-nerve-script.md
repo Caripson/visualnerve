@@ -157,6 +157,7 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Active named Studio timers | 128 |
 | Timer firings per Studio run | 10,000 |
 | Studio timer period in milliseconds | 1–86,400,000 |
+| Maximum absolute Stage pointer coordinate | 1,000,000 px |
 | Repeat count in versions 2 and 3 | 0–32 |
 | Delay in seconds in versions 2 and 3 | 0–86,400 |
 
@@ -210,6 +211,11 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on timer` | Movie | A named timer with no sprite target fires | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on spriteTimer` | Sprite or Score span | A named timer fires for this active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.timerName` (text), `event.repeating` (boolean), `event.persistent` (boolean), `event.senderBindingId` (text), `event.senderSpriteId` (text) |
 | `on timeOut` | Movie | The Stage has been idle for the requested interval | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.periodMs` (number), `event.dueTick` (number), `event.iteration` (number), `event.activity` (text) |
+| `on primaryPointer` | Movie | The movie sees a pointer event before its target | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on spritePointer` | Sprite or Score span | The pointer targets the active placement | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on castPointer` | Cast member | A placement forwards a pointer event to its Cast member | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on framePointer` | Score frame | Pointer input reaches the current frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
+| `on moviePointer` | Movie | Pointer input reaches the movie after the frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.castId` (text), `event.phase` (text), `event.pointerType` (text), `event.button` (text), `event.x` (number), `event.y` (number), `event.shift` (boolean), `event.ctrl` (boolean), `event.alt` (boolean), `event.meta` (boolean), `event.charIndex` (number), `event.wordIndex` (number), `event.lineIndex` (number) |
 
 `event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
 
@@ -233,9 +239,9 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Set event sprite opacity to an integer from 0 to 100. |
-| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Set event sprite fill or tint with a supported hex color. |
-| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -449,6 +455,48 @@ Timers continue across scenes and during **Hold Score**. **Pause** freezes them.
 ### Detect an idle Stage
 
 The separate `on timeOut` event repeats until canceled. The example sends the Score signal `"idle"` once. To see it advance the Score, wait for that signal on a frame. Click the Stage or press a key while the Stage has focus to restart the ten-second countdown. Use `using pointer` for pointer presses and touch, or `using keyboard` for key presses. Auto-repeat and edits in form fields do not count. Studio and Player record the input category and tick for replay without saving which key you pressed.
+
+### Respond to a pointer on Stage
+
+Draw a rectangle. Attach this script to its sprite in **Inspector → Behaviors**, review it and enable it. Press **Play**. Hold the primary mouse button on the rectangle and drag beyond it. The rectangle dims while pressed, turns orange when released outside and returns to full opacity. Press and release inside to turn it green.
+
+<!-- vn-script: pointer-release v4 -->
+```text
+on spritePointer
+  if event.phase == "down" and event.button == "primary" then
+    set opacity of sprite to 55
+  end if
+  if event.phase == "up" and event.button == "primary" then
+    set color of sprite to "#198361"
+    set opacity of sprite to 100
+  end if
+  if event.phase == "upOutside" and event.button == "primary" then
+    set color of sprite to "#df8025"
+    set opacity of sprite to 100
+  end if
+  if event.phase == "cancel" then
+    set opacity of sprite to 100
+  end if
+end
+```
+
+Open **Window → Behavior diagnostics → Trace**. Choose **Use event in trial**, change the phase and try the same handler without running the rest of the film. The example changes appearance only. Use `event.x` and `event.y` to read signed Stage pixels. The coordinates stay in Stage space when you zoom the view. A drag retains its original target even outside the sprite.
+
+| Field | Values |
+| --- | --- |
+| `event.phase` | `enter`, `within`, `move`, `leave`, `down`, `drag`, `up`, `upOutside`, `cancel`, `doubleClick` |
+| `event.button` | `primary`, `middle`, `secondary` or `none` |
+| `event.pointerType` | `mouse`, `pen` or `touch` |
+| `event.shift`, `event.ctrl`, `event.alt`, `event.meta` | Modifier flags at the time of the event |
+| `event.charIndex`, `event.wordIndex`, `event.lineIndex` | One-based positions on a Cast text glyph. Character offsets use UTF-16, whitespace separates words and only explicit line breaks start a new line. Wrapping the text leaves the line number unchanged. All three are zero for a miss. |
+
+To open another scene on release, add a marker called **Animation** at the start of the destination scene. In the first scene, open the Score cue on the frame with the rectangle. Choose **Wait for signal**, enter `open-animation` under **Signal name** and select **Animation** under **Cue destination**. Add `signal score "open-animation"` just after the line that turns the rectangle green. Pressing the rectangle or releasing outside it leaves the playhead waiting. Releasing inside takes you to the marker. For a button that should also support keyboard activation, use `go to marker` in `on spriteActivated` instead.
+
+The movie can intercept input first with `on primaryPointer`. Delivery proceeds to the sprite and its active span, the Cast member, the current frame and finally the movie. A missing handler lets input continue. By default a matching tier consumes it. Use `pass` to exit a handler immediately and forward the event. Peer scripts on the sprite can still respond. Use `stopEvent` to prevent further delivery of that event while finishing the current handler. Background events have empty sprite and Cast IDs. Use `on spriteActivated` for a button that should work with keyboard activation as well.
+
+Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
+
+After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
 
 ## Studio functions and collections
 

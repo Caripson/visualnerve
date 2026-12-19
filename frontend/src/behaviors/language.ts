@@ -8,6 +8,12 @@ import {
   studioBehaviorLanguageContract,
   studioMessageReaders,
   studioTimeoutActivities,
+  studioPointerButtons,
+  studioPointerPhases,
+  studioPointerTypes,
+  isStudioPointerEvent,
+  type StudioPointerEventKind,
+  type StudioPointerPhase,
   type BehaviorActionKind,
   type BehaviorComparison,
   type BehaviorContext,
@@ -150,6 +156,45 @@ export function isStudioMessageListenerList(value: unknown): value is string[] {
   return new Set(value).size === value.length;
 }
 
+export interface StudioPointerData {
+  phase: StudioPointerPhase;
+  pointerType: (typeof studioPointerTypes)[number];
+  button: (typeof studioPointerButtons)[number];
+  x: number;
+  y: number;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+  /** A glyph hit has three one-based indices. A miss has none or three zeros. */
+  charIndex?: number;
+  wordIndex?: number;
+  lineIndex?: number;
+}
+
+export function isStudioPointerData(value: unknown): value is StudioPointerData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
+  const indices = [data.charIndex, data.wordIndex, data.lineIndex];
+  return (
+    studioPointerPhases.some((phase) => phase === data.phase) &&
+    studioPointerTypes.some((type) => type === data.pointerType) &&
+    studioPointerButtons.some((button) => button === data.button) &&
+    [data.x, data.y].every(
+      (n) => typeof n === 'number' && Number.isInteger(n) && Math.abs(n) <= limit,
+    ) &&
+    [data.shift, data.ctrl, data.alt, data.meta].every((key) => typeof key === 'boolean') &&
+    (indices.every((n) => n === undefined) ||
+      indices.every((n) => n === 0) ||
+      indices.every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= limit))
+  );
+}
+
+type StudioPointerEvent = Required<StudioPointerData & StudioSpritePosition> & {
+  castId: string;
+} & { [K in StudioPointerEventKind]: { kind: K } }[StudioPointerEventKind];
+
 export type StudioTimeoutActivity = (typeof studioTimeoutActivities)[number];
 type StudioClockEvent = StudioEventPosition & {
   periodMs: number;
@@ -165,6 +210,7 @@ type StudioNamedTimerEvent = StudioClockEvent & {
 };
 
 export type BehaviorStudioEvent =
+  | StudioPointerEvent
   | (StudioNamedTimerEvent & { kind: 'timer' })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
   | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
@@ -490,6 +536,33 @@ export interface BehaviorProgram {
   readonly globals?: readonly BehaviorProperty[];
   readonly contexts: readonly BehaviorContext[];
   readonly handlers: readonly Handler[];
+}
+
+/** Only skip browser observations when every top-level statement is guarded
+ * by an explicit phase comparison. An unguarded pass or an else needs every phase. */
+export function studioPointerPhasesForProgram(
+  program: BehaviorProgram,
+): ReadonlySet<StudioPointerPhase> {
+  const phases = new Set<StudioPointerPhase>();
+  for (const handler of program.handlers) {
+    if (!isStudioPointerEvent(handler.kind)) continue;
+    for (const statement of handler.body) {
+      const first = statement.kind === 'if' && !statement.otherwise && statement.conditions[0];
+      if (
+        !first ||
+        first.kind !== 'comparison' ||
+        first.operator !== '==' ||
+        first.left.kind !== 'field' ||
+        first.left.name !== 'event.phase' ||
+        first.right.kind !== 'literal'
+      )
+        return new Set(studioPointerPhases);
+      const value = first.right.value;
+      const phase = studioPointerPhases.find((entry) => entry === value);
+      if (phase) phases.add(phase);
+    }
+  }
+  return phases;
 }
 
 const START: BehaviorLocation = { line: 1, column: 1 };
@@ -1190,8 +1263,8 @@ class Parser {
   ): Statement {
     const where = location(start);
     if (this.studio && (start.text === 'pass' || start.text === 'stopEvent')) {
-      if (this.currentFunction || !isStudioMessageEvent(event))
-        fail('context', start, `${start.text} requires a Studio message handler.`);
+      if (this.currentFunction || (!isStudioMessageEvent(event) && !isStudioPointerEvent(event)))
+        fail('context', start, `${start.text} requires a Studio message or pointer handler.`);
       line.finish();
       return { ...where, kind: start.text };
     }
@@ -2331,6 +2404,11 @@ function eventFields(
     case 'spriteEntered':
     case 'spriteExited':
     case 'spriteActivated':
+    case 'primaryPointer':
+    case 'spritePointer':
+    case 'castPointer':
+    case 'framePointer':
+    case 'moviePointer':
     case 'spriteMessage':
     case 'castMessage':
     case 'frameMessage':
@@ -2366,6 +2444,22 @@ function eventFields(
             }
           : {}),
         ...(event.kind === 'spriteActivated' ? { 'event.input': event.input } : {}),
+        ...('phase' in event
+          ? {
+              'event.phase': event.phase,
+              'event.pointerType': event.pointerType,
+              'event.button': event.button,
+              'event.x': event.x,
+              'event.y': event.y,
+              'event.shift': event.shift,
+              'event.ctrl': event.ctrl,
+              'event.alt': event.alt,
+              'event.meta': event.meta,
+              'event.charIndex': event.charIndex,
+              'event.wordIndex': event.wordIndex,
+              'event.lineIndex': event.lineIndex,
+            }
+          : {}),
         ...('periodMs' in event
           ? {
               'event.periodMs': event.periodMs,

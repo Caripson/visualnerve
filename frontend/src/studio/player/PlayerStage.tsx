@@ -16,6 +16,7 @@ import type { StudioPhysicsSnapshot } from '../physics-runtime';
 import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
 import { projectStudioStage } from '../stage-projection';
+import type { StagePointerRoute } from '../stage-pointer';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
 import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
@@ -38,6 +39,7 @@ export function PlayerStage({
   initialPhysics,
   media,
   spriteActivationIndex,
+  pointers,
   onActivate,
   enabled,
 }: {
@@ -48,6 +50,7 @@ export function PlayerStage({
   initialPhysics?: StudioPhysicsSnapshot;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   spriteActivationIndex: StudioSpriteActivationIndex;
+  pointers?: StagePointerRoute;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
 }) {
@@ -79,6 +82,7 @@ export function PlayerStage({
         <div className="standalone-stage-surface" data-studio-stage-surface>
           <StudioStageViewport
             coordinates={coordinates}
+            pointers={pointers}
             sprites={project.sprites}
             stageOnly
             frame={project.stageFrame}
@@ -101,6 +105,7 @@ export function PlayerStage({
           transitionOpacity={transitionOpacity}
           physics={physics}
           spriteActivationIds={spriteActivationIds}
+          pointerTargets={pointers?.targets}
           onActivateSprite={onActivate}
           buttonAvailable={() => enabled}
           audienceFrame={project.stageFrame}

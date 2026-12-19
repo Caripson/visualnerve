@@ -241,6 +241,64 @@ on spriteMessage
     expect(highlighted).toContainEqual({ kind: 'keyword', text: 'with' });
   });
 
+  it('completes pointer fields, supported literals and propagation within the selected scope', () => {
+    const pointer = (kind: string, text: string) => suggestions(`on ${kind}\n  ${text}`, 4);
+    for (const kind of [
+      'primaryPointer',
+      'spritePointer',
+      'castPointer',
+      'framePointer',
+      'moviePointer',
+    ]) {
+      expect(pointer(kind, '')).toEqual(expect.arrayContaining(['pass', 'stopEvent']));
+      expect(pointer(kind, 'if event.')).toEqual(
+        expect.arrayContaining([
+          'event.phase',
+          'event.pointerType',
+          'event.button',
+          'event.x',
+          'event.y',
+          'event.spriteId',
+          'event.castId',
+          'event.shift',
+          'event.ctrl',
+          'event.meta',
+          'event.alt',
+          'event.charIndex',
+          'event.wordIndex',
+          'event.lineIndex',
+        ]),
+      );
+      expect(pointer(kind, 'if event.phase == ')).toEqual(
+        expect.arrayContaining([
+          '"down"',
+          '"drag"',
+          '"upOutside"',
+          '"cancel"',
+          '"doubleClick"',
+          '"within"',
+        ]),
+      );
+      expect(pointer(kind, 'if event.pointerType == ')).toContain('"pen"');
+      expect(pointer(kind, 'if event.shift and event.button != ')).toContain('"secondary"');
+      expect(pointer(kind, 'local n as number = numberArg')).toEqual([]);
+      expect(pointer(kind, 'if event.')).not.toContain('event.message');
+    }
+    expect(pointer('spritePointer', '')).toContain('set opacity of sprite to');
+    expect(pointer('castPointer', '')).toContain('set opacity of sprite to');
+    expect(pointer('moviePointer', '')).not.toContain('set opacity of sprite to');
+    expect(pointer('frameEntered', '')).not.toContain('pass');
+    expect(pointer('timer', 'if event.phase == ')).not.toContain('"down"');
+    const lines = highlightBehaviorSource(
+      'property phase as number = 0\non castPointer\n  set phase to event.x\n  pass\nend',
+      4,
+    );
+    expect(lines[0]).toContainEqual({ kind: 'word', text: 'phase' });
+    expect(lines[1]).toContainEqual({ kind: 'event', text: 'castPointer' });
+    expect(lines[2]).toContainEqual({ kind: 'field', text: 'event.x' });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'pass' });
+  });
+
   it('completes timer expressions, required sprite parameters and inactivity filters', () => {
     const source = `parameter recipient as text
 parameter label as text = "ready"
@@ -379,6 +437,7 @@ end`;
       'frameEntered',
       'frameExited',
       'frameMessage',
+      'framePointer',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
       'moviePrepared',
@@ -387,6 +446,8 @@ end`;
       'movieMessage',
       'timer',
       'timeOut',
+      'primaryPointer',
+      'moviePointer',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

@@ -140,6 +140,16 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 
+func TestStudioPointerRoundTrip(t *testing.T) {
+	const input = `"spriteId":"","phase":"upOutside","pointerType":"pen","button":"primary","x":-4,"y":0,"shift":true,"ctrl":false,"alt":false,"meta":false`
+	const ids = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"arrivalOrdinal":1,"tick":60,"castId":"","spanId":"","bodyId":""`
+	const event = `{"kind":"framePointer",` + ids + `,` + input + `,"charIndex":0,"wordIndex":0,"lineIndex":0}`
+	roundTrip(t, []byte(`{"kind":"stage-pointer",`+input+`}`), &StudioRunControl{})
+	roundTrip(t, []byte(event), &StudioBehaviorEvent{})
+	roundTrip(t, []byte(event), &StudioBehaviorTrialEvent{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"pointerTargets":[""],"pointerPhases":["upOutside","drag"]}`), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioTimersRoundTrip(t *testing.T) {
 	const id = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const event = `{"kind":"timer","timerName":"pulse","periodMs":20,"iteration":1,"dueTick":60,"repeating":true,"persistent":false,"senderBindingId":` + id + `,"senderSpriteId":"","sceneId":` + id + `,"frame":0,"arrivalOrdinal":1,"tick":60}`

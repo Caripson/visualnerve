@@ -73,6 +73,8 @@ import {
   blockedByStudioBehaviorFault,
   type StudioControlCommand,
   type StudioExploreIntent,
+  type StudioStageActivityIntent,
+  type StudioStagePointerIntent,
 } from '../simulation/protocol';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
 import type { BehaviorStudioScope } from '../behaviors/language';
@@ -102,7 +104,9 @@ import {
 import { StudioCastCollections } from './StudioCastCollections';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
+import { studioPointerWarning } from '../simulation/studio-input-limits';
 import { studioStageActivityEvents } from './stage-activity';
+import { studioStagePointers } from './stage-pointer';
 import { importStudioCastCollection } from './cast-collections';
 import {
   StudioCastContentEditor,
@@ -4151,25 +4155,31 @@ function StudioWorkspaceView({
       )}
     </div>
   );
+  const pointerWarning = studioPointerWarning(live);
   const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
-  const stageActivity = studioStageActivityEvents(
-    editable && !resetting && !previewPosition && !run?.error ? live : undefined,
-    (intent) => {
-      if (!run || !isPlaybackDocumentCurrent()) return;
-      // Background input never starts or resumes playback, or waits in front of an activation.
-      void simulationService
-        .controlStudio(diagramId, run.id, { kind: 'studio-input', intent })
-        .catch((cause) => {
-          if (
-            cause instanceof StudioControlReset ||
-            (cause instanceof StorageError && cause.status === 409) ||
-            !isPlaybackDocumentCurrent() ||
-            simulationService.studioView(diagramId)?.id !== run.id
-          )
-            return;
-          setRunError(cause instanceof Error ? cause.message : String(cause));
-        });
-    },
+  const stageInput =
+    editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
+  function observeStage(intent: StudioStageActivityIntent | StudioStagePointerIntent) {
+    if (!run || !isPlaybackDocumentCurrent()) return;
+    // Background input never starts or resumes playback, or waits in front of an activation.
+    void simulationService
+      .controlStudio(diagramId, run.id, { kind: 'studio-input', intent })
+      .catch((cause) => {
+        if (
+          cause instanceof StudioControlReset ||
+          (cause instanceof StorageError && cause.status === 409) ||
+          !isPlaybackDocumentCurrent() ||
+          simulationService.studioView(diagramId)?.id !== run.id
+        )
+          return;
+        setRunError(cause instanceof Error ? cause.message : String(cause));
+      });
+  }
+  const stageActivity = studioStageActivityEvents(stageInput, observeStage);
+  const stagePointers = studioStagePointers(
+    stageInput,
+    observeStage,
+    run && `${run.id}/${run.resetRevision}`,
   );
   const stage = (
     <div
@@ -4201,9 +4211,15 @@ function StudioWorkspaceView({
         />
       )}
       <div className="studio-stage-surface" ref={surface} data-studio-stage-surface>
+        {pointerWarning && (
+          <span className="studio-pointer-warning" role="status">
+            {pointerWarning}
+          </span>
+        )}
         <ReactFlowProvider>
           <StudioStageViewport
             coordinates={coordinates}
+            pointers={stagePointers}
             sprites={project?.sprites}
             focusSprite={stageFocus?.documentSession === documentSession ? stageFocus : undefined}
             stageOnly={stageOnly}
@@ -4278,6 +4294,7 @@ function StudioWorkspaceView({
                     : undefined
                 }
                 spriteActivationIds={visibleActivationIds}
+                pointerTargets={stagePointers?.targets}
                 onActivateSprite={
                   stageAudience && editable
                     ? (spriteId, input) =>

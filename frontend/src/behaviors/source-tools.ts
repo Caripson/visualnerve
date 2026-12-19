@@ -3,8 +3,12 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioMessageReaders,
+  studioPointerButtons,
+  studioPointerPhases,
+  studioPointerTypes,
   studioTimeoutActivities,
   isStudioMessageEvent,
+  isStudioPointerEvent,
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
@@ -524,6 +528,11 @@ interface SyntaxValue {
 }
 
 const arithmeticOperators = ['+', '-', '*', '/', '%'];
+const pointerValues = new Map<string, readonly string[]>([
+  ['event.phase', studioPointerPhases],
+  ['event.pointerType', studioPointerTypes],
+  ['event.button', studioPointerButtons],
+]);
 
 /** Skip a complete term, including nested calls, when matching the next command argument. */
 function afterTerm(tokens: BehaviorSourceToken[], index: number) {
@@ -850,10 +859,10 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
-      ...(studio && !fn && isStudioMessageEvent(event)
+      ...(studio && !fn && (isStudioMessageEvent(event) || isStudioPointerEvent(event))
         ? [
-            choice('pass', 'Leave this handler immediately and forward the message'),
-            choice('stopEvent', 'Finish this handler and stop further delivery of this message'),
+            choice('pass', 'Leave this handler immediately and forward the event'),
+            choice('stopEvent', 'Finish this handler and stop further delivery of this event'),
           ]
         : []),
       ...(studio && (currentEvent || helper === 'parent')
@@ -1018,7 +1027,17 @@ function candidateList(
     const comparison = condition.findIndex(({ text }) =>
       contract.comparisons.some((operator) => operator === text),
     );
-    if (comparison === condition.length - 1) return operands(leftType);
+    if (comparison === condition.length - 1) {
+      if (isStudioPointerEvent(event) && comparison === 1) {
+        const values = pointerValues.get(condition[0].text);
+        if (values)
+          return [
+            ...values.map((value) => choice(JSON.stringify(value), condition[0].text)),
+            ...operands('text'),
+          ];
+      }
+      return operands(leftType);
+    }
     if (comparison > 0) return [choice('then'), choice('and')];
     return [
       ...contract.comparisons

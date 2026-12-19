@@ -1,3 +1,4 @@
+import type { StudioPointerData } from '../behaviors/language';
 import type { StudioProjectV1 } from '../studio/document';
 import type {
   StudioBehaviorFault,
@@ -81,7 +82,13 @@ export type StudioStageActivityIntent = {
   kind: 'stage-activity';
   input: 'pointer' | 'keyboard';
 };
+export type StudioStagePointerIntent = StudioPointerData & {
+  kind: 'stage-pointer';
+  /** Empty on the Stage background. */
+  spriteId: string;
+};
 export type StudioActivationIntent =
+  | StudioStagePointerIntent
   | { kind: 'chart-activate'; nodeId: string }
   | StudioStageActivityIntent
   | StudioSpriteActivationIntent;

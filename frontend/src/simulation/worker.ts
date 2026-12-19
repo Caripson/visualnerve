@@ -16,6 +16,7 @@ import {
   type ExecutionOptions,
 } from './protocol';
 import { StudioWorkerRun } from './studio-worker';
+import { isStudioPointerSample } from './studio-input-limits';
 import { StudioReplayHistory } from './studio-replay';
 import type { StudioPhysicsRuntime } from '../studio/physics-runtime';
 import type { SimulationModel } from './types';
@@ -469,7 +470,13 @@ function handleStudioCommand(
     clearTimeout(timer);
     timer = undefined;
   }
-  publishStudio(studio);
+  // A motion acknowledgement only reserves a tick. The next frame carries its
+  // result, without cloning and posting the full journal twice per sample.
+  const sampling =
+    command.kind === 'studio-activation-command' &&
+    command.intent.kind === 'stage-pointer' &&
+    isStudioPointerSample(command.intent.phase);
+  if (!sampling) publishStudio(studio);
   if (inputResult) post(inputResult);
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
 }

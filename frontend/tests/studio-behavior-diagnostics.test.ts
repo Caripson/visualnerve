@@ -64,6 +64,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'frameEntered',
       'frameExited',
       'frameMessage',
+      'framePointer',
     ]);
     expect(studioBehaviorTrialEventKinds('movie')).toEqual([
       'moviePrepared',
@@ -72,6 +73,8 @@ describe('isolated Studio Behavior diagnostics', () => {
       'movieMessage',
       'timer',
       'timeOut',
+      'primaryPointer',
+      'moviePointer',
     ]);
     expect(studioBehaviorTrialEventKinds('scene')).toEqual([
       'scenePrepared',
@@ -89,6 +92,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'spriteContactImpact',
       'spriteContactEnd',
       'spriteTimer',
+      'spritePointer',
     ]);
     for (const scope of ['frame', 'sprite', 'movie', 'scene', 'cast'] as const) {
       for (const kind of studioBehaviorTrialEventKinds(scope)) {
@@ -179,6 +183,104 @@ end`,
       ],
     });
     expect(evaluateStudioBehaviorTrial(input)).toEqual(trial);
+  });
+
+  it('accepts pointer callbacks with signed coordinates, text positions and explicit propagation', () => {
+    const event = {
+      ...defaultStudioBehaviorTrialEvent('castPointer'),
+      phase: 'drag',
+      x: -1_000_000,
+      y: 1_000_000,
+      shift: true,
+      ctrl: true,
+      charIndex: 9,
+      wordIndex: 3,
+      lineIndex: 2,
+    };
+    const source = {
+      version: 4,
+      source: `on castPointer
+  if event.phase == "drag" and event.shift and event.x < 0 then
+    set opacity of sprite to event.charIndex
+    pass
+  end if
+  stopEvent
+end`,
+    };
+    const request = { scope: 'cast' as const, source };
+    expect(evaluateStudioBehaviorTrial({ ...request, event: JSON.stringify(event) })).toMatchObject(
+      {
+        ok: true,
+        event,
+        propagation: 'pass',
+        effects: [{ kind: 'setSpriteOpacity', spriteId: 'test-sprite', percent: 9 }],
+      },
+    );
+    expect(
+      evaluateStudioBehaviorTrial({ ...request, event: { ...event, shift: false } }),
+    ).toMatchObject({
+      ok: true,
+      propagation: 'stopEvent',
+      effects: [],
+    });
+  });
+
+  it('validates background IDs, required modifiers and complete text hits in pointer trials', () => {
+    const event = defaultStudioBehaviorTrialEvent('spritePointer');
+    const max = BEHAVIOR_LIMITS.studioPointerCoordinate;
+    for (const [field, value] of [
+      ['spriteId', ''],
+      ['castId', ''],
+      ['spanId', undefined],
+      ['bodyId', undefined],
+      ['phase', 'click'],
+      ['pointerType', 'keyboard'],
+      ['button', 'right'],
+      ['x', -max - 1],
+      ['y', max + 1],
+      ['x', 0.25],
+      ['shift', 'true'],
+      ['ctrl', 1],
+      ['alt', null],
+      ['meta', undefined],
+      ['charIndex', -1],
+      ['wordIndex', 1],
+      ['lineIndex', max + 1],
+      ['charIndex', undefined],
+    ] as const)
+      expect(parseStudioBehaviorTrialEvent({ ...event, [field]: value }, 'sprite')).toMatchObject({
+        ok: false,
+        path: `event.${field}`,
+      });
+    for (const kind of ['primaryPointer', 'moviePointer', 'framePointer'] as const) {
+      const scope = kind === 'framePointer' ? 'frame' : 'movie';
+      const background = defaultStudioBehaviorTrialEvent(kind);
+      expect(background).toMatchObject({
+        spriteId: '',
+        castId: '',
+        spanId: '',
+        bodyId: '',
+        charIndex: 0,
+        wordIndex: 0,
+        lineIndex: 0,
+      });
+      expect(parseStudioBehaviorTrialEvent({ ...background, spriteId: 's' }, scope)).toMatchObject({
+        ok: false,
+        path: 'event.castId',
+      });
+      expect(parseStudioBehaviorTrialEvent({ ...background, bodyId: 'b' }, scope)).toMatchObject({
+        ok: false,
+        path: 'event.bodyId',
+      });
+      expect(
+        parseStudioBehaviorTrialEvent(
+          { ...background, charIndex: 1, wordIndex: 1, lineIndex: 1 },
+          scope,
+        ),
+      ).toMatchObject({ ok: false, path: 'event.charIndex' });
+      const targeted = { ...background, spriteId: 's', castId: 'member' };
+      expect(parseStudioBehaviorTrialEvent(targeted, scope)).toEqual({ ok: true, event: targeted });
+    }
   });
 
   it('checks timer fields, activity filters and bounds without assuming the due tick equals the delivery tick', () => {

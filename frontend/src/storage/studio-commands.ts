@@ -1,3 +1,4 @@
+import { isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -232,6 +233,21 @@ type RuntimeCommand = (
   signalResetRevision?: number;
 };
 
+const pointerFields = [
+  'phase',
+  'button',
+  'pointerType',
+  'x',
+  'y',
+  'shift',
+  'ctrl',
+  'alt',
+  'meta',
+  'charIndex',
+  'wordIndex',
+  'lineIndex',
+] as const;
+
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
     payload,
@@ -240,6 +256,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'markerId',
       'nodeId',
       'spriteId',
+      ...pointerFields,
       'input',
       'signal',
       'arrivalOrdinal',
@@ -298,6 +315,16 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-pointer': {
+      fields(payload, ['kind', 'spriteId', ...pointerFields], 'a Stage pointer event');
+      const spriteId = input.spriteId === '' ? '' : entityId(input.spriteId, 'spriteId');
+      if (!isStudioPointerData(input))
+        throw new StorageError(
+          422,
+          'Provide a pointer phase, device, button, integer Stage coordinates, modifier flags and consistent text indices.',
+        );
+      return { kind: 'studio-input', intent: { ...input, kind: 'stage-pointer', spriteId } };
     }
     case 'stage-activity': {
       fields(payload, ['kind', 'input'], 'Stage activity');

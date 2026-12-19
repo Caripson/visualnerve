@@ -1,3 +1,4 @@
+import { isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import {
@@ -45,6 +46,7 @@ import {
   type StudioRunState,
   type StudioRuntimeIntent,
 } from './protocol';
+import { studioPointerLimit, studioRunInputLimit } from './studio-input-limits';
 import { BoundedRing } from './ring';
 
 const ticksPerMillisecond = studioScoreTicksPerSecond / 1000;
@@ -54,7 +56,7 @@ const limits = {
   nativeEventsPerSlice: 512,
   pendingInputs: 256,
   pendingSpriteMessages: 256,
-  runInputs: 4_096,
+  runInputs: studioRunInputLimit,
   signalsPerBoundary: 256,
   physicsContacts: 512,
   physicsCommands: 512,
@@ -254,6 +256,13 @@ export class StudioWorkerRun {
 
   state(): StudioRunState {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
+    const behaviors = this.behaviors?.snapshot(this.tick);
+    if (behaviors?.pointerPhases) {
+      const used = this.inputs.length;
+      behaviors.pointerPhases = behaviors.pointerPhases.filter(
+        (phase) => used < studioPointerLimit(phase),
+      );
+    }
     return {
       status: this.status,
       tick: this.tick,
@@ -261,7 +270,7 @@ export class StudioWorkerRun {
       model: this.engine.state(),
       score: this.score.snapshot(),
       trace: this.score.trace(),
-      ...(this.behaviors ? { behaviors: this.behaviors.snapshot(this.tick) } : {}),
+      ...(behaviors && { behaviors }),
       ...(this.physics
         ? {
             physics: {
@@ -316,6 +325,50 @@ export class StudioWorkerRun {
         422,
         'This Chart node has no Score activation binding in the captured run.',
       );
+    if (intent.kind === 'stage-pointer') {
+      if (!this.running || this.previewing || this.pauseAfterExplore !== undefined)
+        throw new StorageError(409, 'Play the live Stage before sending pointer input.');
+      if (
+        typeof intent.spriteId !== 'string' ||
+        !isStudioPointerData(intent) ||
+        !this.behaviors?.canPointAt(intent.spriteId, (intent.charIndex ?? 0) > 0)
+      )
+        throw new StorageError(
+          422,
+          'Choose a captured Stage pointer target and valid pointer data.',
+        );
+      // Capture only the bounded input. Position, scope and ownership come from the Worker.
+      const {
+        kind,
+        spriteId,
+        phase,
+        pointerType,
+        button,
+        x,
+        y,
+        shift,
+        ctrl,
+        alt,
+        meta,
+        charIndex,
+        wordIndex,
+        lineIndex,
+      } = intent;
+      intent = {
+        kind,
+        spriteId,
+        phase,
+        pointerType,
+        button,
+        x,
+        y,
+        shift,
+        ctrl,
+        alt,
+        meta,
+        ...(charIndex !== undefined && { charIndex, wordIndex, lineIndex }),
+      };
+    }
     if (intent.kind === 'stage-activity') {
       if (
         !this.running ||
@@ -358,6 +411,8 @@ export class StudioWorkerRun {
     // Applying a paused Explore edit can advance the model. Other inputs still wait for Play.
     for (const queued of this.pending) {
       if (queued.intent.kind === 'physics-command') queued.tick += elapsed;
+      else if (queued.intent.kind === 'stage-pointer' && !this.score.started)
+        queued.tick = Math.max(queued.tick, through + 2);
       else if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
         queued.tick = through + 1;
     }
@@ -422,6 +477,9 @@ export class StudioWorkerRun {
         intent.kind === 'explore-set' ? 0 : (this.pauseAfterExplore ?? -1) + 1;
       tick = Math.max(tick, last, afterExperiment);
       if (intent.kind !== 'explore-set') tick = Math.max(tick, this.scoreResumeTick);
+      // Pointer callbacks run against the live frame, after its opening lifecycle.
+      if (intent.kind === 'stage-pointer' && !this.score.started)
+        tick = Math.max(tick, this.scoreResumeTick + 1);
     }
     if (
       intent.kind === 'stage-activity' &&
@@ -453,11 +511,13 @@ export class StudioWorkerRun {
     const reserve = this.pendingForceReleases([...pending, entry]);
     if (pending.length + reserve >= limits.pendingInputs)
       throw new StorageError(409, 'Studio input queue is full.');
-    if (
-      source === 'user' &&
-      this.inputs.length + pending.filter(({ source }) => source === 'user').length >=
-        limits.runInputs - reserve
-    )
+    const used = this.inputs.length + pending.filter(({ source }) => source === 'user').length;
+    if (intent.kind === 'stage-pointer' && used >= studioPointerLimit(intent.phase))
+      throw new StorageError(
+        409,
+        'Studio reserved the remaining input slots for other controls. Reset to resume pointer input.',
+      );
+    if (source === 'user' && used >= limits.runInputs - reserve)
       throw new StorageError(
         409,
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
@@ -959,6 +1019,11 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
+      if (intent.kind === 'stage-pointer') {
+        if (intent.phase === 'down') this.behaviors?.timers.activity('pointer', tick);
+        this.inputs.push(entry);
+        return [];
+      }
       if (
         (intent.kind === 'stage-activity' || intent.kind === 'sprite-activate') &&
         intent.input !== 'api'
@@ -995,6 +1060,9 @@ export class StudioWorkerRun {
           : [],
     );
     const journalStart = this.inputs.length;
+    // A down can already postpone inactivity before any callback runs. Capture the
+    // mode now because a callback can change it before a later handler faults.
+    const tracksDowns = this.behaviors?.timers.acceptsActivity('pointer') ?? false;
     const inputs = this.takeScoreInputs(tick);
     const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
@@ -1046,7 +1114,7 @@ export class StudioWorkerRun {
         ? this.behaviors?.contacts(contacts, this.score.snapshot(), membershipDepths)
         : undefined;
       if (effects?.fault) {
-        this.keepAppliedInputs(journalStart, 0);
+        this.keepAppliedInputs(journalStart, 0, tracksDowns);
         this.halt(effects.fault.message, effects.fault);
         return;
       }
@@ -1066,7 +1134,7 @@ export class StudioWorkerRun {
       for (const message of this.takeSpriteMessages(tick)) {
         const effects = behaviors.deliverMessage(message, tick, score);
         if (effects.fault) {
-          this.keepAppliedInputs(journalStart, 0);
+          this.keepAppliedInputs(journalStart, 0, tracksDowns);
           this.halt(effects.fault.message, effects.fault);
           return;
         }
@@ -1081,7 +1149,28 @@ export class StudioWorkerRun {
     ) {
       const effects = behaviors.deliverTimers(tick, this.score.snapshot());
       if (effects.fault) {
-        this.keepAppliedInputs(journalStart, 0);
+        this.keepAppliedInputs(journalStart, 0, tracksDowns);
+        this.halt(effects.fault.message, effects.fault);
+        return;
+      }
+      behaviorSignals.push(...effects.signals);
+    }
+
+    // Pointer input is resolved after same-tick messages and timers, in admission order.
+    // All targets use the live placement before this tick's Score transition.
+    let pointerScore: StudioScoreSnapshot | undefined;
+    let processedPointers = 0;
+    for (let i = journalStart; i < this.inputs.length; i++) {
+      const { intent } = this.inputs[i];
+      if (intent.kind !== 'stage-pointer' || !behaviors) continue;
+      processedPointers++;
+      const effects = behaviors.deliverPointer(
+        intent,
+        tick,
+        (pointerScore ??= this.score.snapshot()),
+      );
+      if (effects.fault) {
+        this.keepAppliedInputs(journalStart, 0, tracksDowns, processedPointers);
         this.halt(effects.fault.message, effects.fault);
         return;
       }
@@ -1090,7 +1179,7 @@ export class StudioWorkerRun {
 
     const scoreTick = this.score.nextBoundaryTick();
     if (this.deferredQueueSignals.length + signals.length > limits.signalsPerBoundary) {
-      this.keepAppliedInputs(journalStart, 0);
+      this.keepAppliedInputs(journalStart, 0, tracksDowns, processedPointers);
       this.halt(`Studio exceeded ${limits.signalsPerBoundary} queue signals at tick ${tick}.`);
       return;
     }
@@ -1111,6 +1200,8 @@ export class StudioWorkerRun {
           this.keepAppliedInputs(
             journalStart,
             Math.max(0, (processedIntents ?? 0) - queueSignals.length),
+            tracksDowns,
+            processedPointers,
           );
           this.halt(snapshot.fault.message, snapshot.fault.behavior);
           return;
@@ -1121,11 +1212,19 @@ export class StudioWorkerRun {
     if (tick === this.horizonTick) this.finalize();
   }
 
-  private keepAppliedInputs(start: number, processedScoreInputs: number) {
+  private keepAppliedInputs(
+    start: number,
+    processedScoreInputs: number,
+    tracksDowns: boolean,
+    processedPointers = 0,
+  ) {
     let scoreInputs = 0;
+    let pointers = 0;
     const applied = this.inputs
       .slice(start)
       .filter(({ intent }) => {
+        if (intent.kind === 'stage-pointer')
+          return ++pointers <= processedPointers || (tracksDowns && intent.phase === 'down');
         if (
           intent.kind === 'explore-set' ||
           intent.kind === 'physics-command' ||

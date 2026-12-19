@@ -2,8 +2,31 @@ package main
 
 const studioBehaviorTrialPath = studioPath + "/behavior-trials"
 
-func withStudioClockFields(schema object) object {
+func studioPointerFields() object {
+	coordinate := object{"type": "integer", "minimum": -1000000, "maximum": 1000000}
+	index := object{"type": "integer", "minimum": 0, "maximum": 1000000}
+	flag := object{"type": "boolean"}
+	return object{
+		"phase": ref("StudioPointerPhase"), "pointerType": behaviorChoice("mouse", "pen", "touch"),
+		"button": behaviorChoice("primary", "middle", "secondary", "none"), "x": coordinate, "y": coordinate,
+		"shift": flag, "ctrl": flag, "alt": flag, "meta": flag,
+		"charIndex": index, "wordIndex": index, "lineIndex": index,
+	}
+}
+
+func studioPointerControl() object {
+	fields := studioPointerFields()
+	fields["spriteId"] = object{"oneOf": []any{studioUUID(), object{"type": "string", "maxLength": 0}}}
+	schema := studioShape("stage-pointer", []string{"spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, fields)
+	schema["description"] = "Live Stage observation. Use a sprite UUID or an empty string for the background. x and y are signed Stage pixels. A text glyph hit supplies one-based charIndex, wordIndex and lineIndex together. Count explicit line breaks only (CR, LF or CRLF). Otherwise omit all three indices or use three zeros. Input reservations return 409 at 3840 queued or recorded inputs for move, drag and within, 4064 for up, upOutside and cancel and 4032 for other phases. Reset clears the journal."
+	return schema
+}
+
+func withStudioEventFields(schema object) object {
 	fields := schema["properties"].(object)
+	for key, field := range studioPointerFields() {
+		fields[key] = field
+	}
 	fields["timerName"] = object{"type": "string", "minLength": 1, "maxLength": 80}
 	fields["periodMs"] = ref("StudioTimerPeriod")
 	fields["dueTick"] = behaviorInteger(1)
@@ -48,15 +71,16 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
-	schemas["StudioBehaviorTrialEvent"] = withStudioClockFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+	schemas["StudioPointerPhase"] = behaviorChoice("down", "up", "upOutside", "enter", "leave", "move", "drag", "cancel", "doubleClick", "within")
+	schemas["StudioBehaviorTrialEvent"] = withStudioEventFields(withStudioMessageData(strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
 		"kind":    studioBehaviorEventKinds(),
 		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
-		"spriteId": explicitID, "castId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
+		"spriteId": optionalID, "castId": optionalID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
 		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,

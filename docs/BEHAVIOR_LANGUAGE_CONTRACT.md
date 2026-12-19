@@ -95,6 +95,46 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Stage pointer handlers
+
+When creating a Behavior, choose the **Starter event** below the untouched code template or type the handler directly. In **Inspector**, attach this example to a text sprite. A press on a word sends its one-based word number to Score. Presses outside the text and other phases can continue to a Cast, frame or movie handler.
+
+```text
+on spritePointer
+  if event.phase == "down" and event.wordIndex > 0 then
+    signal score concat("word-", asText(event.wordIndex))
+    stopEvent
+  else
+    pass
+  end if
+end
+```
+
+The worker checks handlers in this order. A background hit skips the sprite and Cast steps.
+
+| Handler | Where to attach it | What it receives |
+|---|---|---|
+| `on primaryPointer` | Movie | First chance to handle a Stage observation, regardless of button. |
+| `on spritePointer` | Sprite or Score span | The active placement and its matching span scripts. |
+| `on castPointer` | Cast member | A hit on any placement of that member. |
+| `on framePointer` | Score frame | The current frame at delivery. |
+| `on moviePointer` | Movie | Any observation forwarded through the other locations. |
+
+Empty locations are skipped. The first location with a matching handler consumes the event by default. `pass` exits that handler immediately and permits forwarding. All matching sprite and span scripts still get a turn unless a handler uses `stopEvent`. At other locations `pass` advances directly to the next location. `stopEvent` lets the current handler finish, prevents further delivery of that observation and takes priority over a later `pass`. Only `spritePointer` and `castPointer` can apply sprite actions.
+
+All five handlers receive the usual Score position and the same pointer fields.
+
+| Field | Type and meaning |
+|---|---|
+| `event.spriteId`, `event.castId`, `event.spanId`, `event.bodyId` | Text. An inapplicable ID is empty. Stage background uses four empty strings. |
+| `event.phase` | `enter`, `within`, `move`, `leave`, `down`, `drag`, `up`, `upOutside`, `cancel` or `doubleClick`. Drag and release keep the original press target. |
+| `event.pointerType`, `event.button` | Device `mouse`, `pen` or `touch`. Button `primary`, `middle`, `secondary` or `none`. |
+| `event.x`, `event.y` | Signed whole Stage pixels from −1,000,000 to 1,000,000. |
+| `event.shift`, `event.ctrl`, `event.alt`, `event.meta` | Boolean modifier flags. |
+| `event.charIndex`, `event.wordIndex`, `event.lineIndex` | A hit on a Cast text glyph gives one-based UTF-16 character, whitespace-delimited word and source line positions. CR, LF and CRLF each start one new line. Wrapping does not change the line number. Each index is at most 1,000,000. All three are zero for a miss. |
+
+Open **Behavior diagnostics → Trace → Pointer input** to inspect the capture. Filter by **Pointer phase**, then select **Use event in trial** to edit the coordinates, modifiers and text indices. The trial evaluates the selected handler in isolation and reports any propagation decision. [Drag and release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) · [Worker input and replay](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
+
 ### Highlight the event sprite
 
 `highlight sprite with COLOR for DURATION ticks` accepts a six-digit hex color and an integer duration of 1 through 180,000 Studio ticks. Both operands can use typed expressions. The interpreter validates literals when compiling and validates evaluated operands when the handler runs. The resulting proposal identifies the event sprite and the source line and column.
@@ -161,7 +201,7 @@ In all four message handlers, `event.payloadType` describes the first argument o
 | `on frameMessage` | Current scene and frame at delivery | Consume here. |
 | `on movieMessage` | Movie | End this delivery. |
 
-Skip a location with no matching handler. `pass` ends the current handler immediately, even in an `if` or `repeat`. Remaining sprite scripts still run. At Cast and frame level it jumps to the next location. `stopEvent` lets the current handler finish, then skips all remaining handlers for this recipient and sequence. A later `pass` can exit the handler but cannot undo that stop. Neither statement changes the next delivery. Both statements are limited to named message handlers. Captured trials and handled trace rows expose explicit `propagation`. [Try a shared Cast script](../hugo/content/help/visual-nerve-script.md#share-a-message-handler-across-placements)
+Skip a location with no matching handler. `pass` ends the current handler immediately, even in an `if` or `repeat`. Remaining sprite scripts still run. At Cast and frame level it jumps to the next location. `stopEvent` lets the current handler finish, then skips all remaining handlers for this recipient and sequence. A later `pass` can exit the handler but cannot undo that stop. Neither statement changes the next delivery. Both statements are available in named message and [pointer handlers](#stage-pointer-handlers). Captured trials and handled trace rows expose explicit `propagation`. [Try a shared Cast script](../hugo/content/help/visual-nerve-script.md#share-a-message-handler-across-placements)
 
 **Handler trial → Simulated listeners** accepts an ordered `listenerSpriteIds` list of up to 500 unique sprite UUIDs. An omitted or empty list simulates no listeners. The broadcast cap of 128 still applies. A trial can reuse the listener snapshot recorded when a handler needed it. Trials return proposals without sending messages. [Try a broadcast and inspect its arguments](../hugo/content/help/visual-nerve-script.md#broadcast-typed-arguments-to-active-sprites).
 

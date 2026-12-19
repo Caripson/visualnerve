@@ -337,6 +337,313 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('Studio, REST and MCP reproduce Stage pointer coordinates, releases and trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId } = fixture;
+  const project = getStudioProject(graph)!;
+  const castId = project.sprites.find(({ id }) => id === spriteId)!.castId;
+  fixture.definition.source = `property count as number = 0
+on spritePointer
+  if event.phase == "enter" then
+    set opacity of sprite to 88
+  end if
+  if event.phase == "within" then
+    set opacity of sprite to 87
+  end if
+  if event.phase == "down" then
+    set count to count + 1
+    set opacity of sprite to 60
+  end if
+  if event.phase == "drag" then
+    set opacity of sprite to 30
+  end if
+  if event.phase == "upOutside" then
+    set opacity of sprite to 99
+  end if
+  if event.phase == "up" and event.ctrl then
+    set opacity of sprite to event.y
+    pass
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioPointerEvents).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const input = {
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'up',
+      pointerType: 'pen',
+      button: 'secondary',
+      x: -8,
+      y: 41,
+      shift: false,
+      ctrl: true,
+      alt: false,
+      meta: false,
+    };
+    await mcp(controls, 'POST', input, 409);
+    await rest(controls, 'POST', { kind: 'play' });
+    const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
+    await expect(sprite).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    const box = (await sprite.boundingBox())!;
+    const eventAt = (fraction: number) =>
+      page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+    await eventAt(0.5);
+    await expect(sprite).toHaveCSS('opacity', '0.88');
+    await expect(sprite).toHaveCSS('opacity', '0.87');
+    await page.mouse.down();
+    await expect(sprite).toHaveCSS('opacity', '0.6');
+    await eventAt(1.75);
+    await expect(sprite).toHaveCSS('opacity', '0.3');
+    await page.mouse.up();
+    await expect(sprite).toHaveCSS('opacity', '0.99');
+    for (const invalid of [
+      { spriteId: '' },
+      { spriteId: fixture.decorativeId },
+      { phase: 'hold' },
+      { x: 0.5 },
+      { y: -1000001 },
+      { input: 'keyboard' },
+      { charIndex: 1 },
+      { charIndex: 1, wordIndex: 1, lineIndex: 1 },
+      { alt: 1 },
+    ]) {
+      await rest(controls, 'POST', { ...input, ...invalid }, 422);
+    }
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const accepted = await mcp<Run>(controls, 'POST', input, 200, operationId);
+    expect(accepted.acceptedActivationTick).toBeGreaterThan(0);
+    await expect(sprite).toHaveCSS('opacity', '0.41');
+    expect((await mcp<Run>(controls, 'POST', input, 200, operationId)).acceptedActivationTick).toBe(
+      accepted.acceptedActivationTick,
+    );
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    expect(state.behaviors?.pointerTargets).toEqual([spriteId]);
+    expect(state.behaviors?.pointerPhases).not.toContain('move');
+    expect(state.score.position).toEqual({ sceneId: fixture.sceneId, frame: 0 });
+    const intents = state.inputs.map(({ intent }) => intent);
+    const phases = intents.map((intent) => intent.kind === 'stage-pointer' && intent.phase);
+    expect(phases).toEqual(
+      expect.arrayContaining(['enter', 'within', 'down', 'drag', 'upOutside', 'up']),
+    );
+    expect(phases.filter((phase) => phase === 'up')).toHaveLength(1);
+    expect(intents[phases.indexOf('down')]).toMatchObject({
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 61,
+      y: 45,
+      spriteId,
+    });
+    expect(state.inputs.at(-1)).toMatchObject({
+      tick: accepted.acceptedActivationTick,
+      intent: input,
+    });
+    const trace = state.behaviors!.trace;
+    const index = trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spritePointer' && event.phase === 'up' && outcome === 'handled',
+    );
+    expect(trace[index]).toMatchObject({
+      propagation: 'pass',
+      event: {
+        ...input,
+        kind: 'spritePointer',
+        castId,
+        tick: accepted.acceptedActivationTick,
+        charIndex: 0,
+        wordIndex: 0,
+        lineIndex: 0,
+      },
+    });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: index,
+    };
+    const trial = await mcp(path + '/behavior-trials', 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        event: trace[index].event,
+        effects: [{ kind: 'setSpriteOpacity', spriteId, percent: 41 }],
+        propagation: 'pass',
+      },
+    });
+    expect(
+      await rest(path + '/behavior-trials', 'POST', {
+        source,
+        event: { ...trace[index].event, y: 54 },
+      }),
+    ).toMatchObject({ result: { ok: true, effects: [{ kind: 'setSpriteOpacity', percent: 54 }] } });
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    await panel.getByRole('combobox', { name: 'Pointer phase' }).selectOption('up');
+    await panel
+      .locator('[data-pointer-phase="up"][data-outcome="handled"]')
+      .getByRole('button', { name: 'Use event in trial' })
+      .click();
+    await expect(panel.getByLabel('Stage X (px)', { exact: true })).toHaveValue('-8');
+    await panel.getByLabel('Stage Y (px)', { exact: true }).fill('52');
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('region', { name: 'Trial result', exact: true })).toContainText(
+      '52',
+    );
+    await expect(sprite).toHaveCSS('opacity', '0.41');
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: state.inputs.length });
+    expect(replay.state?.behaviors).toEqual(state.behaviors);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await mcp<Run>(run)).state?.inputs).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Stage background hits use primary and movie handlers with one idle reset in Studio', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const definition = {
+    ...fixture.definition,
+    name: 'Background clicks',
+    source: `property hits as number = 0
+on movieStarted
+  set timeout to 10000 ms using pointer
+end
+on primaryPointer
+  if event.phase == "down" then
+    if event.spriteId == "" then
+      pass
+    end if
+    stopEvent
+  end if
+end
+on moviePointer
+  if event.phase == "down" then
+    set hits to hits + 1
+  end if
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
+    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(definition.id);
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    await rest(controls, 'POST', { kind: 'play' });
+    const stage = page.locator('.studio-stage-viewport');
+    await expect(stage).toHaveAttribute('data-stage-pointer-background', 'true');
+    const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
+    await page.mouse.click(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.behaviors?.instanceProperties[0]?.values)
+      .toEqual({ hits: 1 });
+    await stage.locator(`[data-sprite-id="${fixture.spriteId}"]`).click({ button: 'right' });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.inputs.at(-1)?.intent)
+      .toMatchObject({ kind: 'stage-pointer', spriteId: fixture.spriteId });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    expect(state.inputs).toMatchObject([
+      { intent: { kind: 'stage-pointer', phase: 'down', spriteId: '', x: 150, y: 85 } },
+      {
+        intent: {
+          kind: 'stage-pointer',
+          phase: 'down',
+          button: 'secondary',
+          spriteId: fixture.spriteId,
+        },
+      },
+    ]);
+    expect(state.behaviors?.inactivity?.dueTick).toBe(state.inputs[1].tick + 30000);
+    expect(state.behaviors?.pointerTargets).toEqual(['']);
+    expect(state.behaviors?.pointerPhases).toEqual(['down']);
+    const trace = state.behaviors!.trace;
+    const handled = trace.filter(({ event, outcome }) => outcome === 'handled' && 'phase' in event);
+    expect(handled).toMatchObject([
+      { event: { kind: 'primaryPointer', spriteId: '', castId: '' }, propagation: 'pass' },
+      { event: { kind: 'moviePointer', spriteId: '' } },
+      { event: { kind: 'primaryPointer', spriteId: fixture.spriteId }, propagation: 'stopEvent' },
+    ]);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex: trace.indexOf(handled[0]),
+    };
+    expect(await mcp(path + '/behavior-trials', 'POST', { source })).toMatchObject({
+      result: { ok: true, event: handled[0].event, propagation: 'pass' },
+    });
+    expect((await rest<Run>(controls, 'POST', { kind: 'replay' })).lastReplay).toMatchObject({
+      inputCount: 2,
+      tick: state.tick,
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
   page,
   playwright,

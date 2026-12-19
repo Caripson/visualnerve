@@ -25,6 +25,7 @@ export const BEHAVIOR_LIMITS = {
   studioTimers: 128,
   studioTimerFirings: 10_000,
   studioTimerPeriodMs: 86_400_000,
+  studioPointerCoordinate: 1_000_000,
   spriteMessageTargets: 16,
   spriteMessageArguments: 16,
   spriteMessageListeners: BEHAVIOR_BINDING_LIMIT,
@@ -74,6 +75,32 @@ export function isStudioPositionEvent(
   return positionEvents.some((event) => event === kind);
 }
 export const studioTimeoutActivities = ['both', 'keyboard', 'pointer'] as const;
+export const studioPointerPhases = [
+  'down',
+  'up',
+  'upOutside',
+  'enter',
+  'leave',
+  'move',
+  'drag',
+  'cancel',
+  'doubleClick',
+  'within',
+] as const;
+export type StudioPointerPhase = (typeof studioPointerPhases)[number];
+export const studioPointerTypes = ['mouse', 'pen', 'touch'] as const;
+export const studioPointerButtons = ['primary', 'middle', 'secondary', 'none'] as const;
+export const studioPointerEvents = [
+  'primaryPointer',
+  'spritePointer',
+  'castPointer',
+  'framePointer',
+  'moviePointer',
+] as const;
+export type StudioPointerEventKind = (typeof studioPointerEvents)[number];
+export function isStudioPointerEvent(kind: string | undefined): kind is StudioPointerEventKind {
+  return studioPointerEvents.some((event) => event === kind);
+}
 const messageEvents = ['spriteMessage', 'castMessage', 'frameMessage', 'movieMessage'] as const;
 export type StudioMessageEventKind = (typeof messageEvents)[number];
 export function isStudioMessageEvent(kind: string | undefined): kind is StudioMessageEventKind {
@@ -84,6 +111,7 @@ export type BehaviorStudioEventKind =
   | 'spriteExited'
   | 'spriteActivated'
   | StudioMessageEventKind
+  | StudioPointerEventKind
   | 'timer'
   | 'spriteTimer'
   | 'timeOut'
@@ -396,6 +424,22 @@ const spriteEventFields = {
   'event.spanId': 'text',
   'event.bodyId': 'text',
 } as const;
+const pointerFields = {
+  ...spriteEventFields,
+  'event.castId': 'text',
+  'event.phase': 'text',
+  'event.pointerType': 'text',
+  'event.button': 'text',
+  'event.x': 'number',
+  'event.y': 'number',
+  'event.shift': 'boolean',
+  'event.ctrl': 'boolean',
+  'event.alt': 'boolean',
+  'event.meta': 'boolean',
+  'event.charIndex': 'number',
+  'event.wordIndex': 'number',
+  'event.lineIndex': 'number',
+} as const;
 const messageFields = {
   ...spriteEventFields,
   'event.message': 'text',
@@ -442,8 +486,18 @@ const studioSpriteEvents = [
   'spriteContactImpact',
   'spriteContactEnd',
   'spriteTimer',
+  'spritePointer',
+  'castPointer',
 ] as const;
-const studioEvents = [...studioSpriteEvents, ...positionEvents, 'timer', 'timeOut'] as const;
+const studioEvents = [
+  ...studioSpriteEvents,
+  ...positionEvents,
+  'timer',
+  'timeOut',
+  'primaryPointer',
+  'framePointer',
+  'moviePointer',
+] as const;
 const timersUnavailable = 'Timers are only available during a Studio event.';
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
@@ -536,6 +590,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on timeOut',
       fields: { ...scoreEventFields, ...clockFields, 'event.activity': 'text' },
     },
+    primaryPointer: { context: 'studio-movie', syntax: 'on primaryPointer', fields: pointerFields },
+    spritePointer: { context: 'studio-sprite', syntax: 'on spritePointer', fields: pointerFields },
+    castPointer: { context: 'studio-cast', syntax: 'on castPointer', fields: pointerFields },
+    framePointer: { context: 'studio-frame', syntax: 'on framePointer', fields: pointerFields },
+    moviePointer: { context: 'studio-movie', syntax: 'on moviePointer', fields: pointerFields },
   },
   actions: {
     spriteSend: {

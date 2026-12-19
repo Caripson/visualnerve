@@ -9,6 +9,7 @@ import {
   isStudioMessageArguments,
   isStudioMessageListenerList,
   isStudioMessagePayload,
+  isStudioPointerData,
   runBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
@@ -23,9 +24,13 @@ import {
 import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
+  studioPointerButtons,
+  studioPointerPhases,
+  studioPointerTypes,
   studioTimeoutActivities,
   isStudioPositionEvent,
   isStudioMessageEvent,
+  isStudioPointerEvent,
 } from '../behaviors/language-contract';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
@@ -163,6 +168,57 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
+function pointerFields(record: Record<string, unknown>, requireSprite: boolean) {
+  const spriteId = eventText(record.spriteId, 'spriteId', !requireSprite);
+  const castId = eventText(record.castId, 'castId', !spriteId);
+  const spanId = eventText(record.spanId, 'spanId', true);
+  const bodyId = eventText(record.bodyId, 'bodyId', true);
+  if (!spriteId) {
+    for (const field of ['castId', 'spanId', 'bodyId'])
+      if (record[field])
+        throw new TrialInputError(
+          `event.${field}`,
+          'Leave all target IDs empty for the Stage background.',
+        );
+  }
+  const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
+  const indices = {
+    charIndex: eventNumber(record.charIndex, 'charIndex'),
+    wordIndex: eventNumber(record.wordIndex, 'wordIndex'),
+    lineIndex: eventNumber(record.lineIndex, 'lineIndex'),
+  };
+  for (const [field, index] of Object.entries(indices)) {
+    if (index > limit)
+      throw new TrialInputError(`event.${field}`, `Enter an index up to ${limit}.`, 'limit');
+    if (index && !spriteId)
+      throw new TrialInputError(`event.${field}`, 'Use zero for background text indices.');
+    if (Boolean(index) !== Boolean(indices.charIndex))
+      throw new TrialInputError(`event.${field}`, 'Text indices must be all zero or all positive.');
+  }
+  if (!isStudioPointerData(record)) {
+    for (const [field, values] of [
+      ['phase', studioPointerPhases],
+      ['button', studioPointerButtons],
+      ['pointerType', studioPointerTypes],
+    ] as const)
+      if (!values.some((value) => value === record[field]))
+        throw new TrialInputError(`event.${field}`, `Choose a valid ${field}.`);
+    for (const field of ['x', 'y']) {
+      const value = record[field];
+      if (typeof value !== 'number' || !Number.isInteger(value) || Math.abs(value) > limit)
+        throw new TrialInputError(
+          `event.${field}`,
+          `Enter a whole Stage coordinate from -${limit} to ${limit}.`,
+        );
+    }
+    for (const field of ['shift', 'ctrl', 'alt', 'meta'])
+      if (typeof record[field] !== 'boolean')
+        throw new TrialInputError(`event.${field}`, `Choose true or false for ${field}.`);
+    throw new TrialInputError('event', 'Enter a valid pointer event.');
+  }
+  return { ...record, ...indices, spriteId, castId, spanId, bodyId };
+}
+
 function timerNumber(record: Record<string, unknown>, field: string, maximum: number) {
   const value = eventNumber(record[field], field);
   if (value < 1 || value > maximum)
@@ -295,6 +351,27 @@ export function defaultStudioBehaviorTrialEvent(
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (isStudioPointerEvent(kind)) {
+    const targeted = kind === 'spritePointer' || kind === 'castPointer';
+    return {
+      ...sprite,
+      kind,
+      spriteId: targeted ? sprite.spriteId : '',
+      castId: targeted ? 'test-cast' : '',
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 0,
+      y: 0,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      charIndex: 0,
+      wordIndex: 0,
+      lineIndex: 0,
+    };
+  }
   if (kind === 'timer' || kind === 'spriteTimer' || kind === 'timeOut') {
     const timer = { ...position, tick: 3000, dueTick: 3000, periodMs: 1000, iteration: 1 };
     if (kind === 'timeOut') return { ...timer, kind, activity: 'both' };
@@ -356,6 +433,12 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
+  if (isStudioPointerEvent(kind))
+    return {
+      ...pointerFields(record, kind === 'spritePointer' || kind === 'castPointer'),
+      ...position,
+      kind,
+    };
   if (kind === 'timeOut') {
     const activity = studioTimeoutActivities.find((value) => value === record.activity);
     if (!activity)

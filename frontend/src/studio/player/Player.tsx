@@ -12,7 +12,9 @@ import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond } from '../score-runtime';
+import { studioPointerWarning } from '../../simulation/studio-input-limits';
 import { studioStageActivityEvents } from '../stage-activity';
+import { studioStagePointers } from '../stage-pointer';
 import { studioPlayerStartPosition } from './document';
 import type { OpenedStudioPlayerPackage } from './package';
 import { PlayerCharts, PlayerStage } from './PlayerStage';
@@ -148,7 +150,10 @@ function PlayerSession({
 
   const live = state.live;
   const hasStageCanvas =
-    project.stageFrame !== undefined || project.sprites.length > 0 || !!live?.behaviors?.inactivity;
+    project.stageFrame !== undefined ||
+    project.sprites.length > 0 ||
+    !!live?.behaviors?.inactivity ||
+    !!live?.behaviors?.pointerTargets?.length;
   const score = live?.score;
   const waitSignals = [...new Set(score?.waits.map(({ signal }) => signal))];
   const scoreAdvancing =
@@ -233,6 +238,7 @@ function PlayerSession({
   const modelAssumptions = graph.simulation?.description?.trim();
   const explainPaused = explain && player.status === 'paused';
   const ready = live?.status === 'paused' && !live.score.started && !explainPaused;
+  const pointerWarning = studioPointerWarning(live);
   const liveStatus = live && (ready ? 'Ready' : statusNames[live.status]);
   const status = state.stopping
     ? 'Stopping…'
@@ -364,6 +370,13 @@ function PlayerSession({
   const stageActivity = studioStageActivityEvents(
     canActivate ? live : undefined,
     (intent) => void act(() => runtime.stageActivity(intent)),
+  );
+  const stagePointers = studioStagePointers(
+    canActivate ? live : undefined,
+    (intent) => void act(() => runtime.stageActivity(intent)),
+    // The package session remounts on switch. Each new run or confirmed reset
+    // advances this revision for both Explore controls and Stage gestures.
+    state.exploreRevision,
   );
   return (
     <section className="standalone-player" aria-label="Studio Player">
@@ -629,6 +642,7 @@ function PlayerSession({
         </div>
       </div>
       <div className="standalone-player-live" aria-label="Playback state">
+        {pointerWarning && <span role="status">{pointerWarning}</span>}
         <output aria-label="Playback status">{replaying ? 'Verifying replay…' : status}</output>
         <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
         {graph.simulation && (
@@ -696,6 +710,7 @@ function PlayerSession({
                 initialPhysics={initialPhysics}
                 media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
+                pointers={stagePointers}
                 enabled={canActivate}
                 onActivate={(id, input) =>
                   void act(() =>

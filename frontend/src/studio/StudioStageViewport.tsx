@@ -20,6 +20,7 @@ import {
 import { resizedCanvasViewport } from '../canvas/navigation';
 import type { SpriteInstance, StudioStageFrame } from './document';
 import type { StudioStageCollider } from './stage-projection';
+import { useStagePointers, type StagePointerRoute } from './stage-pointer';
 import { StudioStageMotionPath, type StudioStageMotionPathProps } from './StudioStageMotionPath';
 import './stage-viewport.css';
 
@@ -155,6 +156,7 @@ function StageFrameSurface({ background }: Pick<StudioStageFrame, 'background'>)
 
 export function StudioStageViewport({
   coordinates,
+  pointers,
   sprites = emptySprites,
   focusSprite,
   stageOnly,
@@ -167,6 +169,7 @@ export function StudioStageViewport({
   children,
 }: {
   coordinates: Ref<StudioStageCoordinates>;
+  pointers?: StagePointerRoute;
   sprites?: readonly SpriteInstance[];
   focusSprite?: { spriteId: string };
   stageOnly: boolean;
@@ -190,6 +193,10 @@ export function StudioStageViewport({
   const audience = !!frame && (presentation || stageOnly);
   const fixedCamera = audience || stageOnly;
   const authoring = drawing || !!draftBounds;
+  const background = pointers?.targets.has('');
+  useStagePointers(stage, pointers, (point) =>
+    flow.screenToFlowPosition(point, { snapToGrid: false }),
+  );
 
   useImperativeHandle(
     coordinates,
@@ -318,6 +325,7 @@ export function StudioStageViewport({
     <ReactFlow
       ref={stage}
       className="studio-stage-viewport"
+      data-stage-pointer-background={background || undefined}
       data-stage-frame-mode={frame ? (audience ? 'presentation' : 'build') : undefined}
       style={
         frame &&
@@ -333,7 +341,7 @@ export function StudioStageViewport({
       onMove={(event) => {
         if (event && !fixedCamera) useManualCamera();
       }}
-      panOnDrag={!fixedCamera}
+      panOnDrag={!fixedCamera && !background}
       panActivationKeyCode={audience ? null : undefined}
       zoomOnScroll={!fixedCamera}
       zoomOnPinch={!audience}

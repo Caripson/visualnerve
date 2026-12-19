@@ -40,6 +40,24 @@
   }
 }
 
+.studio-stage-surface:has(.studio-pointer-warning) {
+  position: relative;
+}
+
+.studio-pointer-warning {
+  position: absolute;
+  z-index: 4;
+  inset: auto 8px 8px auto;
+  max-width: min(28rem, 80%);
+  padding: 6px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
 .studio-stage-frame {
   position: absolute;
   z-index: -2;
@@ -47,6 +65,14 @@
   width: var(--studio-stage-frame-width);
   height: var(--studio-stage-frame-height);
   pointer-events: none;
+}
+
+/* Preserve the browser's stacking, transform and frame clipping for hit tests.
+   The whole sprite rectangle is interactive, including transparent pixels. */
+.studio-stage-sprite[data-stage-pointer-sprite],
+[data-stage-pointer-background] .studio-stage-frame {
+  pointer-events: auto;
+  touch-action: none;
 }
 
 .studio-stage-viewport[data-stage-frame-mode='build'] .studio-stage-frame {
