@@ -131,6 +131,7 @@ import {
 import type { StudioPropertyBinding } from './property-binding-definition';
 import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
 import { reverseStudioSpanSequence } from './score-sequence';
+import { spaceToTimeStudioSpans } from './space-to-time';
 import { readStudioStillSpanDuration } from './placement-preferences';
 import { studioTransitionOpacity } from './score-transitions';
 import { projectStudioStage } from './stage-projection';
@@ -201,6 +202,7 @@ const actionFields = {
   'physics.gravity.update': ['gravityMps2'],
   'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
   'span.reverse': ['spanIds', 'sceneId'],
+  'span.spaceToTime': ['sceneId', 'spanIds', 'separation'],
   'stageLayerOrder.set': ['order'],
   'channel.move': ['channelId', 'index'],
 } as const;
@@ -217,6 +219,7 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
   'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'pivot', ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
+  'span.spaceToTime': ['exposure'],
   'physics.enable': ['bodyId'],
 };
 
@@ -338,9 +341,9 @@ function stableId(value: unknown, path: string): string {
   return value;
 }
 
-function readSpanIds(value: unknown, path: string): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > studioSpanRangeEditLimit)
-    invalid(path, `Provide 1–${studioSpanRangeEditLimit} saved span IDs.`);
+function readSpanIds(value: unknown, path: string, minimum = 1): string[] {
+  if (!Array.isArray(value) || value.length < minimum || value.length > studioSpanRangeEditLimit)
+    invalid(path, `Provide ${minimum}–${studioSpanRangeEditLimit} saved span IDs.`);
   const ids = Array.from(value, (id, index) => stableId(id, `${path}.${index}`));
   if (new Set(ids).size !== ids.length) invalid(path, 'Use distinct span IDs.');
   return ids;
@@ -913,8 +916,15 @@ function applyAction(
             framesPath,
             `Use at most ${studioCastFrameLimit} Cast changes per span.`,
           );
-        for (const [index, entry] of span.castFrames.entries())
-          fields(entry, `${framesPath}.${index}`, ['frame', 'castId']);
+        const scales = ['widthScale', 'heightScale'] as const;
+        for (const [index, entry] of span.castFrames.entries()) {
+          const entryPath = `${framesPath}.${index}`;
+          const change = fields(entry, entryPath, ['frame', 'castId'], scales);
+          for (const field of scales) {
+            if (Object.hasOwn(change, field) && number(change[field], `${entryPath}.${field}`) <= 0)
+              invalid(`${entryPath}.${field}`, 'Use a positive size multiplier.');
+          }
+        }
       }
       const previous = project.spans.find(({ id }) => span.id === id);
       if (previous && previous.spriteId !== span.spriteId)
@@ -965,6 +975,20 @@ function applyAction(
       const sceneId = stableId(input.sceneId, `${path}.sceneId`);
       const spanIds = readSpanIds(input.spanIds, `${path}.spanIds`);
       return done(reverseStudioSpanSequence(graph, sceneId, spanIds, path), sceneId);
+    }
+    case 'span.spaceToTime': {
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      const spanIds = readSpanIds(input.spanIds, `${path}.spanIds`, 2);
+      const separation = number(input.separation, `${path}.separation`);
+      const exposure = Object.hasOwn(input, 'exposure')
+        ? number(input.exposure, `${path}.exposure`)
+        : undefined;
+      const sequence = spaceToTimeStudioSpans(
+        graph,
+        { sceneId, spanIds, separation, exposure },
+        path,
+      );
+      return done(sequence.graph, sequence.spanId);
     }
     case 'span.ranges.update':
     case 'span.ranges.scale': {

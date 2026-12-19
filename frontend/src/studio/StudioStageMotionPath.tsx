@@ -9,8 +9,14 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import type { ScoreSpan, SpriteInstance, StudioKeyframe, StudioTrack } from './document';
-import { evaluateStudioTrack } from './keyframes';
+import type {
+  CastMember,
+  ScoreSpan,
+  SpriteInstance,
+  StudioKeyframe,
+  StudioTrack,
+} from './document';
+import { evaluateStudioTrack, studioSpanCastFrameAt } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
 import './stage-motion-path.css';
 
@@ -18,7 +24,7 @@ type Position = { xPx: number; yPx: number };
 export type StudioStageMotionWaypoint = StudioKeyframe & { value: Position };
 
 export interface StudioStageMotionPathProps {
-  anchor?: SpriteInstance['pivot'];
+  cast: readonly CastMember[];
   playhead: StudioScorePosition;
   sprite: SpriteInstance;
   span: ScoreSpan;
@@ -33,6 +39,7 @@ interface Drag {
   button: HTMLButtonElement;
   pointerId: number;
   scope: string;
+  offset: Position;
   keyframe: StudioStageMotionWaypoint;
   screen: { x: number; y: number };
   origin: { x: number; y: number };
@@ -56,7 +63,7 @@ function samePosition(a: Position, b: Position) {
 export function StudioStageMotionPath({
   playhead,
   sprite,
-  anchor,
+  cast,
   span,
   track,
   editable,
@@ -68,8 +75,24 @@ export function StudioStageMotionPath({
   const zoom = useStore((state) => state.transform[2]);
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ id: string; position: Position }>();
-  const offsetX = sprite.transform.widthPx * (anchor?.x ?? 0.5);
-  const offsetY = sprite.transform.heightPx * (anchor?.y ?? 0.5);
+  const bitmaps = useMemo(
+    () => new Set(cast.filter((m) => m.content.kind === 'asset').map((m) => m.id)),
+    [cast],
+  );
+  // Each key uses its own artwork, independent of the current playhead.
+  // Bitmap registrations stay at the base center. A shape pivot moves with its box.
+  const offsetAt = useCallback(
+    (frame: number) => {
+      const { widthPx, heightPx } = sprite.transform;
+      const change = studioSpanCastFrameAt(span, frame);
+      const pivot = bitmaps.has(change?.castId ?? sprite.castId) ? undefined : sprite.pivot;
+      return {
+        xPx: widthPx / 2 + ((pivot?.x ?? 0.5) - 0.5) * widthPx * (change?.widthScale ?? 1),
+        yPx: heightPx / 2 + ((pivot?.y ?? 0.5) - 0.5) * heightPx * (change?.heightScale ?? 1),
+      };
+    },
+    [bitmaps, span, sprite],
+  );
   const scope = [
     playhead.sceneId,
     playhead.frame,
@@ -77,8 +100,6 @@ export function StudioStageMotionPath({
     span.firstFrame,
     span.endFrame,
     track.id,
-    offsetX,
-    offsetY,
     zoom,
   ].join('/');
   const { keys, byId, samples } = useMemo(() => {
@@ -117,6 +138,7 @@ export function StudioStageMotionPath({
     return (
       editable &&
       active.scope === scope &&
+      samePosition(active.offset, offsetAt(active.keyframe.frame)) &&
       latest?.frame === active.keyframe.frame &&
       samePosition(latest.value, active.keyframe.value) &&
       anchor.x === active.origin.x &&
@@ -153,6 +175,7 @@ export function StudioStageMotionPath({
       button,
       pointerId: event.pointerId,
       scope,
+      offset: offsetAt(keyframe.frame),
       keyframe,
       screen,
       origin: toWorld(screen),
@@ -236,13 +259,16 @@ export function StudioStageMotionPath({
   }
 
   const center = useCallback(
-    ({ xPx, yPx }: Position) => ({ x: xPx + offsetX, y: yPx + offsetY }),
-    [offsetX, offsetY],
+    ({ xPx, yPx }: Position, frame: number) => {
+      const offset = offsetAt(frame);
+      return { x: xPx + offset.xPx, y: yPx + offset.yPx };
+    },
+    [offsetAt],
   );
   const { waypoints, points } = useMemo(() => {
     const waypoints = keys.map((key) => ({
       key,
-      point: center(preview?.id === key.id ? preview.position : key.value),
+      point: center(preview?.id === key.id ? preview.position : key.value, key.frame),
     }));
     return { waypoints, points: waypoints.map(({ point }) => `${point.x},${point.y}`).join(' ') };
   }, [center, keys, preview]);
@@ -263,7 +289,7 @@ export function StudioStageMotionPath({
           )}
           {!preview &&
             samples.map(({ frame, position }) => {
-              const point = center(position);
+              const point = center(position, frame);
               return (
                 <circle
                   key={frame}

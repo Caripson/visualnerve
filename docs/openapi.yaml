@@ -40491,6 +40491,51 @@
           },
           {
             "additionalProperties": false,
+            "description": "Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.",
+            "properties": {
+              "exposure": {
+                "description": "Number of frames to hold each pose. Omit to keep the duration of each source span.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "separation": {
+                "description": "Extra frames of linear motion between consecutive poses. The Cast member changes when the next pose starts.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "spanIds": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 2,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "span.spaceToTime"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "spanIds",
+              "separation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.",
             "properties": {
               "order": {
@@ -40747,6 +40792,7 @@
                 "physics.gravity.update",
                 "span.copy",
                 "span.reverse",
+                "span.spaceToTime",
                 "stageLayerOrder.set",
                 "channel.move",
                 "sprite.group.update"
@@ -40846,7 +40892,7 @@
             "type": "boolean"
           },
           "studioCastFrames": {
-            "description": "Use span.upsert with span.castFrames to switch among saved bitmap Cast members on one Score sprite. Preview, frame export and Player use the active image.",
+            "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork.",
             "type": "boolean"
           },
           "studioDrawings": {
@@ -45001,7 +45047,7 @@
       },
       "StudioCastFrame": {
         "additionalProperties": false,
-        "description": "At a zero-based frame relative to the span start, show this project's bitmap Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId.",
+        "description": "At a zero-based frame relative to the span start, show this project's shape or image Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId. Optional positive widthScale and heightScale multiply the base dimensions around the same center for this entry only. Each defaults to 1. Custom dimensions are unavailable on sprites with a physics body.",
         "properties": {
           "castId": {
             "format": "uuid",
@@ -45011,6 +45057,18 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "heightScale": {
+            "default": 1,
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "widthScale": {
+            "default": 1,
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
           }
         },
         "required": [
@@ -45328,7 +45386,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement and group update return the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -51051,7 +51109,7 @@
         "additionalProperties": false,
         "properties": {
           "castFrames": {
-            "description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacement members must all be bitmap images. Matte requires PNG for every image. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
+            "description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacements may mix shapes and images. Matte requires PNG for every image. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
             "items": {
               "$ref": "#/components/schemas/StudioCastFrame"
             },

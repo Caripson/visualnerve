@@ -6,24 +6,16 @@ import { projectStudioKeyframes } from './keyframes';
 import { studioSpriteResizeKeepsSquare, updateStudioSpriteWithBody } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
-import { spriteRegistration, type SpriteRegistration } from './sprite-registration';
+import { spriteRegistration } from './sprite-registration';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
-import { resizeStageSpriteTransform, type StageSpriteResizeEdge } from './stage-sprite-resize';
+import { resizeStageSpriteTransform, type StageSpriteResizeHandle } from './stage-sprite-resize';
 
 type Transform = SpriteInstance['transform'];
 
 export type StageSpriteGeometryChange =
   | { kind: 'move'; xPx: number; yPx: number }
-  | {
-      kind: 'resize';
-      edge: StageSpriteResizeEdge;
-      amount: number;
-      rotationRad: number;
-      scale: number;
-      keepSquare: boolean;
-      registration?: SpriteRegistration;
-    };
+  | ({ kind: 'resize'; amount: number } & StageSpriteResizeHandle);
 
 export type StageSpriteGeometryReview = {
   spriteId: string;
@@ -92,17 +84,21 @@ export function applyReviewedStageSpriteGeometry(
       yPx: sprite.transform.yPx + change.yPx,
     };
   } else {
+    const savedSprite = project.sprites.find(({ id }) => id === spriteId);
     const content = project.cast.find(({ id }) => id === sprite.castId)?.content;
     const body = project.bodies?.find(({ id }) => id === sprite.bodyId);
     const displayed =
       content && projectStudioSpriteProperties(sprite, content, { animation, body });
     if (
+      !savedSprite ||
       !displayed ||
       displayed.transform.rotationRad !== change.rotationRad ||
       displayed.scale !== change.scale ||
+      (animation?.widthScale ?? 1) !== (change.widthScale ?? 1) ||
+      (animation?.heightScale ?? 1) !== (change.heightScale ?? 1) ||
       stableJson(spriteRegistration(sprite, content) ?? null) !==
         stableJson(change.registration ?? null) ||
-      studioSpriteResizeKeepsSquare(project, sprite) !== change.keepSquare
+      studioSpriteResizeKeepsSquare(project, savedSprite) !== change.keepSquare
     )
       throw new StorageError(
         409,

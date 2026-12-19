@@ -758,6 +758,7 @@ func (*StudioActionPhysicsMaterialUpdate) isStudioActionVariant()    {}
 func (*StudioActionPhysicsGravityUpdate) isStudioActionVariant()     {}
 func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
 func (*StudioActionSpanReverse) isStudioActionVariant()              {}
+func (*StudioActionSpanSpaceToTime) isStudioActionVariant()          {}
 func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
 func (*StudioActionChannelMove) isStudioActionVariant()              {}
 func (*StudioActionSpriteGroupUpdate) isStudioActionVariant()        {}
@@ -822,6 +823,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "gravityMps2"}, path: []string{"type"}, values: []string{"physics.gravity.update"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId", "channelId", "frame"}, path: []string{"type"}, values: []string{"span.copy"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId"}, path: []string{"type"}, values: []string{"span.reverse"}},
+	{token: objectToken, required: []string{"type", "sceneId", "spanIds", "separation"}, path: []string{"type"}, values: []string{"span.spaceToTime"}},
 	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
 	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
 	{token: objectToken, required: []string{"type", "spriteIds", "changes"}, path: []string{"type"}, values: []string{"sprite.group.update"}},
@@ -953,10 +955,12 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 58:
 		decoded = new(StudioActionSpanReverse)
 	case 59:
-		decoded = new(StudioActionStageLayerOrderSet)
+		decoded = new(StudioActionSpanSpaceToTime)
 	case 60:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionStageLayerOrderSet)
 	case 61:
+		decoded = new(StudioActionChannelMove)
+	case 62:
 		decoded = new(StudioActionSpriteGroupUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1087,12 +1091,14 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 57
 	case *StudioActionSpanReverse:
 		expected = 58
-	case *StudioActionStageLayerOrderSet:
+	case *StudioActionSpanSpaceToTime:
 		expected = 59
-	case *StudioActionChannelMove:
+	case *StudioActionStageLayerOrderSet:
 		expected = 60
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionChannelMove:
 		expected = 61
+	case *StudioActionSpriteGroupUpdate:
+		expected = 62
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2102,10 +2108,12 @@ type StudioCastCollectionSummary struct {
 	Name      string                         `json:"name"`
 }
 
-// StudioCastFrame. At a zero-based frame relative to the span start, show this project's bitmap Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId.
+// StudioCastFrame. At a zero-based frame relative to the span start, show this project's shape or image Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId. Optional positive widthScale and heightScale multiply the base dimensions around the same center for this entry only. Each defaults to 1. Custom dimensions are unavailable on sprites with a physics body.
 type StudioCastFrame struct {
-	CastID string `json:"castId"`
-	Frame  int64  `json:"frame"`
+	CastID      string   `json:"castId"`
+	Frame       int64    `json:"frame"`
+	HeightScale *float64 `json:"heightScale,omitempty"`
+	WidthScale  *float64 `json:"widthScale,omitempty"`
 }
 
 type StudioCastMember struct {
@@ -4172,6 +4180,15 @@ type StudioActionSpanReverse struct {
 	SceneID string   `json:"sceneId"`
 	SpanIDs []string `json:"spanIds"`
 	Type    string   `json:"type"`
+}
+
+// StudioActionSpanSpaceToTime. Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.
+type StudioActionSpanSpaceToTime struct {
+	Exposure   *int64   `json:"exposure,omitempty"`
+	SceneID    string   `json:"sceneId"`
+	Separation int64    `json:"separation"`
+	SpanIDs    []string `json:"spanIds"`
+	Type       string   `json:"type"`
 }
 
 // StudioActionStageLayerOrderSet. Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.

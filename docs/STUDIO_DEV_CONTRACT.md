@@ -230,7 +230,12 @@ interface ScoreSpan {
   endFrame: number;
   mediaVolume?: number;
   moveable?: boolean;
-  castFrames?: { frame: number; castId: UUID }[];
+  castFrames?: {
+    frame: number;
+    castId: UUID;
+    widthScale?: number;
+    heightScale?: number;
+  }[];
 }
 
 interface StudioBehaviorInstance {
@@ -582,15 +587,27 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
 
+### Space to Time
+
+When `capabilities.authoringActions` includes `span.spaceToTime`, submit a saved `sceneId`, 2–256 distinct `spanIds`, a nonnegative integer `separation` and an optional positive integer `exposure`. Timing uses whole frames. All input counts and the resulting end frame must be safe integers. [REST and MCP example](STUDIO_DEV_MCP.md#space-to-time)
+
+- **Selection.** Use adjacent channels in one scene with one still pose per channel and a common start frame. Each sprite must have exactly one span. Select unlocked shapes or images without physics bodies, property bindings, animation tracks or previous Cast switches. Match the chart link, Matte, pivot and Moveable settings across poses. When sprite tints differ, supply a solid color on every pose through its tint or shape fill.
+- **Timing.** Score channel order determines the sequence. Each pose lasts for its source span duration unless `exposure` sets a common duration. Insert `separation` frames of linear interpolation between consecutive poses. Switch the artwork at the start of the next pose. The last pose ends without a trailing gap.
+- **Animation.** Studio generates an editable position track and adds rotation, opacity or color tracks when those values change. Proportional resizing uses an interpolated scale track when the sprites have no custom pivot or shape stroke. Other size changes use the discrete [Cast frame dimensions](#cast-frames-on-score) at each pose.
+- **Identity.** The first channel retains its span, sprite and their attachments. The result `id` is the retained span UUID. The remaining selected spans and sprites are removed. Studio keeps the channels and Cast members and extends the scene as needed. Read the new project revision for generated track and keyframe IDs.
+- **Conflicts.** Leave the destination range free on the first channel after the first pose. Move or detach Behaviors on later placements, retarget any message recipients that would disappear and update surviving event comparisons that reference removed IDs. An invalid selection or dependency conflict rejects the entire batch with 422. Validation leaves the project and undo history unchanged.
+
 ### Cast frames on Score
 
-With `capabilities.studioCastFrames`, a Score span can display several bitmap images on one sprite. Each `castFrames` entry contains a zero-based integer `frame` relative to `firstFrame` and a `castId` UUID for a saved Cast member in this project. The offsets increase strictly and stay below `endFrame - firstFrame`. The limit is 256 entries per span. An oversized list returns 413 `STUDIO_LIMIT`. Invalid order, offsets or references return 422.
+With `capabilities.studioCastFrames`, a Score span can display a sequence of shapes and images on one sprite. Each `castFrames` entry contains a zero-based integer `frame` relative to `firstFrame` and a `castId` UUID for a saved Cast member in this project. The offsets increase strictly and stay below `endFrame - firstFrame`. The limit is 256 entries per span. An oversized list returns 413 `STUDIO_LIMIT`. Invalid order, offsets or references return 422.
 
-The base sprite and every replacement must use an image member (`content.kind: "asset"`). A sprite with a Matte setting requires PNG throughout. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the image. All sources fit the same display box regardless of their native dimensions. Each uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active image even when keyframe animation is disabled.
+The base and replacements may mix shapes and images (`content.kind` is `shape` or `asset`). If the sprite has a Matte setting, every image must be PNG. Using `cast.image.replace` to change any of the sources to JPEG or WebP clears that setting on all affected sprites. Until the first switch, the sprite uses its saved `castId`. At each frame the latest switch at or before that offset supplies the artwork. Each image uses its own [registration point](#cast-registration-and-sprite-pivots) unless a sprite pivot overrides it. The sprite ID stays the same through all switches. Score, preview, Stage export and Player sample the active artwork even when keyframe animation is disabled.
+
+Each entry starts with the base sprite dimensions regardless of the native image size. Optional `widthScale` and `heightScale` multiply those dimensions around the same center. Multipliers and resulting dimensions must be finite and positive. The dimensions stay fixed until the next switch, where each omitted multiplier defaults to 1. Sprites with a physics body require both multipliers to be omitted or set to 1.
 
 - `span.upsert` replaces the supplied range and Cast switches together. Omit the list when updating a span to preserve existing switches. An empty array clears them. An invalid replacement leaves the saved project unchanged.
 - `span.ranges.update` preserves the offsets. `span.ranges.scale` multiplies each switch offset by the new duration divided by the original duration, rounding to the nearest frame with ties up. A switch that would hide the initial image, land on another switch or fall beyond the last visible frame rejects the whole edit with 422 `STUDIO_KEYFRAME_COLLISION`.
-- `span.copy` keeps the shared Cast references. `span.reverse` mirrors the intervals for which the images are visible. A held base image may need an explicit switch after reversal. The resulting list must still fit 256 entries.
+- `span.copy` keeps the shared Cast references. `span.reverse` mirrors each interval with its artwork and dimensions. Held base artwork may need an explicit switch after reversal. The resulting list must still fit 256 entries.
 - `cast.remove` rejects a member referenced by a Cast switch. Replace or clear those switches first. A full project copy remaps their Cast member IDs.
 
 [Try a sequence through REST or MCP](STUDIO_DEV_MCP.md#switch-cast-images-on-score)

@@ -185,11 +185,24 @@ Each saved PNG can be up to 2 MiB, 4096 pixels per side and 16 million pixels in
 
 Clear **Place on Score** to save only the selected Cast originals. To animate images you already have, select the first image in Cast and click the filmstrip icon **Cast to Time**. The initial selection runs from that image forward in Cast order. You can reuse the same originals for another sprite.
 
-Select the span in **Score** and choose **Exchange Cast Member**. Pick a Score frame and image, then **Apply exchange**. The new image stays until the next change or the end of the span. Check **This frame only** for a single frame, such as a blink. **Remove exchange** deletes a change. The small ticks on the span show where images change. **Scale animation** adjusts their timing. **Reverse Sequence** reverses both the images and their durations.
+Select the span in **Score** and choose **Exchange Cast Member**. Pick a Score frame and a Cast image or shape, then **Apply exchange**. The new artwork keeps the size at that frame and stays until the next change or the end of the span. Check **This frame only** for a single frame, such as a blink. **Remove exchange** deletes a change. The small ticks on the span show where images change. **Scale animation** adjusts their timing. **Reverse Sequence** reverses both the images and their durations.
 
-To repaint a frame, stop on it and use **Edit current frame in Paint** in Inspector, or double-click the image in Cast. **Update Cast image** changes every use of that original. To change only one use, save a copy and exchange that frame. If the art jumps, check the registration points on the images. Matte needs PNG images throughout the sequence.
+To repaint a frame, stop on it and use **Edit current frame in Paint** in Inspector, or double-click the image in Cast. **Update Cast image** changes every use of that original. To change only one use, save a copy and exchange that frame. If the art jumps, check the registration points on the images. Use **Edit Cast content** for a shape. Matte accepts shapes and PNG images throughout the sequence.
 
 GIF import creates separate PNG originals, including transparent areas. Score controls playback. Use a **Loop to marker** cue to repeat a sequence. GIF loop metadata does not create a Score loop. GIF plain text blocks and interactive waits are unsupported. Each import accepts up to 256 images, 8 MiB of source files and 16 million pixels across the full frames. Each saved image can use up to 2 MiB. The project can hold 8 MiB of distinct image data. Identical images can share the stored bytes while remaining separate Cast members.
+
+## Turn Stage poses into motion with Space to Time
+
+Use this when you have laid out the steps of a movement side by side. For example, draw three circles to plot the start, highest point and landing of a bounce.
+
+1. Stop playback. Place each shape or image on its own adjacent Score channel, starting at the same frame. Order the channels from the first pose at the top to the last at the bottom.
+2. Select the sprites on Stage with **Shift + click**. Right-click a selected sprite and choose **Space to Time…**. You can also select the spans in Score and choose **Edit Score → Space to Time…**.
+3. For a continuous movement, set **Exposure** to **Fixed length**, **Frames per step** to `1` and **Separation (frames)** to `9`. Starting at frame 0, the three poses land on frames 0, 10 and 20. A separation of zero switches instantly. **Keep original lengths** holds each pose for its existing span duration before moving on.
+4. Press **Play preview** or click a frame number to inspect a pose. Choose **Space to Time** to save. Drag the position keys on the stopped Stage to adjust the path. **Undo** restores the original sprites in one step.
+
+The first channel keeps one animated sprite. Studio removes the other selected placements, keeps all Cast originals and channels, and extends the scene as needed. Its editable tracks can animate position, rotation, opacity, tint and proportional size. Different aspect ratios, custom pivots and outlined shapes use a size change at the start of each pose.
+
+Choose 2–256 unlocked still placements. Each needs its own sprite with a single span. Physics bodies, property bindings, previous Cast changes and animation tracks prevent conversion. Match the chart link, Matte, Moveable and pivot settings. For different tints, give every pose a solid tint or fill. Studio checks for overlapping spans and script references before saving. Move any sprite or span scripts you want to keep to the first placement.
 
 ## Edit on Score, Stage and Cast
 

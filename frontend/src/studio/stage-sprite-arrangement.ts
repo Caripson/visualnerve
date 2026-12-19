@@ -1,17 +1,22 @@
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { getStudioProject, type SpriteInstance, type StudioProjectV1 } from './document';
+import {
+  getStudioProject,
+  type SpriteInstance,
+  type StudioCastFrame,
+  type StudioProjectV1,
+} from './document';
 import {
   projectStudioKeyframes,
-  studioSpanCastAt,
+  studioSpanCastFrameAt,
   type StudioSpriteKeyframeProjection,
 } from './keyframes';
 import { translateStudioSpritesWithBodies } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
 import { registeredTransform, spriteRegistration, spriteRotation } from './sprite-registration';
-import { projectStudioSpriteProperties } from './sprite-properties';
+import { projectStudioSpriteProperties, studioCastFrameTransform } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 
 export type StageSpriteArrangement = 'align-middle' | 'distribute-centers';
@@ -151,7 +156,7 @@ export function arrangeStudioStageSprites(
     const saved = sprites.get(spriteId);
     if (!saved) throw new StorageError(409, 'Select the Stage sprites again.');
     const { sprite, rank } = saved;
-    let castId = sprite.castId;
+    let change: StudioCastFrame | undefined;
     if (sprite.locked)
       throw new StorageError(422, `Unlock “${sprite.name}” before arranging sprites.`);
     if (spanId === undefined) {
@@ -172,16 +177,16 @@ export function arrangeStudioStageSprites(
       // Showing static geometry during authoring does not remove a saved animation track.
       if (animatedPositions.has(spanId))
         throw new StorageError(422, `“${sprite.name}” has position keyframes in its active span.`);
-      if (previewing) castId = studioSpanCastAt(span, position.frame - span.firstFrame) ?? castId;
+      if (previewing) change = studioSpanCastFrameAt(span, position.frame - span.firstFrame);
     }
     if (boundPositions.has(spriteId))
       throw new StorageError(422, `“${sprite.name}” has a saved position binding.`);
 
     const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
     const expected = registeredTransform(
-      { ...sprite.transform, rotationRad },
+      studioCastFrameTransform({ ...sprite.transform, rotationRad }, change),
       scale,
-      spriteRegistration(sprite, members.get(castId)),
+      spriteRegistration(sprite, members.get(change?.castId ?? sprite.castId)),
     );
     const centerX = xPx + widthPx / 2;
     const centerY = yPx + heightPx / 2;
@@ -193,8 +198,8 @@ export function arrangeStudioStageSprites(
       scale <= 0 ||
       xPx !== expected.xPx ||
       yPx !== expected.yPx ||
-      widthPx !== sprite.transform.widthPx ||
-      heightPx !== sprite.transform.heightPx
+      widthPx !== expected.widthPx ||
+      heightPx !== expected.heightPx
     )
       throw new StorageError(
         409,

@@ -7,7 +7,10 @@ import {
   updateStudioSpriteWithBody,
   updateStudioPhysicsBody,
 } from '../src/studio/physics-authoring';
-import { projectStudioSpriteProperties } from '../src/studio/sprite-properties';
+import {
+  projectStudioSpriteProperties,
+  studioCastFrameTransform,
+} from '../src/studio/sprite-properties';
 import { measureStudioSprite, fitStudioSpriteRect } from '../src/studio/behavior-sprite-geometry';
 import { resizeStageSpriteTransform } from '../src/studio/stage-sprite-resize';
 import { applyReviewedStageSpriteGeometry } from '../src/studio/stage-sprite-geometry';
@@ -67,6 +70,37 @@ it.each([true, false])(
           }
         }
       }
+    }
+  },
+);
+
+it.each([true, false])(
+  'anchors the opposite edge on an independently sized rotated Cast frame (bitmap %s)',
+  (bitmap) => {
+    const projection = {
+      registration: { point: { x: 0.1, y: 0.3 }, bitmap },
+      rotationRad: origin.rotationRad,
+      scale: 1.5,
+      widthScale: 2,
+      heightScale: 0.5,
+    };
+    const visible = (base: Transform) =>
+      registeredTransform(
+        studioCastFrameTransform(base, projection),
+        projection.scale,
+        projection.registration,
+      );
+    const before = visible(origin);
+    for (const edge of ['right', 'bottom'] as const) {
+      const after = visible(resizeStageSpriteTransform(origin, edge, 20, projection, false)!);
+      for (const [u, v] of [[0, 0], edge === 'right' ? [0, 1] : [1, 0]]) {
+        const expected = project(before, projection.scale, u, v);
+        const actual = project(after, projection.scale, u, v);
+        expect(actual[0]).toBeCloseTo(expected[0]);
+        expect(actual[1]).toBeCloseTo(expected[1]);
+      }
+      expect(after.widthPx - before.widthPx).toBeCloseTo(edge === 'right' ? 20 : 0);
+      expect(after.heightPx - before.heightPx).toBeCloseTo(edge === 'bottom' ? 20 : 0);
     }
   },
 );

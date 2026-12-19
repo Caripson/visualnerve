@@ -2,6 +2,7 @@ import {
   studioBodyOwnsTrack,
   type SpriteInstance,
   type ScoreSpan,
+  type StudioCastFrame,
   type StudioKeyframe,
   type StudioKeyframeEasing,
   type StudioProjectV1,
@@ -28,7 +29,10 @@ export function canAnimateStudioProperty(
 type Point = { xPx: number; yPx: number };
 
 /** Cast changes are discrete. A frame remains visible until another begins. */
-export function studioSpanCastAt(span: ScoreSpan, relativeFrame: number): string | undefined {
+export function studioSpanCastFrameAt(
+  span: ScoreSpan,
+  relativeFrame: number,
+): StudioCastFrame | undefined {
   const keys = span.castFrames;
   if (!keys?.length) return;
   let lo = 0,
@@ -38,11 +42,17 @@ export function studioSpanCastAt(span: ScoreSpan, relativeFrame: number): string
     if (keys[mid].frame <= relativeFrame) lo = mid + 1;
     else hi = mid;
   }
-  return keys[lo - 1]?.castId;
+  return keys[lo - 1];
+}
+
+export function studioSpanCastAt(span: ScoreSpan, relativeFrame: number): string | undefined {
+  return studioSpanCastFrameAt(span, relativeFrame)?.castId;
 }
 
 export interface StudioSpriteKeyframeProjection {
   castId?: string;
+  widthScale?: number;
+  heightScale?: number;
   spanId: string;
   spriteId: string;
   position: Point;
@@ -172,9 +182,11 @@ export function projectStudioKeyframes(
     const sprite = sprites.get(span.spriteId);
     if (!sprite) continue;
     const { xPx, yPx, rotationRad } = sprite.transform;
-    const castId = studioSpanCastAt(span, frame - span.firstFrame);
+    const change = studioSpanCastFrameAt(span, frame - span.firstFrame);
     const projection: StudioSpriteKeyframeProjection = {
-      ...(castId && { castId }),
+      ...(change && { castId: change.castId }),
+      ...(change?.widthScale !== undefined && { widthScale: change.widthScale }),
+      ...(change?.heightScale !== undefined && { heightScale: change.heightScale }),
       spanId: span.id,
       spriteId: sprite.id,
       position: { xPx, yPx },

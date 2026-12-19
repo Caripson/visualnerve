@@ -6,6 +6,7 @@ import { studioMessageRecipientSource } from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
+  isStudioCastFrameContent,
   isStudioSpriteColorEditable,
   supportsStudioMatte,
   StudioDocumentError,
@@ -124,7 +125,7 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
   );
   const spans = project.spans.filter(({ spriteId }) => spriteId === sprite.id);
   if (spans.some((span) => span.castFrames?.length))
-    return project.cast.filter(({ content }) => content.kind === 'asset');
+    return project.cast.filter(({ content }) => isStudioCastFrameContent(content));
   const hasVideoVolume = spans.some(({ mediaVolume }) => mediaVolume !== undefined);
   const spanIds = new Set(spans.map(({ id }) => id));
   const hasColor =
@@ -741,7 +742,8 @@ export function scaleStudioSpanRanges(
     const after = BigInt(range.endFrame - range.firstFrame);
     if (before === after) continue;
     let last = -1;
-    range.castFrames = original.map(({ frame, castId }) => {
+    range.castFrames = original.map((change) => {
+      const { frame } = change;
       const shifted = Number((2n * BigInt(frame) * after + before) / (2n * before));
       if (shifted <= last || (frame > 0 && shifted === 0) || shifted >= Number(after))
         throw new StudioDocumentError(
@@ -751,7 +753,7 @@ export function scaleStudioSpanRanges(
           'Scaling would hide a Cast frame. Choose a longer range.',
         );
       last = shifted;
-      return { frame: shifted, castId };
+      return { ...change, frame: shifted };
     });
   }
   if (!studio.tracks) return replaceStudioSpanRanges(graph, studio, ranges);

@@ -662,7 +662,7 @@ export function StudioSpriteInspector({
         {propertySaveError('castId')}
         {sequenceInfo && (
           <p>
-            Score image changes override the base image. Use Exchange Cast Member to change a frame.
+            Score frames override the base Cast member. Use Exchange Cast Member to change a frame.
           </p>
         )}
         {supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false && (

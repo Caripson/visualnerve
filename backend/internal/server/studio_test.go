@@ -140,6 +140,23 @@ func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
 	})
 }
 
+func TestStudioSpaceToTimeForwarding(t *testing.T) {
+	const ids = `"sceneId":"00000000-0000-4000-8000-000000000033","spanIds":["00000000-0000-4000-8000-000000000052","00000000-0000-4000-8000-000000000051"]`
+	const batch = `{"baseVersion":3,"actions":[{"type":"span.spaceToTime",` + ids + `,"separation":0,"exposure":2}]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"span.spaceToTime","id":"00000000-0000-4000-8000-000000000051"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, result, 200},
+	})
+	for _, phrase := range []string{
+		"capabilities.authoringActions for span.spaceToTime", "adjacent channels", "ascending Score channel order", "Omit exposure", "separation 2 take 16 frames", "retained span UUID",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Space to Time guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioGroupedSpanRangesForwardOneAtomicAction(t *testing.T) {
 	const sceneID = "00000000-0000-4000-8000-000000000033"
 	const channelID = "00000000-0000-4000-8000-000000000044"
@@ -199,7 +216,7 @@ func TestStudioCastFramesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioCastFrames", "span.upsert with span.castFrames", "256 entries",
 		"relative to firstFrame", "strictly increasing", "castFrames: []", "Matte requires PNG",
-		"sprite.pivot", "Cast to Time", "The API does not accept a GIF",
+		"sprite.pivot", "Cast to Time", "The API does not accept a GIF", "widthScale", "heightScale", "mix shapes and images",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {
 			t.Errorf("Missing Cast frame guidance for %q", phrase)

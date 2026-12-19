@@ -19,7 +19,7 @@
   min-width: 0;
   margin: 0;
 }
-.cast-exchange-preview img {
+.cast-exchange-preview :is(img, figure svg) {
   display: block;
   width: 100%;
   height: 105px;

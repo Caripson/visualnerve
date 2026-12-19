@@ -22,7 +22,7 @@ import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import {
   scriptMenuAnchor,
-  StudioScriptMenu,
+  StudioContextMenu,
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
 import type {
@@ -41,6 +41,7 @@ import type { StudioBoundSpriteProperties } from './property-bindings';
 import type { StudioScorePosition } from './score-runtime';
 import {
   projectStudioSpriteProperties,
+  studioCastFrameTransform,
   type StudioSpriteColorOverride,
   type StudioSpriteOpacityOverride,
   type StudioSpritePositionOverride,
@@ -50,16 +51,12 @@ import { orderStageFields, StudioStageField } from './StudioStageField';
 import { StudioStyledText } from './StudioStyledText';
 import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
-import {
-  registeredTransform,
-  spriteRegistration,
-  type SpriteRegistration,
-} from './sprite-registration';
+import { registeredTransform, spriteRegistration } from './sprite-registration';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
 import {
   resizeStageSpriteTransform,
   stageSpriteResizeAmount,
-  type StageSpriteResizeEdge,
+  type StageSpriteResizeHandle,
 } from './stage-sprite-resize';
 import {
   stageButtonFontWeight,
@@ -116,17 +113,11 @@ interface Drag {
   bodyId?: string;
   positionKey?: string;
   spanId?: string;
+  widthScale?: number;
+  heightScale?: number;
   recording?: StudioStagePositionRecording;
-  sizing?: ResizeHandle & { project: StudioProjectV1; transform: Transform };
+  sizing?: StageSpriteResizeHandle & { project: StudioProjectV1; transform: Transform };
 }
-
-type ResizeHandle = {
-  registration?: SpriteRegistration;
-  edge: StageSpriteResizeEdge;
-  rotationRad: number;
-  scale: number;
-  keepSquare: boolean;
-};
 
 const resizeEdges = ['right', 'bottom'] as const;
 const dragThresholdPx = 4;
@@ -410,6 +401,7 @@ export function StudioStageSprites({
   colliderOutline,
   physicsInput,
   onOpenScript,
+  onSpaceToTime,
   onDropBehavior,
   spriteActivationIds,
   pointerTargets,
@@ -455,6 +447,7 @@ export function StudioStageSprites({
   colliderOutline?: StudioStageCollider;
   physicsInput?: { scope: string; send: (command: StudioPhysicsCommand) => void };
   onOpenScript?: (spriteId: string) => void;
+  onSpaceToTime?: () => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   pointerTargets?: ReadonlySet<string>;
@@ -563,6 +556,7 @@ export function StudioStageSprites({
       if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
+      const pose = animation?.get(sprite.id);
       if (
         active.sizing &&
         (!allowResize || selection !== sprite.id || active.sizing.project !== project)
@@ -571,12 +565,15 @@ export function StudioStageSprites({
       return active.bodyId
         ? physicsScope !== undefined &&
             physicsScope === active.positionKey &&
-            animation?.get(sprite.id)?.spanId === active.spanId &&
+            pose?.spanId === active.spanId &&
             sprite.bodyId === active.bodyId &&
             bodyStates.has(active.bodyId)
         : interactive &&
             movementKey === active.positionKey &&
-            animation?.get(sprite.id)?.spanId === active.spanId &&
+            pose?.spanId === active.spanId &&
+            sprite.castId === active.source.castId &&
+            pose?.widthScale === active.widthScale &&
+            pose?.heightScale === active.heightScale &&
             canMovePosition(sprite) &&
             samePosition(movementOrigin(sprite), active.origin);
     },
@@ -630,7 +627,7 @@ export function StudioStageSprites({
     event: PointerEvent<HTMLButtonElement>,
     sprite: SpriteInstance,
     bodyId?: string,
-    sizing?: ResizeHandle,
+    sizing?: StageSpriteResizeHandle,
   ) {
     if (
       event.button !== 0 ||
@@ -661,6 +658,7 @@ export function StudioStageSprites({
     }
     const startScreen = { x: event.clientX, y: event.clientY };
     const { xPx, yPx } = movementOrigin(sprite);
+    const pose = animation?.get(sprite.id);
     drag.current = {
       diagramId,
       spriteId: sprite.id,
@@ -673,7 +671,9 @@ export function StudioStageSprites({
       moving: false,
       bodyId,
       positionKey: bodyId ? physicsScope : movementKey,
-      spanId: animation?.get(sprite.id)?.spanId,
+      spanId: pose?.spanId,
+      widthScale: pose?.widthScale,
+      heightScale: pose?.heightScale,
       recording: sprite.id === recordingSprite ? positionRecording : undefined,
       ...(sizing && { sizing: { ...sizing, project, transform: sprite.transform } }),
     };
@@ -742,7 +742,7 @@ export function StudioStageSprites({
     if (!active) return;
     const apply = commit && canContinue(active);
     if (active.sizing) {
-      const { edge, rotationRad, scale, keepSquare, transform, registration } = active.sizing;
+      const { project: _project, transform, ...handle } = active.sizing;
       const resized = apply ? dragSize(active, event) : undefined;
       stop();
       if (
@@ -753,12 +753,8 @@ export function StudioStageSprites({
           active.source,
           {
             kind: 'resize',
-            edge,
-            rotationRad,
-            scale,
-            keepSquare,
+            ...handle,
             amount: resized.amount,
-            ...(registration && { registration }),
           },
           false,
         );
@@ -800,7 +796,7 @@ export function StudioStageSprites({
   function resizeByKey(
     event: KeyboardEvent<HTMLButtonElement>,
     sprite: SpriteInstance,
-    sizing: ResizeHandle,
+    sizing: StageSpriteResizeHandle,
   ) {
     if (event.key === 'Escape' && drag.current?.sizing) {
       event.preventDefault();
@@ -919,10 +915,17 @@ export function StudioStageSprites({
           if (!rendered) return null;
           const { transform, color, opacity, scale } = rendered;
           const registration = spriteRegistration(sprite, content);
-          const { widthPx, heightPx } = (dragging && preview.size) || transform;
-          const { xPx, yPx } = dragging
+          const { xPx, yPx, widthPx, heightPx } = dragging
             ? registeredTransform(
-                { ...preview.position, widthPx, heightPx, rotationRad: transform.rotationRad },
+                studioCastFrameTransform(
+                  {
+                    ...sprite.transform,
+                    ...preview.position,
+                    ...preview.size,
+                    rotationRad: transform.rotationRad,
+                  },
+                  pose,
+                ),
                 scale,
                 registration,
               )
@@ -980,6 +983,8 @@ export function StudioStageSprites({
                   rotationRad,
                   scale,
                   keepSquare: resizeKeepsSquare,
+                  ...(pose?.widthScale !== undefined && { widthScale: pose.widthScale }),
+                  ...(pose?.heightScale !== undefined && { heightScale: pose.heightScale }),
                   ...(registration && { registration }),
                 }
               : undefined;
@@ -1268,11 +1273,16 @@ export function StudioStageSprites({
       </div>
       {actionFocus.outline}
       {openScript && activeScriptAnchor && (
-        <StudioScriptMenu
+        <StudioContextMenu
           anchor={activeScriptAnchor}
           label="Sprite actions"
           close={closeScriptMenu}
-          open={() => openScript(activeScriptAnchor.spriteId)}
+          items={[
+            { label: 'Script', choose: () => openScript(activeScriptAnchor.spriteId) },
+            ...(onSpaceToTime && selectedSprites?.has(activeScriptAnchor.spriteId)
+              ? [{ label: 'Space to Time…', choose: onSpaceToTime }]
+              : []),
+          ]}
         />
       )}
       {colliderOutline && (

@@ -7,6 +7,7 @@ import {
   isStudioSpriteColorEditable,
   type CastContent,
   type SpriteInstance,
+  type StudioCastFrame,
   type StudioTrackProperty,
 } from './document';
 import {
@@ -21,6 +22,26 @@ import type { StudioBoundSpriteProperties } from './property-bindings';
 export type { StudioSpritePositionOverride };
 
 type Transform = SpriteInstance['transform'];
+
+/** A new exposure changes the artwork's size around the placement center.
+ * Position tracks and model bindings still address the saved box. */
+export function studioCastFrameTransform(
+  transform: Transform,
+  frame?: Pick<StudioCastFrame, 'widthScale' | 'heightScale'>,
+): Transform {
+  const width = frame?.widthScale ?? 1;
+  const height = frame?.heightScale ?? 1;
+  if (width === 1 && height === 1) return transform;
+  const widthPx = transform.widthPx * width;
+  const heightPx = transform.heightPx * height;
+  return {
+    ...transform,
+    widthPx,
+    heightPx,
+    xPx: transform.xPx + (transform.widthPx - widthPx) / 2,
+    yPx: transform.yPx + (transform.heightPx - heightPx) / 2,
+  };
+}
 
 export function projectStudioBodySprite(
   transform: Transform,
@@ -147,8 +168,11 @@ export function resolveStudioSpriteProperties(
     ? (bodyTransform ?? sprite.transform).rotationRad
     : (binding?.rotation?.value ?? animation?.rotationRad ?? sprite.transform.rotationRad);
 
+  const transform = { xPx, yPx, widthPx, heightPx, rotationRad };
   return {
-    transform: { xPx, yPx, widthPx, heightPx, rotationRad },
+    // VNS set rect stores absolute dimensions and their own top-left corner.
+    transform:
+      resize?.widthPx !== undefined ? transform : studioCastFrameTransform(transform, animation),
     scale: body ? 1 : (binding?.scale?.value ?? animation?.scale ?? 1),
     color:
       binding?.color?.value ??

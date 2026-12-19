@@ -129,9 +129,14 @@ export function reverseStudioSpanSequence(
       if (keys[0].frame > 0) keys.unshift({ frame: 0, castId: base });
       const length = endFrame - firstFrame;
       const castFrames = keys
-        .map(({ castId }, i) => ({ castId, frame: length - (keys[i + 1]?.frame ?? length) }))
+        .map((key, i) => ({ ...key, frame: length - (keys[i + 1]?.frame ?? length) }))
         .reverse();
-      if (castFrames.length > span.castFrames.length && castFrames[0].castId === base)
+      if (
+        castFrames.length > span.castFrames.length &&
+        castFrames[0].castId === base &&
+        (castFrames[0].widthScale ?? 1) === 1 &&
+        (castFrames[0].heightScale ?? 1) === 1
+      )
         castFrames.shift();
       return { ...span, firstFrame, endFrame, castFrames };
     }

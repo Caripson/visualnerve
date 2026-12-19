@@ -143,9 +143,15 @@ export type CastContent =
     }
   | { kind: 'chartNode' };
 
+export function isStudioCastFrameContent(
+  content: CastContent,
+): content is Extract<CastContent, { kind: 'shape' | 'asset' }> {
+  return content.kind === 'shape' || content.kind === 'asset';
+}
+
 export function isStudioSpriteColorEditable(content: CastContent): boolean {
   // Only video media can be placed as a Stage sprite.
-  return content.kind === 'shape' || content.kind === 'asset' || content.kind === 'media';
+  return isStudioCastFrameContent(content) || content.kind === 'media';
 }
 
 export function supportsStudioMatte(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
@@ -189,6 +195,9 @@ export interface StudioCastFrame {
   /** Offset from the start of the span, held until the next change. */
   frame: number;
   castId: UUID;
+  /** Relative to the placement's saved dimensions, about its center. */
+  widthScale?: number;
+  heightScale?: number;
 }
 
 export const studioCastFrameLimit = 256;
@@ -1123,7 +1132,7 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     let previous = -1;
     for (const [index, entry] of changes.entries()) {
       const at = keyPath + '.' + index;
-      const change = fields(entry, at, ['frame', 'castId']);
+      const change = fields(entry, at, ['frame', 'castId'], ['widthScale', 'heightScale']);
       integer(change.frame, 0, at + '.frame');
       requireValue(
         change.frame > previous && change.frame < item.endFrame - item.firstFrame,
@@ -1131,6 +1140,12 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
         'Use increasing frame offsets within this span. Move or remove later Cast changes before shortening it.',
       );
       identity(change.castId, at + '.castId');
+      for (const key of ['widthScale', 'heightScale'] as const) {
+        if (!Object.hasOwn(change, key)) continue;
+        const ratio = change[key];
+        finite(ratio, at + '.' + key);
+        requireValue(ratio > 0, at + '.' + key, 'Cast frame size ratios must be positive.');
+      }
       previous = change.frame;
     }
   }
@@ -2391,25 +2406,43 @@ export function validateStudioProject(
     const sprite = sprites.get(item.spriteId);
     requireValue(sprite, `${path}.spriteId`, 'Choose a sprite in this project.');
     if (item.castFrames?.length) {
+      const base = cast.get(sprite.castId)?.content;
       requireValue(
-        cast.get(sprite.castId)?.content.kind === 'asset',
+        base && isStudioCastFrameContent(base),
         path + '.castFrames',
-        'Choose a bitmap sprite for a Cast sequence.',
+        'Choose a shape or image sprite for a Cast sequence.',
       );
       for (const [i, change] of item.castFrames.entries()) {
-        const at = `${path}.castFrames.${i}.castId`;
+        const keyPath = `${path}.castFrames.${i}`;
+        const at = keyPath + '.castId';
+        for (const key of ['widthScale', 'heightScale'] as const) {
+          const ratio = change[key];
+          if (ratio === undefined || ratio === 1) continue;
+          requireValue(
+            !sprite.bodyId,
+            keyPath + '.' + key,
+            'A physics sprite cannot change size between Cast frames.',
+          );
+          const size =
+            ratio * (key === 'widthScale' ? sprite.transform.widthPx : sprite.transform.heightPx);
+          requireValue(
+            Number.isFinite(size) && size > 0,
+            keyPath + '.' + key,
+            'The scaled Cast frame needs a finite, positive size.',
+          );
+        }
         const content = cast.get(change.castId)?.content;
         requireValue(
-          content?.kind === 'asset',
+          content && isStudioCastFrameContent(content),
           at,
-          'Choose a Cast image from this project for each frame.',
+          'Choose a Cast image or shape from this project for each frame.',
         );
-        if (sprite.matte !== undefined) {
+        if (sprite.matte !== undefined && content.kind === 'asset') {
           const image = assets.get(content.assetId)!;
           requireValue(
             image.mime === 'image/png',
             at,
-            'Matte requires PNG images throughout the sequence.',
+            'Matte requires shapes or PNG images throughout the sequence.',
           );
           if (sprite.matte) {
             const error = studioMatteError(image);

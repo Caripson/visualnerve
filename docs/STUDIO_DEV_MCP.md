@@ -875,9 +875,33 @@ Use `sprite.group.update` with 2–256 distinct saved `spriteIds` and a `changes
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
 
+### Space to Time
+
+Use `span.spaceToTime` to turn a row of still poses on Stage into one editable Score animation. Check `capabilities.authoringActions` in `GET /diagrams/{diagramId}/studio` and copy the saved `baseVersion`, scene ID and span IDs. Select one unlocked shape or image on each of 2–256 adjacent channels. Start all spans on the same frame and use each sprite only once. [Selection rules and dependency checks](STUDIO_DEV_CONTRACT.md#space-to-time)
+
+In this example, the spans on channels 1, 2 and 3 have IDs ending in 001, 002 and 003. They start on frame 3. Add this action to a Studio command batch with the saved IDs. Score channel order determines playback even when the IDs appear in reverse order.
+
+```json
+{
+  "type": "span.spaceToTime",
+  "sceneId": "00000000-0000-4000-8000-000000000004",
+  "spanIds": [
+    "00000000-0000-4000-8000-000000000003",
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000001"
+  ],
+  "separation": 2,
+  "exposure": 4
+}
+```
+
+The example holds each pose for four frames. Frames 3–6 show the first pose. Frames 7–8 move toward the second pose using the first artwork. The second pose appears on frames 9–12, followed by two more frames of motion. Frames 15–18 show the final pose. The result lasts 16 frames with an exclusive `endFrame` of 19. Set `separation` to zero for immediate switches. Omit `exposure` to preserve each source duration.
+
+Validate the batch with `POST /diagrams/{diagramId}/studio/commands/validate` without an operation ID. Commit at the same revision through `POST /diagrams/{diagramId}/studio/commands` with a reserved operation ID and **Read + write**. The first span and its sprite keep their IDs. Studio removes the other selected spans and sprites, keeps all channels and Cast members and extends the scene as needed. The result `id` ends in 001 here. Read the saved project to get the generated track and keyframe IDs before editing them.
+
 ### Switch Cast images on Score
 
-Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioCastFrames`. Choose a sprite whose base Cast member is an image. Use [individual image imports](#import-and-replace-cast-images) for any missing PNG, JPEG or WebP originals. Use **Import image sequence** in the encrypted Studio workspace to select several still images or split an animated GIF into PNG frames. You can edit them in **Paint** and assign them with **Cast to Time**. The bridge does not accept a GIF upload.
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioCastFrames`. Choose a shape or image sprite. You can mix shapes and images within one sequence. Use [individual image imports](#import-and-replace-cast-images) for any missing PNG, JPEG or WebP originals. Use **Import image sequence** in the encrypted Studio workspace to select several still images or split an animated GIF into PNG frames. You can edit them in **Paint** and assign them with **Cast to Time**. The bridge does not accept a GIF upload.
 
 Suppose the base image is blue. Use this action inside a Studio command batch, replacing the example UUIDs with the saved span, channel, sprite and image member IDs. The first `castId` is amber and the second is the original blue. Copy each member ID from `project.cast`.
 
@@ -891,16 +915,21 @@ Suppose the base image is blue. Use this action inside a Studio command batch, r
     "firstFrame": 3,
     "endFrame": 13,
     "castFrames": [
-      { "frame": 2, "castId": "00000000-0000-4000-8000-000000000004" },
+      {
+        "frame": 2,
+        "castId": "00000000-0000-4000-8000-000000000004",
+        "widthScale": 0.5,
+        "heightScale": 1.5
+      },
       { "frame": 8, "castId": "00000000-0000-4000-8000-000000000005" }
     ]
   }
 }
 ```
 
-[Export a saved Stage frame](#export-a-stage-frame) at scene frames 3, 5, 10 and 11. The sprite is blue at 3–4, amber at 5–10 and blue at 11–12. The end frame 13 is excluded. Disabling keyframe animation still shows the image selected by the Score frame.
+[Export a saved Stage frame](#export-a-stage-frame) at scene frames 3, 5, 10 and 11. The sprite is blue at 3–4, amber at 5–10 and blue at 11–12. The end frame 13 is excluded. The amber artwork has half the base width and 1.5 times the base height around the same center. Both multipliers return to 1 at the next switch. Omit custom dimensions on physics sprites. Disabling keyframe animation still shows the artwork selected by the Score frame.
 
-Supply up to 256 strictly increasing whole offsets in the span. Use PNG for the base and every replacement if the sprite has a Matte setting. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
+Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
 
 ### Place artwork at the Score playhead
 

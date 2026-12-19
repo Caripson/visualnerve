@@ -132,6 +132,14 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid början och använd **Loop to marker** i Score. Klockan följer Score. Vid 30 bilder per sekund får en bild som visas i 0,5 sekunder 15 rutor. En GIF-fördröjning på noll tolkas som 100 ms. Varje bild får minst en ruta.
 
+## Gör en rörelse av tre placerade sprites
+
+1. Välj **Blank Studio** och **Window → Layout sets → Animation**. Stanna på ruta 0. Rita en rektangel till vänster, en cirkel högre upp i mitten och en rektangel till höger. Kontrollera att de har varsin kanal i följd och börjar på ruta 0.
+2. Markera den högra figuren och håll ned **Shift** när du klickar på de andra två. Högerklicka på en markerad figur och välj **Space to Time…**. Prova även **Edit Score → Space to Time…** med de tre spannen markerade.
+3. Välj **Exposure → Fixed length**, **Frames per step** `1` och **Separation (frames)** `9`. Klicka på uppspelningsikonen. Rörelsen går från vänster till höger i kanalernas ordning även om markeringen gjordes i omvänd ordning.
+4. Spara med **Space to Time**. Jämför ruta 0, 5, 10 och 20. På ruta 5 är den första rektangelns mitt halvvägs till cirkelns mitt. På ruta 10 byter spriten form till cirkel. På ruta 20 visas sista rektangeln. Dra en positionsnyckel på Stage för att ändra banan.
+5. Ångra flytten och sedan omvandlingen. Alla tre figurer ska återkomma på sina ursprungliga kanaler. Markera bara första och sista spannet och kontrollera att dialogen förklarar varför kanalerna måste ligga intill varandra.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

@@ -182,6 +182,39 @@ it('excludes non-PNG originals for Matte and disables an exchange while the span
   expect(screen.getByRole('button', { name: 'Exchange Cast Member' })).toBeDisabled();
 });
 
+it('previews shapes and keeps the size of the active pose through a one-frame exchange', async () => {
+  const { props, latest, high, splash, saved } = score();
+  props.project.cast[0].content = { kind: 'shape', shape: 'rectangle' };
+  props.project.cast[1].content = {
+    kind: 'shape',
+    shape: 'ellipse',
+    style: { fill: '#33aabb', strokeWidthPx: 0 },
+  };
+  props.project.sprites[0].matte = true;
+  const dimensions = { widthScale: 2, heightScale: 0.5 };
+  Object.assign(props.project.spans[0].castFrames![0], dimensions);
+  Object.assign(latest, structuredClone(props.project));
+  await open(props);
+  const current = screen.getByRole('img', { name: 'Current Cast image' });
+  expect(current).toHaveAttribute('viewBox', '0 0 80 20');
+  expect(current.querySelector('ellipse')).toHaveAttribute('fill', '#33aabb');
+  set('Cast member', props.project.cast[0].id);
+  expect(
+    screen.getByRole('img', { name: 'Replacement Cast image' }).querySelector('rect'),
+  ).not.toBeNull();
+  set('Cast member', splash);
+  expect(screen.getByRole('img', { name: 'Replacement Cast image' })).toHaveAttribute(
+    'src',
+    expect.stringContaining('data:image/png;'),
+  );
+  fireEvent.click(screen.getByLabelText('This frame only'));
+  await commit();
+  expect(saved().spans[0].castFrames!.slice(1, 3)).toEqual([
+    { frame: 3, castId: splash, ...dimensions },
+    { frame: 4, castId: high, ...dimensions },
+  ]);
+});
+
 it('detects an image replacement during review and leaves the draft available on failure', async () => {
   const { props, latest, splash } = score();
   await open(props);

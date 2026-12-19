@@ -70,7 +70,7 @@ import {
 } from './document';
 import { studioFieldCutKeys, studioFieldInsertKeys } from './field-input';
 import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
-import { studioSpanCastAt } from './keyframes';
+import { studioSpanCastFrameAt } from './keyframes';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type {
@@ -79,6 +79,7 @@ import type {
   StudioScoreProjection,
 } from './score-runtime';
 import { registeredTransform } from './sprite-registration';
+import { studioCastFrameTransform } from './sprite-properties';
 import { createSpriteHitTest } from './sprite-hits';
 import { ScorePuppets, type StudioPuppetChannel } from './score-puppets';
 import {
@@ -652,7 +653,7 @@ export class StudioBehaviorRuntime {
     for (const { id, castId, bodyId, transform, pivot } of project.sprites) {
       if (pivot) this.spritePivots.set(id, pivot);
       this.castBySprite.set(id, castId);
-      if (!this.projectLayout) this.transforms.set(id, transform);
+      this.transforms.set(id, transform);
       if (!bodyId) continue;
       this.bodyBySprite.set(id, bodyId);
       register(this.spritesByBody, bodyId, id);
@@ -816,7 +817,7 @@ export class StudioBehaviorRuntime {
     }
   }
 
-  private activeCast(
+  private activeCastFrame(
     spriteId: string,
     spanId = this.activeSpans.get(spriteId),
     frame = this.liveFrame,
@@ -824,10 +825,12 @@ export class StudioBehaviorRuntime {
     const span = spanId && this.spans.get(spanId);
     if (span && span.castFrames) {
       const sample = this.puppets.get(spriteId)?.frame ?? frame;
-      const castId = studioSpanCastAt(span, sample - span.firstFrame);
-      if (castId) return castId;
+      return studioSpanCastFrameAt(span, sample - span.firstFrame);
     }
-    return this.castBySprite.get(spriteId);
+  }
+
+  private activeCast(spriteId: string, spanId?: string, frame?: number) {
+    return this.activeCastFrame(spriteId, spanId, frame)?.castId ?? this.castBySprite.get(spriteId);
   }
 
   private updateRuntimeSprite(action: StudioPlacementAction, bitmapId?: string) {
@@ -1026,8 +1029,9 @@ export class StudioBehaviorRuntime {
   }
 
   private measureSprite(spriteId: string) {
-    const castId = this.activeCast(spriteId);
     const spanId = this.activeSpans.get(spriteId);
+    const change = this.activeCastFrame(spriteId, spanId);
+    const castId = change?.castId ?? this.castBySprite.get(spriteId);
     if (
       castId === undefined ||
       this.spriteBodyAbsent(spriteId) ||
@@ -1035,13 +1039,15 @@ export class StudioBehaviorRuntime {
     )
       return;
     const saved = this.transforms.get(spriteId);
-    let layout = saved
-      ? { transform: saved, scale: 1 }
-      : this.projectLayout?.(
-          spriteId,
-          spanId ?? '',
-          this.puppets.get(spriteId)?.frame ?? this.liveFrame,
-        );
+    if (!saved) return;
+    let layout: StudioSpriteLayout | undefined =
+      this.projectLayout && !this.runtimeSprites.get(spriteId)
+        ? this.projectLayout(
+            spriteId,
+            spanId ?? '',
+            this.puppets.get(spriteId)?.frame ?? this.liveFrame,
+          )
+        : { transform: studioCastFrameTransform(saved, change), scale: 1 };
     if (!layout) return;
     const image = this.runtimeSprites.bitmapCasts.get(castId);
     const bitmap = !!image;
@@ -1052,8 +1058,21 @@ export class StudioBehaviorRuntime {
       const { widthPx, heightPx } = position;
       layout = { ...layout, transform: { ...layout.transform, widthPx, heightPx } };
     }
-    const current = measureStudioSprite(layout, bitmap, position);
-    if (current) return { current, layout, bitmap };
+    // Position-only writes stay relative to the saved box across exposures.
+    // An explicit set rect instead owns both the new size and its origin.
+    const frameOffsetX =
+      position?.widthPx === undefined ? (saved.widthPx - layout.transform.widthPx) / 2 : 0;
+    const frameOffsetY =
+      position?.heightPx === undefined ? (saved.heightPx - layout.transform.heightPx) / 2 : 0;
+    const current = measureStudioSprite(
+      layout,
+      bitmap,
+      position && {
+        xPx: position.xPx + frameOffsetX,
+        yPx: position.yPx + frameOffsetY,
+      },
+    );
+    if (current) return { current, layout, bitmap, frameOffsetX, frameOffsetY };
   }
 
   private hitLayout(spriteId: string): StudioSpriteLayout | undefined {
@@ -1110,8 +1129,8 @@ export class StudioBehaviorRuntime {
         pointerType,
         startX: x,
         startY: y,
-        xPx,
-        yPx,
+        xPx: xPx - source.frameOffsetX,
+        yPx: yPx - source.frameOffsetY,
         before: this.positions.get(spriteId),
       };
       return;
@@ -1137,8 +1156,8 @@ export class StudioBehaviorRuntime {
     const point = moveStudioSprite(
       current,
       {
-        x: active.xPx + (x - active.startX) + current.offsetX,
-        y: active.yPx + (y - active.startY) + current.offsetY,
+        x: active.xPx + (x - active.startX) + current.offsetX + source.frameOffsetX,
+        y: active.yPx + (y - active.startY) + current.offsetY + source.frameOffsetY,
       },
       bounds || undefined,
     );
@@ -1152,7 +1171,8 @@ export class StudioBehaviorRuntime {
         spanId,
         instanceId: previous?.instanceId ?? '',
         ...previous,
-        ...point,
+        xPx: point.xPx - source.frameOffsetX,
+        yPx: point.yPx - source.frameOffsetY,
       });
     }
     if (phase !== 'drag') this.drag = undefined;
@@ -1212,13 +1232,12 @@ export class StudioBehaviorRuntime {
     if (effect.kind !== 'setSpriteConstraint' && this.drag?.spriteId === spriteId)
       this.drag = undefined;
     const { widthPx, heightPx } = layout.transform;
+    const resized = effect.kind === 'setSpriteRect' || previous?.widthPx !== undefined;
     const position = {
       ...projection,
-      ...point,
-      ...((effect.kind === 'setSpriteRect' || previous?.widthPx !== undefined) && {
-        widthPx,
-        heightPx,
-      }),
+      xPx: resized ? point.xPx : point.xPx - source.frameOffsetX,
+      yPx: resized ? point.yPx : point.yPx - source.frameOffsetY,
+      ...(resized && { widthPx, heightPx }),
       ...(constraintId && { constraintId }),
     };
     this.setLivePoint(spriteId, position);

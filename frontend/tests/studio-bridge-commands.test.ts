@@ -16,6 +16,7 @@ import {
   getStudioStageLayerOrder,
   validateStudioGraph,
 } from '../src/studio/document';
+import { projectStudioKeyframes } from '../src/studio/keyframes';
 import {
   setStudioSpritePhysicsBody,
   updateStudioSpriteWithBody,
@@ -238,6 +239,7 @@ function castFrameFixture() {
     name: 'Ball',
     content: { kind: 'shape' as const, shape: 'ellipse' as const },
   };
+  const text = { id: id(), name: 'Title', content: { kind: 'text' as const, text: 'Intro' } };
   const scene = { id: id(), name: 'Motion', frameCount: 300 };
   const channel = { id: id(), sceneId: scene.id, name: 'Art' };
   const spriteId = id();
@@ -247,7 +249,7 @@ function castFrameFixture() {
   const native = withStudioProject(graph, {
     ...emptyStudioProject(),
     assets,
-    cast: [...cast, shape],
+    cast: [...cast, shape, text],
     scenes: [scene],
     channels: [channel],
   });
@@ -259,7 +261,7 @@ function castFrameFixture() {
   });
   const write = (changes: object) => ({ type: 'span.upsert', span: { ...span, ...changes } });
   const update = (changes: object) => ({ type: 'sprite.update', spriteId, changes });
-  return { send, placed, span, write, update, base, replacement, jpeg, shape };
+  return { send, placed, span, write, update, base, replacement, jpeg, shape, text };
 }
 
 it('preserves, replaces and clears Cast frames atomically with a span range', () => {
@@ -290,8 +292,8 @@ it('preserves, replaces and clears Cast frames atomically with a span range', ()
 it('retimes and reverses the number of frames each image is shown on Score', () => {
   const { send, placed, span, write, base, replacement, jpeg } = castFrameFixture();
   const castFrames = [
-    { frame: 2, castId: replacement.id },
-    { frame: 7, castId: jpeg.id },
+    { frame: 2, castId: replacement.id, widthScale: 1.25 },
+    { frame: 7, castId: jpeg.id, heightScale: 0.75 },
   ];
   const initial = send(placed, write({ castFrames }));
   const sceneId = getStudioProject(initial)!.scenes[0].id;
@@ -303,8 +305,8 @@ it('retimes and reverses the number of frames each image is shown on Score', () 
   const frames = (graph: Graph) => getStudioProject(graph)!.spans[0].castFrames;
   expect(frames(send(initial, range('span.ranges.update', 20)))).toEqual(castFrames);
   expect(frames(send(initial, range('span.ranges.scale', 20)))).toEqual([
-    { frame: 4, castId: replacement.id },
-    { frame: 14, castId: jpeg.id },
+    { frame: 4, castId: replacement.id, widthScale: 1.25 },
+    { frame: 14, castId: jpeg.id, heightScale: 0.75 },
   ]);
   expect(() => send(initial, range('span.ranges.scale', 2))).toThrow(
     expect.objectContaining({ status: 422, code: 'STUDIO_KEYFRAME_COLLISION' }),
@@ -312,15 +314,16 @@ it('retimes and reverses the number of frames each image is shown on Score', () 
   const reverse = { type: 'span.reverse', sceneId, spanIds: [span.id] };
   const flipped = send(initial, reverse);
   expect(frames(flipped)).toEqual([
-    { frame: 0, castId: jpeg.id },
-    { frame: 3, castId: replacement.id },
+    { frame: 0, castId: jpeg.id, heightScale: 0.75 },
+    { frame: 3, castId: replacement.id, widthScale: 1.25 },
     { frame: 8, castId: base.id },
   ]);
   expect(frames(initial)).toEqual(castFrames);
 });
 
-it('validates Cast frame order, bounds, same-project image members and Matte compatibility', () => {
-  const { send, placed, write, update, base, replacement, jpeg, shape } = castFrameFixture();
+it('validates Cast frame order, bounds, same-project artwork and Matte compatibility', () => {
+  const { send, placed, span, write, update, base, replacement, jpeg, shape, text } =
+    castFrameFixture();
   const key = { frame: 2, castId: replacement.id };
   const full = Array.from({ length: 256 }, (_, frame) => ({
     frame,
@@ -339,22 +342,152 @@ it('validates Cast frame order, bounds, same-project image members and Matte com
     [{ ...key, frame: -1 }],
     [{ ...key, frame: 1.5 }],
     [{ ...key, frame: 10 }],
+    [{ ...key, widthScale: 0 }],
+    [{ ...key, heightScale: -0.5 }],
+    [{ ...key, widthScale: null }],
+    [{ ...key, heightScale: '1' }],
+    [{ ...key, widthScale: Number.MAX_VALUE }],
     [key, { ...key, castId: base.id }],
     [key, { ...key, frame: 1 }],
     [{ ...key, castId: id() }],
-    [{ ...key, castId: shape.id }],
+    [{ ...key, castId: text.id }],
   ]) {
     expect(() => send(saved, write({ castFrames })), JSON.stringify(castFrames)).toThrow(invalid);
   }
-  expect(() => send(placed, update({ castId: shape.id }), write({ castFrames: [key] }))).toThrow(
+  expect(() => send(placed, update({ castId: text.id }), write({ castFrames: [key] }))).toThrow(
     invalid,
   );
-  expect(() => send(saved, update({ castId: shape.id }))).toThrow(invalid);
+  expect(() => send(saved, update({ castId: text.id }))).toThrow(invalid);
+  const mixed = [
+    { ...key, castId: shape.id },
+    { frame: 8, castId: replacement.id },
+  ];
+  const switched = send(placed, write({ castFrames: mixed }), update({ castId: shape.id }));
+  expect(getStudioProject(switched)?.spans[0].castFrames).toEqual(mixed);
+  const body = send(placed, { type: 'physics.enable', spriteId: span.spriteId });
+  expect(() => send(body, write({ castFrames: [{ ...key, heightScale: 2 }] }))).toThrow(invalid);
   const matte = send(placed, update({ matte: true }), write({ castFrames: [key] }));
   const jpegSwitch = write({ castFrames: [{ ...key, castId: jpeg.id }] });
   expect(() => send(matte, jpegSwitch)).toThrow(invalid);
   expect(() => send(placed, jpegSwitch, update({ matte: true }))).toThrow(invalid);
   expect(getStudioProject(placed)?.spans).toEqual([]);
+});
+
+function spaceToTimeFixture() {
+  const sceneId = id();
+  const channels = [0, 1, 2].map((index) => ({ id: id(), sceneId, name: `Pose ${index + 1}` }));
+  const cast = channels.map(({ name }) => ({
+    id: id(),
+    name,
+    content: { kind: 'shape' as const, shape: 'rectangle' as const },
+  }));
+  const sprites = cast.map(({ name, id: castId }, i) => ({
+    id: id(),
+    castId,
+    name,
+    opacity: 1,
+    transform: { xPx: i * 60, yPx: 10, widthPx: 40, heightPx: 30, rotationRad: 0 },
+  }));
+  const spans = channels.map(({ id: channelId }, i) => ({
+    id: id(),
+    channelId,
+    spriteId: sprites[i].id,
+    firstFrame: 10,
+    endFrame: 12 + i,
+  }));
+  const source = withStudioProject(blankGraph('Space to Time'), {
+    ...emptyStudioProject(),
+    scenes: [{ id: sceneId, name: 'Motion', frameCount: 14 }],
+    channels,
+    cast,
+    sprites,
+    spans,
+  });
+  const action = {
+    type: 'span.spaceToTime',
+    sceneId,
+    spanIds: spans.map((span) => span.id).reverse(),
+    separation: 2,
+  };
+  const apply = (changes: object = {}) =>
+    applyStudioBridgeCommands(source, {
+      baseVersion: source.diagram.version,
+      actions: [{ ...action, ...changes }],
+    });
+  return { source, action, apply, sceneId, channels, cast, sprites, spans };
+}
+
+it('converts aligned spans in channel order, preserving durations or applying a single exposure', () => {
+  const { source, action, apply, sceneId, channels, cast, sprites, spans } = spaceToTimeFixture();
+  expect(readStudioBridgeProjection(source).capabilities.authoringActions).toContain(action.type);
+  const { graph, results } = apply();
+  expect(results).toEqual([{ type: action.type, id: spans[0].id }]);
+  const sequence = getStudioProject(graph)!;
+  expect(sequence.channels).toEqual(channels);
+  expect(sequence.cast).toEqual(cast);
+  expect(sequence.sprites.map((sprite) => sprite.id)).toEqual([sprites[0].id]);
+  expect(sequence.spans).toMatchObject([{ ...spans[0], endFrame: 23 }]);
+  expect(sequence.scenes[0].frameCount).toBe(23);
+  const sample = (frame: number) =>
+    projectStudioKeyframes(sequence, { sceneId, frame }).get(sprites[0].id);
+  expect(sample(11)?.position.xPx).toBe(0);
+  expect(sample(12)?.position.xPx).toBeCloseTo(20);
+  expect(sample(13)?.position.xPx).toBeCloseTo(40);
+  expect(sample(14)).toMatchObject({ castId: cast[1].id, position: { xPx: 60 } });
+  expect(sample(16)?.position.xPx).toBe(60);
+  expect(sample(19)).toMatchObject({ castId: cast[2].id, position: { xPx: 120 } });
+  expect(sample(23)).toBeUndefined();
+  const short = getStudioProject(apply({ exposure: 1, separation: 0 }).graph)!;
+  expect(short.spans[0].endFrame).toBe(13);
+  expect(short.scenes[0].frameCount).toBe(14);
+  expect(getStudioProject(source)?.spans).toEqual(spans);
+});
+
+it('rejects malformed Space to Time input and preserves the original graph', () => {
+  const { source, action, apply, spans } = spaceToTimeFixture();
+  const [first, second] = action.spanIds;
+  const before = structuredClone(source);
+  for (const [changes, field] of [
+    [{ spanIds: [first] }, 'spanIds'],
+    [{ spanIds: [first, first] }, 'spanIds'],
+    [{ spanIds: [spans[0].id, spans[2].id] }, 'spanIds'],
+    [{ spanIds: Array.from({ length: 257 }, () => id()) }, 'spanIds'],
+    [{ spanIds: [first, 'bad-id'] }, 'spanIds.1'],
+    [{ sceneId: 'bad-id' }, 'sceneId'],
+    [{ separation: -1 }, 'separation'],
+    [{ separation: 0.5 }, 'separation'],
+    [{ separation: '0' }, 'separation'],
+    [{ exposure: 0 }, 'exposure'],
+    [{ exposure: 1.5 }, 'exposure'],
+    [{ exposure: null }, 'exposure'],
+    [{ exposure: Number.MAX_SAFE_INTEGER + 1 }, 'exposure'],
+    [{ channelId: id() }, 'channelId'],
+  ] as const) {
+    expect(() => apply(changes)).toThrow(
+      expect.objectContaining({
+        status: 422,
+        code: 'STUDIO_INVALID_INPUT',
+        issues: [expect.objectContaining({ path: 'actions.0.' + field })],
+      }),
+    );
+  }
+  expect(() => apply({ spanIds: [first, second, id()] })).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(() => apply({ exposure: Number.MAX_SAFE_INTEGER })).toThrow();
+  expect(() =>
+    applyStudioBridgeCommands(source, {
+      baseVersion: source.diagram.version,
+      actions: [{ type: 'span.upsert', span: { ...spans[1], firstFrame: 11 } }, action],
+    }),
+  ).toThrow(
+    expect.objectContaining({
+      status: 422,
+      issues: [expect.objectContaining({ path: 'actions.1.spanIds' })],
+    }),
+  );
+  expect(source).toEqual(before);
+  expect(getStudioProject(source)?.spans).toEqual(spans);
 });
 
 it('schedules a moveable sprite and preserves or updates the flag on explicit span writes', () => {

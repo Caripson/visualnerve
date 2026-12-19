@@ -5,6 +5,7 @@ import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import {
   emptyStudioProject,
   getStudioProject,
+  isStudioCastFrameContent,
   supportsStudioMatte,
   validateStudioCastContent,
   type CastContent,
@@ -78,7 +79,7 @@ function saveCastMember(
   else cast[index] = structuredClone(member);
   const next = alignRegisteredBodies(project, { ...project, cast }, member.id);
   const original = previous?.content;
-  if (original?.kind === 'asset' || original?.kind === 'shape') {
+  if (original && isStudioCastFrameContent(original)) {
     const content = member.content;
     const asset =
       content.kind === 'asset'

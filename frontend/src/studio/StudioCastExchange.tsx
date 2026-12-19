@@ -4,14 +4,18 @@ import { createPortal } from 'react-dom';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import {
+  isStudioCastFrameContent,
   studioCastFrameLimit,
+  supportsStudioMatte,
+  type CastContent,
   type ScoreSpan,
   type StudioAssetV1,
   type StudioProjectV1,
 } from './document';
-import { studioSpanCastAt } from './keyframes';
+import { studioSpanCastFrameAt } from './keyframes';
 import { reviewStudioCastExchange, type StudioScoreSpanChange } from './score-authoring';
 import { studioMatteError } from './sprite-matte';
+import { StudioCastFrameShape } from './StudioCastFrameShape';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './cast-exchange.css';
 
@@ -26,14 +30,16 @@ interface Props {
 
 function exchange(span: ScoreSpan, base: string, frame: number, castId: string, oneFrame: boolean) {
   const others = (span.castFrames ?? []).filter((item) => item.frame !== frame);
-  others.push({ frame, castId });
+  // The dimensions belong to the position in the sequence. Only the original changes.
+  others.push({ ...studioSpanCastFrameAt(span, frame), frame, castId });
   if (
     oneFrame &&
     frame + 1 < span.endFrame - span.firstFrame &&
     !others.some((item) => item.frame === frame + 1)
   ) {
-    const restore = studioSpanCastAt(span, frame + 1) ?? base;
-    if (restore !== castId) others.push({ frame: frame + 1, castId: restore });
+    const restore = studioSpanCastFrameAt(span, frame + 1);
+    if ((restore?.castId ?? base) !== castId)
+      others.push({ ...restore, frame: frame + 1, castId: restore?.castId ?? base });
   }
   return others.sort((a, b) => a.frame - b.frame);
 }
@@ -41,14 +47,30 @@ function exchange(span: ScoreSpan, base: string, frame: number, castId: string, 
 interface Picture {
   id: string;
   name: string;
-  asset: StudioAssetV1;
+  content: Extract<CastContent, { kind: 'shape' | 'asset' }>;
+  asset?: StudioAssetV1;
 }
 
-function Preview({ picture, title }: { picture?: Picture; title: string }) {
+function Preview({
+  picture,
+  title,
+  width,
+  height,
+}: {
+  picture?: Picture;
+  title: string;
+  width: number;
+  height: number;
+}) {
   return (
     <figure>
-      {picture && (
+      {picture?.asset && (
         <img alt={title} src={`data:${picture.asset.mime};base64,${picture.asset.data}`} />
+      )}
+      {picture?.content.kind === 'shape' && (
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title}>
+          <StudioCastFrameShape content={picture.content} width={width} height={height} />
+        </svg>
       )}
       <figcaption>{picture?.name}</figcaption>
     </figure>
@@ -74,23 +96,32 @@ export default function StudioCastExchange({
   const [oneFrame, setOneFrame] = useState(false);
   const sprite = project.sprites.find(({ id }) => id === span.spriteId)!;
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const pictures = project.cast.flatMap(({ id, name, content }) => {
-    const asset = content.kind === 'asset' && assets.get(content.assetId);
-    return asset ? [{ id, name, asset }] : [];
+  const pictures = project.cast.flatMap<Picture>(({ id, name, content }) => {
+    if (!isStudioCastFrameContent(content)) return [];
+    const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+    return [{ id, name, content, asset }];
   });
   const image = (castId: string) => pictures.find(({ id }) => id === castId);
   const relative = +frame - firstFrame;
   const valid =
     frame !== '' && Number.isSafeInteger(+frame) && +frame >= firstFrame && +frame < endFrame;
-  const current = image(studioSpanCastAt(span, relative) ?? sprite.castId);
+  const active = studioSpanCastFrameAt(span, relative);
+  const current = image(active?.castId ?? sprite.castId);
+  const size = {
+    width: sprite.transform.widthPx * (active?.widthScale ?? 1),
+    height: sprite.transform.heightPx * (active?.heightScale ?? 1),
+  };
   const replacement = target ? image(target) : current;
   const markers = span.castFrames ?? [];
   const marked = valid && markers.some(({ frame }) => frame === relative);
   const edited = replacement && exchange(span, sprite.castId, relative, replacement.id, oneFrame);
   const next = markers.find((marker) => marker.frame > relative);
   const until = oneFrame ? +frame : next ? next.frame + firstFrame - 1 : endFrame - 1;
-  const needsPNG = sprite.matte !== undefined;
-  const invalidMask = sprite.matte && replacement && studioMatteError(replacement.asset);
+  const matte = sprite.matte !== undefined;
+  const invalidMask =
+    matte && replacement && !supportsStudioMatte(replacement.content, replacement.asset)
+      ? 'Choose a shape or PNG for Matte.'
+      : sprite.matte && replacement?.asset && studioMatteError(replacement.asset);
   const warning = !valid
     ? `Choose a Score frame from ${firstFrame} to ${endFrame - 1}.`
     : invalidMask ||
@@ -161,9 +192,9 @@ export default function StudioCastExchange({
           </Field>
         </div>
         <div className="cast-exchange-preview">
-          <Preview picture={current} title="Current Cast image" />
+          <Preview picture={current} title="Current Cast image" {...size} />
           <ArrowRight size={18} aria-hidden="true" />
-          <Preview picture={replacement} title="Replacement Cast image" />
+          <Preview picture={replacement} title="Replacement Cast image" {...size} />
         </div>
         <Field title="Cast member">
           <select
@@ -171,15 +202,15 @@ export default function StudioCastExchange({
             disabled={saving}
             onChange={(event) => setTarget(event.target.value)}
           >
-            {pictures.map(({ id, name, asset }) => (
-              <option key={id} value={id} disabled={needsPNG && asset.mime !== 'image/png'}>
+            {pictures.map(({ id, name, asset, content }) => (
+              <option key={id} value={id} disabled={matte && !supportsStudioMatte(content, asset)}>
                 {name}
               </option>
             ))}
           </select>
         </Field>
-        {pictures.length < 2 && <p>Add another image to Cast to exchange this frame.</p>}
-        {needsPNG && <p>Matte requires PNG images throughout the span.</p>}
+        {pictures.length < 2 && <p>Add another image or shape to Cast to exchange this frame.</p>}
+        {matte && <p>Matte supports shapes and PNG images throughout the span.</p>}
         <label className="check-field">
           <input
             type="checkbox"

@@ -6,6 +6,8 @@ import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { createBitmap, encodeBitmapPng } from '../src/studio/bitmap';
 import { emptyStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import { projectStudioKeyframes } from '../src/studio/keyframes';
+import { projectStudioSpriteProperties } from '../src/studio/sprite-properties';
 
 const spriteId = crypto.randomUUID();
 const probe = crypto.randomUUID();
@@ -178,6 +180,97 @@ function start(capture: StudioRunCapture) {
   };
   return { run, advance, input, verify };
 }
+
+it('samples shape outlines, bitmap registration and frame sizes under rotation, scale and puppet holds', () => {
+  const capture = sequence();
+  const p = capture.project;
+  p.cast[0].content = { kind: 'shape', shape: 'rectangle' };
+  p.cast[1].content = { kind: 'shape', shape: 'ellipse' };
+  p.sprites[1].transform = { xPx: 11, yPx: -59, widthPx: 4, heightPx: 4, rotationRad: 0 };
+  p.spans[0].castFrames = [blank, red, blue].map((castId, frame) => ({
+    castId,
+    frame,
+    widthScale: 2,
+    heightScale: 0.5,
+  }));
+  p.tracks = [
+    {
+      id: 'turn',
+      spanId: 'span',
+      property: 'rotation',
+      keyframes: [{ id: 'a', frame: 0, value: Math.PI / 2 }],
+    },
+    { id: 'zoom', spanId: 'span', property: 'scale', keyframes: [{ id: 'b', frame: 0, value: 2 }] },
+  ];
+  const { advance, input, verify } = start(capture);
+  const check = (tick: number, top: number, hit: boolean) => {
+    const snapshot = advance(tick);
+    const row = snapshot.trace
+      .filter((item) => item.event.kind === 'spriteStep' && item.outcome === 'handled')
+      .at(-1)!;
+    expect(row.spriteGeometry).toMatchObject([
+      { spriteId, left: 10, top, right: 50, bottom: top + 160 },
+    ]);
+    expect(row.spriteHits).toMatchObject([{ matte: true, within: hit }]);
+  };
+  check(0, -60, true);
+  check(100, -60, false);
+  input(click);
+  check(300, -60, false);
+  input(click);
+  check(400, -20, false);
+  verify();
+});
+
+it.each(['drag', 'script'])(
+  'stores a %s in base coordinates across sizes and lets VNS set rect take ownership',
+  (method) => {
+    const capture = sequence();
+    const p = capture.project;
+    p.spans[0].moveable = true;
+    p.spans[0].castFrames = [
+      { castId: red, frame: 0, widthScale: 2, heightScale: 0.5 },
+      { castId: red, frame: 2, widthScale: 0.5, heightScale: 1.5 },
+      { castId: red, frame: 4, widthScale: 3, heightScale: 2 },
+    ];
+    capture.behaviorSources![0].source = `parameter probe as text
+global box as text = ""
+on spriteEntered
+  ${method === 'script' ? 'set loc of sprite to point(40, 35)' : ''}
+end
+on spriteStep
+  set box to asText(spriteRect(event.spriteId))
+end
+on spriteActivated
+  set rect of sprite to rect(55, 22, 75, 58)
+end`;
+    const { advance, input, verify } = start(capture);
+    advance(0);
+    if (method === 'drag') {
+      input(pointer);
+      input({ ...pointer, phase: 'drag', x: pointer.x + 10, y: pointer.y + 15 });
+    }
+    const check = (tick: number, xPx: number, yPx: number, widthPx: number, heightPx: number) => {
+      const snapshot = advance(tick);
+      const pose = projectStudioKeyframes(p, { sceneId: 'scene', frame: tick / 100 });
+      const rendered = projectStudioSpriteProperties(p.sprites[0], p.cast[1].content, {
+        animation: pose.get(spriteId),
+        positionOverride: snapshot.spritePosition![0],
+      })!;
+      expect(rendered.transform).toMatchObject({ xPx, yPx, widthPx, heightPx });
+      expect(snapshot.globals?.box).toBe(
+        `rect(${xPx}, ${yPx}, ${xPx + widthPx}, ${yPx + heightPx})`,
+      );
+    };
+    check(100, 0, 25, 80, 20);
+    check(200, 30, 5, 20, 60);
+    if (method === 'drag') input({ ...pointer, phase: 'up', x: pointer.x + 10, y: pointer.y + 15 });
+    check(300, 30, 5, 20, 60);
+    input(click);
+    check(400, 55, 22, 20, 36);
+    verify();
+  },
+);
 
 it('routes input and delayed broadcasts to the sampled member, preserving one placement lifecycle', () => {
   const capture = sequence();

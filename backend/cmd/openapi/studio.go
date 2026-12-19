@@ -292,14 +292,17 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
 	spanEndFrame := behaviorInteger(1)
 	moveable := object{"type": "boolean", "default": false, "description": "Allow direct Stage dragging during playback of this span. New spans default to false. An existing span keeps its setting when span.upsert omits moveable."}
-	schemas["StudioCastFrame"] = strictObject([]string{"frame", "castId"}, object{"frame": frame, "castId": id})
-	schemas["StudioCastFrame"].(object)["description"] = "At a zero-based frame relative to the span start, show this project's bitmap Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId."
+	frameScale := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "default": 1}
+	schemas["StudioCastFrame"] = strictObject([]string{"frame", "castId"}, object{
+		"frame": frame, "castId": id, "widthScale": frameScale, "heightScale": frameScale,
+	})
+	schemas["StudioCastFrame"].(object)["description"] = "At a zero-based frame relative to the span start, show this project's shape or image Cast member until the next entry or the end of the span. Before the first entry the sprite uses its base castId. Optional positive widthScale and heightScale multiply the base dimensions around the same center for this entry only. Each defaults to 1. Custom dimensions are unavailable on sprites with a physics body."
 	schemas["StudioSpan"] = strictObject([]string{"id", "channelId", "spriteId", "firstFrame", "endFrame"}, object{
 		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 		"moveable": moveable,
 		"castFrames": object{
 			"type": "array", "minItems": 0, "maxItems": 256, "uniqueItems": true, "items": ref("StudioCastFrame"),
-			"description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacement members must all be bitmap images. Matte requires PNG for every image. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
+			"description": "Use strictly increasing relative frames from 0 through endFrame minus firstFrame minus 1. The base and replacements may mix shapes and images. Matte requires PNG for every image. Replacing a source with JPEG or WebP clears Matte on affected sprites. Each member uses the sprite's display box and its own registration point unless the sprite overrides it with pivot. In span.upsert omit castFrames to keep existing switches, send [] to clear or supply a replacement list together with the new range.",
 		},
 		"mediaVolume": object{"type": "number", "minimum": 0, "maximum": 1, "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field."},
 	})
@@ -523,6 +526,15 @@ func addStudioSchemas(schemas object) {
 	copySpans["description"] = "Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, Cast frames, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands."
 	reverseSpans := behaviorAction("span.reverse", []string{"spanIds", "sceneId"}, object{"spanIds": selectedSpanIDs, "sceneId": id})
 	reverseSpans["description"] = "Mirror the selected span ranges across their combined time window and their keyframes across each span. Reverse held Cast images with their durations. The result must fit the limit of 256 Cast switches per span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID."
+	alignedSpanIDs := clone(selectedSpanIDs)
+	alignedSpanIDs["minItems"] = 2
+	separation, exposure := behaviorInteger(0), behaviorInteger(1)
+	separation["description"] = "Extra frames of linear motion between consecutive poses. The Cast member changes when the next pose starts."
+	exposure["description"] = "Number of frames to hold each pose. Omit to keep the duration of each source span."
+	spaceToTime := behaviorAction("span.spaceToTime", []string{"sceneId", "spanIds", "separation"}, object{
+		"sceneId": id, "spanIds": alignedSpanIDs, "separation": separation, "exposure": exposure,
+	})
+	spaceToTime["description"] = "Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
@@ -600,6 +612,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 		copySpans,
 		reverseSpans,
+		spaceToTime,
 		setLayerOrder,
 		moveChannel,
 		updateSpriteGroup,
@@ -637,7 +650,7 @@ func addStudioSchemas(schemas object) {
 		"studioRuntimeBitmaps":     object{"type": "boolean", "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
 		"studioSpriteRegistration": object{"type": "boolean", "description": "Image Cast members can define content.regPoint. Any visual sprite can set pivot. For images spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
-		"studioCastFrames":         object{"type": "boolean", "description": "Use span.upsert with span.castFrames to switch among saved bitmap Cast members on one Score sprite. Preview, frame export and Player use the active image."},
+		"studioCastFrames":         object{"type": "boolean", "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork."},
 		"studioSpriteHits":         object{"type": "boolean", "description": "Studio v4 supports intersects(a, b) and within(a, b) for pairs of sprite UUIDs. Use event.spriteId or bound parameters. Trace and trial spriteHits record the observed pairs."},
 		"studioGeometryValues":     object{"type": "boolean", "description": "Studio v4 supports point and rect values, spriteLoc and spriteRect reads from spriteGeometry, and setting the event sprite's loc or rect."},
 		"studioMoveableSprites":    object{"type": "boolean", "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true."},
@@ -669,7 +682,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement and group update return the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Space to Time returns the retained span UUID. Sprite arrangement and group update return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead."

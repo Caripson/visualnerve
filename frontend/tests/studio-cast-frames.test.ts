@@ -3,21 +3,32 @@ import { expect, it } from 'vitest';
 import { blankGraph } from '../src/model/types';
 import {
   scaleStudioSpanRanges,
+  studioSpriteCastMemberChoices,
+  updateStudioSprite,
   updateStudioSpan,
   withStudioProject,
 } from '../src/studio/authoring';
 import { createBitmap, encodeBitmapPng } from '../src/studio/bitmap';
-import { deleteStudioCastMember, upsertStudioCastMember } from '../src/studio/cast-authoring';
+import {
+  deleteStudioCastMember,
+  updateStudioCastContent,
+  upsertStudioCastMember,
+} from '../src/studio/cast-authoring';
 import {
   emptyStudioProject,
   getStudioProject,
+  studioCastSpriteUses,
   StudioDocumentError,
   type StudioCastFrame,
   type StudioProjectV1,
 } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import { applyStudioSequence, studioSequenceSources } from '../src/studio/image-sequence';
-import { projectStudioKeyframes } from '../src/studio/keyframes';
+import { projectStudioKeyframes, studioSpanCastFrameAt } from '../src/studio/keyframes';
+import {
+  enableStudioSpritePhysics,
+  removeStudioPhysicsBody,
+} from '../src/studio/physics-authoring';
 import {
   projectStudioPlayer,
   validateStudioPlayerContent,
@@ -138,7 +149,7 @@ it('rejects invalid keys and protects referenced originals', () => {
   }
   expect(() => deleteStudioCastMember(graph, key.castId)).toThrow(/Score frames/);
   const wrong = structuredClone(project);
-  wrong.cast[1].content = { kind: 'shape', shape: 'rectangle' };
+  wrong.cast[1].content = { kind: 'text', text: 'Not an image or shape' };
   expect(() => withStudioProject(graph, wrong)).toThrow(/Cast image/);
   const mixed = structuredClone(project);
   mixed.assets[1].mime = 'image/jpeg';
@@ -146,6 +157,102 @@ it('rejects invalid keys and protects referenced originals', () => {
   expect(() => withStudioProject(graph, mixed)).toThrow(/Matte/);
   const cleared = updateStudioSpan(graph, span.id, { ...span, castFrames: [] });
   expect(samples(getStudioProject(cleared)!)).toEqual([0, 0, 0, 0, 0, 0]);
+});
+
+it('allows shape and image swaps and protects every use, including a repeated secondary frame', () => {
+  const { graph, span, project } = fixture();
+  const [base, next, last, jpeg] = project.cast;
+  const sprite = project.sprites[0];
+  const text = { id: id(), name: 'Caption', content: { kind: 'text', text: 'Hi' } } as const;
+  project.cast.push(text);
+  project.assets[3].mime = 'image/jpeg';
+  project.sprites.push(
+    { ...sprite, id: id(), castId: next.id, matte: false },
+    { ...sprite, id: id(), castId: last.id, matte: true },
+  );
+  sprite.matte = true;
+  span.castFrames!.push({ frame: 5, castId: next.id });
+  const rect = updateStudioCastContent(graph, base.id, { kind: 'shape', shape: 'rectangle' });
+  const both = updateStudioCastContent(rect, next.id, { kind: 'shape', shape: 'ellipse' });
+  const p = getStudioProject(both)!;
+  expect(p.sprites.map((s) => s.matte)).toEqual([true, false, true]);
+  expect(
+    studioCastSpriteUses(p)
+      .get(next.id)
+      ?.map((s) => s.id),
+  ).toEqual([sprite.id, project.sprites[1].id]);
+  expect(studioSpriteCastMemberChoices(p, sprite).map((m) => m.id)).toEqual([
+    base.id,
+    next.id,
+    last.id,
+    jpeg.id,
+  ]);
+  expect(
+    getStudioProject(updateStudioSprite(both, sprite.id, { castId: next.id }))!.sprites[0].matte,
+  ).toBe(true);
+  expect(() => updateStudioSprite(both, sprite.id, { castId: text.id })).toThrow(/compatible/);
+  expect(() => updateStudioCastContent(both, base.id, text.content)).toThrow(/sequence/);
+  expect(() => updateStudioCastContent(both, next.id, text.content)).toThrow(/Cast image or shape/);
+  const cleared = updateStudioCastContent(both, next.id, jpeg.content);
+  expect(getStudioProject(cleared)!.sprites.map((s) => s.matte)).toEqual([
+    undefined,
+    undefined,
+    true,
+  ]);
+  expect(() => updateStudioSprite(cleared, sprite.id, { matte: true })).toThrow(/Matte/);
+  expect(() => deleteStudioCastMember(cleared, last.id)).toThrow();
+});
+
+it('retains per-frame size on timing edits and guards every saved dimension and body link', () => {
+  const { project, span, sceneId, graph } = fixture();
+  const key = { ...span.castFrames![1], widthScale: 3, heightScale: 0.25 };
+  const write = (widthScale: unknown, heightScale: unknown) =>
+    updateStudioSpan(graph, span.id, {
+      ...span,
+      castFrames: [{ ...key, widthScale, heightScale } as StudioCastFrame],
+    });
+  for (const ratio of [0, -2, NaN, Infinity, '3', null, Number.MAX_VALUE]) {
+    expect(() => write(ratio, 1)).toThrow(StudioDocumentError);
+    expect(() => write(1, ratio)).toThrow(StudioDocumentError);
+  }
+  const changed = write(3, 0.25);
+  const target = getStudioProject(changed)!;
+  expect(studioSpanCastFrameAt(target.spans[0], 0)).toBeUndefined();
+  expect(studioSpanCastFrameAt(target.spans[0], 2)).toEqual(key);
+  expect(projectStudioKeyframes(target, { sceneId, frame: 7 }).get(span.spriteId)).toMatchObject({
+    widthScale: 3,
+    heightScale: 0.25,
+    castId: key.castId,
+  });
+  const scaled = scaleStudioSpanRanges(changed, sceneId, [
+    { spanId: span.id, channelId: span.channelId, firstFrame: 0, endFrame: 10 },
+  ]);
+  expect(getStudioProject(scaled)!.spans[0].castFrames).toEqual([{ ...key, frame: 2 }]);
+  expect(() => enableStudioSpritePhysics(changed, span.spriteId)).toThrow(/physics sprite/i);
+  expect(() =>
+    updateStudioSprite(changed, span.spriteId, {
+      transform: { ...project.sprites[0].transform, heightPx: Number.MIN_VALUE },
+    }),
+  ).toThrow(/size/);
+});
+
+it('protects the body targeted by a script attached only to a secondary Cast shape', () => {
+  const { graph, span, project } = fixture();
+  const key = span.castFrames![1];
+  const shapes = updateStudioCastContent(graph, key.castId, { kind: 'shape', shape: 'rectangle' });
+  const linked = enableStudioSpritePhysics(shapes, project.sprites[0].id);
+  const p = getStudioProject(linked)!;
+  const definition = {
+    id: id(),
+    version: 4,
+    name: 'Nudge',
+    source: 'on castMessage\n  apply impulse 1 0 to body event.bodyId\nend',
+  };
+  linked.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  p.castBehaviors = [
+    { id: id(), castId: key.castId, definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  expect(() => removeStudioPhysicsBody(linked, p.bodies![0].id)).toThrow(/Nudge/);
 });
 
 it('remaps cloned members, shares clipboard originals and excludes another scene’s artwork from Player', () => {

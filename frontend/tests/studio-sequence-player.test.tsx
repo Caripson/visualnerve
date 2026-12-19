@@ -159,6 +159,45 @@ it('retains the secondary image, its script and its VNS placement in a reopened 
   expect(run.state().behaviors?.runtimeSprites).toMatchObject([{ castId: flag, channel: 1 }]);
 });
 
+it('preserves mixed shape and image sizes and their own registration in Player and SVG', () => {
+  const { project, amber, sky, position, publish } = fixture();
+  amber.content = {
+    kind: 'shape',
+    shape: 'ellipse',
+    style: { fill: '#ff9900', stroke: '#abcdef', strokeWidthPx: 2 },
+  };
+  project.sprites[0].matte = true;
+  project.sprites[0].transform.rotationRad = Math.PI / 2;
+  project.spans[0].castFrames = [
+    { frame: 0, castId: amber.id, widthScale: 0.5, heightScale: 1.5 },
+    { frame: 2, castId: sky.id, widthScale: 2, heightScale: 0.5 },
+  ];
+  project.tracks = [
+    {
+      id: id(),
+      spanId: project.spans[0].id,
+      property: 'scale',
+      keyframes: [{ id: id(), frame: 0, value: 1.5 }],
+    },
+  ];
+  const { content, dependencies } = publish();
+  expect(dependencies.assetIds).toEqual([project.assets[1].id]);
+  const opened = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  const saved = (frame: number) =>
+    studioStageFrameSVG(
+      stageFrameExportAt(opened.graph, { kind: 'saved', position: { ...position, frame } }),
+    );
+  const ellipse = saved(1);
+  expect(ellipse).toContain('translate(40 30) rotate(90) scale(1.5) translate(-10 -15)');
+  expect(ellipse).toContain('<ellipse');
+  expect(ellipse).toContain('fill="#ff9900"');
+  expect(ellipse).not.toContain('data:image/');
+  const image = saved(2);
+  expect(image).toContain('translate(32.5 90) rotate(90) scale(1.5) translate(-40 -5)');
+  expect(image).toContain(project.assets[1].data);
+  expect(image).not.toContain('<ellipse');
+});
+
 it('reviews the exact Score intervals of each image without calling them script-only placements', async () => {
   const { publish } = fixture();
   const project = getStudioProject(publish().content.graph)!;
@@ -243,3 +282,38 @@ it.each([true, false])(
     expect(result.spans).toEqual(project.spans);
   },
 );
+
+it('aligns a scaled exposure using the current registration, without baking the size into the sprite', () => {
+  const { project, graph, position, flag } = fixture();
+  const key = project.spans[0].castFrames![0];
+  key.widthScale = 0.5;
+  key.heightScale = 2;
+  project.sprites.push({
+    id: id(),
+    castId: flag,
+    name: 'Peer',
+    opacity: 1,
+    transform: { xPx: 110, yPx: 60, widthPx: 40, heightPx: 20, rotationRad: 0 },
+  });
+  const pose = projectStudioKeyframes(project, position, true);
+  const targets = project.sprites.map(
+    (sprite) => stageSpriteArrangementTarget(project, sprite.id, pose, pose)!,
+  );
+  expect(targets[0].transform).toMatchObject({ widthPx: 20, heightPx: 40, xPx: 40, yPx: 30 });
+  const moved = applyReviewedStageArrangement(graph, {
+    position,
+    targets,
+    previewing: true,
+    animationsEnabled: true,
+    operation: 'align-middle',
+  });
+  const result = getStudioProject(moved)!;
+  expect(result.sprites[0].transform).toMatchObject({
+    xPx: 20,
+    yPx: 25,
+    widthPx: 40,
+    heightPx: 20,
+  });
+  expect(result.sprites[1].transform.yPx).toBe(45);
+  expect(result.spans).toEqual(project.spans);
+});

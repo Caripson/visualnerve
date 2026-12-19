@@ -180,8 +180,10 @@ export function studioScopedPrograms(
 export function studioMessageRecipientSource(
   project: StudioBehaviorCollections,
   sources: readonly (StudioScriptSource & { name: string })[],
-  spriteId: string,
+  target: string | ReadonlySet<string>,
 ): { name: string; role: SpriteTargetRole } | undefined {
+  const matches = (id: unknown) =>
+    typeof id === 'string' && (typeof target === 'string' ? id === target : target.has(id));
   for (const [scope, key] of studioBehaviorBindingGroups) {
     const instances = project[key];
     const programs = studioScopedPrograms(instances, sources, scope);
@@ -189,9 +191,9 @@ export function studioMessageRecipientSource(
       [...programs].map(([id, program]) => [id, studioSpriteTargetRoles(program)]),
     );
     for (const instance of instances ?? []) {
-      if ('spriteId' in instance && instance.spriteId === spriteId) continue;
+      if ('spriteId' in instance && matches(instance.spriteId)) continue;
       for (const [parameter, role] of recipients.get(instance.definitionId) ?? [])
-        if (instance.parameters[parameter] === spriteId) {
+        if (matches(instance.parameters[parameter])) {
           const source = sources.find(({ id }) => id === instance.definitionId);
           if (source) return { name: source.name, role };
         }

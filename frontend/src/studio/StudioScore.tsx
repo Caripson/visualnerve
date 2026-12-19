@@ -44,12 +44,13 @@ import {
   type ScoreRange as SpanRange,
   type StudioSpanRangeEdit,
 } from './authoring';
-import type {
-  ScoreChannel,
-  ScoreSpan,
-  StudioAudioClip,
-  StudioProjectV1,
-  StudioTrack,
+import {
+  isStudioCastFrameContent,
+  type ScoreChannel,
+  type ScoreSpan,
+  type StudioAudioClip,
+  type StudioProjectV1,
+  type StudioTrack,
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
@@ -128,6 +129,7 @@ interface StudioScoreProps {
     onCommitted: (spanIds: readonly string[]) => void,
   ) => void;
   onReverseSequence?: (spanIds: readonly string[]) => void;
+  onSpaceToTime?: (spanIds: readonly string[]) => void;
   onEditChannel?: (change: StudioScoreChannelChange) => Promise<void>;
   onEditSpans?: (change: StudioScoreSpanChange) => Promise<void>;
   onRemoveSpan?: (spanId: string) => void;
@@ -956,7 +958,7 @@ function ScoreSpanDraftError({
 
 function ScoreRangeEditor({
   span,
-  bitmapProject,
+  exchangeProject,
   currentFrame,
   channels,
   sceneId,
@@ -968,7 +970,7 @@ function ScoreRangeEditor({
   busy,
 }: {
   span: ScoreSpan;
-  bitmapProject?: StudioProjectV1;
+  exchangeProject?: StudioProjectV1;
   currentFrame: number;
   channels: ScoreChannel[];
   sceneId: string;
@@ -1107,13 +1109,15 @@ function ScoreRangeEditor({
         disabled={disabled}
         rangePending={changed}
       />
-      {bitmapProject && (
+      {exchangeProject && (
         <button
           type="button"
           aria-haspopup="dialog"
           disabled={disabled || changed}
           title={changed ? 'Apply the range first.' : 'Exchange Cast Member at a Score frame'}
-          onClick={() => setExchange({ project: bitmapProject, span, initialFrame: currentFrame })}
+          onClick={() =>
+            setExchange({ project: exchangeProject, span, initialFrame: currentFrame })
+          }
         >
           <ArrowRightLeft size={15} aria-hidden="true" />
           Exchange Cast Member
@@ -1617,6 +1621,7 @@ export function StudioScore({
   onCopySprites,
   onPasteSprites,
   onReverseSequence,
+  onSpaceToTime,
   onEditChannel,
   onEditSpans,
   onRemoveSpan,
@@ -2148,7 +2153,7 @@ export function StudioScore({
   };
 
   const clipboardEditable = !!(onCopySprites || onPasteSprites);
-  const canEditSequence = !!onReverseSequence;
+  const canEditSequence = !!(onReverseSequence || onSpaceToTime);
   const pasteAvailable = !!(
     onPasteSprites &&
     spriteClipboardAvailable &&
@@ -3173,6 +3178,12 @@ export function StudioScore({
       disabled: !actionSpanIds.length || scoreSequenceSaving,
       choose: () => onReverseSequence(actionSpanIds),
     });
+  if (onSpaceToTime && actionSpanIds.length > 1 && (activeMenu?.kind === 'edit' || menuSpan))
+    menuItems.push({
+      label: 'Space to Time…',
+      disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
+      choose: () => onSpaceToTime(actionSpanIds),
+    });
   if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan))
     menuItems.push(extendSprite(actionSpanIds));
   if (menuSpan && onDeletePlacement)
@@ -3796,7 +3807,11 @@ export function StudioScore({
           <ScoreRangeEditor
             key={`${documentSession}/${selectedSpan.id}`}
             span={selectedSpan}
-            bitmapProject={selectedSpanCast?.content.kind === 'asset' ? project : undefined}
+            exchangeProject={
+              selectedSpanCast && isStudioCastFrameContent(selectedSpanCast.content)
+                ? project
+                : undefined
+            }
             currentFrame={displayedFrame}
             channels={channels}
             sceneId={sceneId}

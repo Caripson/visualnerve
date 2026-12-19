@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 62 {
+	if len(actions) != 63 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -120,7 +120,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"physics.scenario.remove":    {"type", "scenarioId"},
 	}
 	var actionNames []any
-	var foundSceneMove, foundStageFrame, foundTimedPlacement, foundUntimedScheduling, foundSpriteArrangement bool
+	var foundSceneMove, foundStageFrame, foundTimedPlacement, foundUntimedScheduling, foundSpriteArrangement, foundSpaceToTime bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
@@ -129,6 +129,21 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
+		if name == "span.spaceToTime" {
+			foundSpaceToTime = true
+			ids := props["spanIds"].(object)
+			if !reflect.DeepEqual(action["required"], []any{"type", "sceneId", "spanIds", "separation"}) || len(props) != 5 ||
+				props["sceneId"].(object)["format"] != "uuid" || ids["type"] != "array" || ids["items"].(object)["format"] != "uuid" ||
+				ids["minItems"] != float64(2) || ids["maxItems"] != float64(256) || ids["uniqueItems"] != true {
+				t.Fatal("Space to Time must take a scene and 2–256 distinct span IDs, with optional exposure", action)
+			}
+			for field, min := range map[string]int{"exposure": 1, "separation": 0} {
+				frames := props[field].(object)
+				if frames["type"] != "integer" || frames["minimum"] != float64(min) || frames["maximum"] != float64(9007199254740991) {
+					t.Errorf("Space to Time %s must be a whole frame count starting at %d", field, min)
+				}
+			}
+		}
 		if name == "sprite.place" || name == "sprite.placeAtPlayhead" {
 			for _, field := range []string{"matte", "pivot"} {
 				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
@@ -343,6 +358,9 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	}
 	if !foundSpriteArrangement {
 		t.Fatal("missing documented Stage sprite arrangement")
+	}
+	if !foundSpaceToTime {
+		t.Fatal("missing documented Space to Time command")
 	}
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
@@ -1672,9 +1690,15 @@ func TestStudioCastFrameContract(t *testing.T) {
 	entry := schemas["StudioCastFrame"].(object)
 	fields := properties("StudioCastFrame")
 	if entry["additionalProperties"] != false || !reflect.DeepEqual(entry["required"], []any{"frame", "castId"}) ||
-		len(fields) != 2 || fields["castId"].(object)["format"] != "uuid" ||
+		len(fields) != 4 || fields["castId"].(object)["format"] != "uuid" ||
 		fields["frame"].(object)["type"] != "integer" || fields["frame"].(object)["minimum"] != float64(0) {
-		t.Fatal("Each Cast frame requires a nonnegative frame and an image member UUID")
+		t.Fatal("Each Cast frame requires a nonnegative frame and a shape or image member UUID")
+	}
+	for _, field := range []string{"widthScale", "heightScale"} {
+		scale := fields[field].(object)
+		if scale["type"] != "number" || scale["minimum"] != float64(0) || scale["exclusiveMinimum"] != true || scale["default"] != float64(1) {
+			t.Errorf("Expected a positive %s multiplier defaulting to 1", field)
+		}
 	}
 }
 

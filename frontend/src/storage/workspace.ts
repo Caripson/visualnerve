@@ -1696,6 +1696,37 @@ export class Workspace {
       },
     );
   }
+  async spaceToTimeStudioSequence(
+    destination: StudioEditDestination,
+    version: number,
+    input: import('../studio/space-to-time').StudioSpaceToTimeInput,
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const { spaceToTimeStudioSpans } = await import('../studio/space-to-time');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label: 'Space to Time',
+        recovery: 'Review the poses before combining them again.',
+        action: 'combining Score poses',
+        conflict: 'The Score changed during Space to Time. Review the saved poses.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(409, 'This project changed. Reopen Space to Time.');
+        const {
+          graph: updated,
+          spanId,
+          spriteId,
+          channelId,
+          firstFrame,
+          endFrame,
+        } = spaceToTimeStudioSpans(graph, input);
+        return { graph: updated, result: { spanId, spriteId, channelId, firstFrame, endFrame } };
+      },
+    );
+  }
   async reverseStudioScoreSequence(
     destination: StudioEditDestination,
     review: StudioScoreSequenceReview,

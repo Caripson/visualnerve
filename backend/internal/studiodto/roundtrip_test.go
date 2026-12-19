@@ -200,7 +200,7 @@ func TestStudioGeometryValuesRoundTrip(t *testing.T) {
 func TestStudioCastFramesRoundTrip(t *testing.T) {
 	const ids = `"id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","channelId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
 	const first = `{"frame":0,"castId":"9e41b120-1832-4414-9a5d-fad0392e844e"}`
-	const last = `{"frame":9,"castId":"45d7e87a-24fd-4fdb-ba67-cfdc6ca46a60"}`
+	const last = `{"frame":9,"castId":"45d7e87a-24fd-4fdb-ba67-cfdc6ca46a60","widthScale":1.5,"heightScale":0.25}`
 	for _, field := range []string{"", `,"castFrames":[]`, `,"castFrames":[` + first + `,` + last + `]`} {
 		span := `{` + ids + `,"firstFrame":10,"endFrame":20` + field + `}`
 		roundTrip(t, []byte(span), &StudioSpan{})
@@ -423,6 +423,14 @@ func TestScheduleAdditionalSpanRoundTrip(t *testing.T) {
 	for _, option := range []string{``, `,"allowAdditionalSpan":false`, `,"allowAdditionalSpan":true`} {
 		roundTrip(t, []byte(`{"baseVersion":7,"actions":[`+action+option+`}]}`), &StudioCommandBatch{})
 	}
+}
+
+func TestScoreSpaceToTimeRoundTrip(t *testing.T) {
+	const ids = `"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","spanIds":["6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","5046e1bf-19d1-457f-8224-23a5e2896cb0"]`
+	for _, timing := range []string{`"separation":0`, `"separation":4,"exposure":1`} {
+		roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"span.spaceToTime",`+ids+`,`+timing+`}]}`), &StudioCommandBatch{})
+	}
+	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.spaceToTime","id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"}]}`), &StudioCommandResult{})
 }
 
 func TestScoreReverseRoundTrip(t *testing.T) {

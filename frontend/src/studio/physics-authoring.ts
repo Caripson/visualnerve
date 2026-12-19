@@ -511,6 +511,10 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioP
   const linked = project.sprites.filter((sprite) => sprite.bodyId === bodyId);
   const linkedSprites = new Set(linked.map(({ id }) => id));
   const linkedMembers = new Set(linked.map(({ castId }) => castId));
+  for (const span of project.spans) {
+    if (!linkedSprites.has(span.spriteId)) continue;
+    for (const frame of span.castFrames ?? []) linkedMembers.add(frame.castId);
+  }
   for (const [scope, key] of studioBehaviorBindingGroups) {
     const attachments = project[key];
     if (!attachments?.length) continue;

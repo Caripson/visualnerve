@@ -88,6 +88,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   getStudioStageLayerOrder,
+  isStudioCastFrameContent,
   studioBodyOwnsTrack,
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
@@ -412,6 +413,7 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
 const StudioPaintPanel = lazy(() =>
   import('./StudioPaintPanel').then(({ StudioPaintPanel }) => ({ default: StudioPaintPanel })),
@@ -950,6 +952,15 @@ function StudioWorkspaceView({
   const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreSequenceDraft, setScoreSequenceDraft] = useState<StudioScoreSequenceDraft>();
+  const [spaceToTime, setSpaceToTime] = useState<{
+    documentSession: number;
+    graph: Graph;
+    sceneId: string;
+    spanIds: readonly string[];
+  }>();
+  useLayoutEffect(() => {
+    if (run) setSpaceToTime(undefined);
+  }, [run]);
   const [scoreActionStatus, setScoreActionStatus] = useState<{
     text: string;
     needsReview?: boolean;
@@ -962,6 +973,7 @@ function StudioWorkspaceView({
     setSpriteScheduleDraft(undefined);
     setStageImageDraft(undefined);
     setScoreClipboard(undefined);
+    setSpaceToTime(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
@@ -1692,6 +1704,12 @@ function StudioWorkspaceView({
       ({ spanId, property, keyframes }) =>
         spanId === motionSpan.id && property === 'position' && keyframes.length > 0,
     );
+  const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
+  const frameMember =
+    renderedSprite && stagePose?.get(renderedSprite.id)?.castId
+      ? project?.cast.find((member) => member.id === renderedSprite.castId)
+      : undefined;
+  const inspectedMember = frameMember ?? selectedMember;
   const motionPath =
     project &&
     selected &&
@@ -1704,10 +1722,7 @@ function StudioWorkspaceView({
           sprite: selected,
           span: motionSpan,
           track: motionTrack,
-          anchor:
-            project.cast.find((member) => member.id === selected.castId)?.content.kind === 'asset'
-              ? undefined
-              : selected.pivot,
+          cast: project.cast,
         }
       : undefined;
   const stageCollider = projectStudioStageCollider(
@@ -1717,13 +1732,14 @@ function StudioWorkspaceView({
       ? undefined
       : visibleCollider,
   );
-  const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
-  const currentImage =
-    renderedSprite && stagePose?.get(renderedSprite.id)?.castId
-      ? project?.cast.find((member) => member.id === renderedSprite.castId)
-      : undefined;
   const sequenceInfo = useMemo(() => {
-    if (!project || !selected || selectedMember?.content.kind !== 'asset') return;
+    if (
+      !project ||
+      !selected ||
+      !selectedMember ||
+      !isStudioCastFrameContent(selectedMember.content)
+    )
+      return;
     const keys = project.spans
       .filter((span) => span.spriteId === selected.id)
       .flatMap((span) => span.castFrames ?? []);
@@ -1733,7 +1749,11 @@ function StudioWorkspaceView({
     );
     const eligible = new Set(
       project.cast
-        .filter((member) => member.content.kind === 'asset' && png.has(member.content.assetId))
+        .filter(
+          (member) =>
+            member.content.kind === 'shape' ||
+            (member.content.kind === 'asset' && png.has(member.content.assetId)),
+        )
         .map((member) => member.id),
     );
     return { canMatte: keys.every(({ castId }) => eligible.has(castId)) };
@@ -2626,6 +2646,12 @@ function StudioWorkspaceView({
       setScoreActionStatus(undefined);
       setScoreEditError(issue instanceof Error ? issue.message : String(issue));
     }
+  }
+
+  const canCombinePoses = editable && !run && !untimedStageSelection?.length;
+  function openSpaceToTime(spanIds: readonly string[]) {
+    if (!canCombinePoses || !scene || !project) return;
+    setSpaceToTime({ documentSession, graph, sceneId: scene.id, spanIds: [...spanIds] });
   }
 
   function reverseScoreSequence(spanIds: readonly string[]) {
@@ -4491,6 +4517,14 @@ function StudioWorkspaceView({
                 multipleSelection={canArrangeStage && stageMultiple}
                 interactive={!!recording || canAuthorStage}
                 onOpenScript={canAuthorStage && !recording ? openSpriteScripts : undefined}
+                onSpaceToTime={
+                  canCombinePoses &&
+                  activeScoreSelection &&
+                  selectedStageTargets.size > 1 &&
+                  selectedStageTargets.size === activeScoreSelection.ids.length
+                    ? () => openSpaceToTime(activeScoreSelection.ids)
+                    : undefined
+                }
                 onDropBehavior={
                   canAuthorStage && !recording
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
@@ -4788,9 +4822,9 @@ function StudioWorkspaceView({
           )
         }
       />
-    ) : selected && selectedMember && project ? (
+    ) : selected && selectedMember && inspectedMember && project ? (
       <>
-        {selectedMember.content.kind === 'asset' && (
+        {inspectedMember.content.kind === 'asset' && (
           <div className="studio-edit-cast-actions">
             <button
               type="button"
@@ -4798,11 +4832,11 @@ function StudioWorkspaceView({
               aria-label="Edit Cast registration point"
               title="Edit Cast registration point"
               disabled={!editable || !!run}
-              onClick={() => editCastContent(currentImage?.id ?? selectedMember.id)}
+              onClick={() => editCastContent(inspectedMember.id)}
             >
               <Crosshair size={16} aria-hidden="true" />
             </button>
-            {currentImage && (
+            {frameMember && (
               <>
                 <button
                   type="button"
@@ -4811,19 +4845,19 @@ function StudioWorkspaceView({
                   title="Edit current frame in Paint"
                   disabled={!editable || !!run || busy}
                   onClick={() => {
-                    setCastId(currentImage.id);
-                    setPaintRequest({ documentSession, castId: currentImage.id });
+                    setCastId(frameMember.id);
+                    setPaintRequest({ documentSession, castId: frameMember.id });
                     revealPanel('paint');
                   }}
                 >
                   <Brush size={16} aria-hidden="true" />
                 </button>
-                <span>Frame · {currentImage.name}</span>
+                <span>Frame · {frameMember.name}</span>
               </>
             )}
           </div>
         )}
-        {isEditableStudioCastContent(selectedMember.content) && (
+        {isEditableStudioCastContent(inspectedMember.content) && (
           <div className="studio-edit-cast-actions">
             <button
               type="button"
@@ -4831,10 +4865,11 @@ function StudioWorkspaceView({
               aria-label="Edit Cast content"
               title="Edit Cast content"
               disabled={!editable || !!run}
-              onClick={() => editCastContent(selectedMember.id)}
+              onClick={() => editCastContent(inspectedMember.id)}
             >
               <Pencil size={16} aria-hidden="true" />
             </button>
+            {frameMember && <span>Frame · {frameMember.name}</span>}
           </div>
         )}
         <StudioSpriteInspector
@@ -5569,6 +5604,7 @@ function StudioWorkspaceView({
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
           onReverseSequence={editable ? reverseScoreSequence : undefined}
+          onSpaceToTime={canCombinePoses ? openSpaceToTime : undefined}
           onSelectChannel={chooseScoreChannel}
           onOpenSpanScript={
             editable ? (span) => openSpriteScripts(span.spriteId, span.id) : undefined
@@ -6543,6 +6579,35 @@ function StudioWorkspaceView({
         <Modal title={`${template.name} guide`} close={() => setTemplateGuideOpen(false)}>
           <StudioTemplateInstructions template={template} />
         </Modal>
+      )}
+      {editable && !run && spaceToTime?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Loading Space to Time…</p>}>
+          <StudioSpaceToTime
+            graph={spaceToTime.graph}
+            sceneId={spaceToTime.sceneId}
+            spanIds={spaceToTime.spanIds}
+            onCancel={() => setSpaceToTime(undefined)}
+            onSave={async (input) => {
+              const placed = await workspace.spaceToTimeStudioSequence(
+                { diagramId, documentSession },
+                spaceToTime.graph.diagram.version,
+                input,
+              );
+              if (useEditor.getState().documentSession !== documentSession) return;
+              setSpaceToTime(undefined);
+              setStageMultiple(false);
+              const { sceneId } = input;
+              revealStagePlacement(
+                placed,
+                sceneId,
+                stagePlacementVisibility(sceneId)?.soloChannelId,
+              );
+              applyStudioEditSelection({ ...placed, openStage: true, behaviorScope: 'sprite' });
+              changeEditorPreview({ sceneId, frame: placed.firstFrame });
+              revealPanel('score', { kind: 'span', spanId: placed.spanId, sceneId });
+            }}
+          />
+        </Suspense>
       )}
       {editable && !run && sequence?.documentSession === documentSession && (
         <Suspense fallback={<p role="status">Loading image sequence…</p>}>
