@@ -12,6 +12,7 @@ export interface StudioScriptReference {
   id: string;
   kind: StudioScriptKind;
   alias: string;
+  inherited?: true;
   line: number;
   column: number;
 }
@@ -32,24 +33,27 @@ export function studioScriptKind(source: string): StudioScriptKind | undefined {
 // Index drafts too. The compiler checks the complete declaration and each imported source
 // before execution. This reader is intentionally tolerant of errors elsewhere in a draft.
 function reference(line: string, lineNumber: number) {
-  if (!/^\s*(?:use|instance)/u.test(line)) return;
+  if (!/^\s*(?:use|instance|parent)/u.test(line)) return;
   const parts = tokens(line);
-  const parent = parts[0]?.text === 'instance';
-  if (!parent && parts[0]?.text !== 'use') return;
-  const name = parts[parent ? 1 : 3];
-  const target: BehaviorSourceToken | undefined = parts[parent ? 4 : 1];
+  const inherited = parts[0]?.text === 'parent' && parts[1]?.text === 'extends';
+  const instance = parts[0]?.text === 'instance';
+  if (!inherited && !instance && parts[0]?.text !== 'use') return;
+  const name = parts[instance ? 1 : 3];
+  const target: BehaviorSourceToken | undefined = parts[inherited ? 2 : instance ? 4 : 1];
+  if (target?.kind !== 'string') return;
   if (
-    name?.kind !== 'word' ||
-    target?.kind !== 'string' ||
-    (parent ? parts[2]?.text !== '=' || parts[3]?.text !== 'new' : parts[2]?.text !== 'as')
+    !inherited &&
+    (name?.kind !== 'word' ||
+      (instance ? parts[2]?.text !== '=' || parts[3]?.text !== 'new' : parts[2]?.text !== 'as'))
   )
     return;
   try {
     const id = JSON.parse(target.text) as string;
     const ref: StudioScriptReference = {
       id,
-      alias: name.text,
-      kind: parent ? 'parent' : 'module',
+      alias: inherited ? 'ancestor' : name.text,
+      ...(inherited && { inherited: true as const }),
+      kind: instance || inherited ? 'parent' : 'module',
       line: lineNumber,
       column: target.column,
     };

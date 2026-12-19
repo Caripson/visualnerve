@@ -52,6 +52,8 @@ Open **Animation tracks** under an included Stage placement to read its position
 
 The review shows the included **Stage frame** dimensions and background, including a transparent background. The same frame appears in audience preview and the standalone Player, even when the package's selected scenes contain no sprites.
 
+Player includes the ancestor chain of each retained parent. Review the base methods alongside each override. Scripts in one playback can share typed globals across scenes. Player creates a fresh set from the packaged scripts on start and Reset. The package does not store a live session's values. A handler can restore just the globals with `clearGlobals`.
+
 A Studio v4 script may import modules and create parent instances. Check the source of every helper reached from a published attachment, including indirect imports. The package uses its own saved revisions and excludes unused scripts and drafts. Approve included helpers in Player along with the calling scripts. Reset recreates each attachment's parent instances with their original values.
 
 Expand **Included Behavior sources**, then open a source and its assignments to inspect the published Stage sprites, Score spans and frames, or model nodes that use it. The review shows each assignment’s events, enabled state, saved parameter values and source defaults. For model Behaviors, review the enabled state of published scenario overrides and expand enabled overrides to see their effective values. The same disclosure is available for a package prepared through REST or MCP.

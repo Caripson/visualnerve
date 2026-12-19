@@ -700,9 +700,9 @@ export function StudioBehaviorEditor({
         scope={scope}
         draft={draft}
         disabled={busy}
-        onInsert={(source) => {
+        onInsert={(source, focusEditor = true) => {
           changeDraft({ ...draft, source });
-          draftSourceField.current?.focus();
+          if (focusEditor) draftSourceField.current?.focus();
         }}
       />
       {draftCheck && !draftCheck.ok && (

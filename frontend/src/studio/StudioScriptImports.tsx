@@ -1,13 +1,15 @@
 import { Link2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { behaviorDocumentLimits, type BehaviorDefinition } from '../behaviors/document';
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
   studioBehaviorLanguageContract,
 } from '../behaviors/language-contract';
-import { behaviorLineBreak } from '../behaviors/source-lexer';
+import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
+import { studioScriptLineage } from '../behaviors/source-tools';
 import {
+  studioScriptClosure,
   studioScriptKind,
   studioScriptReferences,
   type StudioScriptKind,
@@ -36,19 +38,113 @@ function insertReference(source: string, statement: string) {
   return lines.join('\n');
 }
 
-export function StudioScriptImports({
-  definitions,
-  scope,
-  draft,
-  disabled,
-  onInsert,
-}: {
+type ImportsProps = {
   definitions: readonly BehaviorDefinition[];
   scope: StudioScriptScope;
   draft: { id: string; source: string };
   disabled: boolean;
-  onInsert: (source: string) => void;
-}) {
+  onInsert: (source: string, focusEditor?: boolean) => void;
+};
+
+/** Change only the optional extends clause. Keep line endings, indentation and comments intact. */
+function parentHeader(source: string) {
+  for (const line of source.matchAll(/[^\r\n]+/gu)) {
+    const [head, keyword, id, extra] = [...scanBehaviorLine(line[0], true)].filter(
+      ({ kind }) => kind !== 'space' && kind !== 'comment',
+    );
+    if (!head) continue;
+    if (head.text !== 'parent') return;
+    const start = line.index + head.column - 1 + head.text.length;
+    if (!keyword) return { start, end: start, id: '', prefix: ' extends ' };
+    if (extra || keyword.text !== 'extends' || id?.kind !== 'string') return;
+    const [base] = studioScriptReferences(line[0]);
+    if (!base?.inherited) return;
+    const beforeId = line.index + id.column - 1;
+    return {
+      start,
+      end: beforeId + id.text.length,
+      id: base.id,
+      prefix: source.slice(start, beforeId),
+    };
+  }
+}
+
+function BaseParent({ definitions, draft, disabled, onInsert }: ImportsProps) {
+  const parents = useMemo(
+    () =>
+      definitions
+        .filter(
+          ({ version, id, source }) =>
+            version === BEHAVIOR_STUDIO_VERSION &&
+            id !== draft.id &&
+            studioScriptKind(source) === 'parent',
+        )
+        .map(({ id, name }) => ({
+          id,
+          name,
+          cyclic: studioScriptClosure(definitions, [id]).has(draft.id),
+        })),
+    [definitions, draft.id],
+  );
+  const header = parentHeader(draft.source);
+  if (!parents.length && !header?.id) return null;
+  return (
+    <div className="studio-behavior-source">
+      <label>
+        Base parent
+        <select
+          value={header?.id ?? ''}
+          disabled={disabled || !header}
+          onChange={(event) => {
+            if (!header) return;
+            const id = event.currentTarget.value;
+            const clause = id ? header.prefix + JSON.stringify(id) : '';
+            onInsert(
+              draft.source.slice(0, header.start) + clause + draft.source.slice(header.end),
+              false,
+            );
+          }}
+        >
+          <option value="">None</option>
+          {header?.id && !parents.some(({ id }) => id === header.id) && (
+            <option value={header.id} disabled>
+              Unavailable parent · {header.id}
+            </option>
+          )}
+          {parents.map(({ id, name, cyclic }) => (
+            <option key={id} value={id} disabled={cyclic}>
+              {name}
+              {parents.some((other) => other.id !== id && other.name === name) ? ` · ${id}` : ''}
+              {cyclic ? ' · circular reference' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!header ? (
+        <small>
+          Start the script with a valid <code>parent</code> declaration to choose a base.
+        </small>
+      ) : (
+        header.id && (
+          <small>
+            Call a base method with <code>ancestor.method()</code>.
+          </small>
+        )
+      )}
+    </div>
+  );
+}
+
+export function StudioScriptImports(props: ImportsProps) {
+  return (
+    <>
+      {props.scope === 'parent' && <BaseParent {...props} />}
+      <ScriptPicker {...props} />
+    </>
+  );
+}
+
+function ScriptPicker({ definitions, scope, draft, disabled, onInsert }: ImportsProps) {
   const [selectedId, setSelectedId] = useState('');
   const [customAlias, setCustomAlias] = useState<string>();
   const options = definitions.flatMap((definition) => {
@@ -75,11 +171,16 @@ export function StudioScriptImports({
       ? `use ${JSON.stringify(selected.id)} as ${alias}`
       : `instance ${alias} = new ${JSON.stringify(selected.id)}`);
   const next = reference && insertReference(draft.source, reference);
-  const functions = selected?.source
-    .split(behaviorLineBreak)
-    .map((line) => line.trim())
-    .filter((line) => /^function\s+/u.test(line))
-    .map((line) => line.replace(/^function\s+/u, `${alias}.`));
+  const functions = new Map<string, string>();
+  if (selected) {
+    for (const script of studioScriptLineage(selected, definitions)) {
+      for (const line of script.source.split(behaviorLineBreak)) {
+        const declaration = line.trim().match(/^function\s+([^\s(]+)(.*)$/u);
+        if (declaration)
+          functions.set(declaration[1], alias + '.' + declaration[1] + declaration[2]);
+      }
+    }
+  }
   return (
     <div className="studio-behavior-source">
       <label>
@@ -121,7 +222,7 @@ export function StudioScriptImports({
             <p>Use a unique identifier. Keywords and built-in function names are reserved.</p>
           )}
           <pre>
-            <code>{[reference, ...(functions ?? [])].join('\n')}</code>
+            <code>{[reference, ...functions.values()].join('\n')}</code>
           </pre>
           <div className="studio-behavior-actions">
             <button

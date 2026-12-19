@@ -78,5 +78,5 @@ export function studioEventComparisonRemovalMessage(
     }
   }
   if (references.size)
-    return `This removal would break an event comparison in ${[...references].join(', ')}. Retarget those comparisons or detach the Behaviors first.`;
+    return `This removal could break an event comparison or a shared event ID in ${[...references].join(', ')}. Update those references or detach the Behaviors first.`;
 }

@@ -145,6 +145,34 @@ Check `capabilities.studioSharedScripts` in the saved Studio projection. The fol
 
 Attach only `movie-id` to `{"movie":true}` or run a saved handler trial for `movieStarted`. The resulting properties are `{"left.total":7,"right.total":4,"combined":11}`. Use `module` and `parent` only for definition authoring. Helpers cannot be trial targets. Trials resolve the saved or captured source set selected by the request. Before live playback, review each referenced source locally, including indirect imports. Remove references in saved sources and drafts before deleting a helper.
 
+## Inherit a parent and share a score
+
+Check both `capabilities.studioScriptInheritance` and `capabilities.studioGlobals`. With the two helpers above saved, upsert this source as a new v4 `parent` named Tracked with ID `score-counter-id`.
+
+```text
+parent extends "counter-id"
+global score as number = 0
+function bump(n as number) as number
+  set score to score + n
+  return ancestor.bump(n)
+end function
+```
+
+Upsert a new `movie` definition with this source and run a saved `movieStarted` trial.
+
+```text
+instance left = new "score-counter-id"
+instance right = new "score-counter-id"
+on movieStarted
+  call "bump", [left, right], 2
+  callAncestor "bump", left, 1
+end
+```
+
+Expect `result.initialGlobals` to equal `{"score":0}` and `result.globals` to equal `{"score":4}`. The second call skips the override. The base method doubles its input, leaving `left.total` at 6 and `right.total` at 4 in `result.properties`. A missing method on a single instance fails the trial. A list skips receivers that lack that method. Use `left.ancestor.bump(1)` when the caller needs the base method's return value.
+
+For live playback, all scripts that read or write `score` must declare it with the same type and default. The run accepts 16 distinct global names across enabled attachments and dependencies. A conflict or excess name fails admission with `STUDIO_BEHAVIOR_INVALID_SOURCE`. Inspect `state.behaviors.globals` across scene changes. `clearGlobals` restores all initial global values, leaving instance properties intact. Reset reinitializes both. Other runs and isolated trials have their own values.
+
 ## Attach a movie or scene script
 
 Check `capabilities.studioLifecycle`. Save a v4 definition with `behavior.definition.upsert` using scope `movie` and a handler such as `on movieStarted`. Use `behavior.binding.upsert` with target `{"movie":true}` and a fresh binding ID. For scene entry, save a `scene` definition with `on sceneEntered` and bind it with just `{"sceneId":"<saved scene UUID>"}`. Include `frame` only for a specific frame. Binding removal takes the same target and the binding ID.

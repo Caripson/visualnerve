@@ -243,6 +243,87 @@ end function`,
   expect(saved.behaviors).toEqual([handler, parent, math, draftOnly, other]);
 });
 
+it('copies each ancestor once, including draft ancestors, and rejects inherited cycles', () => {
+  const handler = {
+    id: 'handler',
+    name: 'Handler',
+    version: 4,
+    source: `instance left = new "child"
+instance right = new "child"
+on spriteActivated
+  signal score left.ancestor.title()
+end`,
+  };
+  const base = {
+    id: 'base',
+    name: 'Base',
+    version: 4,
+    source: 'parent\nfunction title() as text\n  return "base"\nend function',
+  };
+  const middle = {
+    id: 'middle',
+    name: 'Middle',
+    version: 4,
+    source: 'parent extends "base"\nfunction id() as text\n  return "middle"\nend function',
+  };
+  const child = {
+    id: 'child',
+    name: 'Child',
+    version: 4,
+    source: 'parent extends "middle"\nfunction label() as text\n  return "middle"\nend function',
+    draftSource: 'parent extends "alternate"\r\nfunction label(',
+  };
+  const alternate = { ...base, id: 'alternate', name: 'Alternate' };
+  const graph = setBehaviorLibrary(blankGraph('Actors'), {
+    definitions: [handler, child, middle, base, alternate],
+    bindings: [],
+  });
+  const selection = { memberIds: [], behaviorIds: [handler.id] };
+  const collection = createStudioCastCollection(graph, 'Actors', selection);
+  const imported = importStudioCastCollection(graph, collection, selection);
+  const copies = getBehaviorLibrary(imported.graph).definitions.slice(5);
+  expect(copies).toHaveLength(5);
+  const [handlerCopy, childCopy, middleCopy, baseCopy, alternateCopy] = copies;
+  expect(handlerCopy.source).toBe(
+    handler.source.replaceAll('"child"', JSON.stringify(childCopy.id)),
+  );
+  expect(childCopy.source).toBe(child.source.replace('"middle"', JSON.stringify(middleCopy.id)));
+  expect(childCopy.draftSource).toBe(child.draftSource.replace('alternate', alternateCopy.id));
+  expect(middleCopy.source).toBe(middle.source.replace('base', baseCopy.id));
+  const result = compileStudioBehavior(handlerCopy.source, 4, 'sprite', copies);
+  if (!result.ok) throw new Error(result.error.message);
+  expect(result.program.dependencies).toEqual([childCopy.id, middleCopy.id, baseCopy.id]);
+  collection.behaviors[3] = {
+    ...base,
+    source: 'parent extends "child"\nfunction title() as text\n  return "base"\nend function',
+  };
+  expect(() => importStudioCastCollection(graph, collection, selection)).toThrow(/circular/);
+});
+
+it('flags computed global references when previewing Cast scripts', () => {
+  const caller = {
+    id: 'caller',
+    name: 'Caller',
+    version: 4,
+    source: `global lastScene as text = ""
+global target as text = ""
+on frameEntered
+  set lastScene to event.sceneId
+  remove body target
+end`,
+  };
+  const graph = setBehaviorLibrary(blankGraph('Globals'), { definitions: [caller], bindings: [] });
+  const selection = { memberIds: [], behaviorIds: [caller.id] };
+  const saved = createStudioCastCollection(graph, 'Shared', selection);
+  const preview = previewStudioCastCollectionImport(graph, saved, selection);
+  expect(preview.behaviors[0].references).toEqual(
+    expect.arrayContaining([
+      { kind: 'scene', name: 'Computed value' },
+      { kind: 'body', name: 'Computed value' },
+    ]),
+  );
+});
+
 it('rejects missing and circular Cast imports before they can bind to a destination script', () => {
   const helper = {
     id: 'helper',

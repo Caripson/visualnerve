@@ -293,6 +293,7 @@ function studioBehaviorTargets(
   );
   for (const value of operands) {
     switch (value.kind) {
+      case 'global':
       case 'call':
         // A runtime result could select any member of this command's target collection.
         return true;

@@ -39,6 +39,8 @@ const exampleVersions = {
   'points-id': 4,
   'counter-id': 4,
   'movie-id': 4,
+  'tracked-id': 4,
+  'count-calls-id': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -60,9 +62,9 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
   const scope =
     id === 'points-id'
       ? 'module'
-      : id === 'counter-id'
+      : id === 'counter-id' || id === 'tracked-id'
         ? 'parent'
-        : id === 'movie-id'
+        : id === 'movie-id' || id === 'count-calls-id'
           ? 'movie'
           : 'sprite';
   return version === 4
@@ -166,6 +168,54 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'movieStarted', sceneId: 'intro', frame: 0, tick: 0, arrivalOrdinal: 1 },
     );
     expect(result.state).toEqual({ 'left.total': 7, 'right.total': 4, combined: 11 });
+  });
+
+  it('runs the MCP guide example with a shared score and an explicit base method', () => {
+    const guide = readFileSync(resolve('../docs/STUDIO_DEV_MCP.md'), 'utf8');
+    const section = guide.split('## Inherit a parent and share a score')[1].split('## ')[0];
+    const [tracked, movie] = Array.from(
+      section.matchAll(/```text\n([\s\S]*?)\n```/g),
+      ([, source]) => source,
+    );
+    const compiled = compileStudioBehavior(movie, 4, 'movie', [
+      ...examples.filter(({ id }) => id === 'counter-id' || id === 'points-id'),
+      { id: 'score-counter-id', source: tracked, version: 4 },
+    ]);
+    if (!compiled.ok) throw Error(compiled.error.message);
+    expect(
+      runBehavior(
+        compiled.program,
+        {},
+        {
+          kind: 'movieStarted',
+          sceneId: 'intro',
+          frame: 0,
+          tick: 0,
+          arrivalOrdinal: 1,
+        },
+      ),
+    ).toMatchObject({
+      ok: true,
+      globals: { score: 4 },
+      state: { 'left.total': 6, 'right.total': 4 },
+    });
+  });
+
+  it('keeps totals private and counts only calls through the documented inherited override', () => {
+    const event = {
+      kind: 'movieStarted',
+      sceneId: 'intro',
+      frame: 0,
+      tick: 0,
+      arrivalOrdinal: 1,
+    } as const;
+    const first = execute('count-calls-id', {}, event);
+    expect(first.state).toEqual({ 'left.total': 10, 'right.total': 6, observedHits: 3 });
+    expect(first.globals).toEqual({ hits: 3 });
+    const another = execute('count-calls-id', {}, event, { globals: first.globals });
+    expect(another.state).toEqual({ 'left.total': 10, 'right.total': 6, observedHits: 6 });
+    expect(another.globals).toEqual({ hits: 6 });
+    expect(first.globals).toEqual({ hits: 3 });
   });
 
   it('executes the Studio sender and receiver examples with their documented values', () => {
@@ -331,6 +381,7 @@ describe('published Visual Nerve Script reference', () => {
       'Sends per originating timestamp': integer(limits.messagesPerTime),
       'Sends per run': integer(limits.messagesPerRun),
       'Properties in versions 2 and 3': integer(development.properties!.limit),
+      'Globals per Studio run': integer(limits.globals),
       'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
       'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });

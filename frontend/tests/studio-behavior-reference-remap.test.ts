@@ -125,6 +125,101 @@ end`;
     ).toBe(saved);
   });
 
+  it('treats globals as computed targets even through local aliases and properties', () => {
+    const saved = definition(`global destination as text = ""
+property remembered as text = ""
+on frameEntered
+  local selected as text = destination
+  set remembered to selected
+  remove body selected
+  set control remembered to false
+end`);
+    const compiled = compileStudioBehavior(saved.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(studioBehaviorTargetsBody(compiled.program, {}, body)).toBe(true);
+    expect(studioBehaviorTargetsExploreControl(compiled.program, {}, control)).toBe(true);
+    for (const domain of [{ bodies: maps.bodies }, { exploreControls: maps.exploreControls }])
+      expect(() => remapStudioBehaviorDefinitionReferences(saved, domain)).toThrow(/computed ID/);
+    expect(remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites })).toBe(saved);
+  });
+
+  it.each([
+    'local current as text = event.sceneId\n  set previous to current',
+    'if event.sceneId == previous then\n    signal score "again"\n  end if',
+  ])('protects scene identity flowing through shared globals in %s', (body) => {
+    const source = `global previous as text = ""
+on frameEntered
+  ${body}
+end`;
+    const graph = boundFrame(source, {});
+    const after = getStudioProject(graph)!;
+    const before = {
+      ...after,
+      scenes: [...after.scenes, { id: original, name: 'Old', frameCount: 2 }],
+    };
+    expect(studioEventComparisonRemovalMessage(graph, before, after)).toContain('Copied Behavior');
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/computed ID/);
+  });
+
+  it('allows ordinary counters but protects recipient parameters also stored as global text', () => {
+    const safe = definition(
+      'global visits as number = 0\non frameEntered\n  set visits to visits + 1\nend',
+    );
+    expect(compileStudioBehavior(safe.source).ok).toBe(true);
+    expect(remapStudioBehaviorDefinitionReferences(safe, maps)).toBe(safe);
+    const graph = boundFrame(
+      `parameter recipient as text
+global lastRecipient as text = ""
+on frameEntered
+  set lastRecipient to recipient
+  send "ready" to sprite recipient
+end`,
+      { recipient: original },
+    );
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/ordinary text/);
+  });
+
+  it.each([
+    'call "label", [left, right], current',
+    'call current, left, "label"',
+    'callAncestor "label", left, current',
+    'signal score left.ancestor.label(current)',
+  ])('guards scene IDs passed to inherited methods via %s', (command) => {
+    const base = {
+      id: 'base',
+      name: 'Base',
+      version: 4,
+      source: `parent
+function label(value as text) as text
+  if value == "${scene}" then
+    return "start"
+  end if
+  return "stop"
+end function`,
+    };
+    const child = {
+      id: 'child',
+      name: 'Child',
+      version: 4,
+      source: 'parent extends "base"\nfunction title() as text\n  return "Title"\nend function',
+    };
+    const saved = definition(`instance left = new "child"
+instance right = new "child"
+on frameEntered
+  local current as text = event.sceneId
+  ${command}
+end`);
+    const definitions = [saved, child, base];
+    const compiled = compileStudioBehavior(saved.source, 4, 'frame', definitions);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(() => remapStudioBehaviorDefinitionReferences(saved, maps, false, definitions)).toThrow(
+      /computed ID/,
+    );
+    expect(
+      remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites }, false, definitions),
+    ).toBe(saved);
+  });
+
   it('does not replace a mixed computed target with its property initializer', () => {
     const draft = `property choice as text = "${original}"
 on frameEntered

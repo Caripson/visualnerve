@@ -73,6 +73,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
+		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,
 	})
 	schemas["StudioBehaviorTrialFailure"] = strictObject([]string{"ok", "stage", "diagnostic"}, object{

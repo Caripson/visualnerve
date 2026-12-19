@@ -347,6 +347,10 @@ The Score cue form stores a wait's printable signal name exactly as entered. Sco
 
 Studio v4 [shared scripts](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-shared-scripts) live in Cast as ordinary versioned definitions. Each import pins the definition ID in the source. Editing the name leaves imports intact. Source review, capture, Player selection and replay include the reachable saved revisions. A Cast subset additionally follows complete imports in drafts and rewrites quoted import IDs on copy. Score clipboard entries retain the revisions of reachable helpers. Referenced helpers must be unlinked before removal.
 
+**Base parent** saves a single `parent extends` dependency. The source review includes each ancestor. Inherited methods use the receiving instance's properties and the defining script's own imports. An override preserves argument and result types. A dynamic `call` starts with the receiver and `callAncestor` starts with its immediate base. Lists visit receivers in order, skipping missing methods. A single missing method or incompatible arguments fail the handler.
+
+**Window → Behavior diagnostics → Globals** shows the shared values for the selected run. Up to 16 names are initialized once from enabled scripts and their imported parents. Each script declares the values it accesses. All declarations for a name must agree on type and default. A handler publishes shared and private changes only when its effects succeed. Scene changes preserve globals. Reset and `clearGlobals` restore global defaults. Trials start from their own defaults and display both initial and resulting globals. Global names stay unchanged on copy. Computed target IDs may require explicit retargeting.
+
 ### Copy, import and history
 
 | Operation | Identity rule |

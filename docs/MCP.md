@@ -568,6 +568,8 @@ Send `goto` with a `markerId` from the run's captured revision. A marker absent 
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
+Check `capabilities.studioScriptInheritance` and `capabilities.studioGlobals` separately. [Extend a parent and share a score](STUDIO_DEV_MCP.md#inherit-a-parent-and-share-a-score) using existing v4 definition actions. Inspect `state.behaviors.globals` during playback and `result.initialGlobals` and `result.globals` in an isolated trial. These fields are optional.
+
 Check `capabilities.studioSharedScripts` before [saving modules and parent scripts](STUDIO_DEV_MCP.md#save-a-shared-module-or-parent-script). Save helpers before their callers. Only a script with handlers can be attached or selected for a trial. Approval covers exact sources and must include indirect dependencies.
 
 Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MCP.md#attach-a-movie-or-scene-script), frame preparation and exit events, and `spriteStep` on Score arrivals.

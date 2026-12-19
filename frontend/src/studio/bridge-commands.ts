@@ -250,6 +250,8 @@ export interface StudioBridgeProjection {
     studioFunctions?: boolean;
     studioLifecycle?: boolean;
     studioSharedScripts?: boolean;
+    studioScriptInheritance?: boolean;
+    studioGlobals?: boolean;
     spriteHighlights: boolean;
     replacePreview: boolean;
     replaceReady?: boolean;
@@ -415,6 +417,8 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioFunctions: true,
       studioLifecycle: true,
       studioSharedScripts: true,
+      studioScriptInheritance: true,
+      studioGlobals: true,
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,

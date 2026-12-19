@@ -567,6 +567,8 @@ func addStudioSchemas(schemas object) {
 		"physicsEnableBodyId":      object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
 		"exploreAdmission":         object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
 		"decimalExploreValues":     object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
+		"studioScriptInheritance":  object{"type": "boolean", "description": "Studio v4 parent scripts may extend a saved parent by ID, override typed methods and use ancestor, call and callAncestor."},
+		"studioGlobals":            object{"type": "boolean", "description": "Studio v4 scripts can share up to 16 typed globals per run. Trials start with fresh values. Reset and clearGlobals restore declared defaults."},
 		"studioSharedScripts":      object{"type": "boolean", "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback."},
 		"studioLifecycle":          object{"type": "boolean", "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival."},
 		"studioFunctions":          object{"type": "boolean", "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar."},
@@ -745,6 +747,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
 		"spriteHighlights": behaviorArray(ref("StudioSpriteHighlight")),
+		"globals":          ref("StudioBehaviorProperties"),
 		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
 			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": ref("StudioBehaviorProperties"),
 		})),

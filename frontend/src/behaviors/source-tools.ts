@@ -12,6 +12,7 @@ import {
   studioScriptKind,
   studioScriptReferences,
   type StudioScriptKind,
+  type StudioScriptReference,
   type StudioScriptSource,
 } from './studio-scripts';
 import {
@@ -96,8 +97,23 @@ export function highlightBehaviorSource(source: string, version: number) {
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
     if (studio) {
-      if (head && ['function', 'return', 'module', 'parent', 'use', 'instance'].includes(head.text))
+      if (
+        head &&
+        [
+          'function',
+          'return',
+          'module',
+          'parent',
+          'use',
+          'instance',
+          'global',
+          'clearGlobals',
+          'call',
+          'callAncestor',
+        ].includes(head.text)
+      )
         commandWords.add(head);
+      if (head?.text === 'parent' && second?.text === 'extends') commandWords.add(second);
       if (head?.text === 'instance' && content[3]?.text === 'new') commandWords.add(content[3]);
       if (head?.text === 'end' && second?.text === 'function') commandWords.add(second);
       for (const [index, token] of content.entries()) {
@@ -199,6 +215,59 @@ function functionSignature(tokens: BehaviorSourceToken[], contract: SourceContra
   if (result) return { args, result: result.type };
 }
 
+/** Oldest ancestor first. Incomplete drafts may have missing or cyclic references. */
+export function studioScriptLineage(
+  script: StudioScriptSource,
+  definitions: readonly StudioScriptSource[],
+) {
+  const chain = [script];
+  if (studioScriptKind(script.source) !== 'parent') return chain;
+  const seen = new Set([script.id]);
+  while (true) {
+    const ref = studioScriptReferences(chain[0].source).find(({ inherited }) => inherited);
+    if (!ref || seen.has(ref.id)) break;
+    const base = definitions.find(({ id }) => id === ref.id);
+    if (!base || base.version !== script.version || studioScriptKind(base.source) !== 'parent')
+      break;
+    seen.add(base.id);
+    chain.unshift(base);
+  }
+  return chain;
+}
+
+function readImport(
+  scope: Scope,
+  reference: StudioScriptReference,
+  definitions: readonly StudioScriptSource[],
+  contract: SourceContract,
+) {
+  const saved = definitions.find(({ id }) => id === reference.id);
+  if (
+    !saved ||
+    saved.version !== contract.version ||
+    studioScriptKind(saved.source) !== reference.kind
+  )
+    return;
+  const instance = reference.kind === 'parent' && !reference.inherited;
+  for (const script of studioScriptLineage(saved, definitions)) {
+    for (const line of script.source.split(behaviorLineBreak)) {
+      const parts = words(line, true);
+      if (reference.inherited && parts[0]?.text === 'property' && parts[2]?.text === 'as') {
+        const declaration = declaredType(parts, 3, contract);
+        if (declaration) scope.properties.set(parts[1].text, declaration.type);
+      }
+      if (parts[0]?.text !== 'function') continue;
+      const signature = functionSignature(parts, contract);
+      if (!signature) continue;
+      const method = { ...signature, parent: instance };
+      scope.functions.set(`${reference.alias}.${parts[1].text}`, method);
+      if (reference.inherited) scope.functions.set(parts[1].text, method);
+      if (instance && script !== saved)
+        scope.functions.set(`${reference.alias}.ancestor.${parts[1].text}`, method);
+    }
+  }
+}
+
 function readScope(
   lines: string[],
   contract: SourceContract,
@@ -219,26 +288,10 @@ function readScope(
     const [head, second, separator] = tokens.map(({ text }) => text);
     if (contract.version === BEHAVIOR_STUDIO_VERSION && !scope.hasDeclaration) {
       if (head === 'module' || head === 'parent') scope.scriptKind = head;
-      else if (head === 'use' || head === 'instance') {
+      if (head === 'use' || head === 'instance' || head === 'parent') {
         const [reference] = studioScriptReferences(line);
-        const saved = reference && definitions.find(({ id }) => id === reference.id);
-        if (
-          !saved ||
-          saved.version !== contract.version ||
-          studioScriptKind(saved.source) !== reference.kind
-        )
-          continue;
-        for (const declaration of saved.source.split(behaviorLineBreak)) {
-          const parts = words(declaration, true);
-          if (parts[0]?.text !== 'function') continue;
-          const signature = functionSignature(parts, contract);
-          if (signature)
-            scope.functions.set(`${reference.alias}.${parts[1].text}`, {
-              ...signature,
-              parent: reference.kind === 'parent',
-            });
-        }
-      } else if (head) scope.hasDeclaration = true;
+        if (reference) readImport(scope, reference, definitions, contract);
+      } else if (head && head !== 'module') scope.hasDeclaration = true;
     }
     if (contract.version === BEHAVIOR_STUDIO_VERSION && head === 'function') {
       scope.currentFunction = functionSignature(tokens, contract);
@@ -279,7 +332,8 @@ function readScope(
         if (type === 'text' && !tokens[end]) scope.bindingTargets.push(second);
       }
       if (
-        head === 'property' &&
+        (head === 'property' ||
+          (head === 'global' && contract.version === BEHAVIOR_STUDIO_VERSION)) &&
         !scope.hasHandler &&
         (isCollectionType(type) || contract.properties?.types.some((entry) => entry === type))
       )
@@ -461,6 +515,48 @@ function completePattern(
   return [];
 }
 
+/** A dynamic call takes a method name, then an instance or a list of instances. */
+function dispatchChoices(
+  tokens: BehaviorSourceToken[],
+  scope: Scope,
+  operands: (type?: SourceType) => Candidate[],
+) {
+  const ancestor = tokens[0].text === 'callAncestor';
+  const methods = [...scope.functions].flatMap(([name, signature]) => {
+    if (!signature.parent || name.includes('.ancestor.') !== ancestor) return [];
+    const parts = name.split('.');
+    return [{ receiver: parts[0], message: JSON.stringify(parts.at(-1)), signature }];
+  });
+  if (!tokens[1])
+    return [...methods.map(({ message }) => choice(message, 'Method name')), ...operands('text')];
+  const delimiter = afterTerm(tokens, 1);
+  if (delimiter < 0 || tokens[delimiter]?.text !== ',') return;
+  const matching = methods.filter(
+    ({ message }) => tokens[1].kind !== 'string' || tokens[1].text === message,
+  );
+  const receivers = tokens.slice(delimiter + 1);
+  const list = receivers[0]?.text === '[';
+  const end = list ? receivers.findIndex(({ text }) => text === ']') + 1 : 1;
+  if (!receivers.length || (list && !end && ['[', ','].includes(tokens.at(-1)!.text))) {
+    return matching
+      .filter(({ receiver }) => !receivers.some(({ text }) => text === receiver))
+      .map(({ receiver }) => choice(receiver, 'Parent instance'));
+  }
+  if (tokens[1].kind !== 'string' || !end || receivers[end]?.text !== ',') return;
+  const target = receivers[list ? 1 : 0]?.text;
+  const signature = matching.find(({ receiver }) => receiver === target)?.signature;
+  if (!signature) return;
+  const args = [...signature.args.values()];
+  let index = 0;
+  let depth = 0;
+  for (const { text } of receivers.slice(end + 1)) {
+    if (text === '(') depth++;
+    if (text === ')') depth--;
+    if (text === ',' && !depth) index++;
+  }
+  if (!depth && tokens.at(-1)?.text === ',') return args[index] ? operands(args[index]) : [];
+}
+
 function candidateList(
   tokens: BehaviorSourceToken[],
   scope: Scope,
@@ -491,10 +587,12 @@ function candidateList(
       return [choice('as')];
     return typeChoices(tokens, contract.parameterTypes, contract, true);
   }
-  if (first === 'parameter' || first === 'property' || first === 'local') {
-    if (helper && (first === 'parameter' || (helper === 'module' && first === 'property')))
-      return [];
-    const types = first === 'property' ? contract.properties?.types : contract.parameterTypes;
+  if (studio && first === 'parent' && !second && !scope.hasDeclaration && !scope.scriptKind)
+    return [choice('extends', 'Inherit from a saved parent')];
+  const stateDeclaration = first === 'property' || (studio && first === 'global');
+  if (first === 'parameter' || stateDeclaration || first === 'local') {
+    if (helper && (first === 'parameter' || (helper === 'module' && stateDeclaration))) return [];
+    const types = stateDeclaration ? contract.properties?.types : contract.parameterTypes;
     if (
       !types ||
       (first === 'local'
@@ -511,7 +609,7 @@ function candidateList(
       const { type } = declaration;
       if (
         types.some((candidate) => candidate === type) ||
-        (first === 'property' && isCollectionType(type))
+        (stateDeclaration && isCollectionType(type))
       )
         return literals(type);
     }
@@ -533,6 +631,9 @@ function candidateList(
       ...(!helper && !scope.hasHandler ? [choice('parameter', 'Parameter declaration')] : []),
       ...(helper !== 'module' && !scope.hasHandler && contract.properties
         ? [choice('property', 'Instance state')]
+        : []),
+      ...(studio && helper !== 'module' && !scope.hasHandler
+        ? [choice('global', 'State shared for this run')]
         : []),
     ];
   }
@@ -601,6 +702,15 @@ function candidateList(
       choice('if', 'Conditional block'),
       choice(block ? `end ${block.kind}` : fn ? 'end function' : 'end'),
       ...(fn ? [choice('return', fn.result)] : []),
+      ...(studio && (currentEvent || helper === 'parent')
+        ? [choice('clearGlobals', 'Reset all globals to their initial values')]
+        : []),
+      ...(studio && currentEvent && calls.some((name) => scope.functions.get(name)?.parent)
+        ? [choice('call', 'Call a method on one or more instances')]
+        : []),
+      ...(studio && currentEvent && calls.some((name) => name.includes('.ancestor.'))
+        ? [choice('callAncestor', 'Call the base implementation')]
+        : []),
       ...(extended && block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
       ...(extended ? [choice('local', 'Local declaration')] : []),
       ...(assignable.size ? [choice('set', 'Assignment')] : []),
@@ -608,6 +718,10 @@ function candidateList(
     ];
   }
 
+  if (studio && currentEvent && (first === 'call' || first === 'callAncestor')) {
+    const suggestions = dispatchChoices(tokens, scope, operands);
+    if (suggestions) return suggestions;
+  }
   if (studio && (last === '(' || last === ',')) {
     const args = argumentTypes(tokens, scope, operandType);
     if (!args) return operands();

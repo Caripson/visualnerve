@@ -75,6 +75,18 @@ function dependencyCollections(graph: Graph, studio: StudioProjectV1) {
 type DependencyKind = keyof ReturnType<typeof dependencyCollections>;
 type Dependency = { kind: DependencyKind; id: string; source?: string };
 
+function dependencyLookup(collections: ReturnType<typeof dependencyCollections>) {
+  const indexes = new Map<DependencyKind, Set<string>>();
+  return (kind: DependencyKind, id: string) => {
+    let ids = indexes.get(kind);
+    if (!ids) {
+      ids = new Set(collections[kind].map((item) => item.id));
+      indexes.set(kind, ids);
+    }
+    return ids.has(id);
+  };
+}
+
 const eventDependencies: Record<StudioBehaviorEventTarget, DependencyKind> = {
   bodies: 'physics body',
   colliders: 'physics collider',
@@ -127,13 +139,14 @@ export function copyStudioScoreSprites(
   );
 
   const collections = dependencyCollections(graph, studio);
+  const available = dependencyLookup(collections);
   const dependencies = new Map<string, Dependency>();
   const remember = (kind: DependencyKind, id: string, required = true) => {
     const key = `${kind}:${id}`;
     if (dependencies.has(key)) return;
     const source =
       kind === 'Behavior source' ? collections[kind].find((item) => item.id === id) : undefined;
-    if (!source && !collections[kind].some((item) => item.id === id)) {
+    if (!source && !available(kind, id)) {
       if (required) throw new StorageError(422, `The ${kind} used by these sprites is missing.`);
       return;
     }
@@ -183,6 +196,7 @@ export function copyStudioScoreSprites(
     spans: ids,
     senderBindings: new Set(behaviorInstances.map(({ id }) => id)),
   };
+  const computedDomains = new Set<StudioBehaviorEventTarget>();
   for (const { definitionId, parameters } of behaviorInstances) {
     const program = programs.get(definitionId);
     if (!program) continue;
@@ -207,6 +221,10 @@ export function copyStudioScoreSprites(
     );
     for (const reference of studioBehaviorEventReferences(program)) {
       const { target, literals, parameters: names } = reference;
+      if (reference.computed) {
+        computedDomains.add(target);
+        continue;
+      }
       const values = [...literals]
         .map(({ value }) => value)
         .concat(
@@ -218,6 +236,13 @@ export function copyStudioScoreSprites(
       for (const value of values)
         if (!copiedByDomain[target]?.has(value)) remember(eventDependencies[target], value, false);
     }
+  }
+  // IDs passed through globals or shared functions can refer to any original in
+  // that domain. Keep a single snapshot even when many copied handlers use it.
+  for (const target of computedDomains) {
+    const kind = eventDependencies[target];
+    for (const { id } of collections[kind])
+      if (!copiedByDomain[target]?.has(id)) remember(kind, id);
   }
   return structuredClone({
     diagramId: graph.diagram.id,
@@ -389,11 +414,12 @@ export function pasteStudioScoreSprites(
     throw new StorageError(422, 'Paste into the Studio project that supplied these sprites.');
   const { scene, channels, firstChannel } = readPasteTarget(studio, target);
   const collections = dependencyCollections(graph, studio);
+  const available = dependencyLookup(collections);
   for (const { kind, id, source } of clipboard.dependencies) {
     const retained =
       kind === 'Behavior source'
         ? collections[kind].some((item) => item.id === id && behaviorSourceKey(item) === source)
-        : collections[kind].some((item) => item.id === id);
+        : available(kind, id);
     if (!retained)
       throw new StudioDocumentError(
         409,

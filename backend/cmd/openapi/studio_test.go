@@ -683,6 +683,30 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioInheritanceAndGlobalValues(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	for schema, fields := range map[string][]string{
+		"StudioAuthoringCapabilities": {"studioScriptInheritance", "studioGlobals"},
+		"StudioBehaviorTrialSuccess":  {"globals", "initialGlobals"},
+		"StudioBehaviorRunProjection": {"globals"},
+	} {
+		spec := schemas[schema].(object)
+		for _, field := range fields {
+			value := spec["properties"].(object)[field].(object)
+			if slices.Contains(spec["required"].([]any), any(field)) {
+				t.Errorf("%s.%s must be optional", schema, field)
+			}
+			if schema == "StudioAuthoringCapabilities" {
+				if value["type"] != "boolean" {
+					t.Errorf("%s is not a capability flag", field)
+				}
+			} else if value["$ref"] != "#/components/schemas/StudioBehaviorProperties" {
+				t.Errorf("%s.%s must use the typed property representation", schema, field)
+			}
+		}
+	}
+}
+
 func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)

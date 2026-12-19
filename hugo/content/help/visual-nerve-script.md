@@ -15,7 +15,7 @@ For Charts and Process Simulator, start with the [Behaviors guide](/help/behavio
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
-| 4 | Movie, scene, frame and sprite events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | Studio and compatible Player packages. |
+| 4 | Movie, scene, frame and sprite events, Stage activation, Score signals and marker jumps, sprite paint, physics commands, live Explore inputs, shared modules, parent scripts and globals | Studio and compatible Player packages. |
 
 The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, open [Studio](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
 
@@ -149,6 +149,7 @@ In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in
 | Sends per originating timestamp | 128 |
 | Sends per run | 4,096 |
 | Properties in versions 2 and 3 | 16 |
+| Globals per Studio run | 16 |
 | Repeat count in versions 2 and 3 | 0–32 |
 | Delay in seconds in versions 2 and 3 | 0–86,400 |
 
@@ -232,7 +233,7 @@ For `set control`, use a text parameter and choose a saved target under **Explor
 
 Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. To set the rate per attachment, declare `parameter rate as decimal = 1800.5` and use `set control target to rate`. Studio v4 also accepts `local NAME as decimal` and comparisons between two decimals. A decimal literal has digits on both sides of the point. Use `number` for integer addition, loop counts and timing. The saved control defines the allowed range, increments or choices.
 
-For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. If a function computes a target ID or compares an event ID, Studio may be unable to identify the referenced object. This can prevent copying with new IDs or removing objects of that type. Use a direct ID or a dedicated text parameter and compare event IDs in the handler. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
+For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. If a function computes a target ID, a global stores an event ID or a shared method receives one, Studio may be unable to identify the referenced object. This can prevent copying with new IDs or removing objects of that type. Use a direct ID or a dedicated text parameter and compare event IDs in the handler. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
 A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
 
@@ -364,9 +365,69 @@ end
 
 Choose **Save and attach → Review saved source**. Check all three scripts, choose **Allow reviewed sources** and enable the attachment. In **Window → Behavior diagnostics → Handler trial**, choose the movie script and run the trial. Look for `left.total` at 7, `right.total` at 4 and `combined` at 11. Each trial starts fresh. During playback, each attachment keeps its own values until Reset.
 
-A module can use other modules. A parent method can also read and update its own properties. Declare imports before properties, parameters and functions. Use at most 16 aliases per script. Write each alias once and call methods from event handlers. A parent instance can override scalar properties with typed literals. The attachment and its instances share the limit of 16 properties. All calls share the handler's work limits.
+A module can use other modules. A parent method can also read and update its own properties. Declare imports before properties, globals, parameters and functions. Use at most 16 imports per script, counting a base parent. Write each alias once and call instance methods from event handlers. A parent instance can override scalar properties with typed literals. The attachment and its instances share the limit of 16 properties, including inherited properties. All calls share the handler's work limits.
 
 Renaming a Cast script keeps its links intact. A changed source needs fresh review before playback. When copying a Cast collection, Studio includes referenced helpers, including complete references in drafts, and updates the IDs in the copied declarations. An offline Player contains only the saved scripts needed for its selected playback. It asks for approval separately.
+
+## Extend a parent and share a counter
+
+The two counters above keep separate totals. To count how often either one receives a call, extend **Counter** and store the number of calls in a shared variable.
+
+In **Cast → New Cast script**, choose **Parent script** and name it **Tracked counter**. Start with `parent` on the first line. Choose **Counter** under **Base parent**. Keep the saved ID that Studio inserts in place of `counter-id`, add the rest of the code and save.
+
+<!-- vn-script: tracked-id v4 -->
+```text
+parent extends "counter-id"
+global hits as number = 0
+
+function bump(n as number) as number
+  set hits to hits + 1
+  return ancestor.bump(n)
+end function
+```
+
+The child inherits `total` and overrides `bump`. An override must keep the same number of arguments, their types in order and the result type. Each parent can extend one saved parent. Studio checks the chain for cycles. Inside the override, `ancestor.bump(n)` starts at the base parent and updates the current instance's own total.
+
+In **Window → Code**, create a new **Movie** Behavior. Under **Shared script**, insert **Tracked counter** twice using **Instance name** `left` and `right`. Keep both inserted IDs in place of `tracked-id`.
+
+<!-- vn-script: count-calls-id v4 -->
+```text
+instance left = new "tracked-id"
+instance right = new "tracked-id"
+global hits as number = 0
+property observedHits as number = 0
+
+on movieStarted
+  call "bump", [left, right], 2
+  call "bump", left, 3
+  callAncestor "bump", right, 1
+  set observedHits to hits
+end
+```
+
+Choose **Save and attach**, review the saved scripts and enable the attachment. Open **Window → Behavior diagnostics → Handler trial** and run `movieStarted`. The original **Points** module doubles each input. The first call visits both counters. The last call goes straight to the base method, so it leaves `hits` unchanged.
+
+| After the call | `left.total` | `right.total` | Shared `hits` |
+| --- | --- | --- | --- |
+| Both counters receive 2 | 4 | 4 | 2 |
+| Left receives 3 | 10 | 4 | 3 |
+| Right's base method receives 1 | 10 | 6 | 3 |
+
+Check **Resulting properties** for `observedHits` at 3 and **Resulting globals** for `hits` at 3. Each trial starts from the declared values. To inspect playback, press **Play**, open **Window → Behavior diagnostics → Globals** and search for `hits`. The view shows values for the live or last run with its saved revision and tick.
+
+### Choose how to call a method
+
+Use `left.bump(1)` or `left.ancestor.bump(1)` in an expression when you need the returned value. The statements `call` and `callAncestor` discard it. Both accept a text expression for the method name and up to 16 arguments. Use a single instance name or write up to 16 instance names in brackets. Studio evaluates the name and arguments once and visits the receivers in the written order.
+
+If a single receiver lacks the method, the handler fails. A bracketed list skips receivers that lack it. Even in a list, a matching method with the wrong argument count or types fails the handler. An evaluation error discards pending changes for the whole handler, including updates from earlier receivers. Check **Trace** for the call site and the failing script's location.
+
+### Choose what to share
+
+Use a property for each instance's private state. Use a global for information shared across attachments in one run. Declare each global at the top of every script that reads or writes it, using the same case, type and initial value. Conflicting declarations prevent playback. Handlers and parent methods can use globals. Modules stay stateless.
+
+One run can share 16 distinct global names. Initialize `number`, `text` or `boolean` with a literal, or a typed list or map with `[]` or `{}`. A fresh run or **Reset** starts from the declared values. Use `clearGlobals` on its own line in a handler or parent method to restore **all** globals during playback. Private properties keep their current values.
+
+If you're coming from Director, Lingo could share globals across movies and `clearGlobals` set them to `VOID`. Studio limits globals to the current run and restores their typed defaults. Select a saved base with `parent extends` instead of assigning an ancestor at runtime. Use a quoted method name such as `"bump"` where Lingo used a symbol such as `#bump`. In Visual Nerve Script, `#` starts a comment.
 
 ## Studio property ownership
 

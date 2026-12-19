@@ -1,9 +1,32 @@
 .studio-behavior-diagnostics,
 .studio-diagnostics-form,
+.studio-diagnostics-globals,
 .studio-diagnostics-trace {
   display: grid;
   min-width: 0;
   gap: 0.625rem;
+}
+
+.studio-diagnostics-globals table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.studio-diagnostics-globals :is(th, td) {
+  padding: 0.375rem;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-diagnostics-globals th:first-child {
+  width: 38%;
+}
+
+.studio-diagnostics-globals td code {
+  white-space: pre-wrap;
 }
 
 .studio-behavior-diagnostics {

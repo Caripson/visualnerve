@@ -1157,8 +1157,10 @@ type StudioAuthoringCapabilities struct {
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
+	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
+	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
@@ -1284,6 +1286,7 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioBehaviorRunProjection struct {
+	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
@@ -1678,7 +1681,9 @@ type StudioBehaviorTrialSavedSource struct {
 type StudioBehaviorTrialSuccess struct {
 	Effects           []StudioBehaviorTrialEffect                          `json:"effects"`
 	Event             StudioBehaviorTrialEvent                             `json:"event"`
+	Globals           *StudioBehaviorProperties                            `json:"globals,omitempty"`
 	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
+	InitialGlobals    *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
 	InitialProperties StudioBehaviorProperties                             `json:"initialProperties"`
 	Ok                bool                                                 `json:"ok"`
 	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
@@ -3599,7 +3604,7 @@ func (*StudioBehaviorTrialResultBehaviorTrialSuccess) isStudioBehaviorTrialResul
 func (*StudioBehaviorTrialResultBehaviorTrialFailure) isStudioBehaviorTrialResultVariant() {}
 
 var rulesForStudioBehaviorTrialResult = []variantRule{
-	{token: objectToken, required: []string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, exactFields: true},
+	{token: objectToken, required: []string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}},
 	{token: objectToken, required: []string{"ok", "stage", "diagnostic"}},
 }
 

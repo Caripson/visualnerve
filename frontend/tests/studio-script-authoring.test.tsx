@@ -69,6 +69,20 @@ const project = emptyStudioProject();
 const base = withStudioProject(blankGraph('Cast scripts'), project);
 const graph = setBehaviorLibrary(base, { definitions, bindings: [] });
 
+const child = {
+  id: 'child',
+  name: 'Derived counter',
+  version: 4,
+  source:
+    '# cast\r\n  parent extends "counter"  # keep\r\nfunction read() as number\r\n  return 42\r\nend function',
+};
+const grandchild = {
+  ...child,
+  id: 'grandchild',
+  name: 'Grandchild',
+  source: 'parent extends "child"',
+};
+
 afterEach(() => {
   cleanup();
   useEditor.getState().setGraph(null);
@@ -190,6 +204,91 @@ it('inserts multiple instances of one parent and suggests methods only in handle
     kind: 'keyword',
     text: 'new',
   });
+});
+
+it('changes and clears a base parent in Cast without losing comments or creating a circular chain', async () => {
+  const second = { ...counter, id: 'other', name: 'Another parent' };
+  const scripts = setBehaviorLibrary(base, {
+    definitions: [...definitions, second, child, grandchild],
+    bindings: [],
+  });
+  const save = vi.fn();
+  render(
+    <StudioBehaviorEditor
+      graph={scripts}
+      scope="parent"
+      sourceOnly={{ definition: child, close: vi.fn() }}
+      targetLabel="Cast"
+      bindings={[]}
+      onSaveDefinition={save}
+    />,
+  );
+  const picker = screen.getByRole('combobox', { name: 'Base parent' });
+  const editor = screen.getByLabelText<HTMLTextAreaElement>('Visual Nerve Script · v4');
+  expect(picker).toHaveValue(counter.id);
+  expect(within(picker).queryByRole('option', { name: child.name })).toBeNull();
+  expect(within(picker).getByRole('option', { name: /Grandchild/ })).toBeDisabled();
+  fireEvent.change(picker, { target: { value: '' } });
+  expect(editor.value).toBe(
+    child.source.replace(' extends "counter"', '').replaceAll('\r\n', '\n'),
+  );
+  fireEvent.change(picker, { target: { value: counter.id } });
+  fireEvent.change(picker, { target: { value: second.id } });
+  expect(picker).toHaveValue(second.id);
+  fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ source: child.source.replace('"counter"', '"other"') }),
+      'parent',
+      child,
+    ),
+  );
+  expect(() =>
+    saveStudioBehaviorDefinition(scripts, 'parent', {
+      ...child,
+      source: 'parent extends "grandchild"',
+    }),
+  ).toThrow(/Circular script import/);
+});
+
+it('suggests inherited methods, explicit ancestor calls and only locally declared globals', () => {
+  const scripts = [
+    {
+      ...counter,
+      source: counter.source.replace(
+        'property total',
+        'global hidden as number = 0\nproperty total',
+      ),
+    },
+    child,
+    grandchild,
+  ];
+  const labels = (source: string, scope: 'movie' | 'parent' | 'module' = 'movie') =>
+    behaviorCompletions(source, 4, source.length, scope, scripts).map(({ label }) => label);
+  const method =
+    'parent extends "counter"\nglobal score as number = 1\nfunction read() as number\n  ';
+  expect(labels(method + 'set ', 'parent')).toEqual(['total', 'score']);
+  expect(labels(method + 'return an', 'parent')).toEqual(['ancestor.bump()']);
+  expect(labels(method + 'return bu', 'parent')).toEqual(['bump()']);
+  expect(labels(method + 'cl', 'parent')).toEqual(['clearGlobals']);
+  expect(labels('module\ngl', 'module')).toEqual([]);
+  expect(labels('global scores as map of number = ')).toEqual(['{}']);
+  const handler =
+    'instance left = new "child"\ninstance right = new "grandchild"\nglobal score as number = 0\non movieStarted\n  ';
+  expect(labels(handler + 'set score to right.b')).toEqual(['right.bump()']);
+  expect(labels(handler + 'set score to left.ancestor.')).toEqual(['left.ancestor.bump()']);
+  expect(labels(handler + 'set sc')).toEqual(['score']);
+  expect(labels(handler + 'ca')).toEqual(['call', 'callAncestor']);
+  expect(labels(handler + 'callAncestor "read", ')).toEqual(['right']);
+  expect(labels(handler + 'call "bump", [left, ')).toEqual(['right']);
+  expect(labels(handler + 'call "bump", [left, right], sc')).toEqual(['score']);
+  expect(
+    labels('instance ancestor = new "counter"\non movieStarted\n  local n as number = ancestor.'),
+  ).toEqual(['ancestor.bump()']);
+  const highlighted = highlightBehaviorSource(method + 'clearGlobals', 4);
+  expect(highlighted[0]).toContainEqual({ kind: 'keyword', text: 'extends' });
+  expect(highlighted[1]).toContainEqual({ kind: 'keyword', text: 'global' });
+  expect(highlighted[3]).toContainEqual({ kind: 'keyword', text: 'clearGlobals' });
 });
 
 it('requires the complete saved dependency snapshot, grants only reviewed scripts and respects revocation', async () => {

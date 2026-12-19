@@ -210,14 +210,23 @@ function bonus(value as number) as number
   return MathLib.score(value) * 2
 end function`,
   );
-  const parent = script(
-    'Counter',
+  const base = script(
+    'Points counter',
     `parent
 use "${shared.id}" as Points
+global pointsAwarded as number = 1
 property total as number = 0
-function bump(value as number) as number
+function increase(value as number) as number
   set total to Points.bonus(total + value)
+  set pointsAwarded to pointsAwarded + total
   return total
+end function`,
+  );
+  const parent = script(
+    'Click counter',
+    `parent extends "${base.id}"
+function bump(value as number) as number
+  return increase(value)
 end function`,
   );
   const sprite = script(
@@ -230,9 +239,11 @@ end`,
   const scene = script(
     'Opening score',
     `use "${shared.id}" as Points
+global pointsAwarded as number = 1
 property initial as number = 0
 on sceneEntered
   set initial to Points.bonus(2)
+  set pointsAwarded to initial
 end`,
   );
   const unused = script('Unpublished library', leaf.source);
@@ -244,7 +255,7 @@ on movieStarted
 end`,
   );
   graph.diagram.settings.behaviors = {
-    definitions: [sprite, disabled, leaf, parent, unused, shared, scene],
+    definitions: [sprite, disabled, leaf, parent, unused, shared, scene, base],
     bindings: [],
   };
   const binding = (definitionId: string) => ({
@@ -261,8 +272,9 @@ end`,
     sceneId,
     spriteId,
     leaf,
+    scene,
     options: { seed: 1, durationSeconds: 1 },
-    required: [sprite, leaf, parent, shared, scene],
+    required: [sprite, leaf, parent, shared, scene, base],
   };
 }
 
@@ -293,10 +305,17 @@ it('uses only captured dependencies for trace trials and the saved ones for fres
     expect(studioBehaviorTrialCommand(updated, fresh, () => undefined).result).toMatchObject({
       ok: true,
       properties: { initial: 10 },
+      initialGlobals: { pointsAwarded: 1 },
+      globals: { pointsAwarded: 10 },
     });
     expect(
       studioBehaviorTrialCommand(updated, captured, () => ({ ...view, state })).result,
-    ).toMatchObject({ ok: true, properties: { initial: 6 } });
+    ).toMatchObject({
+      ok: true,
+      properties: { initial: 6 },
+      initialGlobals: { pointsAwarded: 1 },
+      globals: { pointsAwarded: 6 },
+    });
     expect(
       studioBehaviorTrialCommand(updated, captured, () => ({
         ...view,
@@ -305,6 +324,33 @@ it('uses only captured dependencies for trace trials and the saved ones for fres
       })).result,
     ).toMatchObject({ ok: false, stage: 'compile' });
     run.dispose();
+  });
+});
+
+it('rejects conflicting parent and scene globals before starting a Worker or publishing a Player', async () => {
+  const { graph, scene, sceneId, options } = sharedScriptFixture();
+  scene.source = scene.source.replace('pointsAwarded as number = 1', 'pointsAwarded as number = 2');
+  await withStudioService(async ({ repository, service, approve, constructWorker }) => {
+    const saved = await repository.importGraph(graph);
+    approve(saved);
+    const conflict = expect.objectContaining({
+      code: 'STUDIO_BEHAVIOR_INVALID_SOURCE',
+      definitionId: scene.id,
+      diagnostic: expect.objectContaining({
+        code: 'binding',
+        line: 2,
+        message: expect.stringContaining('pointsAwarded'),
+      }),
+    });
+    await expect(service.startStudio(saved, options)).rejects.toThrow(conflict);
+    expect(constructWorker).not.toHaveBeenCalled();
+    expect(() =>
+      projectStudioPlayer(
+        saved,
+        { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+        options,
+      ),
+    ).toThrow(conflict);
   });
 });
 
@@ -394,17 +440,24 @@ it('ships the selected script closure once and replays shared parent state from 
   for (const source of [capture, playerCapture]) {
     const run = new StudioWorkerRun(source);
     const initial = run.state();
+    expect(initial.behaviors?.globals).toEqual({ pointsAwarded: 1 });
     const history = new StudioReplayHistory();
     history.apply(run, { kind: 'studio-play' });
     expect(through(run, 0).behaviors?.instanceProperties).toContainEqual(
       expect.objectContaining({ values: { initial: 6 } }),
     );
-    for (const percent of [4, 12]) {
+    for (const [percent, pointsAwarded] of [
+      [4, 10],
+      [12, 22],
+    ]) {
       const tick = history.apply(run, {
         kind: 'studio-input',
         intent: { kind: 'sprite-activate', spriteId, input: 'pointer' },
       });
-      expect(through(run, tick).behaviors?.spriteOpacity).toMatchObject([{ spriteId, percent }]);
+      expect(through(run, tick).behaviors).toMatchObject({
+        spriteOpacity: [{ spriteId, percent }],
+        globals: { pointsAwarded },
+      });
     }
     history.apply(run, { kind: 'studio-pause' });
     const replay = history.prepare(run);

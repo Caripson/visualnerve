@@ -172,6 +172,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         result.parameters.add(current.name);
       } else if (current.kind === 'field') {
         result.fields.add(current.name);
+      } else if (current.kind === 'global') {
+        // Other attachments can replace the value between any two handler calls.
+        result.computed ??= current;
       } else if (current.kind === 'call') {
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
@@ -197,13 +200,22 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   const targets = new Map<Expression, ReferenceUse>();
   const crossDomainComparisons: CrossDomainComparison[] = [];
   const computedComparisons = new Map<StudioBehaviorEventTarget, BehaviorLocation>();
-  // A shared function can compare an argument to an internal literal or retain it
-  // in private state. Its callers cannot safely rewrite IDs in that separate source.
-  for (const call of sharedCalls)
-    for (const domain of referencedEventDomains(origins(call)))
-      computedComparisons.set(domain, call);
+  // Another script can compare a shared value to a private literal or retain it for
+  // a later event. Its caller cannot safely rewrite IDs in that separate source.
+  function recordSharedValue(value: Expression) {
+    for (const domain of referencedEventDomains(origins(value)))
+      computedComparisons.set(domain, value);
+  }
+  for (const call of sharedCalls) recordSharedValue(call);
   for (const statement of statements) {
     switch (statement.kind) {
+      case 'writeGlobal':
+        recordSharedValue(statement.value);
+        break;
+      case 'invoke':
+        recordSharedValue(statement.method);
+        for (const argument of statement.args) recordSharedValue(argument);
+        break;
       case 'physics':
       case 'physicsMembership':
         targets.set(statement.bodyId, 'bodies');

@@ -3,14 +3,17 @@ import {
   behaviorHandlerLocation,
   compileStudioBehavior,
   createBehaviorBudget,
+  createBehaviorGlobalState,
   createBehaviorInstanceState,
   runBehavior,
+  sameBehaviorGlobal,
   validateBehaviorBindings,
   type BehaviorBindings,
   type BehaviorDiagnostic,
   type BehaviorInstanceState,
   type BehaviorLocation,
   type BehaviorProgram,
+  type BehaviorProperty,
   type BehaviorStudioEvent,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
@@ -159,28 +162,41 @@ export class StudioBehaviorAdmissionError extends StorageError {
   }
 }
 
+type StudioBehaviorProject = Pick<
+  StudioProjectV1,
+  | 'behaviorInstances'
+  | 'frameBehaviors'
+  | 'movieBehaviors'
+  | 'sceneBehaviors'
+  | 'sprites'
+  | 'physics'
+  | 'bodies'
+  | 'exploreControls'
+>;
+
 /** Validate the enabled attachments for supplied v4 sources in their saved execution order. */
 export function compileStudioBehaviorBindings(
-  project: Pick<
-    StudioProjectV1,
-    | 'behaviorInstances'
-    | 'frameBehaviors'
-    | 'movieBehaviors'
-    | 'sceneBehaviors'
-    | 'sprites'
-    | 'physics'
-    | 'bodies'
-    | 'exploreControls'
-  >,
+  project: StudioBehaviorProject,
   sources: readonly StudioBehaviorSource[],
 ): CompiledStudioBehaviorBinding[] {
-  if (!sources.length) return [];
+  return compileStudioBehaviorPlan(project, sources).bindings;
+}
+
+function compileStudioBehaviorPlan(
+  project: StudioBehaviorProject,
+  sources: readonly StudioBehaviorSource[],
+) {
+  const compiled: CompiledStudioBehaviorBinding[] = [];
+  if (!sources.length) return { bindings: compiled, globals: [] };
+  const globals = new Map<
+    string,
+    { declaration: BehaviorProperty; source: StudioBehaviorSource }
+  >();
   const definitions = new Map(sources.map((source) => [source.id, source]));
   const programs = new Map<
     string,
     { program: BehaviorProgram; hostChecks: ReturnType<typeof compileStudioBehaviorHostChecks> }
   >();
-  const compiled: CompiledStudioBehaviorBinding[] = [];
   const sprites = new Set(project.sprites.map(({ id }) => id));
   const hostCatalog = createStudioBehaviorHostCatalog(project);
 
@@ -212,6 +228,28 @@ export function compileStudioBehaviorBindings(
           result.error,
         );
       const { program } = result;
+      for (const declaration of program.globals ?? []) {
+        const { name, line, column } = declaration;
+        const prior = globals.get(name);
+        if (prior && sameBehaviorGlobal(prior.declaration, declaration)) continue;
+        if (prior || globals.size >= BEHAVIOR_LIMITS.globals)
+          throw new StudioBehaviorAdmissionError(
+            'invalid-source',
+            binding,
+            target,
+            source,
+            `${path}.definitionId`,
+            {
+              line,
+              column,
+              code: prior ? 'binding' : 'limit',
+              message: prior
+                ? `Global “${name}” must have the same type and initial value as in “${prior.source.name}”.`
+                : `Studio allows up to ${BEHAVIOR_LIMITS.globals} distinct globals per run.`,
+            },
+          );
+        globals.set(name, { declaration, source });
+      }
       cached = { program, hostChecks: compileStudioBehaviorHostChecks(program) };
       programs.set(key, cached);
     }
@@ -275,7 +313,10 @@ export function compileStudioBehaviorBindings(
     const result = compileBinding(binding, { scope: 'scene', sceneId: binding.sceneId }, index);
     if (result) compiled.push({ scope: 'scene', binding, ...result });
   }
-  return compiled;
+  return {
+    bindings: compiled,
+    globals: Array.from(globals.values(), ({ declaration }) => declaration),
+  };
 }
 
 export type StudioSpriteActivationScoreIntent =
@@ -365,6 +406,7 @@ export interface StudioBehaviorSnapshot {
   spriteColor: StudioSpriteColor[];
   spriteHighlights?: StudioSpriteHighlight[];
   instanceProperties: StudioBehaviorProperties[];
+  globals?: BehaviorInstanceState;
   trace: StudioBehaviorTrace[];
 }
 
@@ -412,6 +454,8 @@ export class StudioBehaviorRuntime {
   private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
   private readonly modelBoundProperties = new Map<string, string>();
   private readonly propertyBindings: ActiveBinding[] = [];
+  private readonly globalDeclarations: readonly BehaviorProperty[];
+  private globals?: BehaviorInstanceState;
   private readonly activeSpans = new Map<string, string>();
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
   private readonly color = new Map<string, StudioSpriteColor>();
@@ -455,7 +499,10 @@ export class StudioBehaviorRuntime {
       if (target.kind === 'opacity' || target.kind === 'color')
         this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
     }
-    for (const entry of compileStudioBehaviorBindings(project, sources)) {
+    const plan = compileStudioBehaviorPlan(project, sources);
+    this.globalDeclarations = plan.globals;
+    if (plan.globals.length) this.globals = createBehaviorGlobalState(plan.globals);
+    for (const entry of plan.bindings) {
       const { binding, source, program, parameters } = entry;
       const active: ActiveBinding = {
         binding,
@@ -498,6 +545,7 @@ export class StudioBehaviorRuntime {
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
+      ...(this.globals && { globals: structuredClone(this.globals) }),
       instanceProperties: this.propertyBindings.flatMap((entry) => {
         const { binding, spriteId, state } = entry;
         if (spriteId && this.spriteBodyAbsent(spriteId)) return [];
@@ -873,11 +921,12 @@ export class StudioBehaviorRuntime {
       }
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
         state: entry.state,
+        globals: this.globals,
+        globalDeclarations: this.globalDeclarations,
         budget: this.budget,
         depth,
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
-      if (evaluation.state) entry.state = evaluation.state;
       const evaluated = record('handled', handler);
       for (const effect of evaluation.actions) {
         if (effect.kind === 'signalScore') {
@@ -998,6 +1047,9 @@ export class StudioBehaviorRuntime {
           }
         }
       }
+      // The next handler sees these writes only once the host has accepted all effects.
+      if (evaluation.state) entry.state = evaluation.state;
+      if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
       // The handler row stays before its effects. Delivery succeeds once its host actions finish.
       if (deliveredMessage) evaluated.message = { ...deliveredMessage, outcome: 'handled' };
     }

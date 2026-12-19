@@ -40786,12 +40786,20 @@
             "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar.",
             "type": "boolean"
           },
+          "studioGlobals": {
+            "description": "Studio v4 scripts can share up to 16 typed globals per run. Trials start with fresh values. Reset and clearGlobals restore declared defaults.",
+            "type": "boolean"
+          },
           "studioLifecycle": {
             "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
             "type": "boolean"
           },
           "studioMessages": {
             "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
+            "type": "boolean"
+          },
+          "studioScriptInheritance": {
+            "description": "Studio v4 parent scripts may extend a saved parent by ID, override typed methods and use ancestor, call and callAncestor.",
             "type": "boolean"
           },
           "studioSharedScripts": {
@@ -41138,6 +41146,9 @@
       "StudioBehaviorRunProjection": {
         "additionalProperties": false,
         "properties": {
+          "globals": {
+            "$ref": "#/components/schemas/StudioBehaviorProperties"
+          },
           "instanceProperties": {
             "items": {
               "additionalProperties": false,
@@ -42297,8 +42308,14 @@
           "event": {
             "$ref": "#/components/schemas/StudioBehaviorTrialEvent"
           },
+          "globals": {
+            "$ref": "#/components/schemas/StudioBehaviorProperties"
+          },
           "handler": {
             "$ref": "#/components/schemas/StudioBehaviorTrialLocation"
+          },
+          "initialGlobals": {
+            "$ref": "#/components/schemas/StudioBehaviorProperties"
           },
           "initialProperties": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"

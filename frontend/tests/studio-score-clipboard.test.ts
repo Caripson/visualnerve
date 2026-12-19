@@ -286,7 +286,7 @@ it('pastes the recorded shape with its current shared Cast content and rejects a
   expect(changed).toEqual(original);
 });
 
-it('retains shared script dependencies and rejects stale nested or draft imports on paste', () => {
+it('retains shared scripts and rejects stale nested imports, ancestors and drafts on paste', () => {
   const { graph, selection, target, definition, moving } = fixture();
   const library = getBehaviorLibrary(graph);
   const helper = {
@@ -303,15 +303,30 @@ it('retains shared script dependencies and rejects stale nested or draft imports
       'module\nuse "inner" as Inner\nfunction title() as text\n  return Inner.title()\nend function',
   };
   const editing = { ...helper, id: 'draft', name: 'Draft' };
+  const ancestor = {
+    id: 'ancestor',
+    name: 'Base',
+    version: 4,
+    source: 'parent\nfunction title() as text\n  return "ready"\nend function',
+  };
+  const child = {
+    id: 'child',
+    name: 'Child',
+    version: 4,
+    source:
+      'parent extends "ancestor"\nfunction label() as text\n  return ancestor.title()\nend function',
+  };
   const script = {
     ...definition,
     source: `use "outer" as Labels
+instance speaker = new "child"
 parameter target as text
 parameter ownSpan as text
 on spriteActivated
   if event.spanId == "${moving.id}" then
     send "ready" to sprite target
     signal score Labels.title()
+    signal score speaker.label()
   end if
 end`,
     draftSource: 'use "draft" as NewTitle\non spriteActivated',
@@ -323,6 +338,8 @@ end`,
       outer,
       helper,
       editing,
+      child,
+      ancestor,
     ],
   });
   const clipboard = copyStudioScoreSprites(saved, selection);
@@ -330,7 +347,7 @@ end`,
   const copy = getBehaviorLibrary(pasted.graph).definitions.at(-1)!;
   expect(copy.source).toBe(script.source.replace(moving.id, pasted.spanId));
   expect(copy.draftSource).toBe(script.draftSource);
-  for (const id of [helper.id, editing.id]) {
+  for (const id of [helper.id, editing.id, ancestor.id]) {
     const changed = structuredClone(saved);
     getBehaviorLibrary(changed).definitions.find((item) => item.id === id)!.source += '\n';
     expect(() => pasteStudioScoreSprites(changed, clipboard, target)).toThrow(
@@ -339,7 +356,7 @@ end`,
   }
 });
 
-it.each(['event identity', 'physics command target'] as const)(
+it.each(['event identity', 'global event identity', 'physics command target'] as const)(
   'rejects paste after a separately referenced %s has been removed',
   (kind) => {
     const { graph, selection, target, definition, behavior } = fixture();
@@ -347,16 +364,20 @@ it.each(['event identity', 'physics command target'] as const)(
     const floor = project.sprites.find(({ name }) => name === 'Floor')!;
     const extra = {
       ...definition,
-      source:
-        kind === 'physics command target'
-          ? `on spriteActivated
+      source: {
+        'physics command target': `on spriteActivated
   remove body "${floor.bodyId}"
-end`
-          : `on spriteActivated
+end`,
+        'global event identity': `global lastSprite as text = ""
+on spriteActivated
+  set lastSprite to event.spriteId
+end`,
+        'event identity': `on spriteActivated
   if event.spriteId != "${floor.id}" then
     signal score "ready"
   end if
 end`,
+      }[kind],
     };
     project.behaviorInstances!.find(({ id }) => id === behavior.id)!.parameters = {};
     const library = getBehaviorLibrary(graph);

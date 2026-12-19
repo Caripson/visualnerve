@@ -13,6 +13,7 @@ export const STUDIO_FUNCTION_LIMITS = {
 } as const;
 
 export const BEHAVIOR_LIMITS = {
+  globals: 16,
   sourceLength: 16_384,
   lines: 256,
   parameters: 16,

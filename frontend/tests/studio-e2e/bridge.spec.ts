@@ -14841,6 +14841,8 @@ test('REST and MCP keep movie, scene and frame zero bindings separate in saved t
     const initial = await mcp<StudioDocument>(path);
     expect(initial.capabilities.studioLifecycle).toBe(true);
     expect(initial.capabilities.studioSharedScripts).toBe(true);
+    expect(initial.capabilities.studioScriptInheritance).toBe(true);
+    expect(initial.capabilities.studioGlobals).toBe(true);
     const math = {
       id: randomUUID(),
       name: 'Math',
@@ -14859,6 +14861,17 @@ function bump() as number
   return total
 end function`,
     };
+    const tracking = {
+      id: randomUUID(),
+      name: 'Tracked counter',
+      version: 4,
+      source: `parent extends "${counter.id}"
+global hits as number = 0
+function bump() as number
+  set hits to hits + 1
+  return ancestor.bump()
+end function`,
+    };
     const sceneId = initial.project!.scenes[0].id;
     const cases = [
       { scope: 'movie', kind: 'movieStarted', target: { movie: true } },
@@ -14873,8 +14886,8 @@ end function`,
         id: randomUUID(),
         name: kind,
         version: 4,
-        source: `instance left = new "${counter.id}"(total = ${index})
-instance right = new "${counter.id}"
+        source: `instance left = new "${tracking.id}"(total = ${index})
+instance right = new "${tracking.id}"
 property n as number = 0
 on ${kind}
   set n to left.bump() + right.bump() + event.arrivalOrdinal
@@ -14887,6 +14900,7 @@ end`,
       actions: [
         { type: 'behavior.definition.upsert', scope: 'module', definition: math },
         { type: 'behavior.definition.upsert', scope: 'parent', definition: counter },
+        { type: 'behavior.definition.upsert', scope: 'parent', definition: tracking },
         ...cases.flatMap(({ scope, definition, target, bindingId }) => [
           { type: 'behavior.definition.upsert', scope, definition },
           {
@@ -14919,6 +14933,8 @@ end`,
       expect(trial).toMatchObject({
         result: {
           ok: true,
+          initialGlobals: { hits: 0 },
+          globals: { hits: 2 },
           initialProperties: { 'left.total': index, 'right.total': 0 },
           properties: { n: 3 + index, 'left.total': index + 1, 'right.total': 1 },
         },

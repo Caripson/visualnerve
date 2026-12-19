@@ -40,7 +40,7 @@ Studio v4 accepts signed decimal literals with digits on both sides of the point
 
 ## Studio version 4 functions and collections
 
-Studio accepts typed `function name(arg as TYPE) as TYPE` blocks before handlers. Close with `end function`. Only arguments and locals are visible inside a function. It can call built-ins, earlier functions or itself. All paths must return the declared type. Function calls and parenthesized expressions work inside expressions. A signed literal following the first physics coordinate still denotes the second coordinate. Parenthesize subtraction in the first coordinate to remove ambiguity. Versions 1–3 keep their original grammar.
+Studio accepts typed `function name(arg as TYPE) as TYPE` blocks before handlers. Close with `end function`. Ordinary functions see their arguments and locals. Parent methods can also use instance properties and declared globals. A function can call built-ins, imported module functions, earlier functions or itself. All paths must return the declared type. Function calls and parenthesized expressions work inside expressions. A signed literal following the first physics coordinate still denotes the second coordinate. Parenthesize subtraction in the first coordinate to remove ambiguity. Versions 1–3 keep their original grammar.
 
 Properties, locals and function arguments and results can hold a homogeneous list or text-keyed map of a scalar type. Collections are immutable, with a maximum of 64 entries and 16,384 UTF-16 code units across keys and text values. The empty initializers are `[]` and `{}`. Collection updates return new values. The language reference lists [built-ins, arithmetic and a runnable quiz](../hugo/content/help/visual-nerve-script.md#studio-functions-and-collections). Parameters remain scalar.
 
@@ -48,13 +48,31 @@ Studio caps each handler at 32 calls including built-ins and eight simultaneous 
 
 ## Studio version 4 shared scripts
 
-A v4 definition with `module` or `parent` on its first non-comment line defines at least one typed function and has no handlers or attachment parameters. Modules are stateless. Parent methods may read and write their own properties. These script kinds are independent of event scopes and cannot be attached. Older versions keep their grammar.
+A v4 definition with `module` or `parent` on its first non-comment line has no handlers or attachment parameters. Modules are stateless. A module or root parent defines at least one typed function. A derived parent may inherit all its methods. These script kinds are independent of event scopes and cannot be attached. Older versions keep their grammar.
 
-Before declarations, `use "definition-id" as Points` imports a module into a Behavior, parent or module. A Behavior can additionally declare `instance left = new "definition-id"(total = 5)`. The optional named overrides must be distinct declared scalar properties of matching literal types. The linker resolves quoted stable IDs against the supplied source set. Missing IDs, cycles, wrong kinds, duplicate aliases and incompatible calls fail before a run. Saved definitions take precedence over drafts. Each dependency compiles once per root even through multiple paths.
+Before declarations, `use "definition-id" as Points` imports a module into a Behavior, parent or module. A Behavior can additionally declare `instance left = new "definition-id"(total = 5)`. The optional named overrides must be distinct declared scalar properties of matching literal types. The linker resolves quoted stable IDs against the supplied source set. Missing IDs, cycles, wrong kinds, duplicate aliases and incompatible direct calls fail before a run. Saved definitions take precedence over drafts. Each dependency compiles once per root even through multiple paths.
 
 Calls such as `Points.score(1)` use the callee's own functions and locals. A parent method call such as `left.bump(1)` is an expression in an event handler. Properties are private to each instance and reported as `left.total` in the attachment snapshot. Parent and attachment writes commit together only on success. Each source allows 16 imports. All instances together with the attachment share the existing 16-property cap and handler budgets. The diagnostic at the caller includes the failing script ID, line and column.
 
 The host captures and checks the exact source of every reachable dependency. Saved trials use the saved library. Trials on a trace use only the captured library. Trials never commit state or grant execution permission. See the [complete example](../hugo/content/help/visual-nerve-script.md#share-code-between-scripts).
+
+### Inheritance and method dispatch
+
+`parent extends "definition-id"` selects one saved parent at compile time. **Base parent** edits this declaration. The base occupies one import under the alias `ancestor`. Its properties join the child's instance state, count toward the property limit and cannot be redeclared. A same-name method must match the inherited argument count, ordered argument types and return type. Argument names may differ. The receiver supplies the state, while the script that defines the method supplies its imports and helper functions.
+
+`left.bump(1)` searches the instance's script first, then its ancestors. `left.ancestor.bump(1)` starts at the immediate base. In a derived method, `ancestor.bump(1)` starts at the defining script's base. These expressions return the method's typed result.
+
+Event handlers can also issue `call "bump", left, 1` or `callAncestor "bump", [left, right], 1`. Both statements accept a text expression for the method name and up to 16 arguments. Receivers are declared parent aliases, either a single alias or a bracketed sequence of up to 16 aliases. The interpreter evaluates the name and arguments once, then visits receivers in order and discards results. `callAncestor` begins lookup at each receiver's base. Missing methods raise a `binding` fault for one alias and are skipped for a bracketed sequence. A matching method with incompatible arguments raises a `type` fault in either form. Each receiver costs one instruction for lookup. Each invoked method also consumes the normal call and instruction budgets. A failed evaluation discards the entire handler's staged writes and proposals, including those from earlier receivers.
+
+### Globals and diagnostics
+
+A declaration such as `global hits as number = 0` is local to the source for name resolution and shared by name across the enabled scripts in one run. Handlers and parent methods can read and write globals declared in their own source. Each declaration requires a `text`, `number` or `boolean` literal or the empty initializer for a typed list or map. The compiler checks the imported declarations together. The host checks the full run before dispatch. All same-name declarations must match in type and initial value. A run allows 16 distinct names, separate from the per-attachment property budget.
+
+Each handler sees the preceding successful handlers' writes. The host commits staged globals and instance state after accepting the handler's effects. A fresh run, Reset or the `clearGlobals` statement restores every declared global to its initial value. Only handlers and parent methods can execute `clearGlobals`. It leaves instance properties untouched. **Behavior diagnostics → Globals** inspects live or last-run values. **Handler trial** initializes the selected source's globals and its dependencies afresh, then reports initial and resulting values without updating the run.
+
+ID remapping treats globals used as targets and event identities passed through globals or shared methods as computed references. Copy and removal can fail when the affected IDs cannot be resolved safely. Cast collection copies follow base declarations and imports in saved sources and drafts, then rewrite their IDs.
+
+Director MX's Lingo allowed an object to receive its ancestor at runtime, supported globals shared across movies and cleared globals to `VOID` (*Lingo Dictionary*, pp. 71, 115–116, 134, 278). Studio uses saved inheritance links, text method names and typed values confined to one run. See the [runnable inherited counter](../hugo/content/help/visual-nerve-script.md#extend-a-parent-and-share-a-counter).
 
 ## Studio version 4 lifecycle
 

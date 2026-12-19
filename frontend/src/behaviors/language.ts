@@ -170,6 +170,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   depth?: number;
   timeSeconds?: number;
   state?: BehaviorInstanceState;
+  globals?: BehaviorInstanceState;
+  globalDeclarations?: readonly BehaviorProperty[];
   allocateNodeId?: () => string;
 }
 
@@ -184,7 +186,7 @@ type ExpressionType = BehaviorParameterType | CollectionType;
 type Operand = BehaviorLocation & { type: ExpressionType } & (
     | { kind: 'literal'; value: BehaviorValue }
     | { kind: 'empty'; type: CollectionType }
-    | { kind: 'parameter' | 'field' | 'property'; name: string }
+    | { kind: 'parameter' | 'field' | 'property' | 'global'; name: string }
     | { kind: 'local'; slot: number }
   );
 type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
@@ -234,6 +236,16 @@ type Statement = BehaviorLocation &
     | { kind: 'writeLocal'; slot: number; value: Expression }
     | { kind: 'return'; value: Expression }
     | { kind: 'writeProperty'; name: string; value: Expression }
+    | { kind: 'writeGlobal'; name: string; value: Expression }
+    | { kind: 'clearGlobals' }
+    | {
+        kind: 'invoke';
+        ancestor: boolean;
+        method: Expression;
+        receivers: string[];
+        args: Expression[];
+        broadcast: boolean;
+      }
     | { kind: 'repeat'; count: Expression; body: readonly Statement[] }
     | { kind: 'rename'; target: Expression; title: Expression }
     | { kind: 'setStatus'; target: Expression; status: Expression }
@@ -294,16 +306,38 @@ type CompilerContract = BehaviorLanguageContract<never, BehaviorLanguageEventKin
 
 export type { BehaviorStudioScope } from './language-contract';
 
-interface StudioImport {
+interface MethodOwner {
+  id?: string;
+  program: BehaviorProgram;
+}
+
+interface StudioImport extends MethodOwner {
   id: string;
   alias: string;
-  program: BehaviorProgram;
+  inherited?: true;
 }
 
 type ResolveScript = (id: string, where: BehaviorLocation) => BehaviorProgram;
 
-function findFunction(program: BehaviorProgram, name: string) {
-  return program.functions?.find((fn) => fn.name === name);
+function baseOf(program: BehaviorProgram) {
+  return program.imports?.find((item) => item.inherited);
+}
+
+// Keep the method's lexical program for resolving its own helper imports, but use
+// the receiving instance's properties even when the method belongs to an ancestor.
+function findMethod(target: MethodOwner | undefined, name: string) {
+  let owner = target;
+  while (owner) {
+    const definition = owner.program.functions?.find((fn) => fn.name === name);
+    if (definition) return { owner, definition };
+    owner = baseOf(owner.program);
+  }
+}
+
+function resolveMethod(target: StudioImport, name: string) {
+  return target.program.scriptKind === 'parent' && name.startsWith('ancestor.')
+    ? findMethod(baseOf(target.program), name.slice('ancestor.'.length))
+    : findMethod(target, name);
 }
 
 export interface BehaviorProgram {
@@ -314,6 +348,7 @@ export interface BehaviorProgram {
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
+  readonly globals?: readonly BehaviorProperty[];
   readonly contexts: readonly BehaviorContext[];
   readonly handlers: readonly Handler[];
 }
@@ -533,6 +568,9 @@ class Parser {
   private index = 0;
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
+  private readonly globals = new Map<string, BehaviorProperty>();
+  private base?: StudioImport;
+  private importsOpen = true;
   private readonly handlers: Handler[] = [];
   private readonly functions = new Map<string, StudioFunction>();
   private readonly imports = new Map<string, StudioImport>();
@@ -560,6 +598,13 @@ class Parser {
     let line = this.nextLine();
     if (this.studio && line && (line.peek().text === 'module' || line.peek().text === 'parent')) {
       this.scriptKind = line.take().text as StudioScriptKind;
+      if (this.scriptKind === 'parent' && line.accept('extends')) {
+        const target = line.take();
+        this.base = { ...this.resolveImport(target, true), alias: 'ancestor', inherited: true };
+        this.imports.set('ancestor', this.base);
+        for (const property of this.base.program.properties ?? [])
+          this.properties.set(property.name, property);
+      }
       line.finish();
       line = this.nextLine();
     }
@@ -571,12 +616,16 @@ class Parser {
           start,
           'Shared scripts define functions without parameters on the script or event handlers.',
         );
-      if (this.scriptKind === 'module' && start.text === 'property')
+      if (this.scriptKind === 'module' && (start.text === 'property' || start.text === 'global'))
         fail('context', start, 'Use a parent script for properties. Modules are stateless.');
+      if (start.text !== 'use' && start.text !== 'instance') this.importsOpen = false;
       if (this.studio && (start.text === 'use' || start.text === 'instance'))
         this.parseImport(line, start);
       else if (start.text === 'parameter') this.parseParameter(line, start);
-      else if (start.text === 'property' && this.contract.properties)
+      else if (
+        (start.text === 'property' || (this.studio && start.text === 'global')) &&
+        this.contract.properties
+      )
         this.parseProperty(line, start, this.contract.properties);
       else if (this.studio && start.text === 'function') this.parseFunction(line, start);
       else if (start.text === 'on') this.parseHandler(line, start);
@@ -590,11 +639,27 @@ class Parser {
         );
       line = this.nextLine();
     }
-    if (this.scriptKind && !this.functions.size)
+    if (this.scriptKind && !this.functions.size && !this.base)
       fail('syntax', START, 'A shared script needs at least one function.');
     if (!this.scriptKind && !this.handlers.length)
       fail('syntax', START, 'A Behavior needs at least one event handler.');
     const imports = [...this.imports.values()];
+    // Imported declarations participate in the run without leaking into local name lookup.
+    const globals = new Map(this.globals);
+    for (const { program, id } of imports) {
+      for (const entry of program.globals ?? []) {
+        const previous = globals.get(entry.name);
+        if (previous && !sameBehaviorGlobal(previous, entry))
+          fail(
+            'binding',
+            START,
+            `Global "${entry.name}" conflicts with script "${id}". Use the same type and initial value.`,
+          );
+        globals.set(entry.name, entry);
+      }
+    }
+    if (globals.size > BEHAVIOR_LIMITS.globals)
+      fail('limit', START, 'Too many globals across scripts.');
     const dependencies = new Set(
       imports.flatMap(({ id, program }) => [id, ...(program.dependencies ?? [])]),
     );
@@ -610,17 +675,23 @@ class Parser {
       handlers: this.handlers,
       ...(this.functions.size ? { functions: [...this.functions.values()] } : {}),
       ...(this.properties.size ? { properties: [...this.properties.values()] } : {}),
+      ...(globals.size ? { globals: [...globals.values()] } : {}),
     };
+  }
+
+  private resolveImport(target: Token, parent: boolean) {
+    const id = stringValue(target);
+    if (!id || id.length > 200) fail('binding', target, 'Expected a saved Cast script ID.');
+    if (!this.resolveScript) fail('context', target, 'Shared scripts require a Studio project.');
+    const program = this.resolveScript(id, target);
+    if (program.scriptKind !== (parent ? 'parent' : 'module'))
+      fail('context', target, parent ? 'Expected a parent script.' : 'Expected a module.');
+    return { id, program };
   }
 
   private parseImport(line: SourceLine, start: Token) {
     const parent = start.text === 'instance';
-    if (
-      this.functions.size ||
-      this.handlers.length ||
-      this.parameters.size ||
-      [...this.properties.keys()].some((name) => !name.includes('.'))
-    )
+    if (!this.importsOpen)
       fail('syntax', start, 'Declare script imports before parameters, properties and functions.');
     if (parent && this.scriptKind)
       fail('context', start, 'Create parent instances in a script with event handlers.');
@@ -637,12 +708,7 @@ class Parser {
     this.checkVariableName(alias, 'alias');
     if (studioBuiltinNames.some((name) => name === alias.text))
       fail('syntax', alias, 'A script alias cannot hide a built-in function.');
-    const id = stringValue(target);
-    if (!id || id.length > 200) fail('binding', target, 'Expected a saved Cast script ID.');
-    if (!this.resolveScript) fail('context', target, 'Shared scripts require a Studio project.');
-    const program = this.resolveScript(id, target);
-    if (program.scriptKind !== (parent ? 'parent' : 'module'))
-      fail('context', target, parent ? 'Expected a parent script.' : 'Expected a module.');
+    const { id, program } = this.resolveImport(target, parent);
     if (parent) {
       // Dotted property keys cannot be declared by user code. They share the original
       // attachment's state budget, transactional write set, snapshots and reset path.
@@ -704,7 +770,8 @@ class Parser {
     }
     if (this.parameters.has(name.text))
       fail('syntax', name, `Parameter "${name.text}" is already declared.`);
-    if (this.properties.has(name.text)) fail('syntax', name, `"${name.text}" is already declared.`);
+    if (this.properties.has(name.text) || this.globals.has(name.text))
+      fail('syntax', name, `"${name.text}" is already declared.`);
     line.expect('as');
     const typeToken = line.take();
     const type = this.contract.parameterTypes.find((type) => type === typeToken.text);
@@ -782,6 +849,14 @@ class Parser {
     line.expect('as');
     const result = this.readStudioType(line);
     line.finish();
+    const overridden = findMethod(this.base, name.text)?.definition;
+    if (
+      overridden &&
+      (overridden.result !== result ||
+        overridden.args.length !== args.length ||
+        args.some((arg, i) => arg.type !== overridden.args[i].type))
+    )
+      fail('type', name, 'An override must match its inherited argument and result types.');
     const definition: StudioFunction = { name: name.text, args, result, body: [] };
     this.functions.set(name.text, definition);
     this.currentFunction = definition;
@@ -800,10 +875,17 @@ class Parser {
     contract: NonNullable<BehaviorLanguageContract['properties']>,
   ): void {
     if (this.handlers.length) fail('syntax', start, 'Declare properties before the first handler.');
-    if (this.properties.size >= contract.limit) fail('limit', start, 'Too many properties.');
+    const global = start.text === 'global';
+    const declarations = global ? this.globals : this.properties;
+    if (declarations.size >= (global ? BEHAVIOR_LIMITS.globals : contract.limit))
+      fail('limit', start, global ? 'Too many globals.' : 'Too many properties.');
     const name = line.take();
-    this.checkVariableName(name, 'property');
-    if (this.parameters.has(name.text) || this.properties.has(name.text))
+    this.checkVariableName(name, global ? 'global' : 'property');
+    if (
+      this.parameters.has(name.text) ||
+      this.properties.has(name.text) ||
+      this.globals.has(name.text)
+    )
       fail('syntax', name, `"${name.text}" is already declared.`);
     line.expect('as');
     const typeToken = line.peek();
@@ -819,7 +901,7 @@ class Parser {
       line.expect(list ? '[' : '{');
       line.expect(list ? ']' : '}');
       line.finish();
-      this.properties.set(name.text, {
+      declarations.set(name.text, {
         ...location(name),
         name: name.text,
         type,
@@ -832,7 +914,7 @@ class Parser {
     if (expression?.kind !== 'literal' || expression.type !== type)
       fail('type', initial, `Expected a ${type} literal for the initial value.`);
     line.finish();
-    this.properties.set(name.text, {
+    declarations.set(name.text, {
       ...location(name),
       name: name.text,
       type,
@@ -915,6 +997,46 @@ class Parser {
     }
   }
 
+  private parseInvocation(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
+    const method = this.parseExpression(line, event, 'text');
+    line.expect(',');
+    const broadcast = line.accept('[');
+    const receivers: string[] = [];
+    if (!broadcast || !line.accept(']')) {
+      do {
+        const receiver = line.take();
+        const imported = this.imports.get(receiver.text);
+        if (
+          receiver.kind !== 'word' ||
+          !imported ||
+          imported.inherited ||
+          imported.program.scriptKind !== 'parent'
+        )
+          fail('binding', receiver, 'Expected a declared parent instance.');
+        if (receivers.length >= STUDIO_FUNCTION_LIMITS.imports)
+          fail('limit', receiver, 'Too many method receivers.');
+        receivers.push(receiver.text);
+      } while (broadcast && line.accept(','));
+      if (broadcast) line.expect(']');
+    }
+    const args: Expression[] = [];
+    while (line.accept(',')) {
+      if (args.length >= STUDIO_FUNCTION_LIMITS.arguments)
+        fail('limit', line.peek(), 'Too many function arguments.');
+      args.push(this.parseExpression(line, event));
+    }
+    line.finish();
+    return {
+      ...location(start),
+      kind: 'invoke',
+      ancestor: start.text === 'callAncestor',
+      method,
+      receivers,
+      args,
+      broadcast,
+    };
+  }
+
   private parseStatement(
     line: SourceLine,
     start: Token,
@@ -922,6 +1044,20 @@ class Parser {
     depth: number,
   ): Statement {
     const where = location(start);
+    if (
+      this.studio &&
+      start.text === 'clearGlobals' &&
+      (!this.currentFunction || this.scriptKind === 'parent')
+    ) {
+      line.finish();
+      return { ...where, kind: 'clearGlobals' };
+    }
+    if (
+      this.studio &&
+      !this.currentFunction &&
+      (start.text === 'call' || start.text === 'callAncestor')
+    )
+      return this.parseInvocation(line, start, event);
     if (this.currentFunction) {
       if (start.text === 'return') {
         const value = this.parseExpression(line, event, this.currentFunction.result);
@@ -931,12 +1067,18 @@ class Parser {
       if (start.text === 'set') {
         const name = line.take();
         const variable = this.locals.get(name.text);
-        const property = this.scriptKind === 'parent' && this.properties.get(name.text);
+        const global = this.scriptKind === 'parent' && this.globals.get(name.text);
+        const property = global || (this.scriptKind === 'parent' && this.properties.get(name.text));
         if (!variable && property) {
           line.expect('to');
           const value = this.parseExpression(line, event, property.type);
           line.finish();
-          return { ...where, kind: 'writeProperty', name: name.text, value };
+          return {
+            ...where,
+            kind: global ? 'writeGlobal' : 'writeProperty',
+            name: name.text,
+            value,
+          };
         }
         if (!variable)
           fail('context', name, 'A function can only assign its own locals and arguments.');
@@ -1210,6 +1352,7 @@ class Parser {
     this.checkVariableName(name, 'local variable');
     if (
       this.locals.has(name.text) ||
+      (!this.currentFunction && this.globals.has(name.text)) ||
       (!this.currentFunction && (this.parameters.has(name.text) || this.properties.has(name.text)))
     )
       fail('syntax', name, `"${name.text}" is already in scope.`);
@@ -1217,7 +1360,7 @@ class Parser {
 
   private checkVariableName(
     name: Token,
-    kind: 'local variable' | 'property' | 'function' | 'argument' | 'alias',
+    kind: 'local variable' | 'property' | 'global' | 'function' | 'argument' | 'alias',
   ) {
     if (this.imports.has(name.text)) fail('syntax', name, 'Name already used by a script alias.');
     if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text))
@@ -1356,14 +1499,27 @@ class Parser {
       fail('context', name, `"${name.text}" is read-only.`);
     const variable = this.locals.get(name.text);
     const property = this.readProperty(name, event);
-    const mutable = variable ?? property;
-    if (!mutable) fail('syntax', name, 'Expected a local variable or property in scope.');
+    const global = this.globals.get(name.text);
+    const mutable = variable ?? property ?? global;
+    if (!mutable)
+      fail(
+        'syntax',
+        name,
+        this.studio
+          ? 'Expected a local variable, property or global in scope.'
+          : 'Expected a local variable or property in scope.',
+      );
     line.expect('to');
     const value = this.parseExpression(line, event, mutable.type);
     line.finish();
     return variable
       ? { ...location(start), kind: 'writeLocal', slot: variable.slot, value }
-      : { ...location(start), kind: 'writeProperty', name: name.text, value };
+      : {
+          ...location(start),
+          kind: global ? 'writeGlobal' : 'writeProperty',
+          name: name.text,
+          value,
+        };
   }
 
   private readProperty(name: Token, event: BehaviorEvent['kind']) {
@@ -1525,11 +1681,11 @@ class Parser {
     line.take();
     const separator = token.text.indexOf('.');
     const imported = separator > 0 ? this.imports.get(token.text.slice(0, separator)) : undefined;
-    if (this.currentFunction && imported?.program.scriptKind === 'parent')
+    if (this.currentFunction && imported?.program.scriptKind === 'parent' && !imported.inherited)
       fail('context', token, 'Call parent methods from an event handler.');
     const definition = imported
-      ? findFunction(imported.program, token.text.slice(separator + 1))
-      : this.functions.get(token.text);
+      ? resolveMethod(imported, token.text.slice(separator + 1))?.definition
+      : (this.functions.get(token.text) ?? findMethod(this.base, token.text)?.definition);
     const args: Expression[] = [];
     if (!line.accept(')')) {
       do {
@@ -1566,6 +1722,13 @@ class Parser {
     let expression = literal(token);
     if (!expression) {
       const name = token.text;
+      const global = this.globals.get(name);
+      if (
+        global &&
+        (!this.currentFunction || this.scriptKind === 'parent') &&
+        !this.locals.has(name)
+      )
+        return { ...location(token), kind: 'global', name, type: global.type };
       if (this.currentFunction) {
         const local = this.locals.get(name);
         const property = this.scriptKind === 'parent' && this.properties.get(name);
@@ -1917,8 +2080,22 @@ function compare(operator: Operator, left: BehaviorValue, right: BehaviorValue):
 }
 
 export function createBehaviorInstanceState(program: BehaviorProgram): BehaviorInstanceState {
+  return createBehaviorGlobalState(program.properties ?? []);
+}
+
+export function sameBehaviorGlobal(a: BehaviorProperty, b: BehaviorProperty) {
+  return (
+    a.name === b.name &&
+    a.type === b.type &&
+    JSON.stringify(a.initialValue) === JSON.stringify(b.initialValue)
+  );
+}
+
+export function createBehaviorGlobalState(
+  declarations: readonly BehaviorProperty[],
+): Record<string, StudioValue> {
   return Object.fromEntries(
-    (program.properties ?? []).map(({ name, initialValue }) => [
+    declarations.map(({ name, initialValue }) => [
       name,
       typeof initialValue === 'object' ? structuredClone(initialValue) : initialValue,
     ]),
@@ -1959,7 +2136,11 @@ export function runBehavior(
   bindings: BehaviorBindings,
   event: BehaviorEvent,
   options: BehaviorRunOptions = {},
-): Result<{ actions: BehaviorAction[]; state?: BehaviorInstanceState }> {
+): Result<{
+  actions: BehaviorAction[];
+  state?: BehaviorInstanceState;
+  globals?: BehaviorInstanceState;
+}> {
   const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
   const {
@@ -1980,8 +2161,39 @@ export function runBehavior(
     if (!copied.ok) return copied;
     stagedState = copied.state;
   }
+  const declarations = options.globalDeclarations ?? program.globals ?? [];
+  let stagedGlobals: Record<string, StudioValue> | undefined;
+  if (
+    declarations.length > BEHAVIOR_LIMITS.globals ||
+    program.globals?.some(
+      (entry) => !declarations.some((other) => sameBehaviorGlobal(entry, other)),
+    )
+  ) {
+    return {
+      ok: false,
+      error: {
+        ...START,
+        code: 'binding',
+        message: 'Run globals do not match the script declarations.',
+      },
+    };
+  }
+  if (declarations.length) {
+    const copied = copyInstanceState(
+      declarations,
+      options.globals ?? createBehaviorGlobalState(declarations),
+      limits.sourceLength,
+    );
+    if (!copied.ok) return copied;
+    stagedGlobals = copied.state;
+  }
   function success(actions: BehaviorAction[]) {
-    return { ok: true as const, actions, ...(stagedState ? { state: stagedState } : {}) };
+    return {
+      ok: true as const,
+      actions,
+      ...(stagedState ? { state: stagedState } : {}),
+      ...(stagedGlobals && { globals: stagedGlobals }),
+    };
   }
   if (!handler) return success([]);
   const resolved = validateBehaviorBindings(program, bindings, options);
@@ -2001,6 +2213,7 @@ export function runBehavior(
     if (expression.kind === 'literal') return expression.value;
     if (expression.kind === 'local') return locals.get(expression.slot)!;
     if (expression.kind === 'property') return stagedState![instancePrefix + expression.name];
+    if (expression.kind === 'global') return stagedGlobals![expression.name];
     return (expression.kind === 'field' ? fields : resolvedBindings)[expression.name];
   }
 
@@ -2010,21 +2223,24 @@ export function runBehavior(
     return result;
   }
 
-  function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
+  function chargeCall(expression: BehaviorLocation) {
     step(expression);
     if (++calls > STUDIO_FUNCTION_LIMITS.callsPerHandler)
       fail('limit', expression, 'Too many calls in one handler.');
+  }
+
+  function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
+    chargeCall(expression);
     const args = expression.args.map(evaluate);
     const separator = expression.name.indexOf('.');
     const imported =
       separator < 0
         ? undefined
         : activeProgram.imports?.find(({ alias }) => alias === expression.name.slice(0, separator));
-    const definition = findFunction(
-      imported?.program ?? activeProgram,
-      expression.name.slice(separator + 1),
-    );
-    if (!definition) {
+    const method = imported
+      ? resolveMethod(imported, expression.name.slice(separator + 1))
+      : findMethod({ program: activeProgram }, expression.name);
+    if (!method) {
       try {
         return runStudioBuiltin(expression.name, args, () => step(expression));
       } catch (error) {
@@ -2033,15 +2249,24 @@ export function runBehavior(
         throw error;
       }
     }
+    return invoke(expression, expression.name, method, args, imported);
+  }
+
+  function invoke(
+    expression: BehaviorLocation,
+    name: string,
+    { owner, definition }: NonNullable<ReturnType<typeof findMethod>>,
+    args: StudioValue[],
+    receiver?: StudioImport,
+  ): StudioValue {
     if (callDepth >= STUDIO_FUNCTION_LIMITS.callDepth)
       fail('limit', expression, 'Function call stack is too deep.');
     const caller = locals;
     const callerProgram = activeProgram;
     const callerPrefix = instancePrefix;
-    if (imported) {
-      activeProgram = imported.program;
-      instancePrefix = activeProgram.scriptKind === 'parent' ? imported.alias + '.' : '';
-    }
+    activeProgram = owner.program;
+    if (receiver && !receiver.inherited)
+      instancePrefix = receiver.program.scriptKind === 'parent' ? receiver.alias + '.' : '';
     locals = new Map(definition.args.map(({ slot }, index) => [slot, args[index]]));
     callDepth++;
     try {
@@ -2049,13 +2274,9 @@ export function runBehavior(
       if (result === undefined) fail('type', expression, 'Function ended without a return value.');
       return result;
     } catch (error) {
-      if (imported && error instanceof LanguageError) {
+      if (owner.id && error instanceof LanguageError) {
         const { code, line, column, message } = error.diagnostic;
-        fail(
-          code,
-          expression,
-          `${expression.name} (script "${imported.id}" at ${line}:${column}). ${message}`,
-        );
+        fail(code, expression, `${name} (script "${owner.id}" at ${line}:${column}). ${message}`);
       }
       throw error;
     } finally {
@@ -2141,6 +2362,41 @@ export function runBehavior(
       }
       if (statement.kind === 'writeProperty') {
         stagedState![instancePrefix + statement.name] = evaluate(statement.value);
+        continue;
+      }
+      if (statement.kind === 'writeGlobal') {
+        const value = evaluate(statement.value);
+        stagedGlobals![statement.name] = value;
+        continue;
+      }
+      if (statement.kind === 'clearGlobals') {
+        if (stagedGlobals) stagedGlobals = createBehaviorGlobalState(declarations);
+        continue;
+      }
+      if (statement.kind === 'invoke') {
+        const name = read(statement.method) as string;
+        const args = statement.args.map(evaluate);
+        for (const alias of statement.receivers) {
+          step(statement);
+          const receiver = activeProgram.imports!.find((item) => item.alias === alias)!;
+          const method = findMethod(statement.ancestor ? baseOf(receiver.program) : receiver, name);
+          if (!method) {
+            if (statement.broadcast) continue;
+            fail(
+              'binding',
+              statement,
+              `Unknown ${statement.ancestor ? 'ancestor ' : ''}method "${name}" on "${alias}".`,
+            );
+          }
+          const parameters = method.definition.args;
+          if (
+            parameters.length !== args.length ||
+            parameters.some((arg, i) => arg.type !== statement.args[i].type)
+          )
+            fail('type', statement, `Arguments do not match "${alias}.${name}".`);
+          chargeCall(statement);
+          invoke(statement, alias + '.' + name, method, args, receiver);
+        }
         continue;
       }
       if (statement.kind === 'repeat') {

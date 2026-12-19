@@ -3,6 +3,7 @@ import {
   behaviorHandlerLocation,
   compileStudioBehavior,
   createBehaviorBudget,
+  createBehaviorGlobalState,
   createBehaviorInstanceState,
   isBehaviorMessageName,
   runBehavior,
@@ -69,6 +70,8 @@ export type StudioBehaviorTrialResult =
       parameters: BehaviorBindings;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
+      initialGlobals?: BehaviorInstanceState;
+      globals?: BehaviorInstanceState;
       effects: BehaviorStudioAction[];
       handler: BehaviorLocation;
     }
@@ -348,8 +351,13 @@ export function evaluateStudioBehaviorTrial(
   if (!resolved.ok) return { ok: false, stage: 'parameters', diagnostic: resolved.error };
 
   const initialProperties = createBehaviorInstanceState(program);
+  const initialGlobals = program.globals?.length
+    ? createBehaviorGlobalState(program.globals)
+    : undefined;
   const result = runBehavior(program, resolved.bindings, event, {
     state: initialProperties,
+    globals: initialGlobals,
+    globalDeclarations: program.globals,
     budget: createBehaviorBudget(),
   });
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
@@ -359,6 +367,7 @@ export function evaluateStudioBehaviorTrial(
     parameters: resolved.bindings,
     initialProperties,
     properties: result.state ?? initialProperties,
+    ...(initialGlobals && { initialGlobals, globals: result.globals ?? initialGlobals }),
     // The Studio-only compiler admits only Studio effects in this program.
     effects: result.actions as BehaviorStudioAction[],
     handler,

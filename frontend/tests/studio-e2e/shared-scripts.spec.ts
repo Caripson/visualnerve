@@ -21,7 +21,7 @@ async function newScript(page: Page, cast: Locator, scope: 'module' | 'parent', 
   return dialog;
 }
 
-test('links a Cast module through two independent parent instances and reviews all three scripts in Code', async ({
+test('links a Cast module through inherited counters, inspects globals and reviews the chain in Player', async ({
   page,
   context,
 }) => {
@@ -55,6 +55,19 @@ end function`);
   await button(counter, 'Save source').click();
   await expect(counter).toBeHidden();
 
+  const tracked = await newScript(page, cast, 'parent', 'Tracked');
+  await tracked.getByRole('textbox', { name: /Visual Nerve Script/ }).fill(`parent
+global hits as number = 0
+function bump(amount as number) as number
+  set hits to hits + 1
+  return ancestor.bump(amount)
+end function`);
+  await tracked
+    .getByRole('combobox', { name: 'Base parent', exact: true })
+    .selectOption({ label: 'Counter' });
+  await button(tracked, 'Save source').click();
+  await expect(tracked).toBeHidden();
+
   await windowMenu(page).click();
   await page.getByRole('button', { name: 'Open Code', exact: true }).click();
   const code = page.getByRole('region', { name: 'Code panel', exact: true });
@@ -66,12 +79,14 @@ end function`);
   await form.getByRole('textbox', { name: /Visual Nerve Script/ })
     .fill(`property result as number = 0
 on movieStarted
-  set result to left.bump(3) + right.bump(2)
+  call "bump", [left, right], 1
+  callAncestor "bump", left, 1
+  set result to left.bump(1) + right.bump(1)
 end`);
   for (const name of ['left', 'right']) {
     await form
       .getByRole('combobox', { name: 'Shared script', exact: true })
-      .selectOption({ label: 'Counter · Parent script' });
+      .selectOption({ label: 'Tracked · Parent script' });
     await form.getByLabel('Instance name').fill(name);
     await button(form, 'Insert reference').click();
   }
@@ -87,6 +102,9 @@ end`);
   );
   await expect(review.getByRole('group', { name: 'Shared script · Counter' })).toContainText(
     'MathLib.double(amount)',
+  );
+  await expect(review.getByRole('group', { name: 'Shared script · Tracked' })).toContainText(
+    'ancestor.bump(amount)',
   );
   await button(review, 'Allow reviewed sources').click();
   await enabled.click();
@@ -111,18 +129,26 @@ end`);
   await expect(result).toContainText('"left.total": 6');
   await expect(result).toContainText('"right.total": 4');
   await expect(diagnostics.getByText('Shared script · Math Lib', { exact: true })).toBeVisible();
+  await expect(result).toContainText('"hits": 0');
+  await expect(result).toContainText('"hits": 4');
+  await button(diagnostics, 'Globals').click();
+  const globals = diagnostics.getByRole('region', { name: 'Global variables' });
+  await globals.getByRole('searchbox', { name: 'Search globals' }).fill('hits');
+  const values = globals.getByRole('table', { name: 'Global values' });
+  await expect(values.getByRole('rowheader', { name: 'hits' })).toBeVisible();
+  await expect(values.getByRole('cell', { name: '4', exact: true })).toBeVisible();
   await button(diagnostics, 'Close Behavior diagnostics panel').click();
   await button(controls, 'Stop run').click();
   const dialog = await openExport(page);
   const summary = await reviewPackage(dialog);
   await summary.getByText('Included Behavior sources', { exact: true }).click();
   await summary.getByText('Use counters · Version 4', { exact: true }).click();
-  await expect(summary.getByText(/^left → Counter/)).toBeVisible();
+  await expect(summary.getByText(/^left → Tracked/)).toBeVisible();
   await summary.getByText('Movie', { exact: true }).click();
   await expect(summary.getByText('Events · Movie started', { exact: true })).toBeVisible();
   const { tab, player } = await preview(context, dialog, 'Studio · Countdown');
   const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-  for (const name of ['Use counters', 'Counter', 'Math Lib']) {
+  for (const name of ['Use counters', 'Tracked', 'Counter', 'Math Lib']) {
     await expect(button(player, 'Play')).toBeDisabled();
     await sources.getByText(name + ' · v4', { exact: true }).click();
     await button(sources, 'Allow ' + name).click();

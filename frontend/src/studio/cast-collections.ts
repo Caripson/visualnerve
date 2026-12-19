@@ -395,7 +395,8 @@ function behaviorReferences(
           ? program.properties?.find(({ name }) => name === target.name)?.initialValue
           : undefined;
         report(target.name, typeof initial === 'string' ? initial : undefined);
-      } else if (target.kind === 'local' || target.kind === 'call') report('Computed value');
+      } else if (target.kind === 'local' || target.kind === 'call' || target.kind === 'global')
+        report('Computed value');
       else if (target.kind === 'field' && destinations) report(target.name);
     };
     for (const { name, type } of program.parameters)
@@ -429,8 +430,11 @@ function behaviorReferences(
     for (const target of studioExploreOperands(program))
       operand('control', target, destinationIds.exploreControls);
     if (version === BEHAVIOR_STUDIO_VERSION)
-      for (const { target, literals, parameters } of studioBehaviorEventReferences(program)) {
+      for (const { target, literals, parameters, computed } of studioBehaviorEventReferences(
+        program,
+      )) {
         const kind = eventReferenceKinds[target];
+        if (computed) add(kind, 'Computed value');
         for (const { value } of literals)
           if (uuid.test(value)) add(kind, value, value, !destinationIds[target].has(value));
         for (const name of parameters) {

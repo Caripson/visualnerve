@@ -135,6 +135,77 @@ function trialParameterType(type: BehaviorParameterType): TrialValueType {
   return type === 'number' || type === 'boolean' ? type : 'text';
 }
 
+function GlobalVariables({ capture, live }: { capture?: StudioSimulationView; live: boolean }) {
+  const [query, setQuery] = useState('');
+  const state = capture?.state;
+  const globals = state?.behaviors?.globals;
+  const rows = useMemo(
+    () =>
+      Object.entries(globals ?? {}).map(([name, value]) => [name, JSON.stringify(value)] as const),
+    [globals],
+  );
+  const search = query.trim().toLowerCase();
+  const matching = rows.filter(
+    ([name, value]) => name.toLowerCase().includes(search) || value.toLowerCase().includes(search),
+  );
+  return (
+    <section className="studio-diagnostics-globals" aria-label="Global variables">
+      {capture && state ? (
+        <p>
+          {live && (state.status === 'running' || state.status === 'paused')
+            ? 'Live run'
+            : 'Last run'}
+          {' · '}
+          {state.status} · Saved revision {capture.diagramVersion} · Tick {state.tick}
+        </p>
+      ) : (
+        <p>Play the project to inspect global variables.</p>
+      )}
+      <div className="studio-diagnostics-fields">
+        <label>
+          Search globals
+          <input
+            type="search"
+            placeholder="Name or value"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </label>
+      </div>
+      {matching.length ? (
+        <table aria-label="Global values">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {matching.map(([name, value]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                <td>
+                  <code>{value}</code>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        state && (
+          <p role="status">
+            {rows.length ? 'No globals match your search.' : 'No globals in this run.'}
+          </p>
+        )
+      )}
+      <p>
+        Use <code>clearGlobals</code> in a handler or parent method to reset all globals to their
+        declared initial values.
+      </p>
+    </section>
+  );
+}
+
 function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
   if (!result.ok)
     return (
@@ -170,6 +241,18 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
           <div>
             <h4>Resulting properties</h4>
             <pre>{JSON.stringify(result.properties, null, 2)}</pre>
+          </div>
+        </div>
+      )}
+      {result.initialGlobals && result.globals && (
+        <div className="studio-diagnostics-property-values">
+          <div>
+            <h4>Initial globals</h4>
+            <pre>{JSON.stringify(result.initialGlobals, null, 2)}</pre>
+          </div>
+          <div>
+            <h4>Resulting globals</h4>
+            <pre>{JSON.stringify(result.globals, null, 2)}</pre>
           </div>
         </div>
       )}
@@ -426,7 +509,7 @@ export function StudioBehaviorDiagnostics({
     if (run?.state) lastRun.current = run;
   }, [run]);
   const capture = run?.state ? run : lastRun.current;
-  const [view, setView] = useState<'trace' | 'trial'>('trace');
+  const [view, setView] = useState<'trace' | 'trial' | 'globals'>('trace');
   const [filters, setFilters] = useState({ source: '', target: '', event: '' });
   const [limit, setLimit] = useState(rowsPerPage);
   const [inspection, setInspection] = useState<Inspection>();
@@ -529,6 +612,9 @@ export function StudioBehaviorDiagnostics({
           onClick={() => setView('trial')}
         >
           Handler trial
+        </button>
+        <button type="button" aria-pressed={view === 'globals'} onClick={() => setView('globals')}>
+          Globals
         </button>
         <a
           href="/help/visual-nerve-script/#studio-diagnostics-and-recovery"
@@ -716,6 +802,7 @@ export function StudioBehaviorDiagnostics({
       <div hidden={view !== 'trial'}>
         <HandlerTrial key={trial?.key ?? 0} definitions={savedDefinitions} seed={trial?.seed} />
       </div>
+      {view === 'globals' && <GlobalVariables capture={capture} live={capture === run} />}
     </div>
   );
 }
