@@ -1,7 +1,8 @@
 import type { StudioSpriteHit } from '../behaviors/language';
 import type { StudioSpriteLayout } from './behavior-sprite-geometry';
-import type { StudioProjectV1 } from './document';
+import type { SpriteQuad, StudioProjectV1 } from './document';
 import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-registration';
+import { projectQuad, quadProjection, spriteCorners } from './sprite-quad';
 import { studioMatte, type StudioMatte, type MatteRect } from './sprite-matte';
 
 // Center and half extents in continuous Stage coordinates. Pixel rounding for
@@ -14,9 +15,11 @@ interface Box {
   axes: SpriteMatrix;
 }
 type Shape = 'rectangle' | 'ellipse' | StudioMatte;
+type Region = Box | SpriteQuad;
 const epsilon = 1e-8;
 
-function boxOf({ transform, scale }: StudioSpriteLayout): Box {
+function boxOf({ transform, scale }: StudioSpriteLayout): Region {
+  if (transform.quad) return spriteCorners(transform, scale);
   const { xPx, yPx, widthPx, heightPx } = transform;
   return {
     x: xPx + widthPx / 2,
@@ -24,6 +27,83 @@ function boxOf({ transform, scale }: StudioSpriteLayout): Box {
     w: (scale * widthPx) / 2,
     h: (scale * heightPx) / 2,
     axes: spriteMatrix(transform),
+  };
+}
+
+function corners(box: Region): SpriteQuad {
+  if (Array.isArray(box)) return box;
+  const {
+    x,
+    y,
+    w,
+    h,
+    axes: { a, b, c, d },
+  } = box;
+  const at = (u: number, v: number) => ({ x: x + u * a + v * c, y: y + u * b + v * d });
+  return [at(-w, -h), at(w, -h), at(w, h), at(-w, h)];
+}
+
+// Each edge defines an inward half-plane, including when a flip changes the
+// winding. Test the farthest point for separation, the nearest for inclusion.
+function halfPlanes(
+  frame: SpriteQuad,
+  candidate: SpriteQuad | Box,
+  mode: 'inside' | 'touch' | 'overlap',
+) {
+  const [a, b, c] = frame;
+  const sign = Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  const inside = mode === 'inside';
+  return frame.every((point, index) => {
+    const next = frame[(index + 1) % 4];
+    const nx = sign * (point.y - next.y),
+      ny = sign * (next.x - point.x);
+    const tolerance = epsilon * Math.hypot(nx, ny);
+    const distance = ({ x, y }: { x: number; y: number }) =>
+      (x - point.x) * nx + (y - point.y) * ny;
+    if (!Array.isArray(candidate)) {
+      // The minimum signed distance of an affine disk to this edge.
+      const {
+        axes: { a, b, c, d },
+        w,
+        h,
+      } = candidate;
+      return (
+        distance(candidate) - Math.hypot(w * (a * nx + b * ny), h * (c * nx + d * ny)) >= -tolerance
+      );
+    }
+    if (inside) return candidate.every((p) => distance(p) >= -tolerance);
+    return candidate.some((p) =>
+      mode === 'touch' ? distance(p) >= -tolerance : distance(p) > tolerance,
+    );
+  });
+}
+
+// A perspective view of the unit disk is still an ellipse. In coordinates p
+// centered on the disk, the image is center + B p / (1 + k·p). The locus of
+// q = p / (1 + k·p) satisfies |q|² <= (1 - k·q)². Its center is -k / delta
+// and its radii along and across k are 1 / delta and 1 / sqrt(delta).
+function asEllipse(frame: Region): Box {
+  if (!Array.isArray(frame)) return frame;
+  const { a, b, c, d, e, f, g, h } = quadProjection(frame);
+  const denominator = 2 + g + h;
+  const x = (a + c + 2 * e) / denominator,
+    y = (b + d + 2 * f) / denominator;
+  const kx = g / denominator,
+    ky = h / denominator;
+  const length = Math.hypot(kx, ky);
+  const u = length ? kx / length : 1,
+    v = length ? ky / length : 0;
+  const delta = 1 - kx * kx - ky * ky;
+  const aa = (a - x * g) / denominator,
+    bb = (b - y * g) / denominator;
+  const cc = (c - x * h) / denominator,
+    dd = (d - y * h) / denominator;
+  return {
+    x: x - (kx * aa + ky * cc) / delta,
+    y: y - (kx * bb + ky * dd) / delta,
+    w: 1 / delta,
+    h: 1 / Math.sqrt(delta),
+    axes: { a: u * aa + v * cc, b: u * bb + v * dd, c: u * cc - v * aa, d: u * dd - v * bb },
   };
 }
 
@@ -68,11 +148,19 @@ function overlaps(box: Box, frame: Box, strict: boolean) {
 
 // Closed edges for intersection. For containment, ink may touch a hole but
 // must not extend into its interior.
-function boxes(a: Box, b: Box, strict: boolean) {
+function boxes(a: Region, b: Region, strict: boolean) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const left = corners(a),
+      right = corners(b);
+    const mode = strict ? 'overlap' : 'touch';
+    return halfPlanes(left, right, mode) && halfPlanes(right, left, mode);
+  }
   return overlaps(a, b, strict) && overlaps(b, a, strict);
 }
 
-function inBox(box: Box, ellipse: boolean, frame: Box) {
+function inBox(box: Region, ellipse: boolean, frame: Region) {
+  if (Array.isArray(box) || Array.isArray(frame))
+    return halfPlanes(corners(frame), ellipse ? box : corners(box), 'inside');
   const { x, y, a, b, c, d } = local(box, frame);
   const reach = ellipse ? Math.hypot : (x: number, y: number) => Math.abs(x) + Math.abs(y);
   return (
@@ -81,27 +169,21 @@ function inBox(box: Box, ellipse: boolean, frame: Box) {
   );
 }
 
-function againstEllipse(rect: Box, ellipse: Box, mode: 'inside' | 'touch' | 'overlap') {
+function againstEllipse(rect: Region, ellipse: Box, mode: 'inside' | 'touch' | 'overlap') {
   // Normalize into the unit circle. A convex quad is inside exactly when
   // all corners are inside. A contact can also occur along an edge.
-  const { w, h } = rect;
-  if (mode !== 'inside') {
-    const center = local(ellipse, rect);
-    if (Math.abs(center.x) <= w && Math.abs(center.y) <= h) return true;
-  }
-  const { x, y, a, b, c, d } = local(rect, ellipse);
-  const corners = [
-    [-w, -h],
-    [w, -h],
-    [w, h],
-    [-w, h],
-  ].map(([u, v]) => ({
-    x: (x + a * u + c * v) / ellipse.w,
-    y: (y + b * u + d * v) / ellipse.h,
-  }));
-  if (mode === 'inside') return corners.every((p) => Math.hypot(p.x, p.y) <= 1 + epsilon);
-  return corners.some((p, i) => {
-    const q = corners[(i + 1) % 4],
+  const points = corners(rect);
+  if (mode !== 'inside' && halfPlanes(points, { ...ellipse, w: 0, h: 0 }, 'inside')) return true;
+  const { a, b, c, d } = ellipse.axes;
+  const det = a * d - b * c;
+  const unit = points.map((p) => {
+    const u = p.x - ellipse.x,
+      v = p.y - ellipse.y;
+    return { x: (u * d - v * c) / (det * ellipse.w), y: (v * a - u * b) / (det * ellipse.h) };
+  });
+  if (mode === 'inside') return unit.every((p) => Math.hypot(p.x, p.y) <= 1 + epsilon);
+  return unit.some((p, i) => {
+    const q = unit[(i + 1) % 4],
       dx = q.x - p.x,
       dy = q.y - p.y;
     const t = Math.max(0, Math.min(1, -(p.x * dx + p.y * dy) / (dx * dx + dy * dy)));
@@ -154,7 +236,12 @@ function ellipses(a: Box, b: Box) {
   };
 }
 
-function piece(box: Box, mask: StudioMatte, { left, top, right, bottom }: MatteRect): Box {
+function piece(box: Region, mask: StudioMatte, { left, top, right, bottom }: MatteRect): Region {
+  if (Array.isArray(box)) {
+    const at = (x: number, y: number) =>
+      projectQuad(box, { x: x / mask.width, y: y / mask.height });
+    return [at(left, top), at(right, top), at(right, bottom), at(left, bottom)];
+  }
   const w = box.w / mask.width,
     h = box.h / mask.height;
   const dx = (left + right) * w - box.w,
@@ -195,10 +282,12 @@ function tree(parts: MatteRect[]): Branch | undefined {
   return root;
 }
 
-function compare(a: Box, first: Shape, b: Box, second: Shape) {
+function compare(a: Region, first: Shape, b: Region, second: Shape) {
   const miss = { intersects: false, within: false };
   if (!boxes(a, b, false)) return miss;
-  if (first === 'ellipse' && second === 'ellipse') return ellipses(a, b);
+  const ellipse = first === 'ellipse' && asEllipse(a);
+  const targetEllipse = second === 'ellipse' && asEllipse(b);
+  if (ellipse && targetEllipse) return ellipses(ellipse, targetEllipse);
   if (
     (typeof first === 'object' && !first.ink.length) ||
     (typeof second === 'object' && !second.ink.length)
@@ -206,17 +295,18 @@ function compare(a: Box, first: Shape, b: Box, second: Shape) {
     return miss;
   let intersects = false,
     within = true;
-  const ellipse = first === 'ellipse';
   let remaining = 400_000;
-  function check(part: Box) {
-    const hit = (box: Box, strict: boolean) =>
-      ellipse ? againstEllipse(box, part, strict ? 'overlap' : 'touch') : boxes(part, box, strict);
-    if (second === 'ellipse') {
-      intersects ||= againstEllipse(part, b, 'touch');
-      within &&= againstEllipse(part, b, 'inside');
+  function check(part: Region) {
+    const hit = (box: Region, strict: boolean) =>
+      ellipse
+        ? againstEllipse(box, ellipse, strict ? 'overlap' : 'touch')
+        : boxes(part, box, strict);
+    if (targetEllipse) {
+      intersects ||= againstEllipse(part, targetEllipse, 'touch');
+      within &&= againstEllipse(part, targetEllipse, 'inside');
     } else {
-      within &&= inBox(part, ellipse, b);
-      if (second === 'rectangle') intersects ||= hit(b, false);
+      within &&= inBox(ellipse || part, !!ellipse, b);
+      if (typeof second === 'string') intersects ||= hit(b, false);
       else {
         const touches = (node: Branch | undefined, strict: boolean): boolean => {
           if (!node) return false;

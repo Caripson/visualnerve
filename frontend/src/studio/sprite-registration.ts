@@ -51,16 +51,22 @@ export interface SpriteMatrix {
 
 type Orientation = SpriteOrientation & { rotationRad: number };
 
-export function spriteOrientation({ flipH, flipV, skewDeg }: SpriteOrientation): SpriteOrientation {
+export function spriteOrientation({
+  flipH,
+  flipV,
+  skewDeg,
+  quad,
+}: SpriteOrientation): SpriteOrientation {
   return {
     ...(flipH !== undefined && { flipH }),
     ...(flipV !== undefined && { flipV }),
     ...(skewDeg !== undefined && { skewDeg }),
+    ...(quad && { quad }),
   };
 }
 
-export function hasSpriteOrientation({ flipH, flipV, skewDeg = 0 }: SpriteOrientation) {
-  return !!(flipH || flipV || skewDeg % 360);
+export function hasSpriteOrientation({ flipH, flipV, skewDeg = 0, quad }: SpriteOrientation) {
+  return !!(quad || flipH || flipV || skewDeg % 360);
 }
 
 export function isSpriteEdgeOn({ skewDeg = 0 }: SpriteOrientation) {

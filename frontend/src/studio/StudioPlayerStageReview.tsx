@@ -237,6 +237,7 @@ function StagePlacement({
         Saved pose · X {xPx} px · Y {yPx} px · Rotation {rotationRad} rad
         {sprite.transform.flipH && ' · Flip horizontal'}
         {sprite.transform.flipV && ' · Flip vertical'}
+        {sprite.transform.quad && ' · Distorted corners'}
         {!!sprite.transform.skewDeg && ` · Skew ${sprite.transform.skewDeg}°`}
       </p>
       <p>

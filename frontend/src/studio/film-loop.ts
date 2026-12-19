@@ -26,6 +26,7 @@ import {
   type StudioSpriteKeyframeProjection,
 } from './keyframes';
 import { projectStudioSpriteProperties } from './sprite-properties';
+import { spriteQuadBounds } from './sprite-quad';
 import { isSpriteEdgeOn, spriteMatrix } from './sprite-registration';
 
 export interface StudioFilmLoopCapture {
@@ -124,6 +125,14 @@ export function studioFilmLoopBounds(
       if (!animation.opacity) continue;
       const rendered = projectStudioSpriteProperties(sprite, content, { animation })!;
       if (isSpriteEdgeOn(rendered.transform)) continue;
+      if (rendered.transform.quad) {
+        const bounds = spriteQuadBounds(rendered.transform, rendered.scale);
+        left = Math.min(left, bounds.left);
+        top = Math.min(top, bounds.top);
+        right = Math.max(right, bounds.right);
+        bottom = Math.max(bottom, bounds.bottom);
+        continue;
+      }
       const { xPx, yPx, widthPx, heightPx } = rendered.transform;
       const { a, b, c, d } = spriteMatrix(rendered.transform);
       const hw = ((Math.abs(a) * widthPx + Math.abs(c) * heightPx) * rendered.scale) / 2;

@@ -59,6 +59,7 @@ import {
   validateStudioFilmLoopSource,
   validateStudioPhysicsScenario,
   validateStudioPositionTween,
+  validateStudioQuad,
   validateStudioRegistrationPoint,
   validateStudioSkew,
   validateStudioSpriteFilmLoop,
@@ -304,6 +305,7 @@ export interface StudioBridgeProjection {
     studioSpriteHits?: boolean;
     studioSpriteRegistration?: boolean;
     studioSpriteTransforms?: boolean;
+    studioSpriteQuad?: boolean;
     studioVectorShapes?: boolean;
     studioCastFrames?: boolean;
     studioTextRuns?: boolean;
@@ -584,6 +586,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioSpriteHits: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
+      studioSpriteQuad: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioTextRuns: true,
@@ -942,7 +945,7 @@ function applyAction(
           raw.transform,
           transformPath,
           [],
-          [...dimensions, ...flips, 'skewDeg'],
+          [...dimensions, ...flips, 'skewDeg', 'quad'],
         );
         if (!Object.keys(transform).length)
           invalid(transformPath, 'Provide at least one geometry change.');
@@ -959,6 +962,13 @@ function applyAction(
         if (Object.hasOwn(transform, 'skewDeg')) {
           validateStudioSkew(transform.skewDeg, `${transformPath}.skewDeg`);
           changes.transform.skewDeg = transform.skewDeg;
+        }
+        if (Object.hasOwn(transform, 'quad')) {
+          if (transform.quad === null) delete changes.transform.quad;
+          else {
+            validateStudioQuad(transform.quad, `${transformPath}.quad`, fields);
+            changes.transform.quad = structuredClone(transform.quad);
+          }
         }
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);

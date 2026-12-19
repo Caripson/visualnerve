@@ -1,8 +1,9 @@
 import { isStudioSpriteGeometry, type StudioSpriteGeometry } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { StudioRect } from '../behaviors/geometry-values';
-import type { SpriteInstance, StudioRegistrationPoint } from './document';
+import type { SpriteInstance, SpriteQuad, StudioRegistrationPoint } from './document';
 import { isSpriteEdgeOn, registrationShift, spriteMatrix } from './sprite-registration';
+import { spriteQuadBounds } from './sprite-quad';
 
 export interface StudioSpriteLayout {
   transform: SpriteInstance['transform'];
@@ -44,22 +45,87 @@ export function measureStudioSprite(layout: StudioSpriteLayout, bitmap: boolean,
   const { a, b, c, d } = spriteMatrix(transform);
   const halfWidth = Math.abs(w * a) + Math.abs(h * c);
   const halfHeight = Math.abs(w * b) + Math.abs(h * d);
-  const offsetX = bitmap ? widthPx / 2 : pivot ? widthPx * pivot.x : widthPx / 2 - w * a - h * c;
-  const offsetY = bitmap ? heightPx / 2 : pivot ? heightPx * pivot.y : heightPx / 2 - h * d - w * b;
+  // An unpinned shape reports the first corner. A bitmap or explicit pivot
+  // keeps its registered location as corners move around it.
+  const first = transform.quad?.[0];
+  const u = first ? (2 * first.x - 1) * w : -w;
+  const v = first ? (2 * first.y - 1) * h : -h;
+  const offsetX = bitmap ? widthPx / 2 : pivot ? widthPx * pivot.x : widthPx / 2 + u * a + v * c;
+  const offsetY = bitmap ? heightPx / 2 : pivot ? heightPx * pivot.y : heightPx / 2 + v * d + u * b;
+  const bounds =
+    transform.quad &&
+    spriteQuadBounds(
+      {
+        ...transform,
+        xPx: xPx + (shift?.xPx ?? 0),
+        yPx: yPx + (shift?.yPx ?? 0),
+      },
+      scale,
+    );
   const geometry = {
     x: pixel(xPx + offsetX),
     y: pixel(yPx + offsetY),
-    left: pixel(cx - halfWidth),
-    right: pixel(cx + halfWidth),
-    top: pixel(cy - halfHeight),
-    bottom: pixel(cy + halfHeight),
+    left: pixel(bounds?.left ?? cx - halfWidth),
+    right: pixel(bounds?.right ?? cx + halfWidth),
+    top: pixel(bounds?.top ?? cy - halfHeight),
+    bottom: pixel(bounds?.bottom ?? cy + halfHeight),
   };
   if (!isStudioSpriteGeometry(geometry)) return;
   return { xPx, yPx, offsetX, offsetY, geometry };
 }
 
-/** The bounding box is the sum of the unsigned projections of the two axes.
- * Invert that system, then undo the registration shift at the new size. */
+// For t = width / (width + height), the axis-aligned extents of four
+// projected corners are piecewise linear in t (at fixed width + height).
+// An extreme corner can only switch where two projections coincide.
+// Solve within each interval and favor the original ratio when ambiguous.
+function fitQuad(
+  transform: SpriteInstance['transform'],
+  quad: SpriteQuad,
+  width: number,
+  height: number,
+) {
+  const { a, b, c, d } = spriteMatrix(transform);
+  const original = transform.widthPx / (transform.widthPx + transform.heightPx);
+  const cuts = [0, original, 1];
+  for (let i = 0; i < quad.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const dx = quad[i].x - quad[j].x,
+        dy = quad[i].y - quad[j].y;
+      for (const t of [(c * dy) / (c * dy - a * dx), (d * dy) / (d * dy - b * dx)]) {
+        if (t > 0 && t < 1) cuts.push(t);
+      }
+    }
+  }
+  function extent(t: number) {
+    const bounds = spriteQuadBounds({ ...transform, xPx: 0, yPx: 0, widthPx: t, heightPx: 1 - t });
+    const x = bounds.right - bounds.left,
+      y = bounds.bottom - bounds.top;
+    return { t, x, y, error: x * height - y * width };
+  }
+  let best: ReturnType<typeof extent> | undefined;
+  function consider(e: ReturnType<typeof extent>) {
+    if (e.t <= 0 || e.t >= 1 || Math.abs(e.error) > 1e-9 * Math.max(e.x * height, e.y * width))
+      return;
+    if (!best || Math.abs(e.t - original) < Math.abs(best.t - original)) best = e;
+  }
+  cuts.sort((x, y) => x - y);
+  let previous = extent(0);
+  for (const cut of cuts.slice(1)) {
+    const next = extent(cut);
+    consider(next);
+    if (previous.error * next.error < 0)
+      consider(
+        extent(previous.t + ((cut - previous.t) * previous.error) / (previous.error - next.error)),
+      );
+    previous = next;
+  }
+  if (!best) throw new RangeError('The rectangle cannot be fitted with these four corners.');
+  const size = width / best.x;
+  return { widthPx: best.t * size, heightPx: (1 - best.t) * size };
+}
+
+/** Fit the projected corners, then undo the registration shift at the new
+ * size. Without perspective the two unsigned axis projections suffice. */
 export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean, area: StudioRect) {
   const { transform, scale } = layout;
   if (isSpriteEdgeOn(transform))
@@ -73,7 +139,9 @@ export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean,
   const height = (area.bottom - area.top) / scale;
   const det = a * d - b * c;
   let widthPx: number, heightPx: number;
-  if (Math.abs(det) < 1e-10) {
+  if (transform.quad) {
+    ({ widthPx, heightPx } = fitQuad(transform, transform.quad, width, height));
+  } else if (Math.abs(det) < 1e-10) {
     // Mirrored axes have the same absolute projection. Keep the aspect
     // ratio if the requested bounds are achievable with a uniform resize.
     const ratio = width / (a * transform.widthPx + c * transform.heightPx);
@@ -95,8 +163,12 @@ export function fitStudioSpriteRect(layout: StudioSpriteLayout, bitmap: boolean,
   const shift =
     layout.pivot &&
     registrationShift({ ...transform, widthPx, heightPx }, scale, { bitmap, point: layout.pivot });
-  const xPx = (area.left + area.right - widthPx) / 2 - (shift?.xPx ?? 0);
-  const yPx = (area.top + area.bottom - heightPx) / 2 - (shift?.yPx ?? 0);
+  const bounds =
+    transform.quad && spriteQuadBounds({ ...transform, widthPx, heightPx, xPx: 0, yPx: 0 }, scale);
+  const xPx =
+    (bounds ? area.left - bounds.left : (area.left + area.right - widthPx) / 2) - (shift?.xPx ?? 0);
+  const yPx =
+    (bounds ? area.top - bounds.top : (area.top + area.bottom - heightPx) / 2) - (shift?.yPx ?? 0);
   const resized = { ...layout, transform: { ...transform, xPx, yPx, widthPx, heightPx } };
   const current = measureStudioSprite(resized, bitmap);
   if (

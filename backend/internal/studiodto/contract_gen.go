@@ -1224,6 +1224,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
+	StudioSpriteQuad                *bool    `json:"studioSpriteQuad,omitempty"`
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
 	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
@@ -3847,6 +3848,11 @@ type StudioSpriteChanges struct {
 	Opacity   *float64                           `json:"opacity,omitempty"`
 	Pivot     Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
 	Transform *StudioSpriteChangesTransform      `json:"transform,omitempty"`
+}
+
+type StudioSpriteCorner struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 // StudioSpriteFilmLoop. Playback overrides for a Film Loop sprite only. Omitted loop and audio settings inherit the Cast member's values. Across all Film Loop sprites the project permits up to 4,096 local sprites and audio clips combined, including at most 256 audio clips.
@@ -6667,14 +6673,15 @@ type StudioScoreTraceRowChartActivation struct {
 
 // StudioSpriteTransform. Saved sprite geometry, including Film Loop layers. Missing flip flags default to false and missing skew to zero. Flips and skew act about the registration point or pivot. The physics collider remains rigid.
 type StudioSpriteTransform struct {
-	FlipH       *bool    `json:"flipH,omitempty"`
-	FlipV       *bool    `json:"flipV,omitempty"`
-	HeightPx    float64  `json:"heightPx"`
-	RotationRad float64  `json:"rotationRad"`
-	SkewDeg     *float64 `json:"skewDeg,omitempty"`
-	WidthPx     float64  `json:"widthPx"`
-	XPx         float64  `json:"xPx"`
-	YPx         float64  `json:"yPx"`
+	FlipH       *bool                 `json:"flipH,omitempty"`
+	FlipV       *bool                 `json:"flipV,omitempty"`
+	HeightPx    float64               `json:"heightPx"`
+	Quad        *[]StudioSpriteCorner `json:"quad,omitempty"`
+	RotationRad float64               `json:"rotationRad"`
+	SkewDeg     *float64              `json:"skewDeg,omitempty"`
+	WidthPx     float64               `json:"widthPx"`
+	XPx         float64               `json:"xPx"`
+	YPx         float64               `json:"yPx"`
 }
 
 type StudioSpriteBindingParametersValue struct {
@@ -6746,16 +6753,17 @@ type StudioSpriteChangesPivot struct {
 	Y float64 `json:"y"`
 }
 
-// StudioSpriteChangesTransform. Update only the supplied transform fields. Set flipH or flipV to false to remove a reflection, and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.
+// StudioSpriteChangesTransform. Update only the supplied transform fields. Set quad to null to remove perspective, flipH or flipV to false to remove a reflection and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.
 type StudioSpriteChangesTransform struct {
-	FlipH       *bool    `json:"flipH,omitempty"`
-	FlipV       *bool    `json:"flipV,omitempty"`
-	HeightPx    *float64 `json:"heightPx,omitempty"`
-	RotationRad *float64 `json:"rotationRad,omitempty"`
-	SkewDeg     *float64 `json:"skewDeg,omitempty"`
-	WidthPx     *float64 `json:"widthPx,omitempty"`
-	XPx         *float64 `json:"xPx,omitempty"`
-	YPx         *float64 `json:"yPx,omitempty"`
+	FlipH       *bool                          `json:"flipH,omitempty"`
+	FlipV       *bool                          `json:"flipV,omitempty"`
+	HeightPx    *float64                       `json:"heightPx,omitempty"`
+	Quad        Nullable[[]StudioSpriteCorner] `json:"quad,omitzero"`
+	RotationRad *float64                       `json:"rotationRad,omitempty"`
+	SkewDeg     *float64                       `json:"skewDeg,omitempty"`
+	WidthPx     *float64                       `json:"widthPx,omitempty"`
+	XPx         *float64                       `json:"xPx,omitempty"`
+	YPx         *float64                       `json:"yPx,omitempty"`
 }
 
 type StudioVectorEffectFillNone struct {

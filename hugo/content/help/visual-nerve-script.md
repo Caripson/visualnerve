@@ -561,7 +561,7 @@ end
 
 `intersects(a, b)` is true when the two sprites touch or overlap. `within(a, b)` checks that all of **a** fits inside **b**, including the boundary. Argument order matters. Each argument can be `event.spriteId` or a required text parameter bound to a Stage sprite.
 
-By default the tests use the sprites’ rotated boxes. Turn on **Matte** for both sprites to use their outlines instead. Shapes follow their artwork. PNGs use pixels with nonzero alpha and exclude pure white. Both tests read the start of the handler. To check a change made by a script, read the pair in a later handler.
+By default the tests follow the four edges of each sprite. Move one corner of the tray inward and release the card in the space you just uncovered. The card turns red when it clears the sloping edges. Turn on **Matte** for both sprites to use their outlines instead. Shapes follow their artwork. PNGs use pixels with nonzero alpha and exclude pure white. Both tests read the start of the handler. To check a change made by a script, read the pair in a later handler.
 
 **Replay a drop.** In **Behavior diagnostics → Trace**, choose **Use event in trial** on a release. Open **Simulated sprite hits** to change the captured result. For a new trial choose **Add pair**, put the card first and the tray second, then set the test results. A pair uses its own results independently of the coordinates under **Simulated sprite geometry**.
 
@@ -1045,7 +1045,7 @@ on spriteMessage
 end
 ```
 
-**Read the Stage.** `spriteX(rail)` and `spriteY(rail)` give the registration point. A bitmap uses its shared Cast registration point unless that placement has its own pivot. The image center is the default. Other artwork uses its transformed top left unless you set a pivot. [Try both signal arms](/help/studio-templates/#signal-yard) to see how this works. `spriteLeft(rail)`, `spriteRight(rail)`, `spriteTop(rail)` and `spriteBottom(rail)` give the edges of the rectangle that encloses the scaled, rotated artwork. Reads use rounded Stage pixels at the start of this handler. A later handler can see its changes. To reuse a new position within the same handler, keep it in a local variable.
+**Read the Stage.** `spriteX(rail)` and `spriteY(rail)` give the registration point. A bitmap or vector uses its shared Cast registration point unless that placement has its own pivot. The image center is the default. Other artwork uses its transformed top left unless you set a pivot. [Try both signal arms](/help/studio-templates/#signal-yard) to see how this works. `spriteLeft(rail)`, `spriteRight(rail)`, `spriteTop(rail)` and `spriteBottom(rail)` give the edges of the smallest horizontal rectangle enclosing all four transformed corners. Reads use rounded Stage pixels at the start of this handler. A later handler can see its changes. To reuse a new position within the same handler, keep it in a local variable.
 
 **Limit movement.** `constrainH(rail, event.x)` returns a number between the left and right edges. Use `constrainV(rail, event.y)` for the vertical axis. These functions leave the artwork in place until you set its position. For a two-dimensional drag, use `set constraint of sprite to rail` on press, `set position of sprite to event.x, event.y` on drag and `clear constraint of sprite` on release or cancellation. The limit applies to the registration point on assignment and each move. Moving the rail alone does not tow the sprite.
 
@@ -1070,7 +1070,7 @@ on spritePointer
 end
 ```
 
-`spriteLoc(event.spriteId)` gives the registration point. `spriteRect(event.spriteId)` gives the horizontal and vertical bounds around the artwork, including its rotation and scale. Both read the start of the handler. To measure a second sprite, bind a required text parameter to it and use `spriteRect(track)` or `spriteLoc(track)`.
+`spriteLoc(event.spriteId)` gives the registration point. `spriteRect(event.spriteId)` gives the horizontal and vertical bounds around the artwork, including perspective, flips, skew, rotation and scale. Both read the start of the handler. To measure a second sprite, bind a required text parameter to it and use `spriteRect(track)` or `spriteLoc(track)`.
 
 | Task | Expression |
 | --- | --- |
@@ -1086,7 +1086,9 @@ Add or subtract two points component by component. With an integer `n`, use `p +
 
 Use `point` and `rect` for locals, properties, globals and function arguments or results. Initialize a property or global with literal coordinates. In a handler, use expressions to compute new values. The right edge must be at least the left edge, and the bottom at least the top. An empty rectangle can represent an empty intersection.
 
-**Stage limits.** A sprite needs a positive width and height. Keep every assigned coordinate within ±1,000,000 pixels. Studio preserves rotation and scale when fitting the requested bounds. At some angles a requested shape is impossible. A movement constraint can shift the registration point after resizing. Physics and bindings retain control of the properties they drive. Take [script control](#hold-a-sprite-while-the-score-advances) before resizing a sprite with position, rotation or scale keyframes.
+**Try a corner edit.** Draw a new rectangle and leave the rotation and pivot at their defaults. Drag the upper-left corner toward the center. `spriteLoc` follows that corner. The two adjacent corners still set the left and top bounds, so `spriteRect` stays the same. If you set a pivot, it stays fixed during this edit. Bitmap and vector registration points also stay fixed.
+
+**Stage limits.** A sprite needs a positive width and height. Keep every assigned coordinate within ±1,000,000 pixels. Studio preserves rotation, scale, flips, skew and the relative positions of all four corners when fitting the requested bounds. At some angles a requested shape is impossible. A movement constraint can shift the registration point after resizing. Physics and bindings retain control of the properties they drive. Take [script control](#hold-a-sprite-while-the-score-advances) before resizing a sprite with position, rotation or scale keyframes.
 
 ## Studio functions and collections
 

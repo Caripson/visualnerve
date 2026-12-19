@@ -10,6 +10,14 @@ import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
+import { spriteCorners } from './sprite-quad';
+import {
+  quadAffineMatrix,
+  tiledStageQuad,
+  type StageQuadArtwork,
+  stageQuadPlacement,
+  filmQuadPlacement,
+} from './stage-quad-export';
 import { studioDrawingShape } from './stage-drawing';
 import { projectStudioFilmLoop } from './film-loop-projection';
 import { studioVectorDrawing } from './vector-artwork';
@@ -90,15 +98,27 @@ function spriteArtwork(
   content: CastContent,
   rendered: StudioRenderedSpriteProperties,
   pose?: StudioSpriteKeyframeProjection,
+  place?: ReturnType<typeof filmQuadPlacement>['place'],
 ) {
   const { transform: bounds, scale, opacity } = rendered;
   const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = bounds;
   const cx = xPx + w / 2;
   const cy = yPx + h / 2;
-  const axes =
-    stageSpriteMatrix(bounds, scale) ??
-    `rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale})`;
-  const transform = `translate(${cx} ${cy}) ${axes} translate(${-w / 2} ${-h / 2})`;
+  // SVG has no portable projective transform. Only a genuine perspective
+  // needs special handling, since any parallelogram is still affine.
+  const corners =
+    (bounds.quad || place || content.kind === 'filmLoop') && spriteCorners(bounds, scale);
+  const projection =
+    (place || bounds.quad) && corners ? (place ?? stageQuadPlacement)(corners) : undefined;
+  let transform: string | undefined;
+  if (projection) {
+    transform = quadAffineMatrix(projection, w, h);
+  } else {
+    const axes =
+      stageSpriteMatrix(bounds, scale) ??
+      `rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale})`;
+    transform = `translate(${cx} ${cy}) ${axes} translate(${-w / 2} ${-h / 2})`;
+  }
   return {
     sprite,
     content,
@@ -108,6 +128,8 @@ function spriteArtwork(
     h,
     opacity,
     transform,
+    corners,
+    perspective: transform ? undefined : projection,
     color: svgPaint(rendered.color, ''),
   };
 }
@@ -218,22 +240,18 @@ export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
 ): string {
-  const { chart, project, theme, transitionOpacity = 1 } = source;
-  const { width, height, background } = frameSize(source.frame);
-  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const casts = new Map(project.cast.map((member) => [member.id, member]));
-  const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
-  const { nodeTitles } = chart;
+  const snapshot = stageFrameLayers('snapshot', source, videoFrames);
+  let layer = snapshot.next();
+  while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
+  return layer.value;
+}
+
+function frameResources() {
   const embedded = new Map<string, string>();
   const mattes = new Map<string, string>();
   const vectors = new Map<string, { id: string; viewBox: string }>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
-  const art = new SvgWriter();
-  const outlines = new SvgWriter();
-  const highlights = new Map(source.spriteHighlights?.map((change) => [change.spriteId, change]));
-  let textContext: CanvasRenderingContext2D | null | undefined;
-  const textLayouts = new Map<string, SvgTextLayout>();
 
   const assetReference = (key: string, href: () => string) => {
     const saved = embedded.get(key);
@@ -291,7 +309,31 @@ export function studioStageFrameSVG(
     return vector;
   };
 
+  return { defs, mattes, assetReference, vectorReference, tintReference };
+}
+
+// Use the same artwork and compositing order for synchronous snapshots
+// and asynchronous downloads. Only perspective layers need a renderer.
+function* stageFrameLayers(
+  mode: 'snapshot' | 'download',
+  source: StudioStageFrameExportSource,
+  videoFrames?: ReadonlyMap<string, string>,
+): Generator<StageQuadArtwork, string, string> {
+  const { chart, project, theme, transitionOpacity = 1 } = source;
+  const { width, height, background } = frameSize(source.frame);
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const casts = new Map(project.cast.map((member) => [member.id, member]));
+  const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
+  const { nodeTitles } = chart;
+  const shared = frameResources();
+  const art = new SvgWriter();
+  const outlines = new SvgWriter();
+  const highlights = new Map(source.spriteHighlights?.map((change) => [change.spriteId, change]));
+  let textContext: CanvasRenderingContext2D | null | undefined;
+  const textLayouts = new Map<string, SvgTextLayout>();
+
   const drawText = (
+    art: SvgWriter,
     text: string,
     w: number,
     h: number,
@@ -376,20 +418,48 @@ export function studioStageFrameSVG(
     art.add('</text>');
   };
 
-  function drawArtwork(
+  let quadId = 0;
+  function* drawArtwork(
+    output: SvgWriter,
     {
       sprite,
       content,
-      spanId,
       filmFrame,
       w,
       h,
       opacity,
       transform,
+      corners,
+      perspective,
       color,
     }: ReturnType<typeof spriteArtwork>,
-    local = false,
-  ) {
+  ): Generator<StageQuadArtwork, void, string> {
+    if (
+      content.kind === 'filmLoop' &&
+      corners &&
+      (perspective || content.source.sprites.some((s) => s.transform.quad))
+    ) {
+      const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
+      const { clip, place } = filmQuadPlacement(corners, w, h, film, content.bounds);
+      const clipId = 'film-clip-' + quadId++;
+      shared.defs.add(
+        `<clipPath id="${clipId}"><polygon points="${clip.map((p) => p.x + ',' + p.y).join(' ')}"/></clipPath>`,
+      );
+      output.add(`<g ${attrs({ opacity, 'clip-path': 'url(#' + clipId + ')' })}>`);
+      for (const layer of film.layers) {
+        yield* drawArtwork(
+          output,
+          spriteArtwork(layer.sprite, layer.member.content, layer.rendered, undefined, place),
+        );
+      }
+      output.add('</g>');
+      return;
+    }
+    const art = perspective ? new SvgWriter() : output;
+    // A projected download decodes a temporary, self-contained sprite.
+    // Avoid copying unrelated assets into it or unused originals into the result.
+    const { defs, mattes, assetReference, tintReference, vectorReference } =
+      perspective && mode === 'download' ? frameResources() : shared;
     let raster: string | undefined;
     let matte: string | undefined;
     const png = runtimeSpritePng(sprite);
@@ -425,7 +495,7 @@ export function studioStageFrameSVG(
 
     const vector = content.kind === 'vector' ? vectorReference(sprite.castId, content) : undefined;
     art.add(
-      `<g ${attrs({ transform, opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden', viewBox: vector?.viewBox, preserveAspectRatio: vector && 'none' })}>`,
+      `<g ${attrs({ transform, opacity: perspective ? undefined : opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden', viewBox: vector?.viewBox, preserveAspectRatio: vector && 'none' })}>`,
     );
     if (vector) {
       art.add(`<use href="#${vector.id}"/>`);
@@ -446,7 +516,7 @@ export function studioStageFrameSVG(
         `<g transform="translate(${x} ${y}) scale(${scaleX} ${scaleY})"><svg ${attrs({ width: content.bounds.widthPx, height: content.bounds.heightPx, overflow: 'hidden' })}>`,
       );
       for (const layer of layers)
-        drawArtwork(spriteArtwork(layer.sprite, layer.member.content, layer.rendered), true);
+        yield* drawArtwork(art, spriteArtwork(layer.sprite, layer.member.content, layer.rendered));
       art.add('</svg></g>');
     } else {
       const appearance = stageSpritePaint(content, w, h, color || undefined);
@@ -465,6 +535,7 @@ export function studioStageFrameSVG(
       );
       if (content.kind === 'text' || button)
         drawText(
+          art,
           content.text,
           w,
           h,
@@ -473,13 +544,45 @@ export function studioStageFrameSVG(
           content.kind === 'text' ? content.runs : undefined,
         );
       else if (content.kind === 'chartNode')
-        drawText(nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
+        drawText(art, nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
     }
     art.add('</svg></g>');
-    if (local) return;
+    if (perspective) {
+      const projected = yield {
+        id: 'quad-' + quadId++,
+        ...perspective,
+        w,
+        h,
+        viewport: source.frame,
+        art: art.finish(),
+        defs,
+      };
+      output.add(`<g ${attrs({ opacity })}>${projected}</g>`);
+    }
+  }
+  function highlightSprite({
+    sprite,
+    spanId,
+    w,
+    h,
+    transform,
+    perspective,
+  }: ReturnType<typeof spriteArtwork>) {
     const highlight = highlights.get(sprite.id);
     if (highlight?.spanId === spanId) {
       const stroke = stageSpriteHighlightStrokePx;
+      if (perspective) {
+        outlines.add(
+          `<polygon ${attrs({
+            'data-highlight-sprite': sprite.id,
+            points: perspective.corners.map((p) => p.x + ',' + p.y).join(' '),
+            fill: 'none',
+            stroke: svgPaint(highlight.color, 'none'),
+            'stroke-width': stroke,
+          })}/>`,
+        );
+        return;
+      }
       outlines.add(
         `<rect ${attrs({
           'data-highlight-sprite': sprite.id,
@@ -495,7 +598,10 @@ export function studioStageFrameSVG(
       );
     }
   }
-  for (const artwork of visibleArtwork(source, casts)) drawArtwork(artwork);
+  for (const artwork of visibleArtwork(source, casts)) {
+    yield* drawArtwork(art, artwork);
+    highlightSprite(artwork);
+  }
 
   for (const drawing of source.drawings ?? []) {
     const { tag, geometry, fill, stroke, strokeWidth } = studioDrawingShape(drawing);
@@ -514,7 +620,7 @@ export function studioStageFrameSVG(
     `<svg ${attrs({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, overflow: 'hidden' })}>`,
   );
   svg.add(`<defs><clipPath id="frame"><rect ${attrs({ width, height })}/></clipPath>`);
-  svg.add(defs.finish());
+  svg.add(shared.defs.finish());
   svg.add('</defs><g clip-path="url(#frame)">');
   if (background !== 'transparent')
     svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
@@ -649,7 +755,13 @@ export async function renderStudioStageFrame(
   const { width, height } = frameSize(source.frame);
   const videoFrames = await sampleVisibleVideos(source, guard);
   assertExportActive(guard);
-  const svg = new Blob([studioStageFrameSVG(source, videoFrames)], {
+  const snapshot = stageFrameLayers('download', source, videoFrames);
+  let layer = snapshot.next();
+  if (!layer.done) {
+    const { rasterStageQuad } = await waitForExport(import('./stage-quad-raster'), guard);
+    while (!layer.done) layer = snapshot.next(await rasterStageQuad(layer.value, guard));
+  }
+  const svg = new Blob([layer.value], {
     type: 'image/svg+xml;charset=utf-8',
   });
   if (format === 'svg') {

@@ -17,6 +17,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { spriteCorners } from './sprite-quad';
 import { resizedCanvasViewport } from '../canvas/navigation';
 import {
   isSpriteEdgeOn,
@@ -88,6 +89,10 @@ function editingBounds(
       1,
       spriteRegistration(sprite, members.get(sprite.castId)),
     );
+    if (transform.quad) {
+      for (const { x, y } of spriteCorners(transform)) include(x, y, 0, 0);
+      continue;
+    }
     const { xPx, yPx, widthPx, heightPx } = transform;
     include(xPx + widthPx / 2, yPx + heightPx / 2, widthPx, heightPx, spriteMatrix(transform));
   }

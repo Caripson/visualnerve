@@ -41304,6 +41304,10 @@
             "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials.",
             "type": "boolean"
           },
+          "studioSpriteQuad": {
+            "description": "Use sprite.update changes.transform.quad to set all four perspective corners or null to reset them. Film Loop layers can also include a saved quad.",
+            "type": "boolean"
+          },
           "studioSpriteRegistration": {
             "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point.",
             "type": "boolean"
@@ -52821,6 +52825,16 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "quad": {
+                "description": "Perspective destinations for the top left, top right, bottom right and bottom left corners. Each x,y pair is a fraction of the original sprite width and height from its top left. Use a strictly convex clockwise outline in Stage coordinates (y down). Each successive pair of edges must have a cross product of at least 0.0001. Perspective precedes flips, skew, rotation and scale. Omit in saved geometry for an undistorted rectangle.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioSpriteCorner"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
               "rotationRad": {
                 "type": "number"
               },
@@ -52990,7 +53004,7 @@
           },
           "transform": {
             "additionalProperties": false,
-            "description": "Update only the supplied transform fields. Set flipH or flipV to false to remove a reflection, and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.",
+            "description": "Update only the supplied transform fields. Set quad to null to remove perspective, flipH or flipV to false to remove a reflection and skewDeg to zero to remove skew. Unlock the sprite before changing geometry or include locked false in the same patch.",
             "minProperties": 1,
             "properties": {
               "flipH": {
@@ -53005,6 +53019,17 @@
                 "exclusiveMinimum": true,
                 "minimum": 0,
                 "type": "number"
+              },
+              "quad": {
+                "description": "Perspective destinations for the top left, top right, bottom right and bottom left corners. Each x,y pair is a fraction of the original sprite width and height from its top left. Use a strictly convex clockwise outline in Stage coordinates (y down). Each successive pair of edges must have a cross product of at least 0.0001. Perspective precedes flips, skew, rotation and scale. Omit in saved geometry for an undistorted rectangle.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioSpriteCorner"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "nullable": true,
+                "type": "array",
+                "uniqueItems": true
               },
               "rotationRad": {
                 "type": "number"
@@ -53030,6 +53055,26 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "StudioSpriteCorner": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "maximum": 17,
+            "minimum": -16,
+            "type": "number"
+          },
+          "y": {
+            "maximum": 17,
+            "minimum": -16,
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
         "type": "object"
       },
       "StudioSpriteFilmLoop": {

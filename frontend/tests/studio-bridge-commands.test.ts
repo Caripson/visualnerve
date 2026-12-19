@@ -692,10 +692,17 @@ function filmLoopFixture() {
   };
 }
 
-it('preserves local reflections and skew in Film Loop layer replacements and restored sprites', () => {
+const perspectiveCorners = () => [
+  { x: 0.25, y: 0.25 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+
+it('preserves perspective, reflections and skew in Film Loop layer replacements and restored sprites', () => {
   const { graph, loop, update, restore, place, send } = filmLoopFixture();
   const source = structuredClone(loop.source);
-  const appearance = { flipH: true, flipV: false, skewDeg: -28.5 };
+  const appearance = { flipH: true, flipV: false, skewDeg: -28.5, quad: perspectiveCorners() };
   Object.assign(source.sprites[0].transform, appearance);
   const saved = send(
     graph,
@@ -718,6 +725,17 @@ it('preserves local reflections and skew in Film Loop layer replacements and res
     skewDeg: 180,
   });
   expect(loop.source.sprites[0].transform).not.toHaveProperty('flipH');
+  expect(loop.source.sprites[0].transform).not.toHaveProperty('quad');
+  const invalid = structuredClone(source);
+  Object.assign(invalid.sprites[0].transform, { quad: null });
+  expect(() => send(graph, { ...update, changes: { source: invalid } })).toThrow(
+    expect.objectContaining({
+      status: 422,
+      issues: [
+        expect.objectContaining({ path: 'actions.0.changes.source.sprites.0.transform.quad' }),
+      ],
+    }),
+  );
   source.sprites[0].transform.skewDeg = 21_474_836.48;
   expect(() => send(graph, { ...update, changes: { source } })).toThrow(
     expect.objectContaining({
@@ -1516,6 +1534,76 @@ describe('Studio bridge edits', () => {
     expect(read(original)).not.toHaveProperty('skewDeg');
   });
 
+  it('patches or resets four corners independently of shared artwork, rotation and the physics body', () => {
+    const { graph, actions, ball, second } = fixture();
+    const source = applyStudioBridgeCommands(graph, {
+      baseVersion: 9,
+      actions: [
+        ...actions,
+        { type: 'sprite.update', spriteId: ball, changes: { transform: { rotationRad: 0.25 } } },
+      ],
+    }).graph;
+    const pose = (current: Graph, id = ball) =>
+      getStudioProject(current)!.sprites.find((s) => s.id === id)!.transform;
+    const send = (target: Graph, ...changes: object[]) =>
+      applyStudioBridgeCommands(target, {
+        baseVersion: 9,
+        actions: changes.map((edit) => ({ type: 'sprite.update', spriteId: ball, changes: edit })),
+      }).graph;
+    const quad = perspectiveCorners();
+    const warped = send(source, { transform: { quad } }, { locked: true });
+    expect(pose(warped)).toEqual({ ...pose(source), quad });
+    expect(pose(source)).not.toHaveProperty('quad');
+    expect(pose(warped, second)).toEqual(pose(source, second));
+    expect(getStudioProject(warped)!.cast).toEqual(getStudioProject(source)!.cast);
+    expect(getStudioProject(warped)!.bodies).toEqual(getStudioProject(source)!.bodies);
+    expect(() => send(warped, { transform: { quad: null } })).toThrow(/Unlock/);
+    const orientation = { flipH: true, skewDeg: -20, rotationRad: Math.PI / 3 };
+    const rotated = send(warped, { locked: false, transform: orientation });
+    expect(pose(rotated)).toEqual({ ...pose(source), quad, ...orientation });
+    const reset = send(rotated, { transform: { quad: null } });
+    expect(pose(reset)).toEqual({ ...pose(source), ...orientation });
+    expect(pose(reset)).not.toHaveProperty('quad');
+    expect(pose(rotated).quad).toEqual(quad);
+  });
+
+  it('rejects invalid perspective corners before committing any changes in a batch', () => {
+    const { graph, actions, ball } = fixture();
+    const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const [a, b, c, d] = perspectiveCorners();
+    for (const [quad, suffix] of [
+      [false, ''],
+      [[a, b, c], ''],
+      [[a, b, c, d, a], ''],
+      [[a, b, c, c], ''],
+      [[a, c, b, d], ''],
+      [[d, c, b, a], ''],
+      [[{ x: 0.6, y: 0.6 }, b, c, d], ''],
+      [[{ x: 0.5, y: 0.49999 }, b, c, d], ''],
+      [[{ x: -16.01, y: 0 }, b, c, d], '.0.x'],
+      [[a, b, { x: 1, y: 17.01 }, d], '.2.y'],
+      [[a, { x: Infinity, y: 0 }, c, d], '.1.x'],
+      [[a, b, c, { x: '0', y: 1 }], '.3.x'],
+      [[{ ...a, z: 1 }, b, c, d], '.0.z'],
+    ] as const) {
+      expect(() =>
+        applyStudioBridgeCommands(source, {
+          baseVersion: 9,
+          actions: [
+            { type: 'sprite.update', spriteId: ball, changes: { opacity: 0.25 } },
+            { type: 'sprite.update', spriteId: ball, changes: { transform: { quad } } },
+          ],
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          status: 422,
+          issues: [expect.objectContaining({ path: 'actions.1.changes.transform.quad' + suffix })],
+        }),
+      );
+    }
+    expect(getStudioProject(source)!.sprites.find((s) => s.id === ball)!.opacity).toBe(1);
+  });
+
   it('updates addressed sprite fields through the same locked and physics-aware editor command', () => {
     const { graph, actions, ball } = fixture();
     const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
@@ -1636,6 +1724,7 @@ describe('Studio bridge edits', () => {
       studioSpriteHits: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
+      studioSpriteQuad: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioPointerEvents: true,
@@ -1932,6 +2021,7 @@ describe('Studio bridge edits', () => {
         studioSpriteHits: true,
         studioSpriteRegistration: true,
         studioSpriteTransforms: true,
+        studioSpriteQuad: true,
         studioVectorShapes: true,
         studioCastFrames: true,
         studioPointerEvents: true,

@@ -1,12 +1,18 @@
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { getStudioProject, type SpriteInstance } from './document';
+import { offsetSpriteCorner } from './sprite-quad';
+import { getStudioProject, validStudioQuad, type SpriteInstance } from './document';
 import { projectStudioKeyframes } from './keyframes';
 import { studioSpriteResizeKeepsSquare, updateStudioSpriteWithBody } from './physics-authoring';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
-import { spriteRegistration, spriteOrientation } from './sprite-registration';
+import {
+  isSpriteEdgeOn,
+  spriteRegistration,
+  spriteOrientation,
+  type SpriteRegistration,
+} from './sprite-registration';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { resizeStageSpriteTransform, type StageSpriteResizeHandle } from './stage-sprite-resize';
@@ -15,6 +21,16 @@ type Transform = SpriteInstance['transform'];
 
 export type StageSpriteGeometryChange =
   | { kind: 'move'; xPx: number; yPx: number }
+  | {
+      kind: 'corner';
+      index: number;
+      delta: { x: number; y: number };
+      rotationRad: number;
+      scale: number;
+      widthPx: number;
+      heightPx: number;
+      registration?: SpriteRegistration;
+    }
   | ({ kind: 'resize'; amount: number } & StageSpriteResizeHandle);
 
 export type StageSpriteGeometryReview = {
@@ -64,7 +80,7 @@ export function applyReviewedStageSpriteGeometry(
       409,
       'The sprite is no longer visible on that span. Edit its geometry again.',
     );
-  if (sprite.locked || animation?.drivers.position)
+  if (sprite.locked || (change.kind !== 'corner' && animation?.drivers.position))
     throw new StorageError(422, `“${sprite.name}” needs an unlocked, editable position on Stage.`);
   if (
     sprite.castId !== source.castId ||
@@ -89,30 +105,55 @@ export function applyReviewedStageSpriteGeometry(
     const body = project.bodies?.find(({ id }) => id === sprite.bodyId);
     const displayed =
       content && projectStudioSpriteProperties(sprite, content, { animation, body });
-    if (
-      !savedSprite ||
-      !displayed ||
-      displayed.transform.rotationRad !== change.rotationRad ||
-      stableJson(spriteOrientation(displayed.transform)) !==
-        stableJson(spriteOrientation(change)) ||
-      displayed.scale !== change.scale ||
-      (animation?.widthScale ?? 1) !== (change.widthScale ?? 1) ||
-      (animation?.heightScale ?? 1) !== (change.heightScale ?? 1) ||
-      stableJson(spriteRegistration(sprite, content) ?? null) !==
-        stableJson(change.registration ?? null) ||
-      studioSpriteResizeKeepsSquare(project, savedSprite) !== change.keepSquare
-    )
-      throw new StorageError(
-        409,
-        `The displayed geometry of “${sprite.name}” changed. Start a new resize.`,
+    if (change.kind === 'corner') {
+      if (
+        !savedSprite ||
+        !displayed ||
+        displayed.transform.rotationRad !== change.rotationRad ||
+        displayed.scale !== change.scale ||
+        displayed.scale <= 0 ||
+        isSpriteEdgeOn(displayed.transform) ||
+        displayed.transform.widthPx !== change.widthPx ||
+        displayed.transform.heightPx !== change.heightPx ||
+        stableJson(spriteRegistration(sprite, content) ?? null) !==
+          stableJson(change.registration ?? null)
+      )
+        throw new StorageError(409, 'The displayed corners changed. Select the sprite again.');
+      const quad = offsetSpriteCorner(
+        displayed.transform,
+        displayed.scale,
+        change.index,
+        change.delta,
       );
-    transform = resizeStageSpriteTransform(
-      sprite.transform,
-      change.edge,
-      change.amount,
-      change,
-      change.keepSquare,
-    );
+      if (!quad || !validStudioQuad(quad))
+        throw new StorageError(422, 'Keep the four corners apart and the edges facing out.');
+      transform = { ...sprite.transform, quad };
+    } else {
+      if (
+        !savedSprite ||
+        !displayed ||
+        displayed.transform.rotationRad !== change.rotationRad ||
+        stableJson(spriteOrientation(displayed.transform)) !==
+          stableJson(spriteOrientation(change)) ||
+        displayed.scale !== change.scale ||
+        (animation?.widthScale ?? 1) !== (change.widthScale ?? 1) ||
+        (animation?.heightScale ?? 1) !== (change.heightScale ?? 1) ||
+        stableJson(spriteRegistration(sprite, content) ?? null) !==
+          stableJson(change.registration ?? null) ||
+        studioSpriteResizeKeepsSquare(project, savedSprite) !== change.keepSquare
+      )
+        throw new StorageError(
+          409,
+          `The displayed geometry of “${sprite.name}” changed. Start a new resize.`,
+        );
+      transform = resizeStageSpriteTransform(
+        sprite.transform,
+        change.edge,
+        change.amount,
+        change,
+        change.keepSquare,
+      );
+    }
   }
   if (!transform || !Number.isFinite(transform.xPx) || !Number.isFinite(transform.yPx))
     throw new StorageError(422, 'The sprite must fit within finite Stage coordinates.');

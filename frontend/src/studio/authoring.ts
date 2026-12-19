@@ -110,7 +110,8 @@ export type StudioSpriteChanges = Partial<
 };
 
 export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' | 'opacity'> &
-  Required<SpriteInstance['transform']> & {
+  Required<Omit<SpriteInstance['transform'], 'quad'>> & {
+    quad: NonNullable<SpriteInstance['transform']['quad']> | null;
     locked: boolean;
     matte: boolean;
     color: string | null;

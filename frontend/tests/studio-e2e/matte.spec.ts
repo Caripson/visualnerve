@@ -6,7 +6,13 @@ import { stageMouse } from './stage-mouse';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { authored, exportFrame, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  exportFrame,
+  exportStudio,
+  openWorkspace,
+  unlockStudioWorkspace,
+} from './fixtures';
 import { button, openExport, review, servePackage } from './player-preview-fixtures';
 import { approveScriptedStageSource } from './scripted-stage';
 
@@ -325,6 +331,185 @@ test('a reflected skewed PNG sends clicks through its two transformed openings i
   const stage = page.locator('.studio-dock-stage');
   await button(stage, 'Preview Stage').click();
   await check(stage, controls);
+  await button(controls, 'Stop run').click();
+  await offlinePackage(page, browser, async (player) => {
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version } of definitions) {
+      await sources.getByText(name + ' · v' + version, { exact: true }).click();
+      await button(sources, 'Allow ' + name).click();
+    }
+    await check(player.getByRole('region', { name: 'Stage', exact: true }), player);
+  });
+});
+
+test('distorts one corner on Stage and preserves the three anchors, Cast, holes and projected clicks in Player', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(125000);
+  const { envelope, front, buttonId, definitions } = fixture();
+  const project = authored(envelope);
+  const cutout = project.sprites[1];
+  cutout.matte = true;
+  cutout.transform.rotationRad = Math.PI / 2;
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'corners.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const title = page.getByRole('heading', {
+    name: envelope.graph.diagram.name,
+    level: 1,
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  const stage = page.locator('.studio-dock-stage');
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const tool = button(stage, 'Distort corners');
+  const reset = button(inspector, 'Reset corners');
+  const first = button(stage, 'Distort top left of Cutout');
+  const points = () =>
+    stage
+      .locator('[data-corner]')
+      .evaluateAll((nodes) =>
+        nodes.map((el) => [
+          parseFloat((el as HTMLElement).style.left),
+          parseFloat((el as HTMLElement).style.top),
+        ]),
+      );
+  const original = [
+    [320, 70],
+    [320, 230],
+    [160, 230],
+    [160, 70],
+  ];
+  const moved = [[370, 120], ...original.slice(1)];
+  await picker.selectOption(front);
+  await tool.click();
+  await expect(first).toBeVisible();
+  await expect.poll(points).toEqual(original);
+  const move = await stageMouse(page, stage, 480, 300);
+  await move(320, 70);
+  await page.mouse.down();
+  await move(370, 120);
+  await expect.poll(async () => (await points())[0][0]).toBeGreaterThan(366);
+  expect((await points()).slice(1)).toEqual(original.slice(1));
+  await first.press('Escape');
+  await page.mouse.up();
+  await expect.poll(points).toEqual(original);
+  await expect(reset).toHaveCount(0);
+  await move(320, 70);
+  await page.mouse.down();
+  await move(370, 120);
+  await page.mouse.up();
+  await expect(reset).toBeEnabled();
+  expect(Math.abs((await points())[0][1] - 120)).toBeLessThan(3);
+  expect((await points()).slice(1)).toEqual(original.slice(1));
+  await button(page, 'Undo').click();
+  await expect.poll(points).toEqual(original);
+  // Shift nudges are measured in Stage space, even with a rotated local axis.
+  for (const arrow of ['Right', 'Down'])
+    for (let i = 0; i < 5; i++) await first.press('Shift+Arrow' + arrow);
+  await expect.poll(points).toEqual(moved);
+  await reset.click();
+  await expect.poll(points).toEqual(original);
+  await button(page, 'Undo').click();
+  await expect.poll(points).toEqual(moved);
+  await button(page, 'Redo').click();
+  await expect.poll(points).toEqual(original);
+  await button(page, 'Undo').click();
+  await expect.poll(points).toEqual(moved);
+  const lock = inspector.getByRole('checkbox', { name: 'Lock geometry' });
+  await lock.click();
+  await expect(first).toHaveCount(0);
+  await expect(reset).toBeDisabled();
+  await lock.click();
+  await expect(first).toBeVisible();
+  await first.press('v');
+  await expect(first).toHaveCount(0);
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toEqual(project.cast);
+  expect(saved.sprites[1].transform).toEqual({
+    ...cutout.transform,
+    quad: [
+      { x: 0.3125, y: -0.3125 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ],
+  });
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  await expect(title).toBeVisible();
+  await picker.selectOption(front);
+  await tool.click();
+  await expect.poll(points).toEqual(moved);
+  await first.press('Escape');
+  await expect(first).toHaveCount(0);
+  await approveScriptedStageSource(page, { spriteId: front, definition: definitions[0] }, 'Cutout');
+  await approveScriptedStageSource(
+    page,
+    { spriteId: buttonId, definition: definitions[1] },
+    'Behind',
+  );
+  async function check(view: Locator, controls: Locator) {
+    await button(controls, 'Play').click();
+    const tile = view.locator('[data-stage-matte]').filter({ has: view.page().locator('img') });
+    await expect(tile).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    await expect(tile).toHaveCSS('transform', /^matrix3d/);
+    await tile.scrollIntoViewIfNeeded();
+    const mouse = await stageMouse(view.page(), view, 480, 300);
+    const hit = async (x: number, y: number) => {
+      await mouse(x, y);
+      await view.page().mouse.down();
+      await view.page().mouse.up();
+    };
+    const through = view.locator('[data-drawing="Through"]');
+    const filled = view.locator('[data-drawing="Filled"]');
+    // The new center lies at the intersection of the two diagonals, not the
+    // average of the four corners. The transparent opening follows it.
+    await hit(265, 175);
+    await expect(through).toHaveAttribute('width', '10');
+    await hit(336, 138);
+    await expect(through).toHaveAttribute('width', '20');
+    await expect(filled).toHaveCount(0);
+    await hit(232, 144);
+    await expect(filled).toBeVisible();
+    await expect(through).toHaveAttribute('width', '20');
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  }
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await check(stage, controls);
+  for (const format of ['png', 'svg'] as const) {
+    const file = await exportFrame(page, format);
+    const colors = await page.evaluate(
+      async (data) => {
+        const image = new Image();
+        image.src = data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 300;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        return [
+          [232, 144],
+          [336, 138],
+          [265, 175],
+          [125, 138],
+        ].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+      },
+      'data:image/' + (format === 'svg' ? 'svg+xml' : 'png') + ';base64,' + file.toString('base64'),
+    );
+    expect(colors[0]).toEqual([220, 68, 32, 255]);
+    expect(colors[1]).toEqual(colors[3]);
+    expect(colors[2]).toEqual(colors[3]);
+  }
   await button(controls, 'Stop run').click();
   await offlinePackage(page, browser, async (player) => {
     const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });

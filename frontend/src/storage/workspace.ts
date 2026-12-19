@@ -2082,6 +2082,7 @@ export class Workspace {
           flipH: transform.flipH ?? false,
           flipV: transform.flipV ?? false,
           skewDeg: transform.skewDeg ?? 0,
+          quad: transform.quad ?? null,
           color: color ?? null,
           locked: !!locked,
           nodeId: nodeId ?? null,
@@ -2094,10 +2095,11 @@ export class Workspace {
             ? project?.cast.find(({ id }) => id === sprite.castId)?.content
             : undefined;
         if (
-          (property === 'pivot'
-            ? stableJson(values.pivot) !== stableJson(expected)
+          (property === 'pivot' || property === 'quad'
+            ? stableJson(values[property]) !== stableJson(expected)
             : values[property] !== expected) ||
           ((property === 'color' ||
+            property === 'quad' ||
             property === 'nodeId' ||
             property === 'editable' ||
             property === 'pivot' ||
@@ -2119,7 +2121,12 @@ export class Workspace {
             'The saved sprite property changed. Discard this draft before editing the saved value.',
           );
         let changes: StudioSpriteChanges;
-        if (property === 'flipH' || property === 'flipV' || property === 'skewDeg') {
+        if (
+          property === 'flipH' ||
+          property === 'flipV' ||
+          property === 'skewDeg' ||
+          property === 'quad'
+        ) {
           const updated = { ...transform, [property]: value };
           if (!value) Reflect.deleteProperty(updated, property);
           changes = { transform: updated };
@@ -2213,7 +2220,12 @@ export class Workspace {
     return this.commitStudioGraphEdit(
       { ...destination, workspaceIdentity },
       {
-        label: review.change.kind === 'move' ? 'Move sprite' : 'Resize sprite',
+        label:
+          review.change.kind === 'move'
+            ? 'Move sprite'
+            : review.change.kind === 'corner'
+              ? 'Distort sprite'
+              : 'Resize sprite',
         recovery: 'Select the Stage sprite again before editing it.',
         action: 'editing Stage sprite geometry',
         conflict:

@@ -706,6 +706,114 @@ test('REST and MCP switch Cast frames on one Score sprite and export the active 
   }
 });
 
+async function sampleSavedFrame(
+  page: Page,
+  request: APIRequestContext,
+  path: string,
+  sceneId: string,
+  baseVersion: number,
+  points: [number, number][],
+) {
+  const mcp = client(request, 'mcp');
+  const rest = client(request, 'rest');
+  const exports = path + '/frame-exports';
+  const { jobId } = await mcp<StageFrameExportJobStatus>(
+    exports,
+    'POST',
+    { format: 'png', source: { kind: 'saved', baseVersion, position: { sceneId, frame: 0 } } },
+    201,
+  );
+  const job = exports + '/' + jobId;
+  await expect
+    .poll(async () => (await rest<StageFrameExportJobStatus>(job)).state)
+    .toBe('succeeded');
+  const { data } = await rest<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+    job + '/result',
+  );
+  return page.evaluate(
+    async ({ data, points }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]);
+    },
+    { data, points },
+  );
+}
+
+test('REST and MCP set and clear all four perspective corners atomically', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { sceneId, spriteId } = fixture;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioSpriteQuad).toBe(true);
+    const pose = (document: StudioDocument) =>
+      document.project!.sprites.find((s) => s.id === spriteId)!.transform;
+    const update = (transform: object) => ({
+      type: 'sprite.update',
+      spriteId,
+      changes: { transform },
+    });
+    const quad = [
+      { x: 0.25, y: 0.25 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ];
+    const invalid = {
+      baseVersion: initial.baseVersion,
+      actions: [update({ flipV: true }), update({ quad: [quad[0], quad[2], quad[1], quad[3]] })],
+    };
+    const failure = await mcp(commands + '/validate', 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.changes.transform.quad' }] });
+    expect(await rest(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest<StudioDocument>(path)).toEqual(initial);
+    await rest(commands, 'POST', { baseVersion: initial.baseVersion, actions: [update({ quad })] });
+    const warped = await mcp<StudioDocument>(path);
+    expect(warped.capabilities.studioSpriteQuad).toBe(true);
+    expect(pose(warped)).toEqual({ ...pose(initial), quad });
+    expect(warped.project!.cast).toEqual(initial.project!.cast);
+    // At frame 0, (15, 20) moves to (38, 32.5). The other three corners stay put.
+    const samples = (version: number) =>
+      sampleSavedFrame(page, request, path, sceneId, version, [
+        [26, 30],
+        [95, 30],
+        [95, 60],
+        [26, 60],
+      ]);
+    const blue = [34, 68, 153, 255];
+    expect(await samples(warped.baseVersion)).toEqual([[255, 255, 255, 255], blue, blue, blue]);
+    await mcp(commands, 'POST', {
+      baseVersion: warped.baseVersion,
+      actions: [update({ quad: null })],
+    });
+    const reset = await rest<StudioDocument>(path);
+    expect(pose(reset)).toEqual(pose(initial));
+    expect(await samples(reset.baseVersion)).toEqual([blue, blue, blue, blue]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP preserve sprite flips across skew edits and export the projected image', async ({
   page,
   playwright,
@@ -799,39 +907,11 @@ test('REST and MCP preserve sprite flips across skew edits and export the projec
     });
     const artwork = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
     await expect(artwork).toBeVisible();
-    const exports = path + '/frame-exports';
-    const { jobId } = await mcp<StageFrameExportJobStatus>(
-      exports,
-      'POST',
-      {
-        format: 'png',
-        source: {
-          kind: 'saved',
-          baseVersion: changed.baseVersion,
-          position: { sceneId, frame: 0 },
-        },
-      },
-      201,
-    );
-    const job = exports + '/' + jobId;
-    await expect
-      .poll(async () => (await rest<StageFrameExportJobStatus>(job)).state)
-      .toBe('succeeded');
-    const png = await rest<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
-      job + '/result',
-    );
-    const pixels = await page.evaluate(async (data) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${data}`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext('2d')!;
-      context.drawImage(image, 0, 0);
-      const pixel = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
-      return [pixel(235, 122), pixel(185, 98), pixel(246, 122)];
-    }, png.data);
+    const pixels = await sampleSavedFrame(page, request, path, sceneId, changed.baseVersion, [
+      [235, 122],
+      [185, 98],
+      [246, 122],
+    ]);
     // Both flips move the corner to bottom right. The tilt pulls that edge left.
     const white = [255, 255, 255, 255];
     expect(pixels).toEqual([[174, 60, 85, 255], white, white]);

@@ -1,3 +1,4 @@
+import { stableJson } from '../history/codec';
 import { getBehaviorLibrary } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
@@ -169,6 +170,8 @@ export function spaceToTimeStudioSpans(
       (sprite.transform.skewDeg ?? 0) !== (base.transform.skewDeg ?? 0)
     )
       invalid('Match the horizontal flip, vertical flip and skew across all poses.');
+    if (stableJson(sprite.transform.quad ?? null) !== stableJson(base.transform.quad ?? null))
+      invalid('Match the four sprite corners across all poses.');
     if (
       sprite.nodeId !== base.nodeId ||
       !!sprite.matte !== !!base.matte ||

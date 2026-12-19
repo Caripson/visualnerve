@@ -1,3 +1,4 @@
+import { spriteQuadBounds } from './sprite-quad';
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -199,18 +200,21 @@ export function arrangeStudioStageSprites(
       scale,
       spriteRegistration(sprite, members.get(change?.castId ?? sprite.castId)),
     );
-    const centerX = xPx + widthPx / 2;
-    const centerY = yPx + heightPx / 2;
+    const quad = transform.quad && spriteQuadBounds(transform, scale);
+    const centerX = quad ? (quad.left + quad.right) / 2 : xPx + widthPx / 2;
+    const centerY = quad ? (quad.top + quad.bottom) / 2 : yPx + heightPx / 2;
     const { b, d } = spriteMatrix(transform);
-    const halfHeight =
-      Math.abs(b) * ((widthPx / 2) * scale) + Math.abs(d) * ((heightPx / 2) * scale);
+    const halfHeight = quad
+      ? (quad.bottom - quad.top) / 2
+      : Math.abs(b) * ((widthPx / 2) * scale) + Math.abs(d) * ((heightPx / 2) * scale);
     if (
       ![centerX, centerY, centerY - halfHeight, centerY + halfHeight].every(Number.isFinite) ||
       scale <= 0 ||
       xPx !== expected.xPx ||
       yPx !== expected.yPx ||
       widthPx !== expected.widthPx ||
-      heightPx !== expected.heightPx
+      heightPx !== expected.heightPx ||
+      stableJson(transform.quad ?? null) !== stableJson(expected.quad ?? null)
     )
       throw new StorageError(
         409,

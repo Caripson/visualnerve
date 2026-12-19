@@ -207,6 +207,14 @@ Klick på vänster vinge ska lämna båda kvar. Höger vinge ska försvinna vid 
 4. Använd en asymmetrisk PNG med Matte över en knapp. Kontrollera att klick genom ett vitt urtag och ett genomskinligt hål når knappen på sina nya positioner i både Studio och Player. Jämför samma bildruta i SVG och PNG.
 5. För en spegelbild i vatten, placera samma **Film Loop** en gång till. Välj **Flip vertical** på kopian, ge den lägre opacitet och prova 16° skevning. Ge bilden och speglingen samma lokala startbild. Spegla rörelsens Y-position runt vattenlinjen och byt tecken på rotationsnycklarna.
 
+## Passa in en film på en sned duk
+
+1. Placera en Film Loop på Stage. Stanna uppspelningen, markera en olåst sprite och välj fyrhörningen **Distort corners** längst ned i verktygspaletten. Dra ett hörn. Tryck **Escape** innan du släpper för att avbryta.
+2. Fokusera övre vänstra hörnet. Tryck **Skift + högerpil** fem gånger och **Skift + nedåtpil** fem gånger. Hörnet ska ha flyttats 50 pixlar åt höger och nedåt på Stage. De tre andra ska ligga kvar oberoende av zoom och rotation. Prova att flytta alla fyra hörnen till en ritad filmduk. Kanterna får inte korsas.
+3. Tryck **V**, välj **Preview Stage** och starta filmen. Kontrollera att filmen fyller duken under hela rörelsen. Jämför samma bildruta i Player och efter export till PNG och SVG. I SVG bäddas lager som behöver perspektiv in som PNG i scenens upplösning.
+4. Välj **Inspector → Sprite appearance → Reset corners**. Kontrollera att vinkeln, speglingen, Cast och Score är oförändrade. Ångra, gör om och öppna projektet på nytt.
+5. Lägg en PNG med Matte ovanpå en knapp. Upprepa hörnprovet och klicka genom ett hål i bilden. Prova också en färgad yta. I `frontend/tests/studio-e2e/matte.spec.ts` görs det med en kvarts varvs rotation i både Studio och fristående Player.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

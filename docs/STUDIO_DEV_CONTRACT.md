@@ -287,6 +287,7 @@ interface SpriteInstance {
     flipH?: boolean;
     flipV?: boolean;
     skewDeg?: number;
+    quad?: [StudioVectorPoint, StudioVectorPoint, StudioVectorPoint, StudioVectorPoint];
   };
   opacity: number;
 }
@@ -798,9 +799,19 @@ Use vectors in [Film Loops](#film-loops) and on runtime sprite channels. Vector 
 
 `capabilities.studioSpriteTransforms` covers the optional fields on `sprite.transform` in the saved project and each Film Loop’s local Score. `flipH` and `flipV` default to `false`. `skewDeg` defaults to zero and accepts finite numbers from −21474836.48 to 21474836.47 degrees inclusive. A partial `sprite.update` preserves omitted fields. Reset the flips with `false` and the angle with `0`. [Place and transform a sprite in one batch](STUDIO_DEV_MCP.md#reflect-and-skew-a-sprite).
 
-Studio flips the local horizontal and vertical axes first, then applies skew, then rotation and scale around the [registration point or pivot](#cast-registration-and-sprite-pivots). At skew angle θ, the local vertical unit projects to `(−sin θ, cos θ)`. Positive angles up to 90° move the top edge toward the right. At 90° or any odd multiple of 90°, the sprite turns edge-on, disappears and cannot be hit. At 180° it appears vertically inverted. `rotationRad` still uses radians. Compare *Director MX Lingo Dictionary*, pp. 243 and 605–606.
+After any [perspective change](#sprite-perspective), Studio applies local flips, skew, rotation and scale in that order around the [registration point or pivot](#cast-registration-and-sprite-pivots). At skew angle θ, the local vertical unit projects to `(−sin θ, cos θ)`. Positive angles up to 90° move the top edge toward the right. At 90° or any odd multiple of 90°, the sprite turns edge-on, disappears and cannot be hit. At 180° it appears vertically inverted. `rotationRad` still uses radians. Compare *Director MX Lingo Dictionary*, pp. 243 and 605–606.
 
 These settings affect artwork and hit tests. A physics collider stays rigid. Its body pose still uses `xM`, `yM` and `rotationRad`. An off-center registration point can shift the visible center and the dedicated body that follows it.
+
+### Sprite perspective
+
+With `capabilities.studioSpriteQuad`, use `sprite.transform.quad` to set the four corners of one sprite, including a layer in a Film Loop. The four destinations follow the original artwork clockwise from the top left. At the default settings they are (0, 0), (1, 0), (1, 1) and (0, 1). The x and y values are fractions of the original placement's width and height, measured from its top left with y increasing downward. Coordinates from −16 through 17 inclusive allow corners outside the rectangle.
+
+Use a strictly convex outline with four distinct points. For each three consecutive points A, B and C, including the wraparound, `(Bx − Ax) × (Cy − Ay) − (By − Ay) × (Cx − Ax)` must be at least 0.0001. Crossed, folded and nearly flat corners fail validation.
+
+Perspective acts on the artwork before flips, skew, rotation and scale. Moving one corner leaves the other three fixed. The original box and rigid physics collider stay in place. The visible bounds, pointer target and Matte follow the projected surface. For an image or vector, `spriteLoc` still reports the placement center. On other artwork `spriteLoc` reports the explicit pivot, or the projected first corner when no pivot is set. All placements using the same sprite ID share the corners, while other sprites using the same Cast member keep their own geometry.
+
+A [`sprite.update` patch](STUDIO_DEV_MCP.md#move-a-sprite-corner) must supply all four points together in `changes.transform.quad`. Omit that field to keep the current corners, or send `null` to reset perspective. In a saved project or a complete Film Loop source, omit `quad` for the default rectangle. Compare *Director MX Lingo Dictionary*, pp. 517–518. Director uses Stage coordinates for `quad`. Studio stores local fractions so the projection follows the sprite when it moves or changes size.
 
 ### Cast registration and sprite pivots
 
@@ -808,7 +819,7 @@ With `capabilities.studioSpriteRegistration`, an image or vector in Cast can set
 
 - **Bitmaps and vectors.** The chosen point maps to the center of the placement box. Changing the shared point moves the artwork while preserving the saved transform, position keys and `spriteLoc`. An image’s Matte mask moves with it. Replacing image bytes retains the fractions. Omit `regPoint` on a full Cast replacement for the artwork center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images and vectors placed with `from member` use the shared point. An image placed with `from bitmap` uses its center.
 - **Other artwork.** A custom pivot fixes that point on the unrotated box through flips, skew, scaling and rotation. It also becomes the location read and written by scripts. With no override, rotation and scaling use the center and scripts retain the transformed top-left reference.
-- **Geometry.** Position bindings and keyframes supply the unrotated placement box. The visible center is the fixed Stage point plus the transformed vector from the selected local point to the image center. Inspector’s rendered position gives the translated box before applying the visual transform around its center. Alignment uses the displayed centers. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
+- **Geometry.** Position bindings and keyframes supply the unrotated placement box. The registered box center is the fixed Stage point plus the transformed vector from the selected local point to the original image center. A perspective edit can move the artwork inside or beyond that box. Inspector’s rendered position gives the translated box before applying the visual transform around its center. Alignment uses the centers of the projected bounds. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
 
 In **Signal yard**, the same 200 × 40 bitmap appears on two channels. Its pixel (20, 20) gives `{x:0.1,y:0.5}`. At frame 114 both arms are at −36° around Stage positions (157, 139) and (434, 191). Compare *Director MX Lingo Dictionary*, pp. 152, 349 and 539.
 
@@ -828,7 +839,7 @@ At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibil
 
 With `capabilities.studioSpriteHits`, a Studio v4 handler can ask whether two active sprites overlap or touch using `intersects(a, b)`. The call `within(a, b)` checks whether the entire first sprite fits inside the second. Contact with the boundary counts. Either argument can be `event.spriteId` or a required text parameter bound to a Stage sprite UUID. Each test uses the pose at handler entry. A later handler can observe a move made during this one. [Try Matte lab](STUDIO_DEV_MCP.md#try-matte-lab) · [Isolated trial](STUDIO_DEV_MCP.md#try-a-sprite-hit-test)
 
-The default comparison uses each sprite’s box after flips, skew, rotation and scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
+The default comparison uses each sprite’s corners after perspective, flips, skew, rotation and scale. With **Matte** enabled on both sprites, the test uses the shape outline or the PNG mask. Nonwhite pixels with nonzero alpha make up the PNG mask. Two placements of a shared Cast member can use different settings. Each placement's `matte` flag is independent of its Score spans.
 
 Matte accepts shapes and static PNGs. Omit `matte` for other Cast types. A PNG must fit within 2 MiB, 4,096 pixels per side and 16 million pixels in total. The mask can contain up to 8,192 merged rectangles including holes. A single pair comparison stops with an error after 400,000 visits to nodes in the mask tree. Simplify the outline if enabling Matte or comparing two complex masks fails. An empty mask returns false for both tests.
 
@@ -864,11 +875,11 @@ You can also build a rectangle from two points in top-left, bottom-right order. 
 | `offset(area, dx, dy)` | A rectangle translated by the given distances. |
 | `map(value, source, target)` | A point or rectangle scaled from one coordinate system to the other. The source must have positive width and height. Coordinates round to the nearest integer with ties away from zero. |
 
-`spriteLoc(event.spriteId)` reads the registration point. `spriteRect(event.spriteId)` reads the axis-aligned bounds after scale and rotation. Both also accept a required text parameter bound to a sprite UUID. Reads of the same sprite share a single `spriteGeometry` sample at handler entry. Captured trials reuse the sample. Supply replacement samples to try different coordinates without changing playback.
+`spriteLoc(event.spriteId)` reads the [registration point](#cast-registration-and-sprite-pivots). `spriteRect(event.spriteId)` reads the axis-aligned bounds of the four corners after perspective, flips, skew, rotation and scale. Both also accept a required text parameter bound to a sprite UUID. Reads of the same sprite share a single `spriteGeometry` sample at handler entry. Captured trials reuse the sample. Supply replacement samples to try different coordinates without changing playback.
 
 In a sprite event, `set loc of sprite to p` proposes `setSpritePosition` with both `x` and `y`. The command `set rect of sprite to area` proposes `setSpriteRect` with `left`, `top`, `right` and `bottom`. Both include `spriteId`, `line` and `column`. Use integer Stage pixels from −1,000,000 to 1,000,000. The right edge must exceed the left edge and the bottom edge must exceed the top edge.
 
-The live resize preserves rotation and scale while fitting the requested outer bounds. At 45 degrees the bounds must be square and the sprite keeps its aspect ratio. An impossible fit fails. A position constraint then clamps the registration point to the limiting sprite. Physics and model bindings take precedence. A position, rotation or scale track blocks a resize unless the placement is [pinned](#pinned-score-channels).
+The live resize preserves the local corners, flips, skew, rotation and scale while fitting the requested outer bounds. A rectangle with no skew or perspective at 45 degrees needs square bounds and keeps its aspect ratio. A perspective transform can admit several fits. Studio favors the one closest to the original width-to-height ratio. Impossible fits and edge-on sprites fail. A position constraint then clamps the registration point to the limiting sprite. Physics and model bindings take precedence. A position, rotation or scale track blocks a resize unless the placement is [pinned](#pinned-score-channels).
 
 After resizing, the sprite's `state.behaviors.spritePosition` entry carries both `widthPx` and `heightPx` with its transform offsets. Each dimension must be positive and at most 2,000,000 pixels. Moving the sprite preserves these dimensions. The saved transform stays unchanged.
 

@@ -241,10 +241,13 @@ func TestStudioSpriteTransformsRoundTrip(t *testing.T) {
 		`"skewDeg":21474836.47`,
 		`"flipV":true`,
 		`"flipH":false,"skewDeg":0`,
+		`"quad":[{"x":0.25,"y":0.2},{"x":1,"y":0},{"x":1,"y":1},{"x":0,"y":1}],"flipH":true`,
+		`"quad":[{"x":-16,"y":-16},{"x":17,"y":-16},{"x":17,"y":17},{"x":-16,"y":17}]`,
 	} {
 		roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+id+`,"changes":{"transform":{`+fields+`}}}`), &StudioAction{})
 		roundTrip(t, []byte(`{"id":`+id+`,"castId":"00000000-0000-4000-8000-000000000044","name":"Panel","opacity":1,"transform":{"xPx":0,"yPx":0,"widthPx":120,"heightPx":50,"rotationRad":0,`+fields+`}}`), &StudioSprite{})
 	}
+	roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+id+`,"changes":{"transform":{"quad":null}}}`), &StudioAction{})
 }
 
 func TestStudioRuntimeVectorsRoundTrip(t *testing.T) {

@@ -224,3 +224,58 @@
   mix-blend-mode: multiply;
   pointer-events: none;
 }
+
+.studio-stage-corners {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.studio-stage-corners .studio-stage-corner {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: none;
+  pointer-events: auto;
+}
+.studio-stage-corner::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--accent);
+  border-radius: 2px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+.studio-stage-corner:hover::before,
+.studio-stage-corner:focus-visible::before,
+.studio-stage-corner:active::before {
+  background: var(--accent);
+}
+.studio-stage-corner span {
+  position: absolute;
+  bottom: 100%;
+  padding: 3px 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (any-pointer: coarse) {
+  .studio-stage-corners .studio-stage-corner {
+    width: 44px;
+    height: 44px;
+  }
+}

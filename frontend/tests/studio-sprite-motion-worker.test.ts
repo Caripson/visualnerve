@@ -651,6 +651,59 @@ end`);
   verify();
 });
 
+it('keeps the first warped corner, projected bounds and coverage in sync through loc, rect and replay', () => {
+  const capture = fixture(`property position as point = point(0,0)
+property area as rect = rect(0,0,0,0)
+property covers as boolean = false
+on spriteActivated
+  set position to spriteLoc(actor)
+  set area to spriteRect(actor)
+  set covers to within(track,actor)
+  if covers then
+    set loc of sprite to point(60,70)
+  else
+    set rect of sprite to rect(10,20,110,120)
+  end if
+end`);
+  capture.project.sprites[0].transform = {
+    xPx: 0,
+    yPx: 0,
+    widthPx: 200,
+    heightPx: 200,
+    rotationRad: 0,
+    quad: [
+      { x: 0.25, y: 0.25 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ],
+  };
+  capture.project.sprites[1].transform = {
+    xPx: 39,
+    yPx: 47,
+    widthPx: 2,
+    heightPx: 2,
+    rotationRad: 0,
+  };
+  const { click, verify } = start(capture);
+  expect(click().behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 50, y: 50 },
+    area: { left: 0, top: 0, right: 200, bottom: 200 },
+    covers: false,
+  });
+  expect(click().behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 35, y: 45 },
+    area: { left: 10, top: 20, right: 110, bottom: 120 },
+    covers: true,
+  });
+  expect(click().behaviors?.instanceProperties[0].values).toMatchObject({
+    position: { x: 60, y: 70 },
+    area: { left: 35, top: 45, right: 135, bottom: 145 },
+    covers: false,
+  });
+  verify();
+});
+
 it('excludes edge-on sprites from pointer and drag targets while recording a miss in script queries', () => {
   const capture = fixture(`property hit as boolean = true
 on spriteStep

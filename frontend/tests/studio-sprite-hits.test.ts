@@ -13,7 +13,7 @@ import {
   type StudioSpriteLayout,
 } from '../src/studio/behavior-sprite-geometry';
 import { createBitmap, encodeBitmapPng, setPixel } from '../src/studio/bitmap';
-import { getStudioProject, type CastContent } from '../src/studio/document';
+import { getStudioProject, type CastContent, type SpriteQuad } from '../src/studio/document';
 import { createSpriteHitTest } from '../src/studio/sprite-hits';
 import { studioMatte, studioMatteError, studioMattePath } from '../src/studio/sprite-matte';
 import { createStudioMatteExample } from '../src/studio/matte-example';
@@ -54,6 +54,119 @@ function compare(first: CastContent, second: CastContent, enableA = true, enable
 const clear = { intersects: false, within: false };
 const edge = { intersects: true, within: false };
 const inside = { intersects: true, within: true };
+
+// Under this perspective y' = y / (2 - y), so the halfway scanline
+// lands at 40 instead of 60. The side edges are x=30-y/4 and x=90+y/4.
+const perspective: SpriteQuad = [
+  { x: 0.25, y: 0 },
+  { x: 0.75, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+function trapezoid(x = 60) {
+  const shape = layout(x, 60, 120);
+  shape.transform.quad = perspective;
+  return shape;
+}
+
+it('distinguishes a clipped corner, exact edge contact and containment in a projected sprite', () => {
+  const rect = compare(block, block, false, false);
+  for (const flipH of [false, true]) {
+    const shape = trapezoid();
+    shape.transform.flipH = flipH;
+    for (const [x, expected] of [
+      [18.749, clear],
+      [18.75, edge],
+      [21.249, edge],
+      [21.25, inside],
+    ] as const) {
+      const marker = layout(x, 40, 2);
+      expect(rect(marker, shape)).toMatchObject(expected);
+      expect(rect(shape, marker).intersects).toBe(expected.intersects);
+    }
+    expect(rect(trapezoid(), shape)).toMatchObject(inside);
+    expect(rect(trapezoid(180), shape)).toMatchObject(edge);
+    expect(rect(trapezoid(180.001), shape)).toMatchObject(clear);
+  }
+});
+
+it('keeps projected Matte ellipses tangent to a neighboring disk, box and sloped outline', () => {
+  const shape = trapezoid();
+  // The projected circle has center (60,60) and radii (30√2,60).
+  const radius = 30 * Math.SQRT2;
+  const pair = compare(disc, disc);
+  expect(pair(shape, trapezoid(60 + 2 * radius))).toMatchObject(edge);
+  expect(pair(shape, trapezoid(60 + 2 * radius + 0.001))).toMatchObject(clear);
+  expect(pair(shape, layout(60, 60, 2 * radius, 120))).toMatchObject(inside);
+  expect(pair(layout(60, 60, 2 * radius, 120), shape)).toMatchObject(inside);
+  const discRect = compare(disc, block);
+  expect(discRect(shape, shape)).toMatchObject(inside);
+  expect(discRect(shape, trapezoid(60.001))).toMatchObject(edge);
+  expect(discRect(shape, layout(60, 60, 2 * radius, 120))).toMatchObject(inside);
+  expect(discRect(shape, layout(61 + radius, 60, 2))).toMatchObject(edge);
+  expect(discRect(shape, layout(61.001 + radius, 60, 2))).toMatchObject(clear);
+  expect(compare(block, disc)(trapezoid(), shape)).toMatchObject(edge);
+});
+
+it('maps PNG ink runs and holes through perspective with closed ink edges', () => {
+  const image = createBitmap(2, 2);
+  setPixel(image, { x: 0, y: 0 }, '#154251');
+  setPixel(image, { x: 1, y: 0 }, '#154251');
+  const bytes = encodeBitmapPng(image);
+  const asset = {
+    ...fixture.assets[0],
+    widthPx: 2,
+    heightPx: 2,
+    data: Buffer.from(bytes).toString('base64'),
+    byteLength: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  const hit = createSpriteHitTest({
+    assets: [asset],
+    cast: [
+      { id: tile.castId, name: 'Tile', content: { kind: 'asset', assetId: asset.id } },
+      { id: probe.castId, name: 'Probe', content: disc },
+    ],
+    sprites: [
+      { ...probe, matte: true },
+      { ...tile, matte: true },
+    ],
+  });
+  const mask = trapezoid();
+  for (const [y, expected] of [
+    [39, inside],
+    [39.001, edge],
+    [41, edge],
+    [41.001, clear],
+  ] as const) {
+    const marker = layout(60, y, 2);
+    expect(hit(probe.id, marker, tile.id, mask)).toMatchObject({ ...expected, matte: true });
+    expect(hit(tile.id, mask, probe.id, marker).intersects).toBe(expected.intersects);
+  }
+  expect(hit(tile.id, mask, tile.id, mask)).toMatchObject(inside);
+  mask.transform.rotationRad = Math.PI / 2;
+  mask.transform.flipV = true;
+  expect(hit(probe.id, layout(39, 60, 2), tile.id, mask)).toMatchObject(inside);
+  expect(hit(probe.id, layout(41.001, 60, 2), tile.id, mask)).toMatchObject(clear);
+});
+
+it('fits four warped corners through rotation, skew, reflection, zoom and a displaced pin', () => {
+  const saved = trapezoid();
+  saved.transform.rotationRad = Math.PI / 2;
+  saved.transform.skewDeg = (-Math.atan2(3, 4) * 180) / Math.PI;
+  saved.transform.flipH = true;
+  saved.pivot = { x: -0.25, y: 0.125 };
+  saved.scale = 2;
+  // Width 80 and height 50 give X extent 2·0.8·50 and Y extent
+  // 2·(0.75·80+0.6·50), with extrema at different pairs of corners.
+  const rect = { left: 30, top: 15, right: 110, bottom: 195 };
+  const result = fitStudioSpriteRect(saved, true, rect);
+  expect(result.layout.transform.widthPx).toBeCloseTo(80);
+  expect(result.layout.transform.heightPx).toBeCloseTo(50);
+  expect(result.current.geometry).toMatchObject(rect);
+  expect(result.layout.transform.quad).toEqual(perspective);
+  expect(() => fitStudioSpriteRect(saved, true, { ...rect, bottom: 40 })).toThrow(/four corners/);
+});
 
 it('measures flipped artwork about its center or an explicit off-canvas registration point', () => {
   const saved = layout(16, 23, 12, 6, Math.PI / 2, 2);

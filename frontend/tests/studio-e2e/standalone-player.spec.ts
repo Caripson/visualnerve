@@ -6448,12 +6448,39 @@ test('captures Stage pointer drags, text hits and releases outside the offline P
   browserName,
   baseURL,
 }) => {
+  await exercisePlayerPointer(browser, browserName, baseURL, false);
+});
+
+test('captures reflected text under perspective and replays its exact glyph indices offline', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  await exercisePlayerPointer(browser, browserName, baseURL, true);
+});
+
+async function exercisePlayerPointer(
+  browser: Browser,
+  browserName: string,
+  baseURL: string | undefined,
+  warped: boolean,
+) {
   const fixture = scriptedStageFixture();
   const { graph } = fixture.envelope;
   const project = authored(fixture.envelope);
   const target = project.sprites.find(({ id }) => id === fixture.spriteId)!;
   // The axis-aligned text fragments of adjacent narrow glyphs overlap at 45 degrees.
   target.transform.rotationRad = Math.PI / 4;
+  if (warped) {
+    target.transform.flipH = true;
+    target.transform.skewDeg = -20;
+    target.transform.quad = [
+      { x: 0.16, y: 0.2 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ];
+  }
   project.cast.find(({ id }) => id === target.castId)!.content = { kind: 'text', text: 'A iii' };
   const definition = {
     ...fixture.definition,
@@ -6519,6 +6546,7 @@ end`,
     await playerButton(player, 'Play').click();
     const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
     await expect(sprite).toHaveAttribute('data-stage-pointer-sprite', 'true');
+    if (warped) await expect(sprite).toHaveCSS('transform', /^matrix3d\(/);
     await sprite.scrollIntoViewIfNeeded();
     const point = await sprite.locator('.studio-stage-shape').evaluate((shape) => {
       const range = document.createRange();
@@ -6593,4 +6621,4 @@ end`,
     await viewer.close();
     await hosting.close();
   }
-});
+}

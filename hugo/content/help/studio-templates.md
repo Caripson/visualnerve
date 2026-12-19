@@ -118,6 +118,13 @@ An image sprite with its own pivot ignores changes to the shared registration po
 
 Try **Signal yard** at frame 114. Select **East signal**. Click **Flip horizontal** and enter 30 in **Skew (°)**. The arm turns around the gold pin. The west arm still uses the original drawing. Preview the same frame and compare it with an exported PNG or SVG.
 
+**Fit a picture to a screen in perspective.** Select an unlocked sprite on the stopped Stage. Choose the quadrilateral icon **Distort corners** in the vertical Stage tools. Drag a handle to move just that corner. For example, place a Film Loop over a drawing of a cinema screen. Match its four corners to the screen, then press **Play** to watch the movie inside it.
+
+- Focus a corner and use an arrow key for 1 Stage pixel, or hold **Shift** for 10. **Escape** cancels a drag. **V** returns to **Select and move**.
+- Keep the edges from crossing or folding inward. For a reflection, use the flip icons. For the original rectangle, choose **Inspector → Sprite appearance → Reset corners**. This keeps rotation, flips, skew and keyframes. Undo and redo also work.
+- Corners follow the sprite through all its spans. Each placement of the Cast artwork keeps its own settings. The click target and Matte follow the picture. The pivot stays in the original box and the physics collider keeps its shape. To edit corners, select one visible sprite at a time without a rotation or scale binding.
+- A downloaded SVG embeds layers that need perspective as PNG images at Stage resolution. Other vectors keep their paths.
+
 **Click through a cutout.** Place a PNG over a button, select the image on Stage and turn on **Inspector → Sprite appearance → Matte**. In Preview Stage, click a pure white or fully transparent part of the image to reach the button underneath. All other pixels count as artwork, including partially transparent colors. Studio uses the original PNG before tinting. The cutout follows the sprite when it rotates or changes size and appears in Player and Stage frame exports. If Studio asks for a simpler outline, try a smaller PNG or reduce the number of separate regions.
 
 On a shape, **Matte** uses the ellipse or rectangle outline for clicks. For example, clicks near the corners of an ellipse can reach the artwork below. To compare the outlines of two sprites in a script, enable Matte on both. Other placements of the same Cast member keep their own settings. Changing to an unsupported original, such as a JPEG, clears Matte.

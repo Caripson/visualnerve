@@ -1,3 +1,4 @@
+import { quadMatrix3d, spriteCorners } from './sprite-quad';
 import { hasSpriteOrientation, isSpriteEdgeOn, spriteMatrix } from './sprite-registration';
 import { topicInk } from '../ui/colors';
 import type { CastContent, SpriteInstance, StudioStageFrame } from './document';
@@ -39,6 +40,7 @@ export function stageSpritePaint(
 /** CSS and SVG use the same linear transform around the registered box center.
  * Unoriented sprites keep their existing rotate/scale transforms. */
 export function stageSpriteMatrix(transform: SpriteInstance['transform'], scale: number) {
+  if (transform.quad) return quadMatrix3d(transform, scale);
   if (!hasSpriteOrientation(transform)) return;
   const { a, b, c, d } = spriteMatrix(transform, scale);
   return `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`;
@@ -55,6 +57,25 @@ export function stageSpriteIntersectsFrame(
   const spriteX = (widthPx * scale) / 2;
   const spriteY = (heightPx * scale) / 2;
   if (spriteX <= 0 || spriteY <= 0 || isSpriteEdgeOn(transform)) return false;
+  if (transform.quad) {
+    // Test the frame axes first, then the four projected edge normals.
+    const corners = spriteCorners(transform, scale);
+    if (
+      corners.every((p) => p.x <= 0) ||
+      corners.every((p) => p.x >= frame.widthPx) ||
+      corners.every((p) => p.y <= 0) ||
+      corners.every((p) => p.y >= frame.heightPx)
+    )
+      return false;
+    return corners.every((p, i) => {
+      const q = corners[(i + 1) % 4];
+      const nx = q.y - p.y,
+        ny = p.x - q.x;
+      const extent = frameX * Math.abs(nx) + frameY * Math.abs(ny);
+      const offsets = corners.map((v) => (v.x - frameX) * nx + (v.y - frameY) * ny);
+      return Math.min(...offsets) < extent && Math.max(...offsets) > -extent;
+    });
+  }
   const dx = xPx + widthPx / 2 - frameX;
   const dy = yPx + heightPx / 2 - frameY;
   const { a, b, c, d } = spriteMatrix(transform);

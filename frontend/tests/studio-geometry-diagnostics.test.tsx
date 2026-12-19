@@ -281,6 +281,38 @@ it('loads a saved vector at its registration point with the reflected and skewed
   expect(screen.getByLabelText('Bottom · track')).toHaveValue(72);
 });
 
+it('loads the moved corner and projected extents for an isolated constraint trial', () => {
+  const { run, project } = fixture();
+  const sprite = project.sprites.find(({ id }) => id === track)!;
+  sprite.transform.quad = [
+    { x: 0.25, y: 0.25 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: -0.5, y: 1 },
+  ];
+  render(
+    <StudioBehaviorDiagnostics
+      open
+      definitions={[source]}
+      run={run}
+      project={project}
+      onOpenTarget={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Use event in trial' }));
+  fireEvent.change(screen.getByLabelText('Load saved sprite · track'), {
+    target: { value: track },
+  });
+  expect(screen.getByLabelText('X · track')).toHaveValue(40);
+  expect(screen.getByLabelText('Y · track')).toHaveValue(30);
+  expect(screen.getByLabelText('Left · track')).toHaveValue(-50);
+  expect(screen.getByLabelText('Right · track')).toHaveValue(130);
+  fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+  const effects = screen.getByRole('list', { name: 'Proposed effects' });
+  expect(effects).toHaveTextContent('"x": -40');
+  expect(effects).toHaveTextContent('"y": 30');
+});
+
 it('replays captured geometry, edits it independently, and can load a saved sprite layout', () => {
   const { run, project } = fixture();
   render(

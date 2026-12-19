@@ -253,7 +253,19 @@ export interface CastMember {
   content: CastContent;
 }
 
-export type SpriteOrientation = { flipH?: boolean; flipV?: boolean; skewDeg?: number };
+/** Destination of the original TL, TR, BR and BL corners, in local box fractions. */
+export type SpriteQuad = [
+  StudioVectorPoint,
+  StudioVectorPoint,
+  StudioVectorPoint,
+  StudioVectorPoint,
+];
+export type SpriteOrientation = {
+  flipH?: boolean;
+  flipV?: boolean;
+  skewDeg?: number;
+  quad?: SpriteQuad;
+};
 
 export interface SpriteInstance {
   id: UUID;
@@ -1303,7 +1315,12 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
 
   const transformPath = `${path}.transform`;
   const keys = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
-  const transform = fields(item.transform, transformPath, keys, ['flipH', 'flipV', 'skewDeg']);
+  const transform = fields(item.transform, transformPath, keys, [
+    'flipH',
+    'flipV',
+    'skewDeg',
+    'quad',
+  ]);
   for (const key of ['flipH', 'flipV'] as const) {
     if (Object.hasOwn(transform, key))
       requireValue(
@@ -1312,6 +1329,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
         'Choose on or off.',
       );
   }
+  if (Object.hasOwn(transform, 'quad'))
+    validateStudioQuad(transform.quad, transformPath + '.quad', fields);
   if (Object.hasOwn(transform, 'skewDeg'))
     validateStudioSkew(transform.skewDeg, transformPath + '.skewDeg');
   for (const key of keys) finite(transform[key], `${transformPath}.${key}`);
@@ -1321,6 +1340,43 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${transformPath}.${key}`,
       'Sprite dimensions must be positive.',
     );
+}
+
+/** A consistent winding keeps the horizon outside the sprite. A minimum
+ * area at every corner avoids division by zero for almost collinear edges. */
+export function validStudioQuad(points: StudioVectorPoint[]) {
+  return (
+    points.length === 4 &&
+    points.every(({ x, y }, i) => {
+      const b = points[(i + 1) % 4];
+      const c = points[(i + 2) % 4];
+      return (
+        x >= -16 &&
+        x <= 17 &&
+        y >= -16 &&
+        y <= 17 &&
+        (b.x - x) * (c.y - y) - (b.y - y) * (c.x - x) >= 0.0001
+      );
+    })
+  );
+}
+
+export function validateStudioQuad(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is SpriteQuad {
+  requireValue(Array.isArray(value) && value.length === 4, path, 'Use four sprite corners.');
+  for (let i = 0; i < 4; i++) {
+    const p = fields(value[i], path + '.' + i, ['x', 'y']);
+    for (const axis of ['x', 'y'] as const) {
+      const n = p[axis];
+      const field = path + '.' + i + '.' + axis;
+      finite(n, field);
+      requireValue(n >= -16 && n <= 17, field, 'Use a corner coordinate from −16 to 17.');
+    }
+  }
+  requireValue(validStudioQuad(value), path, 'Keep the four corners clockwise, convex and apart.');
 }
 
 // Director Score stores a signed 32-bit count of hundredths of a degree.

@@ -811,7 +811,7 @@ function StudioWorkspaceView({
   const playbackAuthoringWrites = useRef(new Set<Promise<void>>());
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
-  const [shapeTool, setShapeTool] = useState<StudioStageTool>();
+  const [shapeTool, setShapeTool] = useState<StudioStageTool | 'distort'>();
   const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const [stageShapeDraft, setStageShapeDraft] = useState<StageShapeDraft>();
@@ -1412,7 +1412,8 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
   const canAuthorStage = canEditStage && !run;
-  const drawingTool = canAuthorStage ? shapeTool : undefined;
+  const distorting = canAuthorStage && shapeTool === 'distort';
+  const drawingTool = canAuthorStage && shapeTool !== 'distort' ? shapeTool : undefined;
   const retainedStageOutline =
     drawingTool &&
     stageKeyboardOutline?.tool === drawingTool &&
@@ -3252,7 +3253,7 @@ function StudioWorkspaceView({
     saveStageShape(draft);
   }
 
-  function chooseStageTool(shape?: StudioStageTool) {
+  function chooseStageTool(shape?: StudioStageTool | 'distort') {
     const write = stageMemberWrite.current;
     if (write) {
       if (write.shape && shape === undefined) write.leaveTool = true;
@@ -3262,6 +3263,7 @@ function StudioWorkspaceView({
     setStageKeyboardOutline(undefined);
     setStageMemberDraft(undefined);
     setStageShapeDraft(undefined);
+    if (shape === 'distort') setStageMultiple(false);
     setShapeTool(shape);
   }
 
@@ -3317,7 +3319,7 @@ function StudioWorkspaceView({
       );
       return;
     }
-    if (!event.shiftKey && (key === 'v' || (key === 'escape' && stageTool))) {
+    if (!event.shiftKey && (key === 'v' || (key === 'escape' && (stageTool || distorting)))) {
       event.preventDefault();
       chooseStageTool();
     }
@@ -4614,7 +4616,7 @@ function StudioWorkspaceView({
     >
       {showStageTools && (
         <StudioStageTools
-          shape={stageTool}
+          shape={distorting ? 'distort' : stageTool}
           disabled={!canAuthorStage || stageMemberSaving || stageShapeSaving}
           onChange={chooseStageTool}
         />
@@ -4688,6 +4690,7 @@ function StudioWorkspaceView({
                 }
                 editGeometry={editStageSpriteGeometry}
                 geometrySaving={stageGeometrySaving}
+                distort={distorting}
                 allowResize={canArrangeStage && selectedStageTargets.size < 2}
                 resizeKeepsSquare={
                   !!(project && selected && studioSpriteResizeKeepsSquare(project, selected))

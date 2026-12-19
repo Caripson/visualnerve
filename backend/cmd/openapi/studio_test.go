@@ -365,7 +365,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 8 ||
+	if len(spriteFields) != 10 || len(transformChanges["properties"].(map[string]any)) != 9 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -789,8 +789,10 @@ func TestStudioSpriteTransformContract(t *testing.T) {
 	}
 	saved := properties("StudioSprite")["transform"].(object)
 	patch := properties("StudioSpriteChanges")["transform"].(object)
+	expectedPatch := clone(saved["properties"].(object))
+	expectedPatch["quad"].(object)["nullable"] = true
 	if !reflect.DeepEqual(saved["required"], []any{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}) ||
-		!reflect.DeepEqual(saved["properties"], patch["properties"]) || patch["required"] != nil {
+		!reflect.DeepEqual(expectedPatch, patch["properties"]) || patch["required"] != nil {
 		t.Fatal("Existing sprite transforms must remain valid and all fields independently patchable")
 	}
 	fields := saved["properties"].(object)
@@ -810,6 +812,30 @@ func TestStudioSpriteTransformContract(t *testing.T) {
 			if properties(schema)[name] != nil {
 				t.Errorf("%s belongs inside a sprite transform, not on %s", name, schema)
 			}
+		}
+	}
+}
+
+func TestStudioSpriteQuadContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteQuad"].(object)["type"] != "boolean" {
+		t.Fatal("Missing perspective capability")
+	}
+	quad := properties("StudioSprite")["transform"].(object)["properties"].(object)["quad"].(object)
+	if quad["type"] != "array" || quad["nullable"] == true || quad["default"] != nil ||
+		quad["minItems"] != float64(4) || quad["maxItems"] != float64(4) || quad["uniqueItems"] != true ||
+		!reflect.DeepEqual(quad["items"], ref("StudioSpriteCorner")) {
+		t.Fatal("A saved perspective transform needs four distinct corners", quad)
+	}
+	corner := schemas["StudioSpriteCorner"].(object)
+	if corner["additionalProperties"] != false || !reflect.DeepEqual(corner["required"], []any{"x", "y"}) ||
+		!reflect.DeepEqual(properties("StudioSpriteCorner"), object{"x": studioNumber(-16, 17), "y": studioNumber(-16, 17)}) {
+		t.Fatal("Perspective corners need two bounded fractional coordinates", corner)
+	}
+	for _, schema := range []string{"StudioSprite", "StudioSpriteChanges", "StudioPlacement", "StudioBodyPose"} {
+		if properties(schema)["quad"] != nil {
+			t.Errorf("quad belongs inside a sprite transform, not on %s", schema)
 		}
 	}
 }

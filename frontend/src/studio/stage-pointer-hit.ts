@@ -1,5 +1,7 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { isSpriteEdgeOn, spriteMatrix, type SpriteMatrix } from './sprite-registration';
+import { inverseQuad } from './sprite-quad';
+import type { SpriteQuad } from './document';
 
 /** Use the rendered sprite as the hit area, including Matte, transform, z order
  * and the Stage frame's CSS clip. During pointer capture the dispatched target
@@ -31,13 +33,59 @@ export function stagePointerTextHit(sprite: HTMLElement, x: number, y: number) {
     sprite.querySelector('.studio-stage-shape');
   const label = content?.textContent;
   if (!content || !label || label.length > BEHAVIOR_LIMITS.studioPointerCoordinate) return;
-  const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT);
   const rotationRad = Number(sprite.dataset.stagePointerAngle ?? 0);
   const skewDeg = Number(sprite.dataset.stagePointerSkew ?? 0);
   if (isSpriteEdgeOn({ skewDeg })) return;
+  const transform = sprite.style.transform;
+  if (transform.startsWith('matrix3d(')) {
+    const point = unprojectTextPoint(sprite, x, y);
+    if (!point) return;
+    // A DOM Range exposes axis-aligned bounds only. For perspective, a
+    // caret's scale changes along the line. Measure the original glyphs at
+    // the inverse point, retaining Stage zoom and restoring before paint.
+    try {
+      sprite.style.transform = 'matrix(1,0,0,1,0,0)';
+      const rect = sprite.getBoundingClientRect();
+      return textAt(
+        content,
+        label,
+        rect.left + point.x * rect.width,
+        rect.top + point.y * rect.height,
+        spriteMatrix({ rotationRad: 0 }),
+      );
+    } finally {
+      sprite.style.transform = transform;
+    }
+  }
   // A flip reverses an axis without changing the centered glyph hit area.
   // The actual glyph centers already reflect that reversal in the DOM.
-  const matrix = spriteMatrix({ rotationRad, skewDeg });
+  return textAt(content, label, x, y, spriteMatrix({ rotationRad, skewDeg }));
+}
+
+function unprojectTextPoint(sprite: HTMLElement, x: number, y: number) {
+  const matrix = new DOMMatrixReadOnly(sprite.style.transform);
+  const style = getComputedStyle(sprite);
+  const w = parseFloat(style.width) / 2,
+    h = parseFloat(style.height) / 2;
+  const corner = (x: number, y: number) => {
+    const p = matrix.transformPoint({ x, y });
+    return { x: p.x / p.w, y: p.y / p.w };
+  };
+  const points: SpriteQuad = [corner(-w, -h), corner(w, -h), corner(w, h), corner(-w, h)];
+  const xs = points.map((p) => p.x),
+    ys = points.map((p) => p.y);
+  const rect = sprite.getBoundingClientRect();
+  const left = Math.min(...xs),
+    top = Math.min(...ys);
+  const point = inverseQuad(points, {
+    x: left + ((x - rect.left) / rect.width) * (Math.max(...xs) - left),
+    y: top + ((y - rect.top) / rect.height) * (Math.max(...ys) - top),
+  });
+  if (point && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1) return point;
+}
+
+function textAt(content: Element, label: string, x: number, y: number, matrix: SpriteMatrix) {
+  const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT);
   let offset = 0;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text;

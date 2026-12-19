@@ -1,5 +1,7 @@
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react';
 import {
+  lazy,
+  Suspense,
   memo,
   useCallback,
   useEffect,
@@ -29,6 +31,7 @@ import {
 import type {
   CastMember,
   SpriteInstance,
+  SpriteQuad,
   StudioAssetV1,
   StudioFilmLoop,
   StudioProjectV1,
@@ -469,6 +472,8 @@ export const FilmLoopArtwork = memo(function FilmLoopArtwork({
   );
 });
 
+const StudioStageCorners = lazy(() => import('./StudioStageCorners'));
+
 export function StudioStageSprites({
   graph,
   chartTitles,
@@ -481,6 +486,7 @@ export function StudioStageSprites({
   interactive,
   editGeometry,
   geometrySaving = false,
+  distort = false,
   allowResize = false,
   resizeKeepsSquare = false,
   editorPosition,
@@ -528,6 +534,7 @@ export function StudioStageSprites({
     keyboard: boolean,
   ) => void;
   geometrySaving?: boolean;
+  distort?: boolean;
   allowResize?: boolean;
   resizeKeepsSquare?: boolean;
   editorPosition?: StudioScorePosition;
@@ -568,6 +575,7 @@ export function StudioStageSprites({
     position: StagePosition;
     size?: Pick<Transform, 'widthPx' | 'heightPx'>;
   }>();
+  const [deformation, setDeformation] = useState<{ sprite: SpriteInstance; quad: SpriteQuad }>();
   const [behaviorDrop, setBehaviorDrop] = useState<string>();
   const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
   const [focusedActionId, setFocusedActionId] = useState<string>();
@@ -656,11 +664,12 @@ export function StudioStageSprites({
       if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
-      const { flipH, flipV, skewDeg } = active.source.transform;
+      const { flipH, flipV, skewDeg, quad } = active.source.transform;
       if (
         sprite.transform.flipH !== flipH ||
         sprite.transform.flipV !== flipV ||
-        sprite.transform.skewDeg !== skewDeg
+        sprite.transform.skewDeg !== skewDeg ||
+        JSON.stringify(quad) !== JSON.stringify(sprite.transform.quad)
       )
         return false;
       const pose = animation?.get(sprite.id);
@@ -970,6 +979,7 @@ export function StudioStageSprites({
   }
 
   const highlights: ReactNode[] = [];
+  let cornerEditor: ReactNode;
   const orderedFields = orderStageFields(project, animation, fields);
   const highlightedNames: string[] = [];
   const actionFocus: { label?: string; outline?: ReactNode } = {};
@@ -1026,22 +1036,26 @@ export function StudioStageSprites({
           if (!rendered) return null;
           const { transform, color, opacity, scale } = rendered;
           const registration = spriteRegistration(sprite, content);
-          const bounds = dragging
-            ? registeredTransform(
-                studioCastFrameTransform(
-                  {
-                    ...sprite.transform,
-                    ...preview.position,
-                    ...preview.size,
-                    ...spriteOrientation(transform),
-                    rotationRad: transform.rotationRad,
-                  },
-                  pose,
-                ),
-                scale,
-                registration,
-              )
-            : transform;
+          const editedQuad =
+            distort && deformation?.sprite === sprite ? deformation.quad : undefined;
+          const bounds = editedQuad
+            ? { ...transform, quad: editedQuad }
+            : dragging
+              ? registeredTransform(
+                  studioCastFrameTransform(
+                    {
+                      ...sprite.transform,
+                      ...preview.position,
+                      ...preview.size,
+                      ...spriteOrientation(transform),
+                      rotationRad: transform.rotationRad,
+                    },
+                    pose,
+                  ),
+                  scale,
+                  registration,
+                )
+              : transform;
           const { xPx, yPx, widthPx, heightPx, rotationRad } = bounds;
           const matteClip = !sprite.matte
             ? undefined
@@ -1077,7 +1091,35 @@ export function StudioStageSprites({
             (pointerTargets?.has('') || pointerTargets?.has(sprite.id));
           const isSelected =
             interactive && (selectedSprites?.has(sprite.id) ?? selection === sprite.id);
+          if (
+            distort &&
+            allowResize &&
+            editGeometry &&
+            isSelected &&
+            selection === sprite.id &&
+            !sprite.locked &&
+            !recordingKey &&
+            !invisible &&
+            scale > 0 &&
+            rendered.sources.rotation.kind !== 'binding' &&
+            rendered.sources.scale.kind !== 'binding'
+          ) {
+            cornerEditor = (
+              <StudioStageCorners
+                key={sprite.id}
+                sprite={sprite}
+                transform={transform}
+                registration={registration}
+                scale={scale}
+                preview={editedQuad}
+                saving={geometrySaving}
+                onPreview={(quad) => setDeformation(quad ? { sprite, quad } : undefined)}
+                onSave={(change, keyboard) => editGeometry(sprite, change, keyboard)}
+              />
+            );
+          }
           const sizing =
+            !distort &&
             allowResize &&
             editGeometry &&
             isSelected &&
@@ -1402,6 +1444,7 @@ export function StudioStageSprites({
         )}
         {highlights}
       </div>
+      {cornerEditor && <Suspense fallback={null}>{cornerEditor}</Suspense>}
       {actionFocus.outline}
       {openScript && activeScriptAnchor && (
         <StudioContextMenu

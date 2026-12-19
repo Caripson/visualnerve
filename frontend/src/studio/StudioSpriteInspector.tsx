@@ -5,6 +5,7 @@ import {
   LocateFixed,
   Plus,
   RotateCw,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -838,7 +839,28 @@ export function StudioSpriteInspector({
               </button>
             );
           })}
+          {sprite.transform.quad && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Reset corners"
+              title="Reset corners"
+              disabled={disabled || locked || isSaving('quad')}
+              onClick={() =>
+                changeProperty(
+                  'quad',
+                  'Reset corners',
+                  null,
+                  sprite.transform.quad ?? null,
+                  'Original corners',
+                )
+              }
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
+        {propertySaveError('quad')}
         {propertySaveError('flipH')}
         {propertySaveError('flipV')}
         {isSpriteEdgeOn(sprite.transform) && (

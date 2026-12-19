@@ -562,6 +562,36 @@ To add a vertical flip, send `{"flipV":true}` as the next `changes.transform`. T
 
 For one Film Loop placement, update the outer sprite. For a layer shared by every placement, edit the local sprite's `transform` and provide the complete `changes.source` in [`filmLoop.update`](#update-or-restore-a-film-loop). [Transform order and limits](STUDIO_DEV_CONTRACT.md#sprite-flips-and-skew)
 
+### Move a sprite corner
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteQuad`. Choose an unlocked sprite from `project.sprites`. Replace the sample sprite ID and revision, then send the batch to `POST /diagrams/{diagramId}/studio/commands/validate` and `POST /diagrams/{diagramId}/studio/commands`.
+
+```json
+{
+  "baseVersion": 13,
+  "actions": [
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": {
+        "transform": {
+          "quad": [
+            { "x": 0.25, "y": 0.25 },
+            { "x": 1, "y": 0 },
+            { "x": 1, "y": 1 },
+            { "x": 0, "y": 1 }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+On an unrotated 200 × 200 sprite at its default orientation and scale, the top left moves 50 pixels right and 50 down. The top right, bottom right and bottom left keep their initial positions. On an already distorted sprite, read the saved `transform.quad` first and replace only the desired point in that array. Send all four destinations together. Their [local coordinates and order](STUDIO_DEV_CONTRACT.md#sprite-perspective) stay the same even if you flip or rotate the sprite.
+
+To restore the rectangle, send `{"quad":null}` as `changes.transform` with the latest revision. This preserves flips, skew, rotation and the Cast original. In a [complete Film Loop source](#update-or-restore-a-film-loop), remove `quad` from the saved layer's transform to clear perspective for every placement of the loop.
+
 ### Set a registration point
 
 Check `capabilities.studioSpriteRegistration` in `GET /diagrams/{diagramId}/studio`. Each point has two finite numbers, `x` and `y`, measured as fractions of the original width and height. The top left is `{"x":0,"y":0}`, the center is `{"x":0.5,"y":0.5}` and the bottom right is `{"x":1,"y":1}`. Values from −8 through 9 inclusive allow rotation around a point outside the artwork.
@@ -891,7 +921,7 @@ Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSIO
 
 Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
 
-Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx`, `rotationRad` and the optional [`flipH`, `flipV` and `skewDeg`](#reflect-and-skew-a-sprite). Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
+Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx`, `rotationRad`, optional [`flipH`, `flipV`, `skewDeg`](#reflect-and-skew-a-sprite) and optional [`quad`](#move-a-sprite-corner). Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
 
 For any visual sprite, pass `pivot` to `sprite.place` or `sprite.placeAtPlayhead`. Edit the point with `changes.pivot` and use `null` to clear it. Omission retains it even when switching Cast members. Changing a locked sprite's pivot requires `changes.locked: false`. [Set a registration point](#set-a-registration-point)
 
