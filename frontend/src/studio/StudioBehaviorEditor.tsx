@@ -16,8 +16,8 @@ import {
   compileBehavior,
   compileStudioBehavior,
   validateBehaviorBindings,
-  type BehaviorStudioScope,
 } from '../behaviors/language';
+import { studioScriptClosure, studioScriptKind } from '../behaviors/studio-scripts';
 import {
   approveBehaviorSource,
   behaviorTrust,
@@ -28,8 +28,13 @@ import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
-import type { StudioBehaviorBinding, StudioBehaviorBindingEdit } from './behavior-authoring';
-import { studioScopeLabels } from './cast-behaviors';
+import type {
+  StudioBehaviorBinding,
+  StudioBehaviorBindingEdit,
+  StudioScriptScope,
+} from './behavior-authoring';
+import { studioScriptLabels } from './cast-behaviors';
+import { StudioScriptImports } from './StudioScriptImports';
 import { studioExploreParameters, studioMessageTargetParameters } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
 import { useStudioDraftSave } from './useStudioDraftSave';
@@ -37,7 +42,7 @@ import './behavior-editor.css';
 
 export interface StudioBehaviorEditorProps {
   graph: Graph;
-  scope: BehaviorStudioScope;
+  scope: StudioScriptScope;
   spanScope?: boolean;
   targetLabel: string;
   bindings: readonly StudioBehaviorBinding[];
@@ -48,7 +53,7 @@ export interface StudioBehaviorEditorProps {
   retainedDraft?: { drafts: Map<string, StudioBehaviorDraft>; key: string };
   onSaveDefinition: (
     definition: BehaviorDefinition,
-    scope: BehaviorStudioScope,
+    scope: StudioScriptScope,
     original?: BehaviorDefinition,
   ) => void | Promise<void>;
   onSaveAndAttach?: (definition: BehaviorDefinition) => void | Promise<void>;
@@ -196,12 +201,27 @@ export type StudioBehaviorDraft = {
   original?: BehaviorDefinition;
 };
 
-function studioBehaviorStarterSource(scope: BehaviorStudioScope) {
+function studioBehaviorStarterSource(scope: StudioScriptScope) {
+  if (scope === 'module')
+    return `module
+
+function double(value as number) as number
+  return value * 2
+end function`;
+  if (scope === 'parent')
+    return `parent
+
+property total as number = 0
+
+function bump(amount as number) as number
+  set total to total + amount
+  return total
+end function`;
   return `on ${scope === 'movie' ? 'movieStarted' : `${scope}Entered`}\nend`;
 }
 
 function sourceDraft(
-  scope: BehaviorStudioScope,
+  scope: StudioScriptScope,
   definition?: BehaviorDefinition,
 ): StudioBehaviorDraft {
   return definition
@@ -217,10 +237,45 @@ function exactSource(definition: BehaviorDefinition | undefined, reviewed: Behav
   );
 }
 
+type ScriptReview = {
+  definition: BehaviorDefinition;
+  dependencies: BehaviorDefinition[];
+};
+
+function reviewSnapshot(
+  definition: BehaviorDefinition,
+  definitions: readonly BehaviorDefinition[],
+): ScriptReview {
+  const ids = studioScriptClosure(definitions, [definition.id]);
+  return {
+    definition,
+    dependencies: definitions.filter(({ id }) => id !== definition.id && ids.has(id)),
+  };
+}
+
+function matchingReview(
+  definitions: readonly BehaviorDefinition[],
+  reviewed: readonly BehaviorDefinition[],
+) {
+  const ids = studioScriptClosure(definitions, [reviewed[0].id]);
+  return (
+    ids.size === reviewed.length &&
+    reviewed.every(
+      (source) =>
+        ids.delete(source.id) &&
+        exactSource(
+          definitions.find(({ id }) => id === source.id),
+          source,
+        ),
+    )
+  );
+}
+
 export async function reviewSavedStudioSource(
   diagramId: string,
   reviewed: BehaviorDefinition,
-  scope: BehaviorStudioScope | 'simulation',
+  scope: StudioScriptScope | 'simulation',
+  dependencies: readonly BehaviorDefinition[] = [],
 ) {
   const trustScope = behaviorTrust.getState().scope;
   const operation = await workspace.repo.db.captureOperation();
@@ -229,21 +284,21 @@ export async function reviewSavedStudioSource(
     const saved = await operation.storage.graph(diagramId);
     await operation.check();
     const graph = useEditor.getState().graph;
-    const persisted =
-      saved && getBehaviorLibrary(saved).definitions.find(({ id }) => id === reviewed.id);
-    const current = graph
-      ? getBehaviorLibrary(graph).definitions.find(({ id }) => id === reviewed.id)
-      : undefined;
+    const sources = [reviewed, ...dependencies];
+    const persisted = saved && getBehaviorLibrary(saved).definitions;
+    const current = graph && getBehaviorLibrary(graph).definitions;
     const compiled =
       scope === 'simulation'
         ? compileBehavior(reviewed.source, reviewed.version)
-        : compileStudioBehavior(reviewed.source, reviewed.version, scope);
+        : compileStudioBehavior(reviewed.source, reviewed.version, scope, current ?? []);
     if (
       graph?.diagram.id !== diagramId ||
       behaviorTrust.getState().scope !== trustScope ||
       !behaviorEditAllowed(diagramId) ||
-      !exactSource(persisted, reviewed) ||
-      !exactSource(current, reviewed) ||
+      !persisted ||
+      !matchingReview(persisted, sources) ||
+      !current ||
+      !matchingReview(current, sources) ||
       !compiled.ok ||
       (scope === 'simulation' && !compiled.program.contexts.includes('simulation'))
     ) {
@@ -251,8 +306,8 @@ export async function reviewSavedStudioSource(
         'The saved source or workspace changed. Review the current definition again.',
       );
     }
-    approveBehaviorSource(diagramId, reviewed);
-    if (!canRunBehavior(diagramId, reviewed))
+    for (const source of sources) approveBehaviorSource(diagramId, source);
+    if (!sources.every((source) => canRunBehavior(diagramId, source)))
       throw new Error('Open the saved Studio project before allowing its source.');
   } finally {
     operation.dispose();
@@ -296,14 +351,30 @@ export function StudioBehaviorEditor({
   const spriteNames = new Map<string, number>();
   for (const { name } of sprites) spriteNames.set(name, (spriteNames.get(name) ?? 0) + 1);
   const grants = useStore(behaviorTrust, ({ grants }) => grants);
+  const scriptApproved = (script: BehaviorDefinition) => {
+    if (!canRunBehavior(diagramId, script)) return false;
+    for (const id of studioScriptClosure(definitions, [script.id])) {
+      const source = definitions.find((definition) => definition.id === id);
+      if (!source || !canRunBehavior(diagramId, source)) return false;
+    }
+    return true;
+  };
   const versions = useMemo(
     () =>
       isSourceOnly
         ? []
         : definitions
-            .filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION)
+            .filter(
+              ({ version, source }) =>
+                version === BEHAVIOR_STUDIO_VERSION && !studioScriptKind(source),
+            )
             .map((definition) => {
-              const compiled = compileStudioBehavior(definition.source, definition.version, scope);
+              const compiled = compileStudioBehavior(
+                definition.source,
+                definition.version,
+                scope,
+                definitions,
+              );
               return {
                 definition,
                 compiled,
@@ -311,7 +382,12 @@ export function StudioBehaviorEditor({
                   ? new Set(studioExploreParameters(compiled.program).map(({ name }) => name))
                   : undefined,
                 draft: definition.draftSource
-                  ? compileStudioBehavior(definition.draftSource, definition.version, scope)
+                  ? compileStudioBehavior(
+                      definition.draftSource,
+                      definition.version,
+                      scope,
+                      definitions,
+                    )
                   : undefined,
               };
             }),
@@ -330,7 +406,7 @@ export function StudioBehaviorEditor({
       ? sourceDraft(scope, sourceOnly.definition)
       : retainedDraft?.drafts.get(retainedDraft.key),
   );
-  const [review, setReview] = useState<BehaviorDefinition>();
+  const [review, setReview] = useState<ScriptReview>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [bindingDraft, setBindingDraft] = useState<BindingDraft>();
@@ -350,10 +426,19 @@ export function StudioBehaviorEditor({
   )?.id;
   const selected = choices.find(({ definition }) => definition.id === selectedId);
   const selectedDefinition = selected?.definition;
-  const approved = !!selectedDefinition && canRunBehavior(diagramId, selectedDefinition);
+  const approved = !!selectedDefinition && scriptApproved(selectedDefinition);
   const draftCheck = useMemo(
-    () => draft && compileStudioBehavior(draft.source, BEHAVIOR_STUDIO_VERSION, scope),
-    [draft?.source, scope],
+    () =>
+      draft &&
+      compileStudioBehavior(
+        draft.source,
+        BEHAVIOR_STUDIO_VERSION,
+        scope,
+        definitions.map((item) =>
+          item.id === draft.id ? { ...item, source: draft.source } : item,
+        ),
+      ),
+    [draft?.source, draft?.id, scope, definitions],
   );
   const busy = disabled || pending || bindingSave.saving || !!bindingSave.error;
   const presets = scope === 'sprite' ? activationPreset : undefined;
@@ -388,6 +473,7 @@ export function StudioBehaviorEditor({
   );
 
   function changeDraft(next: StudioBehaviorDraft) {
+    setReview(undefined);
     setDraft(next);
     if (!drafts || draftKey === undefined) return;
     const original = next.original;
@@ -602,11 +688,22 @@ export function StudioBehaviorEditor({
       <BehaviorCodeEditor
         inputRef={draftSourceField}
         studioScope={scope}
+        studioDefinitions={definitions}
         version={BEHAVIOR_STUDIO_VERSION}
         value={draft.source}
         maxLength={behaviorDocumentLimits.source}
         disabled={busy}
         onChange={(source) => changeDraft({ ...draft, source })}
+      />
+      <StudioScriptImports
+        definitions={definitions}
+        scope={scope}
+        draft={draft}
+        disabled={busy}
+        onInsert={(source) => {
+          changeDraft({ ...draft, source });
+          draftSourceField.current?.focus();
+        }}
       />
       {draftCheck && !draftCheck.ok && (
         <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
@@ -631,7 +728,60 @@ export function StudioBehaviorEditor({
       </div>
     </form>
   );
+  const reviewPanel = review && (
+    <div
+      className="studio-behavior-source"
+      role="group"
+      aria-label={`Review ${review.definition.name}`}
+    >
+      <p>
+        {review.dependencies.length
+          ? 'Allow this source and all the shared scripts below to run while this project is open in this tab.'
+          : 'Allow this exact source to run while this project is open in this tab.'}
+      </p>
+      <pre>
+        <code>{review.definition.source}</code>
+      </pre>
+      {review.dependencies.map((script) => (
+        <div
+          key={script.id}
+          className="studio-behavior-source"
+          role="group"
+          aria-label={`Shared script · ${script.name}`}
+        >
+          <strong>{script.name}</strong>
+          <small>{script.id}</small>
+          <pre>
+            <code>{script.source}</code>
+          </pre>
+        </div>
+      ))}
+      <div className="studio-behavior-actions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            perform(async () => {
+              await reviewSavedStudioSource(
+                diagramId,
+                review.definition,
+                scope,
+                review.dependencies,
+              );
+              setReview(undefined);
+            })
+          }
+        >
+          {review.dependencies.length ? 'Allow reviewed sources' : 'Allow saved source'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setReview(undefined)}>
+          Cancel review
+        </button>
+      </div>
+    </div>
+  );
   if (sourceOnly) {
+    const saved = sourceOnly.definition;
     return (
       <Modal
         title={sourceOnly.definition ? 'Edit Cast script' : 'New Cast script'}
@@ -645,28 +795,64 @@ export function StudioBehaviorEditor({
               value={scope}
               disabled={busy}
               onChange={(event) => {
-                const next = event.currentTarget.value as BehaviorStudioScope;
+                const next = event.currentTarget.value as StudioScriptScope;
                 if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
                   setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
                 setSourceScope(next);
+                setReview(undefined);
                 setError('');
               }}
             >
-              {Object.entries(studioScopeLabels).map(([value, label]) => (
+              {Object.entries(studioScriptLabels).map(([value, label]) => (
                 <option key={value} value={value}>
                   {value === 'frame' ? 'Score frame' : label}
                 </option>
               ))}
             </select>
           </label>
+          {scope === 'module' && (
+            <p>
+              Share functions between scripts. Choose this module under Shared script in another
+              editor.
+            </p>
+          )}
+          {scope === 'parent' && (
+            <p>
+              Each instance keeps its own properties for the lifetime of the attachment. Insert it
+              under Shared script in a Behavior.
+            </p>
+          )}
           {draftForm}
+          {saved && !review && (
+            <div className="studio-behavior-actions">
+              {draftCheck?.ok && draft?.source === saved.source && !scriptApproved(saved) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setReview(reviewSnapshot(saved, definitions))}
+                >
+                  Review saved source
+                </button>
+              )}
+              {canRunBehavior(diagramId, saved) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => revokeBehaviorSource(diagramId, saved.id)}
+                >
+                  Revoke execution trust
+                </button>
+              )}
+            </div>
+          )}
+          {reviewPanel}
           {error && <p role="alert">{error}</p>}
         </section>
       </Modal>
     );
   }
 
-  const editorLabel = `${spanScope ? 'Span' : studioScopeLabels[scope]} Behaviors`;
+  const editorLabel = `${spanScope ? 'Span' : studioScriptLabels[scope]} Behaviors`;
   return (
     <section
       className="studio-behavior-editor"
@@ -728,7 +914,7 @@ export function StudioBehaviorEditor({
             type="button"
             disabled={busy}
             onClick={() => {
-              setReview(selected.definition);
+              setReview(reviewSnapshot(selected.definition, definitions));
               setDraft(undefined);
               setError('');
             }}
@@ -795,31 +981,7 @@ export function StudioBehaviorEditor({
         </details>
       )}
       {draftForm}
-      {review && (
-        <div className="studio-behavior-source" role="group" aria-label={`Review ${review.name}`}>
-          <p>Allow this exact source to run while this project is open in this tab.</p>
-          <pre>
-            <code>{review.source}</code>
-          </pre>
-          <div className="studio-behavior-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                perform(async () => {
-                  await reviewSavedStudioSource(diagramId, review, scope);
-                  setReview(undefined);
-                })
-              }
-            >
-              Allow saved source
-            </button>
-            <button type="button" disabled={busy} onClick={() => setReview(undefined)}>
-              Cancel review
-            </button>
-          </div>
-        </div>
-      )}
+      {reviewPanel}
       {error && (
         <p className="behavior-diagnostic" role="alert">
           {error}
@@ -862,7 +1024,7 @@ export function StudioBehaviorEditor({
         const recipients = definition?.compiled.ok
           ? studioMessageTargetParameters(definition.compiled.program)
           : undefined;
-        const reviewed = !!definition && canRunBehavior(diagramId, definition.definition);
+        const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
           saveBindingEdit({
             kind: 'parameter',

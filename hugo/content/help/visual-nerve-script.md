@@ -40,7 +40,7 @@ Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, bod
 
 Write one declaration, handler delimiter or statement per line. Indentation helps readability. The parser accepts LF, CRLF and CR line breaks. Blank lines are ignored. A `#` outside a quoted string starts a comment that runs through the end of the line.
 
-Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots belong to the event fields listed below. A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
+Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots qualify event fields and calls through a Studio script alias. A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
 
 ## Types, literals and parameters
 
@@ -320,6 +320,53 @@ Use a `list of` or `map of` one element type, chosen from `number`, `decimal`, `
 | Repeat a draw | `sample(seed, limit)` uses two integers and returns a value from 1 through the positive limit. Reusing the same seed and limit gives the same draw. Vary the seed to change the draw. |
 
 Studio allows up to 64 entries and 16,384 UTF-16 code units of keys and text per collection. A function accepts up to 16 arguments. Expressions can nest 16 levels deep. A handler can make 32 calls including built-ins, with at most eight active user functions. Each `repeat` accepts 0–32 iterations. Statements, conditions, iterations, arithmetic operations, calls and entries copied by collection operations share the 128-instruction handler budget. A missing key, invalid position, division by zero or exceeded limit stops the handler and discards its pending effects and property changes.
+
+## Share code between scripts
+
+Use a **Shared module** for a calculation that several scripts need. Use a **Parent script** when each object needs its own values. Both live in Cast. Only a script with an event handler takes an attachment.
+
+In **Cast → New Cast script**, choose **Shared module** under **Script scope**. Name it **Points** and save this source.
+
+<!-- vn-script: points-id v4 -->
+```text
+module
+function points(n as number) as number
+  return n * 2
+end function
+```
+
+Create another Cast script named **Counter** and choose **Parent script**. Use **Shared script** to choose **Points**, enter `Points` as its module alias and click **Insert reference**. Studio inserts the saved ID in the `use` line. Keep that ID in place of the example's `points-id`.
+
+<!-- vn-script: counter-id v4 -->
+```text
+parent
+use "points-id" as Points
+property total as number = 0
+
+function bump(n as number) as number
+  set total to total + Points.points(n)
+  return total
+end function
+```
+
+In **Window → Code**, choose **Movie** and **New Behavior**. Insert **Counter** twice, naming the instances `left` and `right`. Use the IDs inserted by the editor. Set an optional initial value in parentheses after the first ID.
+
+<!-- vn-script: movie-id v4 -->
+```text
+instance left = new "counter-id"(total = 5)
+instance right = new "counter-id"
+property combined as number = 0
+
+on movieStarted
+  set combined to left.bump(1) + right.bump(2)
+end
+```
+
+Choose **Save and attach → Review saved source**. Check all three scripts, choose **Allow reviewed sources** and enable the attachment. In **Window → Behavior diagnostics → Handler trial**, choose the movie script and run the trial. Look for `left.total` at 7, `right.total` at 4 and `combined` at 11. Each trial starts fresh. During playback, each attachment keeps its own values until Reset.
+
+A module can use other modules. A parent method can also read and update its own properties. Declare imports before properties, parameters and functions. Use at most 16 aliases per script. Write each alias once and call methods from event handlers. A parent instance can override scalar properties with typed literals. The attachment and its instances share the limit of 16 properties. All calls share the handler's work limits.
+
+Renaming a Cast script keeps its links intact. A changed source needs fresh review before playback. When copying a Cast collection, Studio includes referenced helpers, including complete references in drafts, and updates the IDs in the copied declarations. An offline Player contains only the saved scripts needed for its selected playback. It asks for approval separately.
 
 ## Studio property ownership
 

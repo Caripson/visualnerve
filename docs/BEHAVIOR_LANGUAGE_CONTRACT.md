@@ -46,6 +46,16 @@ Properties, locals and function arguments and results can hold a homogeneous lis
 
 Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
 
+## Studio version 4 shared scripts
+
+A v4 definition with `module` or `parent` on its first non-comment line defines at least one typed function and has no handlers or attachment parameters. Modules are stateless. Parent methods may read and write their own properties. These script kinds are independent of event scopes and cannot be attached. Older versions keep their grammar.
+
+Before declarations, `use "definition-id" as Points` imports a module into a Behavior, parent or module. A Behavior can additionally declare `instance left = new "definition-id"(total = 5)`. The optional named overrides must be distinct declared scalar properties of matching literal types. The linker resolves quoted stable IDs against the supplied source set. Missing IDs, cycles, wrong kinds, duplicate aliases and incompatible calls fail before a run. Saved definitions take precedence over drafts. Each dependency compiles once per root even through multiple paths.
+
+Calls such as `Points.score(1)` use the callee's own functions and locals. A parent method call such as `left.bump(1)` is an expression in an event handler. Properties are private to each instance and reported as `left.total` in the attachment snapshot. Parent and attachment writes commit together only on success. Each source allows 16 imports. All instances together with the attachment share the existing 16-property cap and handler budgets. The diagnostic at the caller includes the failing script ID, line and column.
+
+The host captures and checks the exact source of every reachable dependency. Saved trials use the saved library. Trials on a trace use only the captured library. Trials never commit state or grant execution permission. See the [complete example](../hugo/content/help/visual-nerve-script.md#share-code-between-scripts).
+
 ## Studio version 4 lifecycle
 
 Each attachment compiles in one context. Movie, scene and frame handlers can use the four Score fields and the actions available to all Studio handlers. A sprite or span can additionally implement `spriteStep` and read its own sprite fields. Studio validates scope on save and again before running. Every enabled attachment counts toward the shared 500 limit.

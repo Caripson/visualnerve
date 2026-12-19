@@ -10,6 +10,11 @@ import {
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
 import {
+  rewriteStudioScriptReferences,
+  type StudioScriptSource,
+} from '../behaviors/studio-scripts';
+import { StorageError } from '../model/errors';
+import {
   studioBehaviorBindingGroups,
   studioBehaviorStatements,
   type StudioBehaviorCollections,
@@ -116,17 +121,20 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   }
   // An ID can be compared inside a helper even if its caller only displays the result.
   // Treat each argument as a possible write to the function's unique local slot.
-  if (program.functions?.length) {
-    const functions = new Map(program.functions.map((fn) => [fn.name, fn]));
+  const sharedCalls: Expression[] = [];
+  if (program.functions?.length || program.dependencies?.length) {
+    const functions = new Map(program.functions?.map((fn) => [fn.name, fn]));
     function indexCalls(value: unknown) {
       if (!value || typeof value !== 'object') return;
       const expression = value as Expression;
-      if (expression.kind === 'call')
+      if (expression.kind === 'call') {
+        if (expression.name.includes('.')) sharedCalls.push(expression);
         functions.get(expression.name)?.args.forEach(({ slot }, index) => {
           const key = localKey(slot);
           recordWrite(key, expression.args[index]);
           inputs.set(key, expression);
         });
+      }
       for (const child of Object.values(value)) indexCalls(child);
     }
     for (const { body } of scopes) indexCalls(body);
@@ -189,6 +197,11 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   const targets = new Map<Expression, ReferenceUse>();
   const crossDomainComparisons: CrossDomainComparison[] = [];
   const computedComparisons = new Map<StudioBehaviorEventTarget, BehaviorLocation>();
+  // A shared function can compare an argument to an internal literal or retain it
+  // in private state. Its callers cannot safely rewrite IDs in that separate source.
+  for (const call of sharedCalls)
+    for (const domain of referencedEventDomains(origins(call)))
+      computedComparisons.set(domain, call);
   for (const statement of statements) {
     switch (statement.kind) {
       case 'physics':
@@ -561,8 +574,13 @@ function applySourceEdits(source: string, edits: readonly SourceEdit[]) {
   return result;
 }
 
-function remapSource(source: string, maps: ReferenceMaps, completeEventMaps: boolean) {
-  const compiled = compileStudioBehavior(source);
+function remapSource(
+  source: string,
+  maps: ReferenceMaps,
+  completeEventMaps: boolean,
+  definitions: readonly StudioScriptSource[],
+) {
+  const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, undefined, definitions);
   if (!compiled.ok) return source;
   const analysis = analyzeStudioReferences(compiled.program);
   const { targets, origins, crossDomainComparisons, computedComparisons } = analysis;
@@ -633,7 +651,7 @@ function remapSource(source: string, maps: ReferenceMaps, completeEventMaps: boo
   }
   if (!edits.length) return source;
   const remapped = applySourceEdits(source, edits);
-  const checked = compileStudioBehavior(remapped);
+  const checked = compileStudioBehavior(remapped, BEHAVIOR_STUDIO_VERSION, undefined, definitions);
   if (!checked.ok)
     throw new StudioBehaviorReferenceRemapError(checked.error, checked.error.message);
   return remapped;
@@ -644,20 +662,21 @@ export function remapStudioBehaviorDefinitionReferences(
   definition: BehaviorDefinition,
   maps: ReferenceMaps,
   completeEventMaps = false,
+  definitions: readonly StudioScriptSource[] = [],
 ): BehaviorDefinition {
   if (
     definition.version !== BEHAVIOR_STUDIO_VERSION ||
     !Object.values(maps).some((map) => map.size)
   )
     return definition;
-  const source = remapSource(definition.source, maps, completeEventMaps);
+  const source = remapSource(definition.source, maps, completeEventMaps, definitions);
   let draftSource = definition.draftSource;
   if (draftSource !== undefined) {
     try {
       draftSource =
         draftSource === definition.source
           ? source
-          : remapSource(draftSource, maps, completeEventMaps);
+          : remapSource(draftSource, maps, completeEventMaps, definitions);
     } catch (error) {
       if (error instanceof StudioBehaviorReferenceRemapError)
         throw new StudioBehaviorReferenceRemapError(error, error.message, 'draftSource');
@@ -667,4 +686,32 @@ export function remapStudioBehaviorDefinitionReferences(
   return source === definition.source && draftSource === definition.draftSource
     ? definition
     : { ...definition, source, ...(draftSource === undefined ? {} : { draftSource }) };
+}
+
+/** Allocate all IDs before rewriting declarations, including forward references.
+ * A longer generated ID must not turn a working script into an invalid one. */
+export function copyStudioDefinitions(
+  definitions: readonly BehaviorDefinition[],
+  ids: ReadonlyMap<string, string>,
+) {
+  const copies = definitions.map((definition) => {
+    const copy = { ...definition, id: ids.get(definition.id)! };
+    if (copy.version === BEHAVIOR_STUDIO_VERSION) {
+      copy.source = rewriteStudioScriptReferences(copy.source, ids);
+      if (copy.draftSource !== undefined)
+        copy.draftSource = rewriteStudioScriptReferences(copy.draftSource, ids);
+    }
+    return copy;
+  });
+  for (const [index, copy] of copies.entries()) {
+    for (const field of ['source', 'draftSource'] as const) {
+      const before = definitions[index][field];
+      const after = copy[field];
+      if (after === undefined || before === undefined || before === after) continue;
+      const result = compileStudioBehavior(after, copy.version, undefined, copies);
+      if (!result.ok && compileStudioBehavior(before, copy.version, undefined, definitions).ok)
+        throw new StorageError(422, `Cannot copy script “${copy.name}”. ${result.error.message}`);
+    }
+  }
+  return copies;
 }

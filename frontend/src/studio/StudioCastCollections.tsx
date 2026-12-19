@@ -601,8 +601,11 @@ export function StudioCastCollections({
                   }}
                 />
               )}
-              {mode === 'import' && selection.behaviorIds.length > 0 && (
-                <p>Copied Behaviors use source review in this project.</p>
+              {selection.behaviorIds.length > 0 && (
+                <p>
+                  Referenced modules and parents are included automatically, even for saved drafts.
+                  {mode === 'import' && ' Copied Behaviors use source review in this project.'}
+                </p>
               )}
               {(error || previewIssue) && (
                 <p role="alert" className="studio-cast-error">

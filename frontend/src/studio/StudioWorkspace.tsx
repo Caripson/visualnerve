@@ -77,6 +77,7 @@ import {
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
 import type { BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { studioScriptKind } from '../behaviors/studio-scripts';
 import {
   getStudioProject,
   getStudioStageLayerOrder,
@@ -164,7 +165,6 @@ import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioBehaviorFaultNotice } from './StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsScenariosPanel } from './StudioPhysicsScenariosPanel';
-import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
 import {
   getPreparedStudioPlayerPackage,
   subscribePreparedStudioPlayerPackage,
@@ -185,6 +185,7 @@ import {
   studioBehaviorBindingsForTarget,
   type StudioBehaviorAttachment,
   type StudioBehaviorTarget,
+  type StudioScriptScope,
 } from './behavior-authoring';
 import { studioCastBindingTargets, studioScriptScope, studioScopeLabels } from './cast-behaviors';
 import { claimStudioBehaviorDrag } from './behavior-drag';
@@ -391,6 +392,11 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioPlayerExportDialog = lazy(() =>
+  import('./StudioPlayerExportDialog').then(({ StudioPlayerExportDialog }) => ({
+    default: StudioPlayerExportDialog,
+  })),
+);
 const StudioLinkedSprites = lazy(() =>
   import('./StudioLinkedSprites').then(({ StudioLinkedSprites }) => ({
     default: StudioLinkedSprites,
@@ -817,7 +823,7 @@ function StudioWorkspaceView({
   const [castScriptDraft, setCastScript] = useState<{
     documentSession: number;
     definition?: BehaviorDefinition;
-    scope: BehaviorStudioScope;
+    scope: StudioScriptScope;
   }>();
   const castScript =
     castScriptDraft?.documentSession === documentSession ? castScriptDraft : undefined;
@@ -3011,10 +3017,11 @@ function StudioWorkspaceView({
   function openCastScript(definitionId?: string) {
     const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
     if (definitionId && definition?.version !== BEHAVIOR_STUDIO_VERSION) return;
+    const infer = (script: BehaviorDefinition) =>
+      studioScriptKind(script.source) ?? studioScriptScope(script, behaviorDefinitions);
     const draft =
-      definition?.draftSource &&
-      studioScriptScope({ ...definition, source: definition.draftSource });
-    const scope = draft || (definition && studioScriptScope(definition)) || 'sprite';
+      definition?.draftSource && infer({ ...definition, source: definition.draftSource });
+    const scope = draft || (definition && infer(definition)) || 'sprite';
     setCastScript({ documentSession, definition, scope });
   }
 
@@ -6035,15 +6042,17 @@ function StudioWorkspaceView({
         />
       )}
       {editable && (reviewedPlayerPreparation || (playerExport?.kind === 'manual' && project)) && (
-        <StudioPlayerExportDialog
-          key={reviewedPlayerPreparation?.summary.id ?? 'manual'}
-          graph={graph}
-          initial={reviewedPlayerPreparation ? undefined : studioStartOptions(graph)}
-          preparation={reviewedPlayerPreparation}
-          close={() =>
-            setPlayerExport((current) => (current === playerExport ? undefined : current))
-          }
-        />
+        <Suspense fallback={<p role="status">Loading Player export…</p>}>
+          <StudioPlayerExportDialog
+            key={reviewedPlayerPreparation?.summary.id ?? 'manual'}
+            graph={graph}
+            initial={reviewedPlayerPreparation ? undefined : studioStartOptions(graph)}
+            preparation={reviewedPlayerPreparation}
+            close={() =>
+              setPlayerExport((current) => (current === playerExport ? undefined : current))
+            }
+          />
+        </Suspense>
       )}
       {activeStageMemberDraft?.settingsOpen && (
         <Modal

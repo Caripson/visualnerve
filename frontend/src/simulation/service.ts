@@ -8,7 +8,6 @@ import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
 import { getBehaviorLibrary } from '../behaviors/document';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   behaviorTrust,
   captureBehaviorAuthority,
@@ -57,12 +56,9 @@ import {
   type StudioWorkerViewUpdate,
   type WorkerUpdate,
 } from './protocol';
+import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import {
-  getStudioProject,
-  studioBehaviorInstances,
-  validateStudioExploreValue,
-} from '../studio/document';
-import {
+  captureStudioBehaviorSources,
   compileStudioBehaviorBindings,
   type StudioBehaviorSource,
 } from '../studio/behavior-runtime';
@@ -688,16 +684,10 @@ export class SimulationService {
     )
       throw new StorageError(422, 'Choose a nonnegative seed and a positive Studio run duration.');
     const id = crypto.randomUUID();
-    const activeDefinitions = new Set(
-      studioBehaviorInstances(project)
-        .filter(({ enabled }) => enabled)
-        .map(({ definitionId }) => definitionId),
+    const behaviorSources = captureStudioBehaviorSources(
+      project,
+      getBehaviorLibrary(graph).definitions,
     );
-    const behaviorSources = getBehaviorLibrary(graph)
-      .definitions.filter(
-        ({ id, version }) => activeDefinitions.has(id) && version === BEHAVIOR_STUDIO_VERSION,
-      )
-      .map(({ id, version, name, source }) => ({ id, version, name, source }));
     compileStudioBehaviorBindings(project, behaviorSources);
     const savedModelBehaviors = input.useModelBehaviors
       ? captureSimulationBehaviors(graph, undefined, input.scenarioId)

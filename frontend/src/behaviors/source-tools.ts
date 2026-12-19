@@ -9,6 +9,12 @@ import {
 import type { BehaviorLocation, BehaviorStudioScope } from './language';
 import { behaviorLineBreak, scanBehaviorLine, type BehaviorSourceToken } from './source-lexer';
 import {
+  studioScriptKind,
+  studioScriptReferences,
+  type StudioScriptKind,
+  type StudioScriptSource,
+} from './studio-scripts';
+import {
   isCollectionType,
   studioBuiltinNames,
   studioBuiltinSignatures,
@@ -90,7 +96,9 @@ export function highlightBehaviorSource(source: string, version: number) {
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
     if (studio) {
-      if (head?.text === 'function' || head?.text === 'return') commandWords.add(head);
+      if (head && ['function', 'return', 'module', 'parent', 'use', 'instance'].includes(head.text))
+        commandWords.add(head);
+      if (head?.text === 'instance' && content[3]?.text === 'new') commandWords.add(content[3]);
       if (head?.text === 'end' && second?.text === 'function') commandWords.add(second);
       for (const [index, token] of content.entries()) {
         if (token.kind === 'word' && content[index + 1]?.text === '(') functionNames.add(token);
@@ -141,7 +149,9 @@ export interface BehaviorCompletion extends Candidate {
 
 interface Scope {
   event?: BehaviorLanguageEventKind;
+  scriptKind?: StudioScriptKind;
   hasHandler: boolean;
+  hasDeclaration: boolean;
   functions: Map<string, FunctionSignature>;
   currentFunction?: FunctionSignature;
   blocks: {
@@ -158,6 +168,7 @@ interface Scope {
 interface FunctionSignature {
   args: Map<string, SourceType>;
   result: SourceType;
+  parent?: boolean;
 }
 
 function declaredType(tokens: BehaviorSourceToken[], index: number, contract: SourceContract) {
@@ -188,9 +199,14 @@ function functionSignature(tokens: BehaviorSourceToken[], contract: SourceContra
   if (result) return { args, result: result.type };
 }
 
-function readScope(lines: string[], contract: SourceContract): Scope {
+function readScope(
+  lines: string[],
+  contract: SourceContract,
+  definitions: readonly StudioScriptSource[],
+): Scope {
   const scope: Scope = {
     hasHandler: false,
+    hasDeclaration: false,
     functions: new Map(),
     blocks: [],
     locals: new Map(),
@@ -201,6 +217,29 @@ function readScope(lines: string[], contract: SourceContract): Scope {
   for (const line of lines) {
     const tokens = words(line, contract.version === BEHAVIOR_STUDIO_VERSION);
     const [head, second, separator] = tokens.map(({ text }) => text);
+    if (contract.version === BEHAVIOR_STUDIO_VERSION && !scope.hasDeclaration) {
+      if (head === 'module' || head === 'parent') scope.scriptKind = head;
+      else if (head === 'use' || head === 'instance') {
+        const [reference] = studioScriptReferences(line);
+        const saved = reference && definitions.find(({ id }) => id === reference.id);
+        if (
+          !saved ||
+          saved.version !== contract.version ||
+          studioScriptKind(saved.source) !== reference.kind
+        )
+          continue;
+        for (const declaration of saved.source.split(behaviorLineBreak)) {
+          const parts = words(declaration, true);
+          if (parts[0]?.text !== 'function') continue;
+          const signature = functionSignature(parts, contract);
+          if (signature)
+            scope.functions.set(`${reference.alias}.${parts[1].text}`, {
+              ...signature,
+              parent: reference.kind === 'parent',
+            });
+        }
+      } else if (head) scope.hasDeclaration = true;
+    }
     if (contract.version === BEHAVIOR_STUDIO_VERSION && head === 'function') {
       scope.currentFunction = functionSignature(tokens, contract);
       if (scope.currentFunction) scope.functions.set(second, scope.currentFunction);
@@ -426,15 +465,17 @@ function candidateList(
   tokens: BehaviorSourceToken[],
   scope: Scope,
   contract: SourceContract,
-  studioScope: BehaviorStudioScope | undefined,
+  studioScope: BehaviorStudioScope | StudioScriptKind | undefined,
   prefix: string,
 ): Candidate[] {
   const [first, second, third] = tokens.map(({ text }) => text);
   const studio = contract.version === BEHAVIOR_STUDIO_VERSION;
+  const helper =
+    studioScope === 'parent' || studioScope === 'module' ? studioScope : scope.scriptKind;
   const fn = scope.currentFunction;
   const last = tokens.at(-1)?.text;
   if (first === 'on') {
-    if (scope.event || fn || second) return [];
+    if (helper || scope.event || fn || second) return [];
     return Object.entries(contract.events)
       .filter(([, entry]) => !studioScope || entry.context === `studio-${studioScope}`)
       .map(([event, entry]) =>
@@ -451,6 +492,8 @@ function candidateList(
     return typeChoices(tokens, contract.parameterTypes, contract, true);
   }
   if (first === 'parameter' || first === 'property' || first === 'local') {
+    if (helper && (first === 'parameter' || (helper === 'module' && first === 'property')))
+      return [];
     const types = first === 'property' ? contract.properties?.types : contract.parameterTypes;
     if (
       !types ||
@@ -477,11 +520,20 @@ function candidateList(
   const currentEvent = event ? contract.events[event] : undefined;
   if (!currentEvent && !fn) {
     if (tokens.length) return [];
+    if (helper && !scope.scriptKind && !scope.hasDeclaration) return [choice(helper)];
     return [
-      choice('on', 'Event handler'),
+      ...(!helper ? [choice('on', 'Event handler')] : []),
+      ...(studio && !scope.hasDeclaration
+        ? [
+            choice('use', 'Import a module'),
+            ...(!helper ? [choice('instance', 'Create a parent instance')] : []),
+          ]
+        : []),
       ...(studio && !scope.hasHandler ? [choice('function', 'Reusable function')] : []),
-      ...(!scope.hasHandler ? [choice('parameter', 'Parameter declaration')] : []),
-      ...(!scope.hasHandler && contract.properties ? [choice('property', 'Simulation state')] : []),
+      ...(!helper && !scope.hasHandler ? [choice('parameter', 'Parameter declaration')] : []),
+      ...(helper !== 'module' && !scope.hasHandler && contract.properties
+        ? [choice('property', 'Instance state')]
+        : []),
     ];
   }
   const extended = contract.keywords.has('local');
@@ -490,7 +542,7 @@ function candidateList(
     (currentEvent.context === contract.properties?.context ||
       contract.properties?.additionalContexts?.includes(currentEvent.context));
   const assignable = new Map([
-    ...(usesProperties ? scope.properties : []),
+    ...(usesProperties || (fn && helper === 'parent') ? scope.properties : []),
     ...scope.locals,
     ...scope.blocks.flatMap(({ locals }) => [...locals]),
   ]);
@@ -509,7 +561,9 @@ function candidateList(
         : ['true', 'false'].includes(token.text)
           ? 'boolean'
           : undefined);
-  const calls = [...scope.functions.keys()];
+  const calls = [...scope.functions.keys()].filter(
+    (name) => !fn || !scope.functions.get(name)?.parent,
+  );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
   const operands = (type?: SourceType) => [
     ...fields
@@ -684,7 +738,8 @@ export function behaviorCompletions(
   source: string,
   version: number,
   cursor: number,
-  studioScope?: BehaviorStudioScope,
+  studioScope?: BehaviorStudioScope | StudioScriptKind,
+  definitions: readonly StudioScriptSource[] = [],
 ): BehaviorCompletion[] {
   const contract = sourceContract(version);
   if (!contract) return [];
@@ -714,7 +769,13 @@ export function behaviorCompletions(
   const tokens = words(before.slice(0, start), allowDecimals);
   const existing = new Set<string>();
   const hasArguments = line[end] === '(';
-  return candidateList(tokens, readScope(previous, contract), contract, studioScope, prefix)
+  return candidateList(
+    tokens,
+    readScope(previous, contract, definitions),
+    contract,
+    studioScope,
+    prefix,
+  )
     .map((candidate) =>
       hasArguments && candidate.label.endsWith('()')
         ? { ...candidate, label: candidate.label.slice(0, -2), cursor: candidate.label.length - 1 }

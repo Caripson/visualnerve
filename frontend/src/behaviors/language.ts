@@ -16,6 +16,7 @@ import {
   type StudioPositionEventKind,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
+import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
   isCollectionType,
   runStudioBuiltin,
@@ -293,8 +294,23 @@ type CompilerContract = BehaviorLanguageContract<never, BehaviorLanguageEventKin
 
 export type { BehaviorStudioScope } from './language-contract';
 
+interface StudioImport {
+  id: string;
+  alias: string;
+  program: BehaviorProgram;
+}
+
+type ResolveScript = (id: string, where: BehaviorLocation) => BehaviorProgram;
+
+function findFunction(program: BehaviorProgram, name: string) {
+  return program.functions?.find((fn) => fn.name === name);
+}
+
 export interface BehaviorProgram {
   readonly version: number;
+  readonly scriptKind?: StudioScriptKind;
+  readonly imports?: readonly StudioImport[];
+  readonly dependencies?: readonly string[];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -519,6 +535,8 @@ class Parser {
   private readonly properties = new Map<string, BehaviorProperty>();
   private readonly handlers: Handler[] = [];
   private readonly functions = new Map<string, StudioFunction>();
+  private readonly imports = new Map<string, StudioImport>();
+  private scriptKind?: StudioScriptKind;
   private currentFunction?: StudioFunction;
   private locals = new Map<string, LocalVariable>();
   private nextLocal = 0;
@@ -527,6 +545,7 @@ class Parser {
     private readonly lines: readonly string[],
     private readonly end: BehaviorLocation,
     private readonly contract: CompilerContract,
+    private readonly resolveScript?: ResolveScript,
   ) {}
 
   private get extended() {
@@ -539,9 +558,24 @@ class Parser {
 
   parse(): BehaviorProgram {
     let line = this.nextLine();
+    if (this.studio && line && (line.peek().text === 'module' || line.peek().text === 'parent')) {
+      this.scriptKind = line.take().text as StudioScriptKind;
+      line.finish();
+      line = this.nextLine();
+    }
     while (line) {
       const start = line.take();
-      if (start.text === 'parameter') this.parseParameter(line, start);
+      if (this.scriptKind && (start.text === 'parameter' || start.text === 'on'))
+        fail(
+          'context',
+          start,
+          'Shared scripts define functions without parameters on the script or event handlers.',
+        );
+      if (this.scriptKind === 'module' && start.text === 'property')
+        fail('context', start, 'Use a parent script for properties. Modules are stateless.');
+      if (this.studio && (start.text === 'use' || start.text === 'instance'))
+        this.parseImport(line, start);
+      else if (start.text === 'parameter') this.parseParameter(line, start);
       else if (start.text === 'property' && this.contract.properties)
         this.parseProperty(line, start, this.contract.properties);
       else if (this.studio && start.text === 'function') this.parseFunction(line, start);
@@ -556,19 +590,89 @@ class Parser {
         );
       line = this.nextLine();
     }
-    if (!this.handlers.length)
+    if (this.scriptKind && !this.functions.size)
+      fail('syntax', START, 'A shared script needs at least one function.');
+    if (!this.scriptKind && !this.handlers.length)
       fail('syntax', START, 'A Behavior needs at least one event handler.');
+    const imports = [...this.imports.values()];
+    const dependencies = new Set(
+      imports.flatMap(({ id, program }) => [id, ...(program.dependencies ?? [])]),
+    );
     const contexts = this.contract.contexts.filter((context) =>
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
     return {
       version: this.contract.version,
+      ...(this.scriptKind && { scriptKind: this.scriptKind }),
+      ...(imports.length && { imports, dependencies: [...dependencies] }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
       ...(this.functions.size ? { functions: [...this.functions.values()] } : {}),
       ...(this.properties.size ? { properties: [...this.properties.values()] } : {}),
     };
+  }
+
+  private parseImport(line: SourceLine, start: Token) {
+    const parent = start.text === 'instance';
+    if (
+      this.functions.size ||
+      this.handlers.length ||
+      this.parameters.size ||
+      [...this.properties.keys()].some((name) => !name.includes('.'))
+    )
+      fail('syntax', start, 'Declare script imports before parameters, properties and functions.');
+    if (parent && this.scriptKind)
+      fail('context', start, 'Create parent instances in a script with event handlers.');
+    if (this.imports.size >= STUDIO_FUNCTION_LIMITS.imports)
+      fail('limit', start, 'Too many script imports.');
+    const first = line.take();
+    if (parent) {
+      line.expect('=');
+      line.expect('new');
+    } else line.expect('as');
+    const second = line.take();
+    const alias = parent ? first : second;
+    const target = parent ? second : first;
+    this.checkVariableName(alias, 'alias');
+    if (studioBuiltinNames.some((name) => name === alias.text))
+      fail('syntax', alias, 'A script alias cannot hide a built-in function.');
+    const id = stringValue(target);
+    if (!id || id.length > 200) fail('binding', target, 'Expected a saved Cast script ID.');
+    if (!this.resolveScript) fail('context', target, 'Shared scripts require a Studio project.');
+    const program = this.resolveScript(id, target);
+    if (program.scriptKind !== (parent ? 'parent' : 'module'))
+      fail('context', target, parent ? 'Expected a parent script.' : 'Expected a module.');
+    if (parent) {
+      // Dotted property keys cannot be declared by user code. They share the original
+      // attachment's state budget, transactional write set, snapshots and reset path.
+      const properties = new Map((program.properties ?? []).map((p) => [p.name, p]));
+      if (properties.size + this.properties.size > this.contract.properties!.limit)
+        fail('limit', alias, 'Too many properties across this script and its parent instances.');
+      if (line.accept('(') && !line.accept(')')) {
+        const initialized = new Set<string>();
+        do {
+          const key = line.take();
+          const property = properties.get(key.text);
+          if (!property) fail('binding', key, 'Unknown parent property.');
+          if (initialized.has(key.text)) fail('syntax', key, 'Duplicate property initializer.');
+          initialized.add(key.text);
+          line.expect('=');
+          const value = line.take();
+          const entry = literal(value);
+          if (entry?.kind !== 'literal' || entry.type !== property.type)
+            fail('type', value, 'Expected a matching scalar literal for this parent property.');
+          properties.set(key.text, { ...property, initialValue: entry.value });
+        } while (line.accept(','));
+        line.expect(')');
+      }
+      for (const property of properties.values()) {
+        const name = alias.text + '.' + property.name;
+        this.properties.set(name, { ...property, ...location(alias), name });
+      }
+    }
+    line.finish();
+    this.imports.set(alias.text, { id, alias: alias.text, program });
   }
 
   private nextLine(): SourceLine | undefined {
@@ -591,6 +695,7 @@ class Parser {
     if (this.parameters.size >= this.contract.limits.parameters)
       fail('limit', start, 'Too many parameters.');
     const name = line.take();
+    if (this.imports.has(name.text)) fail('syntax', name, 'Name already used by a script alias.');
     if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text)) {
       fail('syntax', name, 'Expected a parameter name.');
     }
@@ -681,7 +786,7 @@ class Parser {
     this.functions.set(name.text, definition);
     this.currentFunction = definition;
     this.locals = new Map(args.map(({ name, slot, type }) => [name, { slot, type }]));
-    // Functions share the block grammar, but have no event fields, actions or instance state.
+    // Only parent methods can read and write their own properties.
     definition.body = this.parseBlock('frameEntered', 0, 'function').body;
     if (!returnsOnAllPaths(definition.body))
       fail('syntax', name, 'Every path through a function must return a value.');
@@ -826,6 +931,13 @@ class Parser {
       if (start.text === 'set') {
         const name = line.take();
         const variable = this.locals.get(name.text);
+        const property = this.scriptKind === 'parent' && this.properties.get(name.text);
+        if (!variable && property) {
+          line.expect('to');
+          const value = this.parseExpression(line, event, property.type);
+          line.finish();
+          return { ...where, kind: 'writeProperty', name: name.text, value };
+        }
         if (!variable)
           fail('context', name, 'A function can only assign its own locals and arguments.');
         line.expect('to');
@@ -1105,8 +1217,9 @@ class Parser {
 
   private checkVariableName(
     name: Token,
-    kind: 'local variable' | 'property' | 'function' | 'argument',
+    kind: 'local variable' | 'property' | 'function' | 'argument' | 'alias',
   ) {
+    if (this.imports.has(name.text)) fail('syntax', name, 'Name already used by a script alias.');
     if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text))
       fail('syntax', name, `Expected a ${kind} name.`);
     if (name.text.length > this.contract.limits.parameterNameLength)
@@ -1254,6 +1367,7 @@ class Parser {
   }
 
   private readProperty(name: Token, event: BehaviorEvent['kind']) {
+    if (name.text.includes('.')) return;
     const property = this.properties.get(name.text);
     if (property && !propertiesAvailable(this.contract, event))
       fail('context', name, 'Properties are only available during simulation.');
@@ -1409,7 +1523,13 @@ class Parser {
       return this.parseOperand(line, event);
     line.take();
     line.take();
-    const definition = this.functions.get(token.text);
+    const separator = token.text.indexOf('.');
+    const imported = separator > 0 ? this.imports.get(token.text.slice(0, separator)) : undefined;
+    if (this.currentFunction && imported?.program.scriptKind === 'parent')
+      fail('context', token, 'Call parent methods from an event handler.');
+    const definition = imported
+      ? findFunction(imported.program, token.text.slice(separator + 1))
+      : this.functions.get(token.text);
     const args: Expression[] = [];
     if (!line.accept(')')) {
       do {
@@ -1448,6 +1568,9 @@ class Parser {
       const name = token.text;
       if (this.currentFunction) {
         const local = this.locals.get(name);
+        const property = this.scriptKind === 'parent' && this.properties.get(name);
+        if (!local && property)
+          return { ...location(token), kind: 'property', name, type: property.type };
         if (!local)
           fail('context', token, 'Functions can only read arguments and local variables.');
         return { ...location(token), kind: 'local', ...local };
@@ -1491,12 +1614,49 @@ export function compileBehavior(
 export function compileStudioBehavior(
   source: string,
   version: number = BEHAVIOR_STUDIO_VERSION,
-  scope?: BehaviorStudioScope,
+  scope?: BehaviorStudioScope | StudioScriptKind,
+  definitions: readonly StudioScriptSource[] = [],
 ): Result<{ program: BehaviorProgram }> {
   if (version !== BEHAVIOR_STUDIO_VERSION) return unsupportedVersion(version);
   const contract: CompilerContract = studioBehaviorLanguageContract();
-  const result = compile(source, contract);
+  // Compile each reachable definition once. In particular a diamond of imports must
+  // neither duplicate code nor expose unrelated (possibly unapproved) definitions.
+  const compiled = new Map<string, BehaviorProgram>();
+  const visiting = new Set<string>();
+  function resolve(id: string, where: BehaviorLocation): BehaviorProgram {
+    const saved = definitions.find((definition) => definition.id === id);
+    if (!saved || saved.version !== BEHAVIOR_STUDIO_VERSION)
+      fail('binding', where, `Missing Studio script "${id}".`);
+    const existing = compiled.get(id);
+    if (existing) return existing;
+    if (visiting.has(id)) fail('binding', where, `Circular script import "${id}".`);
+    if (visiting.size >= 50) fail('limit', where, 'Too many nested script dependencies.');
+    visiting.add(id);
+    const result = compile(saved.source, contract, resolve);
+    visiting.delete(id);
+    if (!result.ok) {
+      const { code, line, column, message } = result.error;
+      fail(code, where, `Script "${id}" at ${line}:${column}. ${message}`);
+    }
+    compiled.set(id, result.program);
+    return result.program;
+  }
+  const result = compile(source, contract, resolve);
   if (!scope || !result.ok) return result;
+  if (result.program.scriptKind || scope === 'module' || scope === 'parent') {
+    if (result.program.scriptKind === scope) return result;
+    return {
+      ok: false,
+      error: {
+        ...START,
+        code: 'context',
+        message:
+          scope === 'module' || scope === 'parent'
+            ? `Start a ${scope} script with "${scope}".`
+            : 'Shared scripts are imported by Behaviors and cannot be attached directly.',
+      },
+    };
+  }
   const context = `studio-${scope}` as const;
   const invalid = result.program.handlers.find(
     ({ kind }) => contract.events[kind]?.context !== context,
@@ -1513,7 +1673,11 @@ export function compileStudioBehavior(
     : result;
 }
 
-function compile(source: string, contract: CompilerContract): Result<{ program: BehaviorProgram }> {
+function compile(
+  source: string,
+  contract: CompilerContract,
+  resolve?: ResolveScript,
+): Result<{ program: BehaviorProgram }> {
   try {
     if (source.length > contract.limits.sourceLength)
       fail('limit', START, 'Behavior source is too long.');
@@ -1522,7 +1686,7 @@ function compile(source: string, contract: CompilerContract): Result<{ program: 
       fail('limit', { line: contract.limits.lines + 1, column: 1 }, 'Behavior has too many lines.');
     }
     const end = { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
-    return { ok: true, program: new Parser(lines, end, contract).parse() };
+    return { ok: true, program: new Parser(lines, end, contract, resolve).parse() };
   } catch (error) {
     return failure(error);
   }
@@ -1829,12 +1993,14 @@ export function runBehavior(
   let instructions = 0;
   let calls = 0;
   let callDepth = 0;
+  let activeProgram = program;
+  let instancePrefix = '';
 
   function readOperand(expression: Operand): StudioValue {
     if (expression.kind === 'empty') return expression.type.startsWith('list') ? [] : {};
     if (expression.kind === 'literal') return expression.value;
     if (expression.kind === 'local') return locals.get(expression.slot)!;
-    if (expression.kind === 'property') return stagedState![expression.name];
+    if (expression.kind === 'property') return stagedState![instancePrefix + expression.name];
     return (expression.kind === 'field' ? fields : resolvedBindings)[expression.name];
   }
 
@@ -1849,7 +2015,15 @@ export function runBehavior(
     if (++calls > STUDIO_FUNCTION_LIMITS.callsPerHandler)
       fail('limit', expression, 'Too many calls in one handler.');
     const args = expression.args.map(evaluate);
-    const definition = program.functions?.find((fn) => fn.name === expression.name);
+    const separator = expression.name.indexOf('.');
+    const imported =
+      separator < 0
+        ? undefined
+        : activeProgram.imports?.find(({ alias }) => alias === expression.name.slice(0, separator));
+    const definition = findFunction(
+      imported?.program ?? activeProgram,
+      expression.name.slice(separator + 1),
+    );
     if (!definition) {
       try {
         return runStudioBuiltin(expression.name, args, () => step(expression));
@@ -1862,15 +2036,33 @@ export function runBehavior(
     if (callDepth >= STUDIO_FUNCTION_LIMITS.callDepth)
       fail('limit', expression, 'Function call stack is too deep.');
     const caller = locals;
+    const callerProgram = activeProgram;
+    const callerPrefix = instancePrefix;
+    if (imported) {
+      activeProgram = imported.program;
+      instancePrefix = activeProgram.scriptKind === 'parent' ? imported.alias + '.' : '';
+    }
     locals = new Map(definition.args.map(({ slot }, index) => [slot, args[index]]));
     callDepth++;
     try {
       const result = execute(definition.body);
       if (result === undefined) fail('type', expression, 'Function ended without a return value.');
       return result;
+    } catch (error) {
+      if (imported && error instanceof LanguageError) {
+        const { code, line, column, message } = error.diagnostic;
+        fail(
+          code,
+          expression,
+          `${expression.name} (script "${imported.id}" at ${line}:${column}). ${message}`,
+        );
+      }
+      throw error;
     } finally {
       callDepth--;
       locals = caller;
+      activeProgram = callerProgram;
+      instancePrefix = callerPrefix;
     }
   }
 
@@ -1948,7 +2140,7 @@ export function runBehavior(
         continue;
       }
       if (statement.kind === 'writeProperty') {
-        stagedState![statement.name] = evaluate(statement.value);
+        stagedState![instancePrefix + statement.name] = evaluate(statement.value);
         continue;
       }
       if (statement.kind === 'repeat') {

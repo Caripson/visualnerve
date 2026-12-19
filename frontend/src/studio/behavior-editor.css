@@ -34,6 +34,17 @@
   overflow-wrap: anywhere;
 }
 
+.studio-behavior-source > small,
+.studio-behavior-source > strong {
+  overflow-wrap: anywhere;
+}
+
+.studio-behavior-source label,
+.studio-behavior-source select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .studio-behavior-instance {
   margin: 0;
   border: 1px solid var(--border);

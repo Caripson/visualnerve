@@ -510,9 +510,8 @@ export function applyReviewedStudioPhysicsEdit(graph: Graph, edit: StudioPhysics
 
 function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioPhysicsBody) {
   const { id: bodyId, collider } = body;
-  const definitions = new Map(
-    getBehaviorLibrary(graph).definitions.map((definition) => [definition.id, definition]),
-  );
+  const library = getBehaviorLibrary(graph);
+  const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const linkedSprites = new Set(
     project.sprites.filter((sprite) => sprite.bodyId === bodyId).map(({ id }) => id),
   );
@@ -529,7 +528,12 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioP
       const definition = definitions.get(definitionId);
       if (definition?.version !== BEHAVIOR_STUDIO_VERSION) continue;
       if (!compiled.has(definitionId)) {
-        const result = compileStudioBehavior(definition.source, definition.version, scope);
+        const result = compileStudioBehavior(
+          definition.source,
+          definition.version,
+          scope,
+          library.definitions,
+        );
         compiled.set(
           definitionId,
           result.ok

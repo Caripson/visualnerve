@@ -394,7 +394,7 @@ func addStudioSchemas(schemas object) {
 		return action
 	}
 	removeDefinition := behaviorAction("behavior.definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()})
-	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
+	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
 	removeBinding := behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id})
 	removeBinding["description"] = "Detach the requested Studio Behavior from its saved sprite, span, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op."
 	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
@@ -524,7 +524,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
-		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": studioBehaviorScope(), "definition": ref("StudioDefinitionInput")}),
+		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame", "movie", "scene", "module", "parent"), "definition": ref("StudioDefinitionInput")}),
 		removeDefinition,
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
 		removeBinding,
@@ -567,6 +567,7 @@ func addStudioSchemas(schemas object) {
 		"physicsEnableBodyId":      object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
 		"exploreAdmission":         object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
 		"decimalExploreValues":     object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
+		"studioSharedScripts":      object{"type": "boolean", "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback."},
 		"studioLifecycle":          object{"type": "boolean", "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival."},
 		"studioFunctions":          object{"type": "boolean", "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar."},
 		"decimalPhysicsVectors":    object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity."},

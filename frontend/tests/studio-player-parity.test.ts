@@ -5,6 +5,7 @@ import type { Graph } from '../src/model/types';
 import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { studioBehaviorTrialCommand } from '../src/storage/studio-behavior-trial-command';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
@@ -14,6 +15,7 @@ import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 import {
   createStudioPlayerCapture,
   projectStudioPlayer,
+  validateStudioPlayerContent,
   type StudioPlayerContent,
   type StudioPlayerRunOptions,
 } from '../src/studio/player/document';
@@ -22,6 +24,8 @@ import {
   openStudioPlayerPackage,
   validateStudioPlayerRuntime,
 } from '../src/studio/player/package';
+import { StudioPlayerRuntime } from '../src/studio/player/runtime';
+import quizFixture from '../src/studio/template-fixtures/quiz.json?raw';
 import checkoutFixture from './fixtures/studio/queue-behaviors.json?raw';
 
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -176,6 +180,242 @@ function through(run: StudioWorkerRun, tick: number) {
   }
   throw new Error(`Studio did not complete tick ${tick} within the expected slices.`);
 }
+
+function sharedScriptFixture() {
+  const { graph } = JSON.parse(quizFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const sceneId = project.scenes[0].id;
+  const spriteId = project.behaviorInstances![0].spriteId;
+  const script = (name: string, source: string) => ({
+    id: crypto.randomUUID(),
+    name,
+    version: 4,
+    source,
+  });
+  const leaf = {
+    ...script(
+      'Increment',
+      `module
+function score(value as number) as number
+  return value + 1
+end function`,
+    ),
+    draftSource: 'private draft',
+  };
+  const shared = script(
+    'Bonus',
+    `module
+use "${leaf.id}" as MathLib
+function bonus(value as number) as number
+  return MathLib.score(value) * 2
+end function`,
+  );
+  const parent = script(
+    'Counter',
+    `parent
+use "${shared.id}" as Points
+property total as number = 0
+function bump(value as number) as number
+  set total to Points.bonus(total + value)
+  return total
+end function`,
+  );
+  const sprite = script(
+    'Count clicks',
+    `instance left = new "${parent.id}"
+on spriteActivated
+  set opacity of sprite to left.bump(1)
+end`,
+  );
+  const scene = script(
+    'Opening score',
+    `use "${shared.id}" as Points
+property initial as number = 0
+on sceneEntered
+  set initial to Points.bonus(2)
+end`,
+  );
+  const unused = script('Unpublished library', leaf.source);
+  const disabled = script(
+    'Disabled movie',
+    `use "${unused.id}" as Hidden
+on movieStarted
+  local test as number = Hidden.score(1)
+end`,
+  );
+  graph.diagram.settings.behaviors = {
+    definitions: [sprite, disabled, leaf, parent, unused, shared, scene],
+    bindings: [],
+  };
+  const binding = (definitionId: string) => ({
+    id: crypto.randomUUID(),
+    definitionId,
+    parameters: {},
+    enabled: true,
+  });
+  project.behaviorInstances = [{ ...binding(sprite.id), spriteId }];
+  project.sceneBehaviors = [{ ...binding(scene.id), sceneId }];
+  project.movieBehaviors = [{ ...binding(disabled.id), enabled: false }];
+  return {
+    graph,
+    sceneId,
+    spriteId,
+    leaf,
+    options: { seed: 1, durationSeconds: 1 },
+    required: [sprite, leaf, parent, shared, scene],
+  };
+}
+
+it('uses only captured dependencies for trace trials and the saved ones for fresh trials', async () => {
+  const { graph, leaf, options } = sharedScriptFixture();
+  await withStudioService(async ({ repository, service, captures, approve }) => {
+    const saved = await repository.importGraph(graph);
+    approve(saved);
+    const view = await service.startStudio(saved, options);
+    const run = new StudioWorkerRun(captures[0]);
+    new StudioReplayHistory().apply(run, { kind: 'studio-play' });
+    const state = through(run, 0);
+    const trace = state.behaviors!.trace;
+    const traceIndex = trace.findIndex((row) => row.event.kind === 'sceneEntered');
+    const { definitionId, event } = trace[traceIndex];
+    service.stopStudio(saved.diagram.id, view.id);
+    const edit = structuredClone(saved);
+    const module = edit.diagram.settings.behaviors!.definitions.find(({ id }) => id === leaf.id)!;
+    module.source = module.source.replace('value + 1', 'value + 3');
+    const updated = await repository.saveGraph(edit, saved.diagram.version);
+    const captured = {
+      source: { kind: 'captured', runId: view.id, snapshotId: view.snapshotId, traceIndex },
+    };
+    const fresh = {
+      source: { kind: 'saved', baseVersion: updated.diagram.version, scope: 'scene', definitionId },
+      event,
+    };
+    expect(studioBehaviorTrialCommand(updated, fresh, () => undefined).result).toMatchObject({
+      ok: true,
+      properties: { initial: 10 },
+    });
+    expect(
+      studioBehaviorTrialCommand(updated, captured, () => ({ ...view, state })).result,
+    ).toMatchObject({ ok: true, properties: { initial: 6 } });
+    expect(
+      studioBehaviorTrialCommand(updated, captured, () => ({
+        ...view,
+        state,
+        behaviorSources: view.behaviorSources!.filter(({ id }) => id !== leaf.id),
+      })).result,
+    ).toMatchObject({ ok: false, stage: 'compile' });
+    run.dispose();
+  });
+});
+
+it('pins indirect saved source revisions, requires review and observes revocation at every depth', async () => {
+  const { graph, leaf, required, spriteId, options } = sharedScriptFixture();
+  await withStudioService(async ({ repository, service, captures }) => {
+    const { approveBehaviorSource, resetBehaviorTrust, revokeBehaviorSource } =
+      await import('../src/behaviors/trust');
+    const saved = await repository.importGraph(graph);
+    const { id, version } = saved.diagram;
+    resetBehaviorTrust(id);
+    for (const source of required) if (source.id !== leaf.id) approveBehaviorSource(id, source);
+    const denied = { status: 403, code: 'SIMULATION_BEHAVIOR_NOT_APPROVED' };
+    await expect(service.startStudio(saved, options)).rejects.toMatchObject(denied);
+    expect(captures).toEqual([]);
+    approveBehaviorSource(id, leaf);
+    const view = await service.startStudio(saved, options);
+    expect(view.spriteActivationIds?.has(spriteId)).toBe(true);
+    expect(view.behaviorSources?.map((item) => item.id)).toEqual(required.map((item) => item.id));
+    expect(captures[0].behaviorSources).toEqual(view.behaviorSources);
+    expect(captures[0].behaviorSources![1]).not.toHaveProperty('draftSource');
+    service.stopStudio(id, view.id);
+    const edited = structuredClone(saved);
+    const revision = edited.diagram.settings.behaviors!.definitions.find(
+      (item) => item.id === leaf.id,
+    )!;
+    revision.source = revision.source.replace('value + 1', 'value + 2');
+    const updated = await repository.saveGraph(edited, version);
+    await expect(service.startStudio(saved, options)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('saved Studio Behavior changed'),
+    });
+    await expect(service.startStudio(updated, options)).rejects.toMatchObject(denied);
+    expect(captures).toHaveLength(1);
+    approveBehaviorSource(id, revision);
+    await service.startStudio(updated, options);
+    expect(captures[0].behaviorSources![1].source).toBe(leaf.source);
+    expect(captures[1].behaviorSources![1].source).toBe(revision.source);
+    revokeBehaviorSource(id, leaf.id);
+    expect(service.studioView(id)).toBeUndefined();
+  });
+});
+
+it('rejects missing, unused and unreviewed modules in detached Player content', async () => {
+  const { graph, leaf, sceneId, spriteId, options } = sharedScriptFixture();
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    options,
+  );
+  const included = content.graph.diagram.settings.behaviors!.definitions;
+  const index = included.findIndex((item) => item.id === leaf.id);
+  const [saved] = included.splice(index, 1);
+  expect(() => validateStudioPlayerContent(content)).toThrow(leaf.id);
+  included.splice(index, 0, saved);
+  included.push({ ...saved, id: crypto.randomUUID(), name: 'Unreferenced' });
+  expect(() => validateStudioPlayerContent(content)).toThrow('unused Behavior');
+  included.pop();
+  const open = vi.fn(() => {
+    throw new Error('Unreviewed source was passed to a worker.');
+  });
+  const runtime = new StudioPlayerRuntime(content, open);
+  expect(runtime.spriteActivationIds.has(spriteId)).toBe(true);
+  for (const source of runtime.sources)
+    if (source.id !== leaf.id) runtime.approve(source.id, source.version, source.source);
+  await expect(runtime.play()).rejects.toThrow('Review and allow');
+  expect(() => runtime.approve(leaf.id, leaf.version, leaf.draftSource)).toThrow('exact');
+  runtime.approve(leaf.id, leaf.version, leaf.source);
+  saved.source += '\n';
+  await expect(runtime.play()).rejects.toThrow('Review and allow');
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('ships the selected script closure once and replays shared parent state from the Player ZIP', async () => {
+  const { graph, required, sceneId, spriteId, options } = sharedScriptFixture();
+  const { saved, capture } = await savedEditorCapture(graph, options);
+  const { content, dependencies } = projectStudioPlayer(
+    saved,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    options,
+  );
+  expect(dependencies.behaviorDefinitionIds).toEqual(required.map((item) => item.id));
+  const reopened = await reopenPlayer(content);
+  const playerCapture = createStudioPlayerCapture(reopened, 'offline');
+  expect(playerCapture.behaviorSources).toEqual(capture.behaviorSources);
+
+  for (const source of [capture, playerCapture]) {
+    const run = new StudioWorkerRun(source);
+    const initial = run.state();
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    expect(through(run, 0).behaviors?.instanceProperties).toContainEqual(
+      expect.objectContaining({ values: { initial: 6 } }),
+    );
+    for (const percent of [4, 12]) {
+      const tick = history.apply(run, {
+        kind: 'studio-input',
+        intent: { kind: 'sprite-activate', spriteId, input: 'pointer' },
+      });
+      expect(through(run, tick).behaviors?.spriteOpacity).toMatchObject([{ spriteId, percent }]);
+    }
+    history.apply(run, { kind: 'studio-pause' });
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let i = 0; i < 100 && !verified; i++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  }
+});
 
 function studioAdmissionFixture() {
   const { graph } = JSON.parse(checkoutFixture) as StudioEnvelope;

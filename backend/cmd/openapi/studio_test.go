@@ -683,6 +683,26 @@ func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
 	}
 }
 
+func TestStudioSharedScriptsAreDefinitionsOnly(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	capabilities := schemas["StudioAuthoringCapabilities"].(object)
+	if capabilities["properties"].(object)["studioSharedScripts"].(object)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "studioSharedScripts") {
+		t.Fatal("expected optional shared script capability")
+	}
+	for _, value := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		fields := value.(object)["properties"].(object)
+		if fields["type"].(object)["enum"].([]any)[0] == "behavior.definition.upsert" {
+			if !reflect.DeepEqual(fields["scope"].(object)["enum"], []any{"sprite", "frame", "movie", "scene", "module", "parent"}) ||
+				!reflect.DeepEqual(studioBehaviorScope()["enum"], []string{"sprite", "frame", "movie", "scene"}) {
+				t.Fatal("helpers must be saved independently of handler scopes")
+			}
+			return
+		}
+	}
+	t.Fatal("missing Studio definition authoring action")
+}
+
 func TestStudioFunctionsExposeFlatTypedProperties(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	capabilities := schemas["StudioAuthoringCapabilities"].(object)

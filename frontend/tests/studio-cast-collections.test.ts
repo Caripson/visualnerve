@@ -6,6 +6,7 @@ import {
   type BehaviorDefinition,
 } from '../src/behaviors/document';
 import { approveBehaviorSource, canRunBehavior, resetBehaviorTrust } from '../src/behaviors/trust';
+import { compileStudioBehavior } from '../src/behaviors/language';
 import { blankGraph } from '../src/model/types';
 import { useEditor } from '../src/state/editor';
 import { withStudioProject } from '../src/studio/authoring';
@@ -172,6 +173,102 @@ it('keeps only an explicit selection and previews external references and name c
       behaviorIds: [],
     }),
   ).toEqual({ members: [], behaviors: [] });
+});
+
+it('copies a closed subset of saved scripts and drafts and rewrites only their import IDs', () => {
+  const handler = {
+    id: 'handler',
+    name: 'Handler',
+    version: 4,
+    source: `instance left = new "counter" (total = 3)
+instance right = new "counter"
+on spriteActivated
+  local n as number = left.bump(right.bump(1))
+  signal score "counter"
+end`,
+    draftSource: 'use "preview" as Preview\r\ninstance left = new "counter"\r\non spriteActivated',
+  };
+  const parent = {
+    id: 'counter',
+    name: 'Counter',
+    version: 4,
+    source: `parent
+use "math" as MathLib
+property total as number = 0
+function bump(amount as number) as number
+  set total to total + MathLib.score(amount)
+  return total
+end function`,
+  };
+  const math = {
+    id: 'math',
+    name: 'Math',
+    version: 4,
+    source: 'module\nfunction score(n as number) as number\n  return n * 2\nend function',
+  };
+  const draftOnly = { ...math, id: 'preview', name: 'Preview' };
+  const other = { ...math, id: 'other', name: 'Other' };
+  const graph = setBehaviorLibrary(blankGraph('Scripts'), {
+    definitions: [handler, parent, math, draftOnly, other],
+    bindings: [],
+  });
+  const selection = { memberIds: [], behaviorIds: [handler.id] };
+  const saved = createStudioCastCollection(graph, 'Shared', selection);
+  expect(saved.behaviors).toEqual([handler, parent, math, draftOnly]);
+  saved.behaviors.push(other);
+  const preview = previewStudioCastCollectionImport(graph, saved, selection);
+  expect(preview.behaviors.map(({ source }) => source.id)).toEqual([
+    'handler',
+    'counter',
+    'math',
+    'preview',
+  ]);
+  expect(preview.behaviors[0].references.every(({ draft }) => draft)).toBe(true);
+  const imported = importStudioCastCollection(graph, saved, selection);
+  const copies = getBehaviorLibrary(imported.graph).definitions.slice(5);
+  const [handlerCopy, parentCopy, mathCopy, previewCopy] = copies;
+  expect(imported.behaviorIds).toEqual(copies.map(({ id }) => id));
+  expect(copies).toHaveLength(4);
+  expect(handlerCopy.source).toBe(
+    handler.source.replaceAll('new "counter"', `new "${parentCopy.id}"`),
+  );
+  expect(handlerCopy.draftSource).toBe(
+    handler.draftSource.replace('preview', previewCopy.id).replace('counter', parentCopy.id),
+  );
+  expect(parentCopy.source).toBe(parent.source.replace('"math"', JSON.stringify(mathCopy.id)));
+  expect(compileStudioBehavior(handlerCopy.source, 4, 'sprite', copies)).toMatchObject({
+    ok: true,
+    program: { dependencies: [parentCopy.id, mathCopy.id] },
+  });
+  expect(saved.behaviors).toEqual([handler, parent, math, draftOnly, other]);
+});
+
+it('rejects missing and circular Cast imports before they can bind to a destination script', () => {
+  const helper = {
+    id: 'helper',
+    name: 'Helper',
+    version: 4,
+    source: 'module\nfunction n() as number\n  return 1\nend function',
+  };
+  const caller = {
+    id: 'caller',
+    name: 'Caller',
+    version: 4,
+    source: 'use "helper" as Shared\non frameEntered\nend',
+  };
+  const graph = setBehaviorLibrary(blankGraph('Scripts'), {
+    definitions: [caller, helper],
+    bindings: [],
+  });
+  const selection = { memberIds: [], behaviorIds: [caller.id] };
+  const collection = createStudioCastCollection(graph, 'Shared', selection);
+  collection.behaviors.pop();
+  expect(() => importStudioCastCollection(graph, collection, selection)).toThrow(/saved module/);
+  collection.behaviors.push({ ...helper, source: 'module\nuse "helper" as Self' });
+  expect(() => validateStudioCastCollection(collection)).toThrow(/circular/);
+  collection.behaviors[1] = { ...helper, source: 'parent' };
+  expect(() => validateStudioCastCollection(collection)).toThrow(/saved module/);
+  expect(getBehaviorLibrary(graph).definitions).toEqual([caller, helper]);
 });
 
 it('shows missing event identity references while preserving exact Behavior sources', () => {

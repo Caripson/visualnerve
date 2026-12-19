@@ -40034,7 +40034,9 @@
                   "sprite",
                   "frame",
                   "movie",
-                  "scene"
+                  "scene",
+                  "module",
+                  "parent"
                 ],
                 "type": "string"
               },
@@ -40054,7 +40056,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
+            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
             "properties": {
               "definitionId": {
                 "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
@@ -40790,6 +40792,10 @@
           },
           "studioMessages": {
             "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
+            "type": "boolean"
+          },
+          "studioSharedScripts": {
+            "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback.",
             "type": "boolean"
           },
           "validateBatch": {

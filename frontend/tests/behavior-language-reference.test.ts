@@ -36,6 +36,9 @@ const exampleVersions = {
   'send-result-message': 4,
   'receive-result-message': 4,
   'score-quiz': 4,
+  'points-id': 4,
+  'counter-id': 4,
+  'movie-id': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -48,14 +51,22 @@ const exampleVersions = {
 function compileExample(id: keyof typeof exampleVersions) {
   const example = examples.find((entry) => entry.id === id);
   if (!example) throw new Error(`The Language Reference is missing ${id}.`);
-  const result = compileReferenceSource(example.source, example.version);
+  const result = compileReferenceSource(example);
   if (!result.ok) throw new Error(`${id}: ${JSON.stringify(result.error)}`);
   return result.program;
 }
 
-function compileReferenceSource(source: string, version: number) {
+function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
+  const scope =
+    id === 'points-id'
+      ? 'module'
+      : id === 'counter-id'
+        ? 'parent'
+        : id === 'movie-id'
+          ? 'movie'
+          : 'sprite';
   return version === 4
-    ? compileStudioBehavior(source, version, 'sprite')
+    ? compileStudioBehavior(source, version, scope, examples)
     : compileBehavior(source, version);
 }
 
@@ -123,8 +134,8 @@ describe('published Visual Nerve Script reference', () => {
     expect(reference.match(/^```text$/gm)).toHaveLength(examples.length);
   });
 
-  it.each(examples)('compiles $id with language version $version', ({ source, version }) => {
-    expect(compileReferenceSource(source, version)).toMatchObject({
+  it.each(examples)('compiles $id with language version $version', ({ id, source, version }) => {
+    expect(compileReferenceSource({ id, source, version })).toMatchObject({
       ok: true,
       program: { version },
     });
@@ -134,6 +145,27 @@ describe('published Visual Nerve Script reference', () => {
         ok: false,
         error: { code: 'version', line: 1, column: 1 },
       });
+  });
+
+  it('reproduces the documented shared module and parent script trial with the published MCP batch', () => {
+    const mcp = readFileSync(resolve('../docs/STUDIO_DEV_MCP.md'), 'utf8');
+    const batch = JSON.parse(
+      mcp.split('## Save a shared module or parent script')[1].split('```json')[1].split('```')[0],
+    );
+    expect(batch).toHaveLength(3);
+    for (const action of batch) {
+      expect(action.definition.source).toEqual(
+        examples
+          .find((example) => example.id === action.definition.id)
+          ?.source.replace(/\n\n/g, '\n'),
+      );
+    }
+    const result = execute(
+      'movie-id',
+      {},
+      { kind: 'movieStarted', sceneId: 'intro', frame: 0, tick: 0, arrivalOrdinal: 1 },
+    );
+    expect(result.state).toEqual({ 'left.total': 7, 'right.total': 4, combined: 11 });
   });
 
   it('executes the Studio sender and receiver examples with their documented values', () => {

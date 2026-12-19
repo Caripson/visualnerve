@@ -286,6 +286,59 @@ it('pastes the recorded shape with its current shared Cast content and rejects a
   expect(changed).toEqual(original);
 });
 
+it('retains shared script dependencies and rejects stale nested or draft imports on paste', () => {
+  const { graph, selection, target, definition, moving } = fixture();
+  const library = getBehaviorLibrary(graph);
+  const helper = {
+    id: 'inner',
+    name: 'Inner',
+    version: 4,
+    source: 'module\nfunction title() as text\n  return "ready"\nend function',
+  };
+  const outer = {
+    id: 'outer',
+    name: 'Outer',
+    version: 4,
+    source:
+      'module\nuse "inner" as Inner\nfunction title() as text\n  return Inner.title()\nend function',
+  };
+  const editing = { ...helper, id: 'draft', name: 'Draft' };
+  const script = {
+    ...definition,
+    source: `use "outer" as Labels
+parameter target as text
+parameter ownSpan as text
+on spriteActivated
+  if event.spanId == "${moving.id}" then
+    send "ready" to sprite target
+    signal score Labels.title()
+  end if
+end`,
+    draftSource: 'use "draft" as NewTitle\non spriteActivated',
+  };
+  const saved = setBehaviorLibrary(graph, {
+    ...library,
+    definitions: [
+      ...library.definitions.map((item) => (item.id === definition.id ? script : item)),
+      outer,
+      helper,
+      editing,
+    ],
+  });
+  const clipboard = copyStudioScoreSprites(saved, selection);
+  const pasted = pasteStudioScoreSprites(saved, clipboard, target);
+  const copy = getBehaviorLibrary(pasted.graph).definitions.at(-1)!;
+  expect(copy.source).toBe(script.source.replace(moving.id, pasted.spanId));
+  expect(copy.draftSource).toBe(script.draftSource);
+  for (const id of [helper.id, editing.id]) {
+    const changed = structuredClone(saved);
+    getBehaviorLibrary(changed).definitions.find((item) => item.id === id)!.source += '\n';
+    expect(() => pasteStudioScoreSprites(changed, clipboard, target)).toThrow(
+      expect.objectContaining({ code: 'STUDIO_SCORE_COPY_DEPENDENCY_CHANGED', status: 409 }),
+    );
+  }
+});
+
 it.each(['event identity', 'physics command target'] as const)(
   'rejects paste after a separately referenced %s has been removed',
   (kind) => {

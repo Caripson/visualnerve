@@ -22,6 +22,7 @@ import {
   studioBehaviorTargetsExploreControl,
   studioMarkerParameters,
   studioMessageTargetParameters,
+  studioScriptSelection,
   studioScopedPrograms,
 } from './behavior-references';
 import {
@@ -155,6 +156,11 @@ export function copyStudioScoreSprites(
     collections['Behavior source'],
     'sprite',
   );
+  for (const { id } of studioScriptSelection(
+    collections['Behavior source'],
+    behaviorInstances.map(({ definitionId }) => definitionId),
+  ))
+    remember('Behavior source', id);
   const commandTargets = new Map(
     [...programs].map(([definitionId, program]) => {
       const actions = new Set(
@@ -178,7 +184,6 @@ export function copyStudioScoreSprites(
     senderBindings: new Set(behaviorInstances.map(({ id }) => id)),
   };
   for (const { definitionId, parameters } of behaviorInstances) {
-    remember('Behavior source', definitionId);
     const program = programs.get(definitionId);
     if (!program) continue;
     const targets = commandTargets.get(definitionId)!;
@@ -263,7 +268,12 @@ function remapCopiedBehaviors(
     if (!used.has(definition.id)) continue;
     let replacementId: string | undefined;
     try {
-      const rewritten = remapStudioBehaviorDefinitionReferences(definition, maps);
+      const rewritten = remapStudioBehaviorDefinitionReferences(
+        definition,
+        maps,
+        false,
+        library.definitions,
+      );
       if (rewritten !== definition) {
         replacementId = crypto.randomUUID();
         const suffix = ' (copy)';
@@ -281,11 +291,11 @@ function remapCopiedBehaviors(
       );
     }
     const { source, draftSource, version } = definition;
-    const saved = compileStudioBehavior(source, version, 'sprite');
+    const saved = compileStudioBehavior(source, version, 'sprite', library.definitions);
     const draft =
       draftSource === undefined || draftSource === source
         ? undefined
-        : compileStudioBehavior(draftSource, version, 'sprite');
+        : compileStudioBehavior(draftSource, version, 'sprite', library.definitions);
     remaps.set(definition.id, {
       definition,
       replacementId,

@@ -1,10 +1,18 @@
+import type { BehaviorDefinition } from '../behaviors/document';
 import {
+  BEHAVIOR_STUDIO_VERSION,
   compileStudioBehavior,
   type BehaviorBindings,
   type BehaviorDiagnostic,
   type BehaviorProgram,
   type BehaviorStudioScope,
 } from '../behaviors/language';
+import {
+  studioScriptKind,
+  studioScriptReferences,
+  type StudioScriptSource,
+} from '../behaviors/studio-scripts';
+import { StorageError } from '../model/errors';
 import type { StudioProjectV1 } from './document';
 
 type StudioStatement = BehaviorProgram['handlers'][number]['body'][number];
@@ -34,7 +42,50 @@ export function* studioBehaviorStatements(
   }
 }
 
-type StudioSource = { id: string; version: number; source: string };
+/** Copy saved dependencies and any complete imports in drafts, in Cast order. Drafts
+ * do not replace saved code, so follow their imports as separate roots. */
+export function studioScriptSelection(
+  definitions: readonly BehaviorDefinition[],
+  selection: Iterable<string>,
+) {
+  const byId = new Map(definitions.map((definition) => [definition.id, definition]));
+  const roots = new Set(selection);
+  const active = new Set<string>();
+  const included = new Set<string>();
+  const kinds = new Map<string, ReturnType<typeof studioScriptKind>>();
+  function visit(id: string) {
+    if (included.has(id)) return;
+    const definition = byId.get(id);
+    if (!definition) throw new StorageError(422, 'A selected Behavior is no longer available.');
+    if (active.has(id))
+      throw new StorageError(
+        422,
+        `Resolve the circular script reference to “${definition.name}” before copying.`,
+      );
+    if (definition.version === BEHAVIOR_STUDIO_VERSION) {
+      active.add(id);
+      for (const text of [definition.source, definition.draftSource]) {
+        if (!text) continue;
+        for (const ref of studioScriptReferences(text)) {
+          const target = byId.get(ref.id);
+          if (target?.version === BEHAVIOR_STUDIO_VERSION && !kinds.has(ref.id))
+            kinds.set(ref.id, studioScriptKind(target.source));
+          if (kinds.get(ref.id) !== ref.kind)
+            throw new StorageError(
+              422,
+              `“${definition.name}” needs the saved ${ref.kind} “${ref.id}” for “${ref.alias}” before copying.`,
+            );
+          if (text === definition.source) visit(ref.id);
+          else roots.add(ref.id);
+        }
+      }
+      active.delete(id);
+    }
+    included.add(id);
+  }
+  for (const id of roots) visit(id);
+  return definitions.filter(({ id }) => included.has(id));
+}
 
 export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<string> {
   const names = new Set<string>();
@@ -78,21 +129,21 @@ export function validateStudioMessageTargets(
 
 export function studioSpritePrograms(
   project: Pick<StudioProjectV1, 'behaviorInstances'>,
-  sources: readonly StudioSource[],
+  sources: readonly StudioScriptSource[],
 ): ReadonlyMap<string, BehaviorProgram> {
   return studioScopedPrograms(project.behaviorInstances, sources, 'sprite');
 }
 
 export function studioScopedPrograms(
   instances: readonly { definitionId: string }[] | undefined,
-  sources: readonly StudioSource[],
+  sources: readonly StudioScriptSource[],
   scope: BehaviorStudioScope,
 ): ReadonlyMap<string, BehaviorProgram> {
   const ids = new Set(instances?.map(({ definitionId }) => definitionId));
   const programs = new Map<string, BehaviorProgram>();
   for (const source of sources) {
     if (!ids.has(source.id)) continue;
-    const compiled = compileStudioBehavior(source.source, source.version, scope);
+    const compiled = compileStudioBehavior(source.source, source.version, scope, sources);
     if (compiled.ok) programs.set(source.id, compiled.program);
   }
   return programs;
@@ -100,7 +151,7 @@ export function studioScopedPrograms(
 
 export function studioMessageRecipientSource(
   project: StudioBehaviorCollections,
-  sources: readonly (StudioSource & { name: string })[],
+  sources: readonly (StudioScriptSource & { name: string })[],
   spriteId: string,
 ): string | undefined {
   for (const [scope, key] of studioBehaviorBindingGroups) {
@@ -125,7 +176,7 @@ export interface StudioSpriteActivationIndex {
 
 export function indexStudioSpriteActivations(
   project: Pick<StudioProjectV1, 'behaviorInstances' | 'spans'> | undefined,
-  sources: readonly StudioSource[],
+  sources: readonly StudioScriptSource[],
 ): StudioSpriteActivationIndex {
   const bySprite = new Map<string, Set<string | undefined>>();
   const scheduledSprites = new Set(project?.spans.map(({ spriteId }) => spriteId));
@@ -149,7 +200,7 @@ export function indexStudioSpriteActivations(
 
 export function studioSpriteActivationIds(
   project: Pick<StudioProjectV1, 'behaviorInstances' | 'spans'> | undefined,
-  sources: readonly StudioSource[],
+  sources: readonly StudioScriptSource[],
 ): ReadonlySet<string> {
   return new Set(indexStudioSpriteActivations(project, sources).bySprite.keys());
 }

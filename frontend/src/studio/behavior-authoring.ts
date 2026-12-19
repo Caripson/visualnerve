@@ -12,6 +12,12 @@ import {
   type BehaviorStudioScope,
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION, studioBehaviorScopes } from '../behaviors/language-contract';
+import {
+  studioScriptClosure,
+  studioScriptKind,
+  studioScriptReferences,
+  type StudioScriptKind,
+} from '../behaviors/studio-scripts';
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -29,6 +35,7 @@ import {
 import type { StudioScorePosition } from './score-runtime';
 
 export type StudioBehaviorBinding = Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>;
+export type StudioScriptScope = BehaviorStudioScope | StudioScriptKind;
 type SpriteTarget = { spriteId: string } | { spanId: string };
 export type StudioBehaviorTarget =
   | SpriteTarget
@@ -117,10 +124,16 @@ function projectForBehaviors(graph: Graph) {
 
 function checkProgram(
   definition: BehaviorDefinition,
-  scope: BehaviorStudioScope,
+  scope: StudioScriptScope | undefined,
+  definitions: readonly BehaviorDefinition[],
   binding?: StudioBehaviorBinding,
 ) {
-  const compiled = compileStudioBehavior(definition.source, definition.version, scope);
+  if (binding && studioScriptKind(definition.source))
+    throw new StorageError(
+      422,
+      'Reference modules and parent scripts from a Behavior instead of attaching them directly.',
+    );
+  const compiled = compileStudioBehavior(definition.source, definition.version, scope, definitions);
   const result =
     compiled.ok && binding?.enabled
       ? validateBehaviorBindings(compiled.program, binding.parameters)
@@ -134,7 +147,7 @@ function checkProgram(
 
 export function saveStudioBehaviorDefinition(
   graph: Graph,
-  scope: BehaviorStudioScope,
+  scope: StudioScriptScope,
   definition: BehaviorDefinition,
 ): Graph {
   const project = projectForBehaviors(graph);
@@ -146,11 +159,6 @@ export function saveStudioBehaviorDefinition(
   )
     throw new StorageError(422, 'Choose a Studio Behavior definition.');
   const next = { ...definition, name: definition.name.trim() };
-  checkProgram(next, scope);
-  for (const scope of studioBehaviorScopes)
-    for (const binding of project[bindingCollections[scope]] ?? [])
-      if (binding.definitionId === next.id) checkProgram(next, scope, binding);
-  if (previous && JSON.stringify(previous) === JSON.stringify(next)) return graph;
   const updated = {
     ...library,
     definitions: previous
@@ -158,6 +166,21 @@ export function saveStudioBehaviorDefinition(
       : [...library.definitions, next],
   };
   validateBehaviorLibrary(updated);
+  checkProgram(next, scope, updated.definitions);
+  for (const attachmentScope of studioBehaviorScopes)
+    for (const binding of project[bindingCollections[attachmentScope]] ?? [])
+      if (binding.definitionId === next.id)
+        checkProgram(next, attachmentScope, updated.definitions, binding);
+  if (previous && JSON.stringify(previous) === JSON.stringify(next)) return graph;
+  if (previous && studioScriptKind(previous.source) && previous.source !== next.source) {
+    // Keep every working caller valid, including scripts using a module through another helper.
+    for (const caller of library.definitions) {
+      if (caller.id === next.id || caller.version !== BEHAVIOR_STUDIO_VERSION) continue;
+      if (!studioScriptClosure(library.definitions, [caller.id]).has(next.id)) continue;
+      if (compileStudioBehavior(caller.source, caller.version, undefined, library.definitions).ok)
+        checkProgram(caller, undefined, updated.definitions);
+    }
+  }
   return withStudioProject(setBehaviorLibrary(graph, updated), project);
 }
 
@@ -198,11 +221,25 @@ export type StudioBehaviorRemovalReview = NonNullable<
   ReturnType<typeof reviewStudioBehaviorRemoval>
 >;
 
+function scriptReferenceBlocker(graph: Graph, definitionId: string) {
+  for (const definition of getBehaviorLibrary(graph).definitions) {
+    if (definition.id === definitionId || definition.version !== BEHAVIOR_STUDIO_VERSION) continue;
+    for (const source of [definition.source, definition.draftSource]) {
+      if (!source || !studioScriptReferences(source).some(({ id }) => id === definitionId))
+        continue;
+      const location = source === definition.source ? 'script' : 'saved draft';
+      return `Remove the reference from the ${location} “${definition.name}” before deleting this script.`;
+    }
+  }
+}
+
 export function studioBehaviorDefinitionRemovalBlocker(
   graph: Graph,
   project: StudioProjectV1 | undefined,
   definitionId: string,
 ) {
+  const referenceBlocker = scriptReferenceBlocker(graph, definitionId);
+  if (referenceBlocker) return referenceBlocker;
   if (project)
     return studioEventComparisonRemovalMessage(
       graph,
@@ -218,6 +255,14 @@ export function removeStudioBehaviorDefinition(graph: Graph, definitionId: strin
   if (index < 0) return graph;
   if (definitions[index].version !== BEHAVIOR_STUDIO_VERSION)
     throw new StorageError(422, 'Choose a Studio Behavior definition.');
+  const referenceBlocker = scriptReferenceBlocker(graph, definitionId);
+  if (referenceBlocker)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_BEHAVIOR_DEFINITION_IN_USE',
+      `diagram.settings.behaviors.definitions.${index}`,
+      referenceBlocker,
+    );
   if (graph.diagram.settings.studio === undefined)
     return removeBehaviorDefinition(graph, definitionId);
 
@@ -259,7 +304,12 @@ export function setStudioBehaviorBinding(
   if (!definition) throw new StorageError(422, 'Save or select a Studio Behavior definition.');
   const { id, definitionId, enabled, parameters } = binding;
   const configuration = { id, definitionId, enabled, parameters };
-  checkProgram(definition, studioBehaviorTargetScope(target), binding);
+  checkProgram(
+    definition,
+    studioBehaviorTargetScope(target),
+    getBehaviorLibrary(graph).definitions,
+    binding,
+  );
   function checkTarget() {
     const existing = bindingById(project, id);
     if (existing && !boundToTarget(existing, target))

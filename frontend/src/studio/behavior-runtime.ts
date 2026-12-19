@@ -19,6 +19,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   type StudioPositionEventKind,
 } from '../behaviors/language-contract';
+import { studioScriptClosure } from '../behaviors/studio-scripts';
 import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
 import {
@@ -26,13 +27,14 @@ import {
   createStudioBehaviorHostCatalog,
 } from './behavior-host-validation';
 import { validateStudioMessageTargets } from './behavior-references';
-import type {
-  ScoreSpan,
-  StudioBehaviorInstance,
-  StudioFrameBehaviorInstance,
-  StudioMovieBehaviorInstance,
-  StudioProjectV1,
-  StudioSceneBehaviorInstance,
+import {
+  studioBehaviorInstances,
+  type ScoreSpan,
+  type StudioBehaviorInstance,
+  type StudioFrameBehaviorInstance,
+  type StudioMovieBehaviorInstance,
+  type StudioProjectV1,
+  type StudioSceneBehaviorInstance,
 } from './document';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
@@ -59,6 +61,27 @@ export interface StudioSpriteMessageSignal {
 }
 
 export const studioBehaviorBindingLimit = behaviorDocumentLimits.bindings;
+
+/** Pin each reachable saved v4 source once, in library order. Drafts never enter a run. */
+export function captureStudioBehaviorSources(
+  project: StudioProjectV1,
+  definitions: readonly StudioBehaviorSource[],
+): StudioBehaviorSource[] {
+  const roots = studioBehaviorInstances(project)
+    .filter(({ enabled }) => enabled)
+    .map(({ definitionId }) => definitionId);
+  if (!roots.length) return [];
+  const studio = definitions.filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION);
+  const used = studioScriptClosure(studio, roots);
+  return studio
+    .filter(({ id }) => used.has(id))
+    .map(({ id, version, name, source }) => ({
+      id,
+      version,
+      name,
+      source,
+    }));
+}
 
 type StudioBehaviorAdmissionTarget =
   | ({ scope: 'sprite' } & Pick<StudioBehaviorInstance, 'spriteId' | 'spanId'>)
@@ -178,7 +201,7 @@ export function compileStudioBehaviorBindings(
     const key = `${target.scope}:${source.id}`;
     let cached = programs.get(key);
     if (!cached) {
-      const result = compileStudioBehavior(source.source, source.version, target.scope);
+      const result = compileStudioBehavior(source.source, source.version, target.scope, sources);
       if (!result.ok)
         throw new StudioBehaviorAdmissionError(
           'invalid-source',

@@ -73,7 +73,7 @@ function remapStudioBehaviors(
         const { source, draftSource, version } = definitions.get(id)!;
         const draft =
           draftSource !== undefined && draftSource !== source
-            ? compileStudioBehavior(draftSource, version, scope)
+            ? compileStudioBehavior(draftSource, version, scope, library.definitions)
             : undefined;
         return [
           id,
@@ -125,7 +125,12 @@ function remapStudioBehaviors(
 
   const copiedDefinitions = library.definitions.map((definition, index) => {
     try {
-      return remapStudioBehaviorDefinitionReferences(definition, referenceMaps, completeEventMaps);
+      return remapStudioBehaviorDefinitionReferences(
+        definition,
+        referenceMaps,
+        completeEventMaps,
+        library.definitions,
+      );
     } catch (error) {
       if (!(error instanceof StudioBehaviorReferenceRemapError)) throw error;
       const source = error.field === 'draftSource' ? ' draft' : '';

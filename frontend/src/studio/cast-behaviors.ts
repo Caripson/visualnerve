@@ -13,6 +13,7 @@ import {
   studioBehaviorScopes,
   type BehaviorContext,
 } from '../behaviors/language-contract';
+import { studioScriptKind, studioScriptReferences } from '../behaviors/studio-scripts';
 import type { Graph } from '../model/types';
 import type { StudioProjectV1 } from './document';
 
@@ -30,6 +31,7 @@ type Usage = {
   label: string;
   enabled: boolean;
   target?: StudioCastBehaviorTarget;
+  scriptId?: string;
 };
 
 const contextNames: Record<BehaviorContext, string> = {
@@ -48,14 +50,28 @@ export const studioScopeLabels = {
   movie: 'Movie',
 } as const satisfies Record<BehaviorStudioScope, string>;
 
+export const studioScriptLabels = {
+  ...studioScopeLabels,
+  module: 'Shared module',
+  parent: 'Parent script',
+};
+
 function scopeFromContexts(contexts: readonly BehaviorContext[]) {
   return contexts.length === 1
     ? studioBehaviorScopes.find((scope) => contexts[0] === `studio-${scope}`)
     : undefined;
 }
 
-export function studioScriptScope(definition: BehaviorDefinition) {
-  const result = compileStudioBehavior(definition.source, definition.version);
+export function studioScriptScope(
+  definition: BehaviorDefinition,
+  definitions: readonly BehaviorDefinition[] = [],
+) {
+  const result = compileStudioBehavior(
+    definition.source,
+    definition.version,
+    undefined,
+    definitions,
+  );
   return result.ok ? scopeFromContexts(result.program.contexts) : undefined;
 }
 
@@ -111,13 +127,21 @@ export function matchingStudioCastTargets(saved: StudioProjectV1, captured: Stud
   return targets;
 }
 
-function describeSource(definition: BehaviorDefinition) {
+function describeSource(
+  definition: BehaviorDefinition,
+  definitions: readonly BehaviorDefinition[],
+) {
   const { version, source, draftSource } = definition;
-  const compile = version === BEHAVIOR_STUDIO_VERSION ? compileStudioBehavior : compileBehavior;
-  const active = compile(source, version);
-  const result = !active.ok && draftSource ? compile(draftSource, version) : active;
+  const compile = (text: string) =>
+    version === BEHAVIOR_STUDIO_VERSION
+      ? compileStudioBehavior(text, version, undefined, definitions)
+      : compileBehavior(text, version);
+  const active = compile(source);
+  const result = !active.ok && draftSource ? compile(draftSource) : active;
   const contexts = result.ok ? result.program.contexts : [];
   const attachScopes: BehaviorStudioScope[] = [];
+  const kind = version === BEHAVIOR_STUDIO_VERSION && studioScriptKind(source);
+  if (kind) return { type: studioScriptLabels[kind], contexts, attachScopes };
   if (version === BEHAVIOR_STUDIO_VERSION && active.ok) {
     const scope = scopeFromContexts(active.program.contexts);
     if (scope) attachScopes.push(scope);
@@ -203,8 +227,22 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
     });
   }
 
+  for (const definition of definitions) {
+    if (definition.version !== BEHAVIOR_STUDIO_VERSION) continue;
+    for (const source of new Set([definition.source, definition.draftSource])) {
+      if (!source) continue;
+      const location = source === definition.source ? 'Script' : 'Draft';
+      for (const { id, alias, line } of studioScriptReferences(source))
+        addUsage(id, {
+          id: `${location}:${definition.id}:${line}`,
+          label: `${location} · ${definition.name} · ${alias}`,
+          enabled: true,
+          scriptId: definition.id,
+        });
+    }
+  }
   return definitions.map((definition) => {
-    const { type, contexts, attachScopes } = describeSource(definition);
+    const { type, contexts, attachScopes } = describeSource(definition, definitions);
     const uses = usages.get(definition.id) ?? [];
     let target: StudioCastBehaviorTarget | undefined;
     if (definition.version === BEHAVIOR_STUDIO_VERSION) {

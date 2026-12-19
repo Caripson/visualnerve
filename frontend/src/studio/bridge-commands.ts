@@ -249,6 +249,7 @@ export interface StudioBridgeProjection {
     studioMessages: boolean;
     studioFunctions?: boolean;
     studioLifecycle?: boolean;
+    studioSharedScripts?: boolean;
     spriteHighlights: boolean;
     replacePreview: boolean;
     replaceReady?: boolean;
@@ -413,6 +414,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMessages: true,
       studioFunctions: true,
       studioLifecycle: true,
+      studioSharedScripts: true,
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,
@@ -1027,8 +1029,8 @@ function applyAction(
     }
     case 'behavior.definition.upsert': {
       const scope = input.scope;
-      if (!isStudioBehaviorScope(scope))
-        invalid(`${path}.scope`, 'Choose sprite, frame, movie or scene.');
+      if (!isStudioBehaviorScope(scope) && scope !== 'module' && scope !== 'parent')
+        invalid(`${path}.scope`, 'Choose sprite, frame, movie, scene, module or parent.');
       const definition = fields(input.definition, `${path}.definition`, [
         'id',
         'name',

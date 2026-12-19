@@ -69,7 +69,8 @@ export function studioBehaviorTrialCommand(
       invalid('source.scope', 'Choose sprite, frame, movie or scene scope.');
     if (typeof definitionId !== 'string' || !definitionId.length || definitionId.length > 200)
       invalid('source.definitionId', 'Choose a saved Studio Behavior ID.');
-    const definition = getBehaviorLibrary(graph).definitions.find(
+    const definitions = getBehaviorLibrary(graph).definitions;
+    const definition = definitions.find(
       ({ id, version }) => id === definitionId && version === BEHAVIOR_STUDIO_VERSION,
     );
     if (!definition) throw new StorageError(404, 'Saved Studio Behavior source not found.');
@@ -77,7 +78,13 @@ export function studioBehaviorTrialCommand(
     return {
       diagramId,
       source: { kind, definitionId, name, version, source, scope, baseVersion: revision },
-      result: evaluateStudioBehaviorTrial({ source: definition, scope, event, parameters }),
+      result: evaluateStudioBehaviorTrial({
+        source: definition,
+        definitions,
+        scope,
+        event,
+        parameters,
+      }),
     };
   }
   if (kind !== 'captured')
@@ -139,6 +146,7 @@ export function studioBehaviorTrialCommand(
     },
     result: evaluateStudioBehaviorTrial({
       source: definition,
+      definitions: run.behaviorSources,
       scope: seed.scope,
       event: event === undefined ? seed.event : event,
       parameters: parameters === undefined ? seed.parameters : parameters,

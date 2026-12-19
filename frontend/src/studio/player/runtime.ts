@@ -110,7 +110,10 @@ export class StudioPlayerRuntime {
     this.viewerPhysicsScenarios = (project.physicsScenarios ?? []).filter(
       ({ id }) => exposedPhysics === undefined || exposedPhysics.includes(id),
     );
-    this.sources = getBehaviorLibrary(content.graph).definitions;
+    // Keep the text the audience reviews separate from the graph used to build captures.
+    this.sources = Object.freeze(
+      getBehaviorLibrary(content.graph).definitions.map((source) => Object.freeze({ ...source })),
+    );
     this.chartActivationIds = new Set(project.chartBindings?.map(({ nodeId }) => nodeId));
     this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
     this.spriteActivationIds = new Set(this.spriteActivationIndex.bySprite.keys());
@@ -148,6 +151,23 @@ export class StudioPlayerRuntime {
     if (!definition || definition.version !== version || definition.source !== reviewedText)
       throw new Error('Open the exact included source before allowing it.');
     this.publish({ approved: new Set([...this.view.approved, id]), error: undefined });
+  }
+
+  private requireReviewedSources() {
+    const included = getBehaviorLibrary(this.content.graph).definitions;
+    if (
+      included.length !== this.sources.length ||
+      this.sources.some(({ id, version, source }, index) => {
+        const current = included[index];
+        return (
+          !this.view.approved.has(id) ||
+          current.id !== id ||
+          current.version !== version ||
+          current.source !== source
+        );
+      })
+    )
+      throw new Error(reviewMessage);
   }
 
   private stopRun(discardDraft = false) {
@@ -304,7 +324,7 @@ export class StudioPlayerRuntime {
     signal?: AbortSignal,
   ): Run {
     if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
-    if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
+    this.requireReviewedSources();
     const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), {
       ...selection,
       physicsScenarioId:
@@ -508,8 +528,7 @@ export class StudioPlayerRuntime {
     const signal = run?.lifetime.signal;
     return this.enqueue(async () => {
       if (this.run !== run) throw aborted();
-      if (this.sources.some(({ id }) => !this.view.approved.has(id)))
-        throw new Error(reviewMessage);
+      this.requireReviewedSources();
       const { live } = this.view;
       if (live?.status === 'running') throw new Error('Pause the run before verifying replay.');
       if (!live?.score.started || live.status === 'failed' || run?.workerError)

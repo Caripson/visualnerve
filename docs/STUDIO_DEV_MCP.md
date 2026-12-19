@@ -119,6 +119,32 @@ To upload with **Read + write**:
 
 Use the ordinary operation receipt for POST, PUT and DELETE. Retry the identical request with the same retained ID, especially when recovering an import commit. The bridge returns an operation ID when a Read only caller starts or releases an export. Each direction allows one transient transfer per connected browser, retained for ten minutes under its originating session and grant. Use DELETE on a transfer ID to free its bytes sooner. Wait for an active commit to finish before discarding its upload. The workspace import preference applies to the whole upload while the separate 32 MiB bridge limit applies to each request. The browser's encrypted workspace backup and restore remain available under Settings. [Operation receipts](../API.md#recover-writes-after-a-timeout)
 
+## Save a shared module or parent script
+
+Check `capabilities.studioSharedScripts` in the saved Studio projection. The following ordered actions can be sent together in a batch with the saved `baseVersion`. Use fresh IDs in a real project.
+
+```json
+[
+  {
+    "type": "behavior.definition.upsert",
+    "scope": "module",
+    "definition": {"id": "points-id", "name": "Points", "version": 4, "source": "module\nfunction points(n as number) as number\n  return n * 2\nend function"}
+  },
+  {
+    "type": "behavior.definition.upsert",
+    "scope": "parent",
+    "definition": {"id": "counter-id", "name": "Counter", "version": 4, "source": "parent\nuse \"points-id\" as Points\nproperty total as number = 0\nfunction bump(n as number) as number\n  set total to total + Points.points(n)\n  return total\nend function"}
+  },
+  {
+    "type": "behavior.definition.upsert",
+    "scope": "movie",
+    "definition": {"id": "movie-id", "name": "Start counters", "version": 4, "source": "instance left = new \"counter-id\"(total = 5)\ninstance right = new \"counter-id\"\nproperty combined as number = 0\non movieStarted\n  set combined to left.bump(1) + right.bump(2)\nend"}
+  }
+]
+```
+
+Attach only `movie-id` to `{"movie":true}` or run a saved handler trial for `movieStarted`. The resulting properties are `{"left.total":7,"right.total":4,"combined":11}`. Use `module` and `parent` only for definition authoring. Helpers cannot be trial targets. Trials resolve the saved or captured source set selected by the request. Before live playback, review each referenced source locally, including indirect imports. Remove references in saved sources and drafts before deleting a helper.
+
 ## Attach a movie or scene script
 
 Check `capabilities.studioLifecycle`. Save a v4 definition with `behavior.definition.upsert` using scope `movie` and a handler such as `on movieStarted`. Use `behavior.binding.upsert` with target `{"movie":true}` and a fresh binding ID. For scene entry, save a `scene` definition with `on sceneEntered` and bind it with just `{"sceneId":"<saved scene UUID>"}`. Include `frame` only for a specific frame. Binding removal takes the same target and the binding ID.

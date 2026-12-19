@@ -2,6 +2,7 @@ import { base, blankGraph, newEdge, newNode, type Graph } from '../model/types';
 import { createSimulationGraph } from '../simulation/document';
 import { createBasicModel } from '../simulation/examples';
 import { ensureStudioScene, withStudioProject } from './authoring';
+import { copyStudioDefinitions } from './behavior-reference-remap';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -170,14 +171,12 @@ function fixtureGraph(fixture: StudioEnvelope, name: string, description: string
   const graph = structuredClone(fixture.graph);
   const studio = getStudioProject(graph)!;
   // Studio remaps the instance and its recipient. Give each copy its own script definitions too.
-  const definitions = new Map<string, string>();
-  for (const definition of graph.diagram.settings.behaviors?.definitions ?? []) {
-    const id = uuid();
-    definitions.set(definition.id, id);
-    definition.id = id;
-  }
-  for (const instance of studioBehaviorInstances(studio)) {
-    instance.definitionId = definitions.get(instance.definitionId) ?? instance.definitionId;
+  const library = graph.diagram.settings.behaviors;
+  if (library) {
+    const ids = new Map(library.definitions.map(({ id }) => [id, uuid()]));
+    library.definitions = copyStudioDefinitions(library.definitions, ids);
+    for (const instance of [...studioBehaviorInstances(studio), ...library.bindings])
+      instance.definitionId = ids.get(instance.definitionId) ?? instance.definitionId;
   }
   graph.diagram.settings.studio = studio;
   graph.diagram = {

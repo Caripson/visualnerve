@@ -38,7 +38,7 @@ import { ExternalSvgAuthority } from './external-svg-authority';
 import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
-import type { BehaviorStudioScope } from '../behaviors/language';
+import { studioScriptClosure } from '../behaviors/studio-scripts';
 import {
   canRunBehavior,
   clearChangedBehaviorTrust,
@@ -60,6 +60,7 @@ import type {
   StudioStageScoreTarget,
 } from '../studio/authoring';
 import type {
+  StudioScriptScope,
   StudioBehaviorAttachment,
   StudioBehaviorBindingEdit,
   StudioBehaviorRemovalReview,
@@ -2158,7 +2159,7 @@ export class Workspace {
       target,
     }: {
       definition: BehaviorDefinition;
-      scope: BehaviorStudioScope;
+      scope: StudioScriptScope;
       original?: BehaviorDefinition;
       target?: StudioBehaviorTarget;
     },
@@ -2252,15 +2253,20 @@ export class Workspace {
         const enabling =
           (edit.kind === 'enabled' && edit.enabled) ||
           (edit.kind === 'attach' && edit.binding.enabled);
-        if (
-          next !== graph &&
-          enabling &&
-          (!edit.definition || !canRunBehavior(graph.diagram.id, edit.definition))
-        )
-          throw new StorageError(
-            409,
-            'Review and allow the saved source before enabling this Behavior.',
-          );
+        if (next !== graph && enabling) {
+          const sources = getBehaviorLibrary(next).definitions;
+          const ready =
+            edit.definition &&
+            [...studioScriptClosure(sources, [edit.definition.id])].every((id) => {
+              const source = sources.find((candidate) => candidate.id === id);
+              return source && canRunBehavior(graph.diagram.id, source);
+            });
+          if (!ready)
+            throw new StorageError(
+              409,
+              'Review and allow the saved source before enabling this Behavior.',
+            );
+        }
         return { graph: next, result: undefined };
       },
     );

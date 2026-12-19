@@ -1374,10 +1374,21 @@ function CastBehaviors({
                       {uses.length} {uses.length === 1 ? 'use' : 'uses'}
                     </summary>
                     <ul aria-label={`Uses of ${definition.name}`}>
-                      {uses.map(({ id, label, enabled, target: usageTarget }) => (
+                      {uses.map(({ id, label, enabled, target: usageTarget, scriptId }) => (
                         <li key={id}>
                           {label}
                           {!enabled && ' · Disabled'}
+                          {onEditScript && scriptId && (
+                            <button
+                              type="button"
+                              className="studio-action-icon"
+                              aria-label={`Open ${label} · ${definition.name}`}
+                              title={`Open ${label}`}
+                              onClick={() => onEditScript(scriptId)}
+                            >
+                              <ArrowRight size={16} aria-hidden="true" />
+                            </button>
+                          )}
                           {onOpenBehavior && usageTarget && usageTarget.kind !== 'library' && (
                             <button
                               type="button"

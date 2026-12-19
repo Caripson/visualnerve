@@ -345,6 +345,8 @@ In the Checkout Behavior fixture, the upper queue crossing first moves Score to 
 
 The Score cue form stores a wait's printable signal name exactly as entered. Score matches the full name, including spaces, from a script or through the bridge.
 
+Studio v4 [shared scripts](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-shared-scripts) live in Cast as ordinary versioned definitions. Each import pins the definition ID in the source. Editing the name leaves imports intact. Source review, capture, Player selection and replay include the reachable saved revisions. A Cast subset additionally follows complete imports in drafts and rewrites quoted import IDs on copy. Score clipboard entries retain the revisions of reachable helpers. Referenced helpers must be unlinked before removal.
+
 ### Copy, import and history
 
 | Operation | Identity rule |

@@ -1159,6 +1159,7 @@ type StudioAuthoringCapabilities struct {
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
+	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
 
@@ -3413,7 +3414,7 @@ type StudioActionBehaviorDefinitionUpsert struct {
 	Type       string                `json:"type"`
 }
 
-// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
+// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A shared script referenced by another source or draft must be unlinked before removal. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
 type StudioActionBehaviorDefinitionRemove struct {
 	DefinitionID string `json:"definitionId"`
 	Type         string `json:"type"`

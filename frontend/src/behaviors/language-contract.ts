@@ -5,6 +5,7 @@ export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FUNCTION_LIMITS = {
+  imports: 16,
   expressionDepth: 16,
   callDepth: 8,
   callsPerHandler: 32,

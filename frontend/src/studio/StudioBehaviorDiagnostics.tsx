@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
 import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
+import { studioScriptClosure, studioScriptKind } from '../behaviors/studio-scripts';
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
@@ -180,6 +181,26 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
   );
 }
 
+function SharedSources({
+  source,
+  definitions,
+}: {
+  source: BehaviorDefinition;
+  definitions?: readonly BehaviorDefinition[];
+}) {
+  if (!definitions?.length) return null;
+  const used = studioScriptClosure(definitions, [source.id]);
+  return definitions
+    .filter(({ id }) => id !== source.id && used.has(id))
+    .map((dependency) => (
+      <details key={dependency.id}>
+        <summary>Shared script · {dependency.name}</summary>
+        <p>{dependency.id}</p>
+        <BehaviorSourceCode source={dependency} />
+      </details>
+    ));
+}
+
 function HandlerTrial({
   definitions,
   seed,
@@ -197,9 +218,10 @@ function HandlerTrial({
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
   const fromCapture = sourceId === 'captured' ? seed : undefined;
   const source = fromCapture?.source ?? definitions.find(({ id }) => `saved:${id}` === sourceId);
+  const library = fromCapture ? fromCapture.definitions : definitions;
   const compiled = useMemo(
-    () => source && compileStudioBehavior(source.source, source.version, scope),
-    [scope, source],
+    () => source && compileStudioBehavior(source.source, source.version, scope, library),
+    [scope, source, library],
   );
   const program = compiled?.ok ? compiled.program : undefined;
   const kinds = studioBehaviorTrialEventKinds(scope).filter((kind) =>
@@ -247,7 +269,13 @@ function HandlerTrial({
           }),
         );
         setResult(
-          evaluateStudioBehaviorTrial({ source, scope, event: { kind, ...values }, parameters }),
+          evaluateStudioBehaviorTrial({
+            source,
+            definitions: library,
+            scope,
+            event: { kind, ...values },
+            parameters,
+          }),
         );
       }}
     >
@@ -269,7 +297,7 @@ function HandlerTrial({
                 setHandlerKind(seed.event.kind);
               } else {
                 const next = definitions.find((definition) => `saved:${definition.id}` === id);
-                const inferred = next && studioScriptScope(next);
+                const inferred = next && studioScriptScope(next, definitions);
                 if (inferred) setScope(inferred);
               }
             }}
@@ -280,11 +308,13 @@ function HandlerTrial({
                 {seed.source.name} · captured revision {seed.revision}
               </option>
             )}
-            {definitions.map(({ id, name }) => (
-              <option value={`saved:${id}`} key={id}>
-                {name}
-              </option>
-            ))}
+            {definitions
+              .filter(({ source }) => !studioScriptKind(source))
+              .map(({ id, name }) => (
+                <option value={`saved:${id}`} key={id}>
+                  {name}
+                </option>
+              ))}
           </select>
         </label>
         <label>
@@ -322,6 +352,7 @@ function HandlerTrial({
         </label>
       </div>
       {compiled && !compiled.ok && <BehaviorDiagnosticMessage diagnostic={compiled.error} studio />}
+      {source && <SharedSources source={source} definitions={library} />}
       {eventFields.length > 0 && (
         <fieldset>
           <legend>Event values</legend>
@@ -519,6 +550,10 @@ export function StudioBehaviorDiagnostics({
             <h3>{inspection.seed.source.name}</h3>
             <p>Saved revision {inspection.seed.revision}</p>
             <BehaviorSourceCode source={inspection.seed.source} location={inspection.row} />
+            <SharedSources
+              source={inspection.seed.source}
+              definitions={inspection.seed.definitions}
+            />
             <div className="studio-diagnostics-tabs">
               {!studioBehaviorTracePointsToSender(inspection.row) && (
                 <button type="button" onClick={() => useTrial(inspection.seed)}>
@@ -589,6 +624,7 @@ export function StudioBehaviorDiagnostics({
                           source,
                           capture.diagramVersion,
                           parameters,
+                          capture.behaviorSources,
                         )
                       : undefined;
                   return (

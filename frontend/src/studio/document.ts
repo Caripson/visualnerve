@@ -12,6 +12,7 @@ import {
   type BehaviorStudioScope,
 } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { studioScriptKind } from '../behaviors/studio-scripts';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import {
@@ -1861,10 +1862,16 @@ function validateBehaviorInstances(
       'Choose a Behavior definition in this diagram.',
     );
     const key = `${scope}:${definition.id}`;
+    if (!programs.has(key) && definition.version === BEHAVIOR_STUDIO_VERSION)
+      requireValue(
+        !studioScriptKind(definition.source),
+        `${path}.definitionId`,
+        'Use a module or parent from a Behavior script instead of attaching it directly.',
+      );
     const compiled =
       programs.get(key) ??
       (definition.version === BEHAVIOR_STUDIO_VERSION
-        ? compileStudioBehavior(definition.source, definition.version, scope)
+        ? compileStudioBehavior(definition.source, definition.version, scope, library.definitions)
         : compileBehavior(definition.source, definition.version));
     programs.set(key, compiled);
     // Keep saved instances portable while their source cannot run in this scope.

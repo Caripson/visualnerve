@@ -148,19 +148,22 @@ function eventName(kind: string) {
 
 function SourceReview({
   definition,
+  definitions,
   bindings,
 }: {
   definition: BehaviorDefinition;
+  definitions: readonly BehaviorDefinition[];
   bindings: readonly BindingReview[];
 }) {
   const [open, setOpen] = useState(false);
   const { name, version, source } = definition;
   const isStudio = version === BEHAVIOR_STUDIO_VERSION;
-  const compiled = useMemo(
-    () =>
-      open ? (isStudio ? compileStudioBehavior : compileBehavior)(source, version) : undefined,
-    [open, source, version, isStudio],
-  );
+  const compiled = useMemo(() => {
+    if (!open) return;
+    return isStudio
+      ? compileStudioBehavior(source, version, undefined, definitions)
+      : compileBehavior(source, version);
+  }, [open, source, version, isStudio, definitions]);
   const program = compiled?.ok ? compiled.program : undefined;
   const contract = isStudio ? studioBehaviorLanguageContract() : behaviorLanguageContract(version);
   const defaults = Object.fromEntries(
@@ -174,6 +177,11 @@ function SourceReview({
         {name} · Version {version}
       </summary>
       <pre>{source}</pre>
+      {program?.imports?.map(({ alias, id }) => (
+        <p key={alias}>
+          {alias} → {definitions.find((item) => item.id === id)?.name} · {id}
+        </p>
+      ))}
       {open &&
         bindings.map(({ id, host, context, enabled, parameters, placement, scenarios }) => {
           const events = program?.handlers
@@ -237,6 +245,7 @@ export function StudioPlayerBehaviorReview({
           <SourceReview
             key={definition.id}
             definition={definition}
+            definitions={definitions}
             bindings={bindings.get(definition.id) ?? []}
           />
         ))}

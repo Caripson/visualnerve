@@ -25,6 +25,7 @@ import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runti
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
 
 export interface StudioBehaviorTrialInput {
+  definitions?: readonly StudioBehaviorSource[];
   source: { source: string; version: number };
   scope: BehaviorStudioScope;
   event: unknown;
@@ -32,6 +33,7 @@ export interface StudioBehaviorTrialInput {
 }
 
 export interface StudioBehaviorTrialSeed {
+  definitions?: readonly StudioBehaviorSource[];
   source: StudioBehaviorSource;
   scope: BehaviorStudioScope;
   revision: number;
@@ -48,8 +50,10 @@ export function studioBehaviorTraceTrialSeed(
   source: StudioBehaviorSource,
   revision: number,
   parameters: BehaviorBindings,
+  definitions?: readonly StudioBehaviorSource[],
 ): StudioBehaviorTrialSeed {
   return {
+    ...(definitions && { definitions }),
     source,
     scope: studioBehaviorEventScope(row.event.kind),
     revision,
@@ -309,7 +313,12 @@ function readParameters(input: unknown): BehaviorBindings {
 export function evaluateStudioBehaviorTrial(
   input: StudioBehaviorTrialInput,
 ): StudioBehaviorTrialResult {
-  const compiled = compileStudioBehavior(input.source.source, input.source.version, input.scope);
+  const compiled = compileStudioBehavior(
+    input.source.source,
+    input.source.version,
+    input.scope,
+    input.definitions,
+  );
   if (!compiled.ok) return { ok: false, stage: 'compile', diagnostic: compiled.error };
   const { program } = compiled;
   const parsed = parseStudioBehaviorTrialEvent(input.event, input.scope);

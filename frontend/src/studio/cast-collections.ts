@@ -16,6 +16,7 @@ import { StorageError } from '../model/errors';
 import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
 import {
+  copyStudioDefinitions,
   studioBehaviorEventReferences,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
@@ -23,6 +24,7 @@ import {
   studioBehaviorStatements,
   studioBodyOperands,
   studioExploreOperands,
+  studioScriptSelection,
 } from './behavior-references';
 import {
   emptyStudioProject,
@@ -227,6 +229,10 @@ export function validateStudioCastCollection(
   validateBehaviorLibrary({ definitions: behaviors, bindings: [] });
   for (const definition of behaviors)
     readFields(definition, ['id', 'name', 'version', 'source'], ['draftSource']);
+  studioScriptSelection(
+    behaviors,
+    behaviors.map(({ id }) => id),
+  );
   const markerEntries = markers.map((entry) => {
     const { id, name } = readFields(entry, ['id', 'name']);
     requireValue(
@@ -285,10 +291,9 @@ export function createStudioCastCollection(
 ): StudioCastCollection {
   const project = supportedProject(graph);
   const members = requireSelection(project.cast, selection.memberIds, 'Cast member');
-  const definitions = requireSelection(
+  const definitions = studioScriptSelection(
     getBehaviorLibrary(graph).definitions,
     selection.behaviorIds,
-    'Behavior',
   );
   const used = readDependencyIds(members);
   const collection: StudioCastCollection = {
@@ -332,6 +337,7 @@ type Operand = Extract<
 
 function behaviorReferences(
   { name, source, draftSource, version }: BehaviorDefinition,
+  definitions: readonly BehaviorDefinition[],
   destinationIds: Record<StudioBehaviorEventTarget, ReadonlySet<string>> & {
     exploreControls: ReadonlySet<string>;
   },
@@ -344,7 +350,7 @@ function behaviorReferences(
     if (!text?.trim()) continue;
     const result =
       version === BEHAVIOR_STUDIO_VERSION
-        ? compileStudioBehavior(text, version)
+        ? compileStudioBehavior(text, version, undefined, definitions)
         : compileBehavior(text, version);
     const add = (
       kind: StudioCastCollectionBehaviorReference['kind'],
@@ -476,13 +482,11 @@ export function previewStudioCastCollectionImport(
         };
       },
     ),
-    behaviors: requireSelection(collection.behaviors, selection.behaviorIds, 'Behavior').map(
-      (source) => ({
-        source,
-        name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
-        references: behaviorReferences(source, destinationIds),
-      }),
-    ),
+    behaviors: studioScriptSelection(collection.behaviors, selection.behaviorIds).map((source) => ({
+      source,
+      name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
+      references: behaviorReferences(source, collection.behaviors, destinationIds),
+    })),
   };
 }
 
@@ -606,8 +610,9 @@ export function importStudioCastCollection(
       content.action.markerId = assignedMarkers.get(source.id)!;
     return { id: nextId(), name, content };
   });
-  const definitions = preview.behaviors.map(
-    ({ source, name }): BehaviorDefinition => ({ ...source, id: nextId(), name }),
+  const definitions = copyStudioDefinitions(
+    preview.behaviors.map(({ source, name }) => ({ ...source, name })),
+    new Map(preview.behaviors.map(({ source }) => [source.id, nextId()])),
   );
   const nextLibrary = { ...library, definitions: [...library.definitions, ...definitions] };
   validateBehaviorLibrary(nextLibrary);

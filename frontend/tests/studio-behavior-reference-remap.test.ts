@@ -14,7 +14,12 @@ import {
   studioBehaviorTargetsBody,
   studioBehaviorTargetsExploreControl,
 } from '../src/studio/behavior-references';
-import { createStudioIdMap, emptyStudioProject, getStudioProject } from '../src/studio/document';
+import {
+  createStudioIdMap,
+  emptyStudioProject,
+  getStudioProject,
+  validateStudioGraph,
+} from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 
@@ -190,6 +195,72 @@ end`);
       expect.objectContaining({ line: 8, message: expect.stringContaining('computed ID') }),
     );
     expect(remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites })).toBe(saved);
+  });
+
+  it('guards event IDs passed through a local helper to an imported function during copy and removal', () => {
+    const shared = {
+      id: 'shared',
+      name: 'Filter',
+      version: 4,
+      source: `module
+function label(value as text) as text
+  if value == "${scene}" then
+    return "start"
+  end if
+  return "stop"
+end function`,
+    };
+    const source = `use "shared" as Filter
+function route(id as text) as text
+  return Filter.label(id)
+end function
+on frameEntered
+  signal score route(event.sceneId)
+end`;
+    const graph = setBehaviorLibrary(boundFrame(source, {}), {
+      definitions: [definition(source), shared],
+      bindings: [],
+    });
+    const after = getStudioProject(graph)!;
+    const before = {
+      ...after,
+      scenes: [...after.scenes, { id: original, name: 'Old', frameCount: 2 }],
+    };
+    expect(studioEventComparisonRemovalMessage(graph, before, after)).toContain('Copied Behavior');
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/computed ID/);
+    after.frameBehaviors![0].definitionId = shared.id;
+    expect(() => validateStudioGraph(graph)).toThrow(/attaching it directly/);
+  });
+
+  it('remaps direct IDs and checks message recipients in scripts using a shared module', () => {
+    const shared = {
+      id: 'shared',
+      name: 'Labels',
+      version: 4,
+      source: 'module\nfunction title() as text\n  return "Title"\nend function',
+    };
+    const source = `use "shared" as Labels
+parameter recipient as text
+on frameEntered
+  if event.sceneId == "${scene}" then
+    send "ready" to sprite recipient
+    signal score Labels.title()
+  end if
+end`;
+    const graph = setBehaviorLibrary(boundFrame(source, { recipient: original }), {
+      definitions: [definition(source, source + '\n'), shared],
+      bindings: [],
+    });
+    const cloned = remapStudioGraph(graph, new Map(), { clone: true });
+    const clone = getStudioProject(cloned)!;
+    const updated = source.replace(scene, clone.scenes[0].id);
+    expect(clone.frameBehaviors![0].parameters.recipient).toBe(clone.sprites[0].id);
+    expect(getBehaviorLibrary(cloned).definitions).toEqual([
+      definition(updated, updated + '\n'),
+      shared,
+    ]);
+    clone.frameBehaviors![0].parameters.recipient = original;
+    expect(() => validateStudioGraph(cloned)).toThrow(/message recipient/);
   });
 
   it('rejects a copied sprite target that also supplies a saved Score signal', () => {

@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { BEHAVIOR_STUDIO_VERSION, behaviorLanguageContract } from './language-contract';
 import type { BehaviorLocation, BehaviorStudioScope } from './language';
+import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
   behaviorCompletions,
   behaviorSourceOffset,
@@ -106,7 +107,8 @@ interface SourceEditorProps {
   version: number;
   maxLength: number;
   diagnosticId?: string;
-  studioScope?: BehaviorStudioScope;
+  studioScope?: BehaviorStudioScope | StudioScriptKind;
+  studioDefinitions?: readonly StudioScriptSource[];
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
   onChange(next: string): void;
@@ -114,7 +116,17 @@ interface SourceEditorProps {
 
 export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceEditorProps>(
   function BehaviorCodeEditor(
-    { value, version, maxLength, diagnosticId, onChange, studioScope, inputRef, disabled },
+    {
+      value,
+      version,
+      maxLength,
+      diagnosticId,
+      onChange,
+      studioScope,
+      studioDefinitions,
+      inputRef,
+      disabled,
+    },
     ref,
   ) {
     const internalInput = useRef<HTMLTextAreaElement>(null);
@@ -136,8 +148,10 @@ export const BehaviorCodeEditor = forwardRef<BehaviorSourceEditorHandle, SourceE
     );
     const options = useMemo(
       () =>
-        open && !disabled ? behaviorCompletions(editorValue, version, cursor, studioScope) : [],
-      [open, disabled, editorValue, version, cursor, studioScope],
+        open && !disabled
+          ? behaviorCompletions(editorValue, version, cursor, studioScope, studioDefinitions)
+          : [],
+      [open, disabled, editorValue, version, cursor, studioScope, studioDefinitions],
     );
     const choiceIndex = Math.min(active, Math.max(0, options.length - 1));
     const visible = open && !disabled && (!!options.length || showEmpty);

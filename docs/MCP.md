@@ -568,6 +568,8 @@ Send `goto` with a `markerId` from the run's captured revision. A marker absent 
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
+Check `capabilities.studioSharedScripts` before [saving modules and parent scripts](STUDIO_DEV_MCP.md#save-a-shared-module-or-parent-script). Save helpers before their callers. Only a script with handlers can be attached or selected for a trial. Approval covers exact sources and must include indirect dependencies.
+
 Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MCP.md#attach-a-movie-or-scene-script), frame preparation and exit events, and `spriteStep` on Score arrivals.
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.

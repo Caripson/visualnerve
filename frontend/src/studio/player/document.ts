@@ -24,7 +24,7 @@ import {
   studioScopedPrograms,
   studioSpritePrograms,
 } from '../behavior-references';
-import { compileStudioBehaviorBindings } from '../behavior-runtime';
+import { captureStudioBehaviorSources, compileStudioBehaviorBindings } from '../behavior-runtime';
 import {
   getStudioProject,
   studioBehaviorInstances,
@@ -348,7 +348,6 @@ function checkStudioSources(
   definitions: ReadonlyMap<string, BehaviorDefinition>,
 ) {
   const markers = index(project.markers);
-  const used = new Set<string>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
   const bindings = studioBehaviorInstances(project);
@@ -361,7 +360,9 @@ function checkStudioSources(
       `${source.name} needs Visual Nerve Script version ${BEHAVIOR_STUDIO_VERSION} for Studio playback.`,
     );
   }
-  for (const entry of compileStudioBehaviorBindings(project, [...definitions.values()])) {
+  const sources = captureStudioBehaviorSources(project, [...definitions.values()]);
+  const used = new Set(sources.map(({ id }) => id));
+  for (const entry of compileStudioBehaviorBindings(project, sources)) {
     const { source, program, parameters } = entry;
     needsPhysics ||= entry.needsPhysics;
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
@@ -372,7 +373,6 @@ function checkStudioSources(
         `${source.name} references a missing Score marker “${String(markerId)}”.`,
       );
     }
-    used.add(source.id);
   }
   return { used, needsPhysics, declaredParameters };
 }
@@ -1161,14 +1161,10 @@ export function createStudioPlayerCapture(
     ? initializeSimulationBehaviorSnapshot(native, resolveScenario(model, scenarioId))
     : undefined;
   requirePlayerReserveBehaviors(options, model, scenarioId, behaviors);
-  const sourceIds = new Set(
-    studioBehaviorInstances(project)
-      .filter(({ enabled }) => enabled)
-      .map(({ definitionId }) => definitionId),
+  const behaviorSources = captureStudioBehaviorSources(
+    project,
+    getBehaviorLibrary(graph).definitions,
   );
-  const behaviorSources = getBehaviorLibrary(graph)
-    .definitions.filter(({ id }) => sourceIds.has(id))
-    .map((item) => pick(item, definitionKeys));
   return structuredClone({
     project,
     model,

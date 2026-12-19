@@ -14840,6 +14840,25 @@ test('REST and MCP keep movie, scene and frame zero bindings separate in saved t
     const path = `/diagrams/${created.id}/studio`;
     const initial = await mcp<StudioDocument>(path);
     expect(initial.capabilities.studioLifecycle).toBe(true);
+    expect(initial.capabilities.studioSharedScripts).toBe(true);
+    const math = {
+      id: randomUUID(),
+      name: 'Math',
+      version: 4,
+      source: 'module\nfunction increment(n as number) as number\nreturn n + 1\nend function',
+    };
+    const counter = {
+      id: randomUUID(),
+      name: 'Counter',
+      version: 4,
+      source: `parent
+use "${math.id}" as MathLib
+property total as number = 0
+function bump() as number
+  set total to MathLib.increment(total)
+  return total
+end function`,
+    };
     const sceneId = initial.project!.scenes[0].id;
     const cases = [
       { scope: 'movie', kind: 'movieStarted', target: { movie: true } },
@@ -14854,20 +14873,29 @@ test('REST and MCP keep movie, scene and frame zero bindings separate in saved t
         id: randomUUID(),
         name: kind,
         version: 4,
-        source: `property n as number = 0\non ${kind}\n  set n to event.arrivalOrdinal + ${index}\nend`,
+        source: `instance left = new "${counter.id}"(total = ${index})
+instance right = new "${counter.id}"
+property n as number = 0
+on ${kind}
+  set n to left.bump() + right.bump() + event.arrivalOrdinal
+end`,
       },
       bindingId: randomUUID(),
     }));
     const batch = {
       baseVersion: initial.baseVersion,
-      actions: cases.flatMap(({ scope, definition, target, bindingId }) => [
-        { type: 'behavior.definition.upsert', scope, definition },
-        {
-          type: 'behavior.binding.upsert',
-          target,
-          binding: { id: bindingId, definitionId: definition.id, enabled: false, parameters: {} },
-        },
-      ]),
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'module', definition: math },
+        { type: 'behavior.definition.upsert', scope: 'parent', definition: counter },
+        ...cases.flatMap(({ scope, definition, target, bindingId }) => [
+          { type: 'behavior.definition.upsert', scope, definition },
+          {
+            type: 'behavior.binding.upsert',
+            target,
+            binding: { id: bindingId, definitionId: definition.id, enabled: false, parameters: {} },
+          },
+        ]),
+      ],
     };
     await rest(path + '/commands/validate', 'POST', batch);
     await mcp(path + '/commands', 'POST', batch);
@@ -14888,7 +14916,13 @@ test('REST and MCP keep movie, scene and frame zero bindings separate in saved t
         event: { kind, frame: 0, sceneId, arrivalOrdinal: 1, tick: 0 },
       };
       const trial = await mcp(path + '/behavior-trials', 'POST', input);
-      expect(trial).toMatchObject({ result: { ok: true, properties: { n: 1 + index } } });
+      expect(trial).toMatchObject({
+        result: {
+          ok: true,
+          initialProperties: { 'left.total': index, 'right.total': 0 },
+          properties: { n: 3 + index, 'left.total': index + 1, 'right.total': 1 },
+        },
+      });
       expect(await rest(path + '/behavior-trials', 'POST', input)).toEqual(trial);
     }
     expect(await mcp(path)).toEqual(saved);
