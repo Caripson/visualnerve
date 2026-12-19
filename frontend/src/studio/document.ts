@@ -231,6 +231,15 @@ export type StudioTrackProperty = (typeof studioTrackProperties)[number];
 export type StudioKeyframeEasing = (typeof studioKeyframeEasings)[number];
 export type StudioKeyframeValue = number | string | { xPx: number; yPx: number };
 
+export interface StudioPositionTween {
+  /** 0 follows a straight segment, 1 uses normal tangents, 2 exaggerates the curve. */
+  curvature: number;
+  /** Match tangents when the last position coincides with the first. */
+  continuous?: boolean;
+  /** Weight the tangents by the number of frames between positions. */
+  smoothChanges?: boolean;
+}
+
 export interface StudioKeyframe {
   id: UUID;
   /** Frame offset from the containing span's first frame. */
@@ -238,6 +247,8 @@ export interface StudioKeyframe {
   value: StudioKeyframeValue;
   /** Progress from this key to the next key in time. Defaults to linear. */
   easing?: StudioKeyframeEasing;
+  /** Overrides the position track's curvature from this key to the next one. */
+  curvature?: number;
 }
 
 export interface StudioTrack {
@@ -245,6 +256,7 @@ export interface StudioTrack {
   spanId: UUID;
   property: StudioTrackProperty;
   keyframes: StudioKeyframe[];
+  positionTween?: StudioPositionTween;
   /** Reversed curves hold the first key and return to the authored value after the last key. */
   reversedSampling?: true;
 }
@@ -1298,8 +1310,31 @@ function validatePropertyBindingDestinations(
   }
 }
 
+export function validateStudioCurvature(value: unknown, path: string): asserts value is number {
+  finite(value, path);
+  requireValue(value >= 0 && value <= 2, path, 'Choose a curvature from 0 to 2.');
+}
+
+export function validateStudioPositionTween(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioPositionTween {
+  const tween = fields(value, path, ['curvature'], ['continuous', 'smoothChanges']);
+  validateStudioCurvature(tween.curvature, `${path}.curvature`);
+  for (const key of ['continuous', 'smoothChanges'] as const) {
+    if (Object.hasOwn(tween, key))
+      requireValue(typeof tween[key] === 'boolean', `${path}.${key}`, 'Choose true or false.');
+  }
+}
+
 function track(value: unknown, path: string, fields: FieldCheck): asserts value is StudioTrack {
-  const item = fields(value, path, ['id', 'spanId', 'property', 'keyframes'], ['reversedSampling']);
+  const item = fields(
+    value,
+    path,
+    ['id', 'spanId', 'property', 'keyframes'],
+    ['reversedSampling', 'positionTween'],
+  );
   identity(item.id, `${path}.id`);
   identity(item.spanId, `${path}.spanId`);
   const property = item.property;
@@ -1319,12 +1354,28 @@ function track(value: unknown, path: string, fields: FieldCheck): asserts value 
       `${path}.reversedSampling`,
       'Use true for reversed sampling.',
     );
+  if (Object.hasOwn(item, 'positionTween')) {
+    requireValue(
+      property === 'position',
+      `${path}.positionTween`,
+      'Choose a position track for tweening.',
+    );
+    validateStudioPositionTween(item.positionTween, `${path}.positionTween`, fields);
+  }
   for (const [index, entry] of item.keyframes.entries()) {
     const keyframePath = `${path}.keyframes.${index}`;
-    const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value'], ['easing']);
+    const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value'], ['easing', 'curvature']);
     identity(keyframe.id, `${keyframePath}.id`);
     integer(keyframe.frame, 0, `${keyframePath}.frame`);
     validateKeyframeValue(keyframe.value, property, `${keyframePath}.value`, fields);
+    if (Object.hasOwn(keyframe, 'curvature')) {
+      requireValue(
+        property === 'position',
+        `${keyframePath}.curvature`,
+        'Choose a position keyframe for curvature.',
+      );
+      validateStudioCurvature(keyframe.curvature, `${keyframePath}.curvature`);
+    }
     if (Object.hasOwn(keyframe, 'easing'))
       requireValue(
         isStudioKeyframeEasing(keyframe.easing),

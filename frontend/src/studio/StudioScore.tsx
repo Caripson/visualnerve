@@ -130,6 +130,8 @@ interface StudioScoreProps {
   ) => void;
   onReverseSequence?: (spanIds: readonly string[]) => void;
   onSpaceToTime?: (spanIds: readonly string[]) => void;
+  onTweenPosition?: (trackId: string) => void;
+  onRecordMotion?: (spanIds: readonly string[], firstFrame: number) => void;
   onEditChannel?: (change: StudioScoreChannelChange) => Promise<void>;
   onEditSpans?: (change: StudioScoreSpanChange) => Promise<void>;
   onRemoveSpan?: (spanId: string) => void;
@@ -1622,6 +1624,8 @@ export function StudioScore({
   onPasteSprites,
   onReverseSequence,
   onSpaceToTime,
+  onTweenPosition,
+  onRecordMotion,
   onEditChannel,
   onEditSpans,
   onRemoveSpan,
@@ -2153,7 +2157,12 @@ export function StudioScore({
   };
 
   const clipboardEditable = !!(onCopySprites || onPasteSprites);
-  const canEditSequence = !!(onReverseSequence || onSpaceToTime);
+  const canEditSequence = !!(
+    onReverseSequence ||
+    onSpaceToTime ||
+    onTweenPosition ||
+    onRecordMotion
+  );
   const pasteAvailable = !!(
     onPasteSprites &&
     spriteClipboardAvailable &&
@@ -3184,6 +3193,23 @@ export function StudioScore({
       disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
       choose: () => onSpaceToTime(actionSpanIds),
     });
+  if (onRecordMotion && actionSpanIds.length && (activeMenu?.kind === 'edit' || menuSpan))
+    menuItems.push({
+      label: 'Record motion…',
+      disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
+      choose: () => onRecordMotion(actionSpanIds, displayedFrame),
+    });
+  if (onTweenPosition && actionSpanIds.length === 1 && (activeMenu?.kind === 'edit' || menuSpan)) {
+    const position = projectTracks?.find(
+      (track) => track.spanId === actionSpanIds[0] && track.property === 'position',
+    );
+    if (position)
+      menuItems.push({
+        label: 'Tweening…',
+        disabled: scoreSequenceSaving || spanMovementSave.saving || channelSave.saving,
+        choose: () => onTweenPosition(position.id),
+      });
+  }
   if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan))
     menuItems.push(extendSprite(actionSpanIds));
   if (menuSpan && onDeletePlacement)

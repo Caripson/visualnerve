@@ -1696,6 +1696,48 @@ export class Workspace {
       },
     );
   }
+  async saveStudioMotionEdit(
+    destination: StudioEditDestination,
+    version: number,
+    edit:
+      | { kind: 'record'; input: import('../studio/motion-recording').StudioMotionInput }
+      | {
+          kind: 'tween';
+          trackId: string;
+          tween: import('../studio/document').StudioPositionTween | null;
+          segments: readonly import('../studio/position-tween').StudioPositionSegmentEdit[];
+        },
+  ) {
+    const workspaceIdentity = this.incarnation;
+    const label = edit.kind === 'record' ? 'Record sprite motion' : 'Edit sprite tweening';
+    const apply =
+      edit.kind === 'record'
+        ? await import('../studio/motion-recording').then(
+            ({ recordStudioMotion }) =>
+              (graph: Graph) =>
+                recordStudioMotion(graph, edit.input),
+          )
+        : await import('../studio/position-tween').then(
+            ({ setStudioPositionTween }) =>
+              (graph: Graph) =>
+                setStudioPositionTween(graph, edit.trackId, edit.tween, edit.segments),
+          );
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label,
+        recovery: 'Open the saved motion again.',
+        action: 'saving sprite motion',
+        conflict: 'The Score changed during this edit. Review the saved motion.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== version)
+          throw new StorageError(409, 'This project changed. Reopen the saved motion.');
+        return { graph: apply(graph), result: undefined };
+      },
+    );
+  }
   async spaceToTimeStudioSequence(
     destination: StudioEditDestination,
     version: number,

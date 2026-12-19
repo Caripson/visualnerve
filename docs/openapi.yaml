@@ -40027,6 +40027,29 @@
           },
           {
             "additionalProperties": false,
+            "anyOf": [
+              {
+                "properties": {
+                  "property": {
+                    "enum": [
+                      "position"
+                    ],
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "keyframe": {
+                    "not": {
+                      "required": [
+                        "curvature"
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
             "properties": {
               "keyframe": {
                 "$ref": "#/components/schemas/StudioKeyframe"
@@ -40082,6 +40105,63 @@
               "type",
               "trackId",
               "keyframeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Set position path curvature and optional segment overrides on a saved position track. Easing is independent. The result id is the track UUID.",
+            "properties": {
+              "segments": {
+                "description": "Optionally edit outgoing segments in the same action. Supply each keyframe ID from this track at most once. Unlisted overrides stay intact.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioPositionSegmentEdit"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "trackId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "tween": {
+                "additionalProperties": false,
+                "description": "Replace the position track settings. Null removes the track settings and leaves per-key overrides in place.",
+                "nullable": true,
+                "properties": {
+                  "continuous": {
+                    "default": false,
+                    "description": "Join the tangents at the ends of a path whose first and last positions coincide.",
+                    "type": "boolean"
+                  },
+                  "curvature": {
+                    "description": "Position path curvature, including fractional values. Zero is straight, 1 normal and 2 extreme. Easing controls timing separately.",
+                    "maximum": 2,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "smoothChanges": {
+                    "default": false,
+                    "description": "Account for unequal frame spacing to smooth the speed through keys, including on straight segments.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "curvature"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "track.positionTween"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "trackId",
+              "tween"
             ],
             "type": "object"
           },
@@ -40536,6 +40616,51 @@
           },
           {
             "additionalProperties": false,
+            "description": "Record position keys on one or more unlocked non-video sprites in one scene. The zero-based scene frame firstFrame must be inside every target span. The spans and scene grow as needed. Overlap and ownership conflicts reject the entire batch. Existing keys retain IDs, easing and curvature. Keys outside the take stay intact. The result id is the first supplied span UUID. Read the saved project for new track and key IDs.",
+            "properties": {
+              "firstFrame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "keySpacing": {
+                "default": 1,
+                "description": "Save a key every N frames from the first frame, always including the last frame and existing position keys. Supply every input frame even when spacing exceeds 1.",
+                "maximum": 3600,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "takes": {
+                "description": "Supply distinct span IDs, equal lengths of 1–3600 frames per span and at most 20,000 positions in total.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioMotionTake"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "span.recordMotion"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "firstFrame",
+              "takes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.",
             "properties": {
               "order": {
@@ -40777,6 +40902,7 @@
                 "cue.remove",
                 "keyframe.upsert",
                 "keyframe.remove",
+                "track.positionTween",
                 "behavior.definition.upsert",
                 "behavior.definition.remove",
                 "behavior.binding.upsert",
@@ -40793,6 +40919,7 @@
                 "span.copy",
                 "span.reverse",
                 "span.spaceToTime",
+                "span.recordMotion",
                 "stageLayerOrder.set",
                 "channel.move",
                 "sprite.group.update"
@@ -46736,6 +46863,12 @@
       "StudioKeyframe": {
         "additionalProperties": false,
         "properties": {
+          "curvature": {
+            "description": "On a position key only, override curvature from this key to the next one. Omit in keyframe.upsert to retain a saved override. Clear with track.positionTween.",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
+          },
           "easing": {
             "description": "Progress curve from this key to the next key in time. New keys default to linear. An upsert without easing retains an existing key's curve.",
             "enum": [
@@ -47065,6 +47198,42 @@
             "type": "object"
           }
         ]
+      },
+      "StudioMotionTake": {
+        "additionalProperties": false,
+        "properties": {
+          "positions": {
+            "description": "One absolute Stage position per consecutive Score frame, beginning at the action's firstFrame.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "xPx": {
+                  "type": "number"
+                },
+                "yPx": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "xPx",
+                "yPx"
+              ],
+              "type": "object"
+            },
+            "maxItems": 3600,
+            "minItems": 1,
+            "type": "array"
+          },
+          "spanId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spanId",
+          "positions"
+        ],
+        "type": "object"
       },
       "StudioMovieBinding": {
         "additionalProperties": false,
@@ -48390,6 +48559,53 @@
         "required": [
           "sceneId",
           "frame"
+        ],
+        "type": "object"
+      },
+      "StudioPositionSegmentEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "curvature": {
+            "description": "Set an outgoing position segment's curvature, or send null to inherit the track setting.",
+            "maximum": 2,
+            "minimum": 0,
+            "nullable": true,
+            "type": "number"
+          },
+          "keyframeId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyframeId",
+          "curvature"
+        ],
+        "type": "object"
+      },
+      "StudioPositionTween": {
+        "additionalProperties": false,
+        "description": "Path settings for a position track only. Keys without a curvature override inherit the track's curvature. A track without settings defaults to straight segments.",
+        "properties": {
+          "continuous": {
+            "default": false,
+            "description": "Join the tangents at the ends of a path whose first and last positions coincide.",
+            "type": "boolean"
+          },
+          "curvature": {
+            "description": "Position path curvature, including fractional values. Zero is straight, 1 normal and 2 extreme. Easing controls timing separately.",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
+          },
+          "smoothChanges": {
+            "default": false,
+            "description": "Account for unequal frame spacing to smooth the speed through keys, including on straight segments.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "curvature"
         ],
         "type": "object"
       },
@@ -51848,6 +52064,37 @@
       },
       "StudioTrack": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "property": {
+                "enum": [
+                  "position"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "positionTween"
+              ]
+            },
+            "properties": {
+              "keyframes": {
+                "items": {
+                  "not": {
+                    "required": [
+                      "curvature"
+                    ]
+                  }
+                },
+                "type": "array"
+              }
+            }
+          }
+        ],
         "properties": {
           "id": {
             "format": "uuid",
@@ -51858,6 +52105,9 @@
               "$ref": "#/components/schemas/StudioKeyframe"
             },
             "type": "array"
+          },
+          "positionTween": {
+            "$ref": "#/components/schemas/StudioPositionTween"
           },
           "property": {
             "enum": [

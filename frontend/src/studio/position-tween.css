@@ -1,0 +1,100 @@
+.modal.position-tween-dialog {
+  width: 860px;
+  font-variant-numeric: tabular-nums;
+}
+.position-tween-dialog .position-tween-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr);
+  gap: 20px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+.position-tween-dialog p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.position-tween-dialog [role='alert'] {
+  color: var(--danger);
+}
+.position-tween-preview,
+.position-tween-settings {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 10px;
+}
+.position-tween-heading,
+.position-tween-playback,
+.position-tween-curve span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.position-tween-heading span,
+.position-tween-playback span {
+  white-space: nowrap;
+}
+.position-tween-heading strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.position-tween-preview svg[role='img'] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: radial-gradient(var(--border) 0.8px, transparent 1px) 50% 50% / 16px 16px
+    var(--surface-alt);
+}
+.position-tween-preview [data-tween-segment] {
+  cursor: pointer;
+}
+.position-tween-preview [data-tween-segment]:hover {
+  stroke: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.position-tween-dialog input[type='range'] {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.position-tween-dialog .position-tween-settings .field {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  gap: 6px;
+}
+.position-tween-dialog .position-tween-settings .check-field {
+  min-height: 24px;
+}
+.position-tween-curve {
+  display: block;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.position-tween-curve strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.position-tween-curve > span:last-child span {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+.position-tween-dialog .modal-actions > button:first-child {
+  margin-right: auto;
+}
+@media (max-width: 680px) {
+  .position-tween-dialog .position-tween-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

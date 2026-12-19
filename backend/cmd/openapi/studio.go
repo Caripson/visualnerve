@@ -360,16 +360,49 @@ func addStudioSchemas(schemas object) {
 	property := behaviorChoice("position", "scale", "rotation", "color", "opacity")
 	easing := behaviorChoice("linear", "ease-in", "ease-out", "ease-in-out")
 	easing["description"] = "Progress curve from this key to the next key in time. New keys default to linear. An upsert without easing retains an existing key's curve."
+	curvature := studioNumber(0, 2)
+	curvature["description"] = "Position path curvature, including fractional values. Zero is straight, 1 normal and 2 extreme. Easing controls timing separately."
+	positionTween := strictObject([]string{"curvature"}, object{
+		"curvature":     curvature,
+		"continuous":    object{"type": "boolean", "default": false, "description": "Join the tangents at the ends of a path whose first and last positions coincide."},
+		"smoothChanges": object{"type": "boolean", "default": false, "description": "Account for unequal frame spacing to smooth the speed through keys, including on straight segments."},
+	})
+	positionTween["description"] = "Path settings for a position track only. Keys without a curvature override inherit the track's curvature. A track without settings defaults to straight segments."
+	schemas["StudioPositionTween"] = positionTween
+	keyCurvature := clone(curvature)
+	keyCurvature["description"] = "On a position key only, override curvature from this key to the next one. Omit in keyframe.upsert to retain a saved override. Clear with track.positionTween."
 	schemas["StudioKeyframe"] = strictObject([]string{"id", "frame", "value"}, object{
 		"id": id, "frame": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Frame offset relative to the span start."}, "value": object{"oneOf": []any{
 			number, text, strictObject([]string{"xPx", "yPx"}, object{"xPx": number, "yPx": number}),
 		}, "description": "Value type follows property: Stage position, positive scale, signed rotation in radians, hex color or fractional opacity from 0 to 1."},
-		"easing": easing,
+		"easing": easing, "curvature": keyCurvature,
 	})
-	schemas["StudioTrack"] = strictObject([]string{"id", "spanId", "property", "keyframes"}, object{
+	track := strictObject([]string{"id", "spanId", "property", "keyframes"}, object{
 		"id": id, "spanId": id, "property": property, "keyframes": behaviorArray(ref("StudioKeyframe")),
+		"positionTween":    ref("StudioPositionTween"),
 		"reversedSampling": object{"type": "boolean", "enum": []bool{true}, "description": "A reversed track holds its first key before that key and uses the sprite's current authored value after its last key. Keys and easing still describe increasing Score frames."},
 	})
+	positionOnly := object{"properties": object{"property": behaviorChoice("position")}}
+	noCurvature := object{"not": object{"required": []string{"curvature"}}}
+	track["anyOf"] = []any{
+		positionOnly,
+		object{"not": object{"required": []string{"positionTween"}}, "properties": object{"keyframes": behaviorArray(noCurvature)}},
+	}
+	schemas["StudioTrack"] = track
+	upsertKey := behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")})
+	upsertKey["anyOf"] = []any{positionOnly, object{"properties": object{"keyframe": noCurvature}}}
+	schemas["StudioMotionTake"] = strictObject([]string{"spanId", "positions"}, object{
+		"spanId": id,
+		"positions": object{
+			"type": "array", "minItems": 1, "maxItems": 3600,
+			"items":       strictObject([]string{"xPx", "yPx"}, object{"xPx": number, "yPx": number}),
+			"description": "One absolute Stage position per consecutive Score frame, beginning at the action's firstFrame.",
+		},
+	})
+	segmentCurvature := clone(curvature)
+	segmentCurvature["nullable"] = true
+	segmentCurvature["description"] = "Set an outgoing position segment's curvature, or send null to inherit the track setting."
+	schemas["StudioPositionSegmentEdit"] = strictObject([]string{"keyframeId", "curvature"}, object{"keyframeId": id, "curvature": segmentCurvature})
 	schemas["StudioDefinitionInput"] = strictObject([]string{"id", "name", "version", "source"}, object{
 		"id": behaviorID(), "name": behaviorText(120), "version": object{"type": "integer", "enum": []int{4}}, "source": behaviorText(16384),
 	})
@@ -535,6 +568,23 @@ func addStudioSchemas(schemas object) {
 		"sceneId": id, "spanIds": alignedSpanIDs, "separation": separation, "exposure": exposure,
 	})
 	spaceToTime["description"] = "Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs."
+	recordMotion := behaviorAction("span.recordMotion", []string{"sceneId", "firstFrame", "takes"}, object{
+		"sceneId": id, "firstFrame": frame,
+		"keySpacing": object{"type": "integer", "minimum": 1, "maximum": 3600, "default": 1,
+			"description": "Save a key every N frames from the first frame, always including the last frame and existing position keys. Supply every input frame even when spacing exceeds 1."},
+		"takes": object{"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": ref("StudioMotionTake"),
+			"description": "Supply distinct span IDs, equal lengths of 1–3600 frames per span and at most 20,000 positions in total."},
+	})
+	recordMotion["description"] = "Record position keys on one or more unlocked non-video sprites in one scene. The zero-based scene frame firstFrame must be inside every target span. The spans and scene grow as needed. Overlap and ownership conflicts reject the entire batch. Existing keys retain IDs, easing and curvature. Keys outside the take stay intact. The result id is the first supplied span UUID. Read the saved project for new track and key IDs."
+	tweenChange := clone(positionTween)
+	tweenChange["nullable"] = true
+	tweenChange["description"] = "Replace the position track settings. Null removes the track settings and leaves per-key overrides in place."
+	setTween := behaviorAction("track.positionTween", []string{"trackId", "tween"}, object{
+		"trackId": id, "tween": tweenChange,
+		"segments": object{"type": "array", "uniqueItems": true, "items": ref("StudioPositionSegmentEdit"),
+			"description": "Optionally edit outgoing segments in the same action. Supply each keyframe ID from this track at most once. Unlisted overrides stay intact."},
+	})
+	setTween["description"] = "Set position path curvature and optional segment overrides on a saved position track. Easing is independent. The result id is the track UUID."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
@@ -595,8 +645,9 @@ func addStudioSchemas(schemas object) {
 		setTransitionPoint,
 		remove("transition.remove", "pointId", "Remove the saved Stage fade point from Score."),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
-		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
+		upsertKey,
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
+		setTween,
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame", "movie", "scene", "cast", "module", "parent"), "definition": ref("StudioDefinitionInput")}),
 		removeDefinition,
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
@@ -613,6 +664,7 @@ func addStudioSchemas(schemas object) {
 		copySpans,
 		reverseSpans,
 		spaceToTime,
+		recordMotion,
 		setLayerOrder,
 		moveChannel,
 		updateSpriteGroup,

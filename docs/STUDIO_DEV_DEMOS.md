@@ -140,6 +140,15 @@ GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid 
 4. Spara med **Space to Time**. Jämför ruta 0, 5, 10 och 20. På ruta 5 är den första rektangelns mitt halvvägs till cirkelns mitt. På ruta 10 byter spriten form till cirkel. På ruta 20 visas sista rektangeln. Dra en positionsnyckel på Stage för att ändra banan.
 5. Ångra flytten och sedan omvandlingen. Alla tre figurer ska återkomma på sina ursprungliga kanaler. Markera bara första och sista spannet och kontrollera att dialogen förklarar varför kanalerna måste ligga intill varandra.
 
+## Spela in en rörelse och justera banan
+
+1. Välj **Blank Studio** och **Window → Layout sets → Animation**. Rita två cirklar bredvid varandra på ruta 0. Markera båda med Shift-klick och högerklicka på den ena. Välj **Record motion…**.
+2. Börja med **Step recording**. Tryck på **Step forward**. Flytta den första cirkeln med piltangenterna och dra den andra med musen. Tryck på **3** på det numeriska tangentbordet för nästa ruta. **Review take** visar de båda rörelserna tillsammans. Välj **Start over**.
+3. Byt till **Real-time recording**, välj **½×** och sätt **Last frame (inclusive)** till 60. Dra den ena cirkeln i en båge under cirka fyra sekunder. Båda cirklarna följer med. Släpp för att granska eller fortsätt tills inspelningen stannar.
+4. Ange **Key spacing (frames)** `6`. På en ny bana med 61 rutor blir det 11 nycklar. Spela upp i ordinarie tempo. Med **Show motion path** kan du dölja banan. Välj **Edit frames** om du vill justera några enskilda lägen. Markera **End at starting position** i granskningen om båda ska återvända till sina utgångslägen. Välj **Save motion**.
+5. Markera ett av spannen i Score och välj **Edit Score → Tweening…**. Ställ **Curvature** på `1`. Välj **Smooth changes** och, på en sluten bana, **Continuous at endpoints**. Klicka på ett segment, markera **Override curvature** och dra reglaget till `0` för en rak sträcka. Spela upp och spara med **Apply tweening**.
+6. Ångra kurvändringen och därefter inspelningen. Båda figurerna ska vara tillbaka i sina ursprungliga lägen. Gör om båda ändringarna och jämför Stage med **Verify replay** och den exporterade Playern.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

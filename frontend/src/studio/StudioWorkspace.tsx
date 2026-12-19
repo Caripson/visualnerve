@@ -413,6 +413,8 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
+const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
 const StudioPaintPanel = lazy(() =>
@@ -952,6 +954,16 @@ function StudioWorkspaceView({
   const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreSequenceDraft, setScoreSequenceDraft] = useState<StudioScoreSequenceDraft>();
+  const [motionDialog, setMotionDialog] = useState<
+    {
+      documentSession: number;
+      graph: Graph;
+      sceneId: string;
+    } & (
+      | { kind: 'record'; spanIds: readonly string[]; firstFrame: number }
+      | { kind: 'tween'; trackId: string }
+    )
+  >();
   const [spaceToTime, setSpaceToTime] = useState<{
     documentSession: number;
     graph: Graph;
@@ -959,7 +971,10 @@ function StudioWorkspaceView({
     spanIds: readonly string[];
   }>();
   useLayoutEffect(() => {
-    if (run) setSpaceToTime(undefined);
+    if (run) {
+      setSpaceToTime(undefined);
+      setMotionDialog(undefined);
+    }
   }, [run]);
   const [scoreActionStatus, setScoreActionStatus] = useState<{
     text: string;
@@ -974,6 +989,7 @@ function StudioWorkspaceView({
     setStageImageDraft(undefined);
     setScoreClipboard(undefined);
     setSpaceToTime(undefined);
+    setMotionDialog(undefined);
     setScoreSequenceDraft(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
@@ -2649,6 +2665,42 @@ function StudioWorkspaceView({
   }
 
   const canCombinePoses = editable && !run && !untimedStageSelection?.length;
+  const canEditMotion = editable && !run && !recording && !untimedStageSelection?.length;
+  function openMotionRecording(spanIds: readonly string[], firstFrame: number) {
+    if (!canEditMotion || !scene || !project) return;
+    setKeyframeEditor(undefined);
+    setMotionDialog({
+      kind: 'record',
+      graph,
+      documentSession,
+      sceneId: scene.id,
+      firstFrame,
+      spanIds: [...spanIds],
+    });
+  }
+  function recordStageMotion(spriteId: string) {
+    if (activeScoreSelection && selectedStageTargets.has(spriteId)) {
+      openMotionRecording(activeScoreSelection.ids, scorePlacementFrame);
+      return;
+    }
+    const spans = project?.spans.filter(
+      (span) =>
+        span.spriteId === spriteId &&
+        sceneChannels.some((channel) => channel.id === span.channelId),
+    );
+    const span =
+      spans?.find((s) => scorePlacementFrame >= s.firstFrame && scorePlacementFrame < s.endFrame) ??
+      spans?.find((s) => s.id === selection.spanId) ??
+      spans?.[0];
+    if (span) openMotionRecording([span.id], scorePlacementFrame);
+    else setError('Place this sprite on the current Score scene before recording motion.');
+  }
+  function openPositionTween(trackId: string) {
+    if (!canEditMotion || !scene || !project) return;
+    setKeyframeEditor(undefined);
+    setMotionDialog({ kind: 'tween', graph, documentSession, sceneId: scene.id, trackId });
+  }
+
   function openSpaceToTime(spanIds: readonly string[]) {
     if (!canCombinePoses || !scene || !project) return;
     setSpaceToTime({ documentSession, graph, sceneId: scene.id, spanIds: [...spanIds] });
@@ -4517,6 +4569,7 @@ function StudioWorkspaceView({
                 multipleSelection={canArrangeStage && stageMultiple}
                 interactive={!!recording || canAuthorStage}
                 onOpenScript={canAuthorStage && !recording ? openSpriteScripts : undefined}
+                onRecordMotion={canEditMotion ? recordStageMotion : undefined}
                 onSpaceToTime={
                   canCombinePoses &&
                   activeScoreSelection &&
@@ -5605,6 +5658,8 @@ function StudioWorkspaceView({
           onPasteSprites={editable ? pasteScoreSprites : undefined}
           onReverseSequence={editable ? reverseScoreSequence : undefined}
           onSpaceToTime={canCombinePoses ? openSpaceToTime : undefined}
+          onRecordMotion={canEditMotion ? openMotionRecording : undefined}
+          onTweenPosition={canEditMotion ? openPositionTween : undefined}
           onSelectChannel={chooseScoreChannel}
           onOpenSpanScript={
             editable ? (span) => openSpriteScripts(span.spriteId, span.id) : undefined
@@ -6580,6 +6635,76 @@ function StudioWorkspaceView({
           <StudioTemplateInstructions template={template} />
         </Modal>
       )}
+      {editable && !run && motionDialog?.documentSession === documentSession && (
+        <Suspense fallback={<p role="status">Loading sprite motion…</p>}>
+          {motionDialog.kind === 'record' ? (
+            <StudioMotionRecorder
+              graph={motionDialog.graph}
+              sceneId={motionDialog.sceneId}
+              initialFrame={motionDialog.firstFrame}
+              spanIds={motionDialog.spanIds}
+              onCancel={() => setMotionDialog(undefined)}
+              onSave={async (input) => {
+                await workspace.saveStudioMotionEdit(
+                  { diagramId, documentSession },
+                  motionDialog.graph.diagram.version,
+                  { kind: 'record', input },
+                );
+                if (useEditor.getState().documentSession !== documentSession) return;
+                setMotionDialog(undefined);
+                const { sceneId, firstFrame } = input;
+                const spanId = input.takes[0].spanId;
+                const span = project?.spans.find((s) => s.id === spanId);
+                if (!span) return;
+                revealStagePlacement(
+                  { spanId, channelId: span.channelId },
+                  sceneId,
+                  stagePlacementVisibility(sceneId)?.soloChannelId,
+                );
+                applyStudioEditSelection({
+                  spriteId: span.spriteId,
+                  spanId,
+                  openStage: true,
+                  behaviorScope: 'sprite',
+                });
+                changeEditorPreview({ sceneId, frame: firstFrame });
+                revealPanel('score', { kind: 'span', spanId, sceneId });
+              }}
+            />
+          ) : (
+            <StudioPositionTweenDialog
+              graph={motionDialog.graph}
+              trackId={motionDialog.trackId}
+              onCancel={() => setMotionDialog(undefined)}
+              onSave={async (tween, segments) => {
+                await workspace.saveStudioMotionEdit(
+                  { diagramId, documentSession },
+                  motionDialog.graph.diagram.version,
+                  { kind: 'tween', trackId: motionDialog.trackId, tween, segments },
+                );
+                if (useEditor.getState().documentSession !== documentSession) return;
+                setMotionDialog(undefined);
+                const track = project?.tracks?.find((t) => t.id === motionDialog.trackId);
+                const span = project?.spans.find((s) => s.id === track?.spanId);
+                if (!span) return;
+                applyStudioEditSelection({
+                  spriteId: span.spriteId,
+                  spanId: span.id,
+                  openStage: true,
+                  behaviorScope: 'sprite',
+                });
+                changeEditorPreview({
+                  sceneId: motionDialog.sceneId,
+                  frame:
+                    scorePlacementFrame >= span.firstFrame && scorePlacementFrame < span.endFrame
+                      ? scorePlacementFrame
+                      : span.firstFrame,
+                });
+              }}
+            />
+          )}
+        </Suspense>
+      )}
       {editable && !run && spaceToTime?.documentSession === documentSession && (
         <Suspense fallback={<p role="status">Loading Space to Time…</p>}>
           <StudioSpaceToTime
@@ -6691,6 +6816,8 @@ function StudioWorkspaceView({
           request={keyframeEditor}
           close={() => setKeyframeEditor(undefined)}
           edit={editKeyframe}
+          onRecordMotion={canEditMotion ? openMotionRecording : undefined}
+          onTweenPosition={canEditMotion ? openPositionTween : undefined}
           record={
             keyframeEditor.origin === 'stage' &&
             canRecordPosition &&

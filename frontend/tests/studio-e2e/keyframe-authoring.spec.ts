@@ -399,12 +399,14 @@ test('starts Score color keys from the sprite fill and interpolates later keys',
   await score.getByRole('button', { name: 'Add keyframe at frame 10', exact: true }).click();
   await expect(color).toHaveValue('#af2544');
   await addKey.click();
+  await expect(editor).toBeHidden();
   await expect(rectangle).toHaveCSS('background-color', 'rgb(175, 37, 68)');
 
   await seek(page, 20);
   await score.getByRole('button', { name: 'Add keyframe at frame 20', exact: true }).click();
   await color.fill('#4f4564');
   await addKey.click();
+  await expect(editor).toBeHidden();
   await expect(rectangle).toHaveCSS('background-color', 'rgb(79, 69, 100)');
 
   await seek(page, 15);

@@ -11,7 +11,7 @@ import {
 import { puppetSamples, type StudioPuppetChannel } from './score-puppets';
 import type { StudioScorePosition } from './score-runtime';
 
-export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value' | 'easing'>;
+export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value' | 'easing' | 'curvature'>;
 
 export function canAnimateStudioProperty(
   project: StudioProjectV1,
@@ -101,6 +101,125 @@ export function interpolateStudioColor(from: string, to: string, progress: numbe
     .join('')}`;
 }
 
+function orderedTrackKeys(track: StudioTrack) {
+  const keys = track.keyframes;
+  for (let i = 1; i < keys.length; i++)
+    if (keys[i].frame < keys[i - 1].frame) return [...keys].sort((a, b) => a.frame - b.frame);
+  return keys;
+}
+
+function samePosition(a: Point, b: Point) {
+  return a.xPx === b.xPx && a.yPx === b.yPx;
+}
+
+function positionOnLine(from: Point, to: Point, t: number): Point {
+  return {
+    xPx: interpolateStudioNumber(from.xPx, to.xPx, t),
+    yPx: interpolateStudioNumber(from.yPx, to.yPx, t),
+  };
+}
+
+type Neighbour = { position: Point; duration: number };
+
+function adjacentPosition(
+  keys: StudioKeyframe[],
+  index: number,
+  direction: number,
+  closed: boolean,
+): Neighbour | undefined {
+  if (!keys[index + direction] && closed) index = index === 0 ? keys.length - 1 : 0;
+  const other = keys[index + direction];
+  if (!other || typeof other.value !== 'object') return;
+  return { position: other.value, duration: Math.abs(other.frame - keys[index].frame) };
+}
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx);
+}
+
+// Blend adjacent speeds by their harmonic mean. Dividing by the speed
+// on this segment gives a slope in [0,2], keeping the straight path monotone.
+function speedRatio(point: Point, adjacent: Neighbour | undefined, speed: number) {
+  if (!adjacent) return 1;
+  const other = distance(point, adjacent.position) / adjacent.duration;
+  const ratio = 2 / (1 + speed / other);
+  return Number.isFinite(ratio) ? ratio : 1;
+}
+
+function tangentWeight(
+  point: Point,
+  adjacent: Neighbour | undefined,
+  duration: number,
+  smooth: boolean,
+) {
+  // Meet the zero velocity of a held position on both sides.
+  if (!adjacent || samePosition(point, adjacent.position)) return 0;
+  return smooth ? duration / (adjacent.duration + duration) : 0.5;
+}
+
+function positionTween(
+  track: StudioTrack,
+  keys: StudioKeyframe[],
+  index: number,
+  from: Point,
+  to: Point,
+  t: number,
+  duration: number,
+  curvature: number,
+) {
+  if (t <= 0 || samePosition(from, to)) return { ...from };
+  if (t >= 1) return { ...to };
+  if (keys.length < 3) return positionOnLine(from, to, t);
+  const closed =
+    !!track.positionTween?.continuous &&
+    samePosition(keys[0].value as Point, keys[keys.length - 1].value as Point);
+  const direction = track.reversedSampling ? -1 : 1;
+  const start = direction < 0 ? index + 1 : index;
+  const left = adjacentPosition(keys, start, -direction, closed);
+  const right = adjacentPosition(keys, start + direction, direction, closed);
+  const smooth = !!track.positionTween?.smoothChanges;
+  const h10 = t * (1 - t) * (1 - t);
+  const h11 = -t * t * (1 - t);
+  let progress = t;
+  if (smooth && curvature !== 1) {
+    const speed = distance(from, to) / duration;
+    progress +=
+      h10 * (speedRatio(from, left, speed) - 1) + h11 * (speedRatio(to, right, speed) - 1);
+  }
+  const straight = positionOnLine(from, to, progress);
+  if (!curvature) return straight;
+
+  // Catmull-Rom tangents in the original playback direction. Time weighting
+  // gives a shared derivative on both sides of a key, even at uneven spacing.
+  const a = tangentWeight(from, left, duration, smooth);
+  const b = tangentWeight(to, right, duration, smooth);
+  const base = positionOnLine(from, to, t * t * (3 - 2 * t));
+  function component(axis: keyof Point) {
+    const incoming = left ? a * (to[axis] - left.position[axis]) : to[axis] - from[axis];
+    const outgoing = right ? b * (right.position[axis] - from[axis]) : to[axis] - from[axis];
+    const normal = base[axis] + h10 * incoming + h11 * outgoing;
+    const value = curvature === 1 ? normal : straight[axis] + curvature * (normal - straight[axis]);
+    // Finite inputs near Number.MAX_VALUE can still overflow a tangent.
+    return Number.isFinite(value) ? value : straight[axis];
+  }
+  return { xPx: component('xPx'), yPx: component('yPx') };
+}
+
+/** Sort once for a series of samples of an unchanged track, including fractional frames. */
+export function studioTrackSampler(track: StudioTrack) {
+  const keys = orderedTrackKeys(track);
+  return (offset: number) => {
+    let lo = 0,
+      hi = keys.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (keys[mid].frame <= offset) lo = mid + 1;
+      else hi = mid;
+    }
+    return sampleTrackSegment(track, offset, keys[lo - 1], keys[lo], keys, lo - 1);
+  };
+}
+
 /** Frames are span-local. Reversal swaps which boundary holds a key and which reads the authored value. */
 export function evaluateStudioTrack(
   track: StudioTrack,
@@ -113,6 +232,17 @@ export function evaluateStudioTrack(
       if (!before || keyframe.frame > before.frame) before = keyframe;
     } else if (!after || keyframe.frame < after.frame) after = keyframe;
   }
+  return sampleTrackSegment(track, offset, before, after);
+}
+
+function sampleTrackSegment(
+  track: StudioTrack,
+  offset: number,
+  before: StudioKeyframe | undefined,
+  after: StudioKeyframe | undefined,
+  ordered?: StudioKeyframe[],
+  index?: number,
+): StudioKeyframe['value'] | undefined {
   const reversed = track.reversedSampling;
   if (before?.frame === offset || !before || !after) {
     const key = before?.frame === offset ? before : reversed ? after : before;
@@ -130,11 +260,22 @@ export function evaluateStudioTrack(
     return interpolateStudioNumber(from, to, progress);
   if (typeof from === 'string' && typeof to === 'string')
     return interpolateStudioColor(from, to, progress);
-  if (typeof from === 'object' && typeof to === 'object')
-    return {
-      xPx: interpolateStudioNumber(from.xPx, to.xPx, progress),
-      yPx: interpolateStudioNumber(from.yPx, to.yPx, progress),
-    };
+  if (typeof from === 'object' && typeof to === 'object') {
+    const curvature = before.curvature ?? track.positionTween?.curvature ?? 0;
+    if (!curvature && !track.positionTween?.smoothChanges)
+      return positionOnLine(from, to, progress);
+    const keys = ordered ?? orderedTrackKeys(track);
+    return positionTween(
+      track,
+      keys,
+      index ?? keys.indexOf(before),
+      from,
+      to,
+      progress,
+      duration,
+      curvature,
+    );
+  }
   return undefined;
 }
 

@@ -433,6 +433,22 @@ func TestScoreSpaceToTimeRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.spaceToTime","id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"}]}`), &StudioCommandResult{})
 }
 
+func TestScoreMotionRoundTrip(t *testing.T) {
+	const trackID = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const spanID = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const keyID = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const tween = `{"curvature":1.5,"continuous":false,"smoothChanges":true}`
+	const key = `{"id":` + keyID + `,"frame":0,"value":{"xPx":-2.25,"yPx":0},"easing":"ease-in","curvature":0}`
+	roundTrip(t, []byte(`{"id":`+trackID+`,"spanId":`+spanID+`,"property":"position","positionTween":`+tween+`,"keyframes":[`+key+`]}`), &StudioTrack{})
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[
+		{"type":"keyframe.upsert","spanId":`+spanID+`,"property":"position","keyframe":`+key+`},
+		{"type":"track.positionTween","trackId":`+trackID+`,"tween":`+tween+`,"segments":[{"keyframeId":`+keyID+`,"curvature":0}]},
+		{"type":"track.positionTween","trackId":`+trackID+`,"tween":null,"segments":[{"keyframeId":`+keyID+`,"curvature":null}]},
+		{"type":"span.recordMotion","sceneId":"ba909176-e1ef-44c1-8c99-cc7881c410ff","firstFrame":0,"keySpacing":2,
+		 "takes":[{"spanId":`+spanID+`,"positions":[{"xPx":0,"yPx":1},{"xPx":1.25,"yPx":-1},{"xPx":10,"yPx":2}]}]}
+	]}`), &StudioCommandBatch{})
+}
+
 func TestScoreReverseRoundTrip(t *testing.T) {
 	var batch StudioCommandBatch
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"span.reverse","spanIds":["6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"],"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"}]}`), &batch)

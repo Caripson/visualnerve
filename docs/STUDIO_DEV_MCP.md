@@ -843,7 +843,7 @@ Use `scene.upsert` with the scene UUID to rename or resize it. Send `{"type":"sc
 
 For `keyframe.upsert`, `property: "rotation"` accepts a signed numeric value in radians. A keyframe can include `easing` with `linear`, `ease-in`, `ease-out` or `ease-in-out` to select the interpolation from that key to the next. New keys default to linear. An upsert without `easing` keeps the existing key’s curve. Use `"easing":"linear"` to reset it. A body-linked sprite can use color and opacity tracks. The physics body controls its position, scale and rotation.
 
-A Stage motion path edits the same saved position keys. For an equivalent edit, keep the existing key `id` and span-relative `frame`, and supply the new `{xPx, yPx}` as `value`. The corresponding absolute Score frame is the span's `firstFrame` plus the key's relative frame.
+For a position `keyframe.upsert`, an optional `keyframe.curvature` from 0 to 2 overrides the outgoing segment. Omit it to preserve the current override. Use [Sprite Tweening](#edit-position-curves) to clear it. A Stage motion path edits the same saved position keys. For an equivalent edit, keep the existing key `id` and span-relative `frame`, and supply the new `{xPx, yPx}` as `value`. The corresponding absolute Score frame is the span's `firstFrame` plus the key's relative frame.
 
 Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Chart node triggers in interactive Preview. Send `chartBinding.remove` with `nodeId` to clear it. A saved binding appears under `project.chartBindings` with the same ID when its destination changes. Inspector uses the same saved operations and displays the committed choice. On a revision conflict, read the current projection and review the action and its marker before resubmitting.
 
@@ -874,6 +874,64 @@ If `cast.upsert` changes which image or media original a Cast member references,
 Use `sprite.group.update` with 2–256 distinct saved `spriteIds` and a `changes` object containing `opacity` from 0 to 1, `locked` as a boolean, or both. The saved sprite's base opacity can change when geometry is locked. If any selected sprite has a saved opacity binding or a Score opacity track, an opacity change returns `422 STUDIO_INVALID_ACTION` and names the sprite. A lock-only edit remains available. The action returns the diagram UUID. It applies the same edit as the group Inspector, preserves all geometry and attachments, and participates in the usual undoable batch. An unchanged value leaves the revision unchanged. Existing runs retain their captured values. Discover support in `capabilities.authoringActions`.
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
+### Record sprite motion
+
+Read `GET /diagrams/{diagramId}/studio` for the saved revision and check `capabilities.authoringActions` for `span.recordMotion`. Choose a scene and one or more unlocked sprites active at the same frame. Use still artwork without a physics body or position binding. Record absolute Stage positions in pixels, one per frame for each sprite.
+
+For example, choose a span starting at scene frame 30. Add the following action to the batch with the saved IDs. The nine positions run from frame 30 through frame 38.
+
+```json
+{
+  "type": "span.recordMotion",
+  "sceneId": "00000000-0000-4000-8000-000000000001",
+  "firstFrame": 30,
+  "keySpacing": 4,
+  "takes": [
+    {
+      "spanId": "00000000-0000-4000-8000-000000000002",
+      "positions": [
+        { "xPx": 20, "yPx": 100 },
+        { "xPx": 40, "yPx": 80 },
+        { "xPx": 60, "yPx": 60 },
+        { "xPx": 80, "yPx": 40 },
+        { "xPx": 100, "yPx": 20 },
+        { "xPx": 120, "yPx": 40 },
+        { "xPx": 140, "yPx": 60 },
+        { "xPx": 160, "yPx": 80 },
+        { "xPx": 180, "yPx": 100 }
+      ]
+    }
+  ]
+}
+```
+
+With a fresh position track, this saves three keys at span offsets 0, 4 and 8. For synchronized motion, append a take for each additional span with the same number of samples. Supply 1–256 distinct spans and 1–3,600 frames each, up to 20,000 positions per action. The start must lie inside every span. Studio extends spans and the scene as needed. A conflict with another span on the channel or another placement of the sprite rejects the whole batch.
+
+Use `keySpacing` from 1 to 3,600. The default 1 saves every sample. Studio always saves the last frame and updates any existing keys inside the recording, retaining their IDs, easing and curvature. Keys outside the recording stay intact.
+
+Validate the batch through `POST /diagrams/{diagramId}/studio/commands/validate` without an operation ID. Commit at the same `baseVersion` through `POST /diagrams/{diagramId}/studio/commands` with a reserved operation ID and **Read + write**. The result `id` is the first span UUID in `takes`. Read `project.tracks` again for the saved position track and key IDs.
+
+### Edit position curves
+
+Check `capabilities.authoringActions` for `track.positionTween`. Use the saved track and middle key IDs from [the recording example](#record-sprite-motion). This action matches **Sprite Tweening** and leaves the second segment straight.
+
+```json
+{
+  "type": "track.positionTween",
+  "trackId": "00000000-0000-4000-8000-000000000003",
+  "tween": { "curvature": 1, "continuous": false, "smoothChanges": true },
+  "segments": [
+    { "keyframeId": "00000000-0000-4000-8000-000000000004", "curvature": 0 }
+  ]
+}
+```
+
+The example keeps the three recorded keys in place. With linear easing, the sprite passes through y = 50 on frame 32 and y = 60 on frame 36. [Export a Stage frame](#export-a-stage-frame) at each frame to check the path. The result `id` is the position track UUID.
+
+Curvature accepts fractions from 0 (straight) through 1 (normal) to 2 (extreme). Optional `continuous` joins the ends when the first and last positions coincide. Optional `smoothChanges` smooths the speed through unevenly spaced keys. Both default to false. The action replaces the track settings. To edit only individual segments, resend the current settings or use `tween: null` when the track has none.
+
+Each optional segment edit applies from the named key to the next one. Use each key ID once. Omitted segments retain their overrides. Send `curvature: null` in a segment edit to restore the track setting for that segment. Send `tween: null` to remove the track defaults independently of segment overrides. [Sampling and recording rules](STUDIO_DEV_CONTRACT.md#position-curves-and-recorded-motion)
 
 ### Space to Time
 

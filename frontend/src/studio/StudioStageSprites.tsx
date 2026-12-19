@@ -402,6 +402,7 @@ export function StudioStageSprites({
   physicsInput,
   onOpenScript,
   onSpaceToTime,
+  onRecordMotion,
   onDropBehavior,
   spriteActivationIds,
   pointerTargets,
@@ -448,6 +449,7 @@ export function StudioStageSprites({
   physicsInput?: { scope: string; send: (command: StudioPhysicsCommand) => void };
   onOpenScript?: (spriteId: string) => void;
   onSpaceToTime?: () => void;
+  onRecordMotion?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   pointerTargets?: ReadonlySet<string>;
@@ -1279,6 +1281,15 @@ export function StudioStageSprites({
           close={closeScriptMenu}
           items={[
             { label: 'Script', choose: () => openScript(activeScriptAnchor.spriteId) },
+            ...(onRecordMotion &&
+            project.spans.some((span) => span.spriteId === activeScriptAnchor.spriteId)
+              ? [
+                  {
+                    label: 'Record motion…',
+                    choose: () => onRecordMotion(activeScriptAnchor.spriteId),
+                  },
+                ]
+              : []),
             ...(onSpaceToTime && selectedSprites?.has(activeScriptAnchor.spriteId)
               ? [{ label: 'Space to Time…', choose: onSpaceToTime }]
               : []),

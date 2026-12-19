@@ -1,0 +1,178 @@
+.modal.motion-recorder {
+  width: min(94vw, 1180px);
+  font-variant-numeric: tabular-nums;
+}
+.motion-recorder .modal-heading {
+  margin-bottom: 14px;
+}
+.motion-session {
+  display: grid;
+  grid-template-areas: 'heading heading' 'stage options' 'transport options' 'error error' 'buttons buttons';
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 23%);
+  gap: 12px 20px;
+}
+.motion-session-heading,
+.motion-session-tools,
+.motion-session-options button,
+.motion-session .modal-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.motion-session-heading {
+  grid-area: heading;
+  border-block: 1px solid var(--border);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.motion-session-heading strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: auto;
+}
+.motion-session-heading span,
+.motion-session-heading output {
+  flex: none;
+}
+.motion-session-heading span {
+  color: var(--accent);
+  background: var(--accent-bg);
+  padding: 5px 9px;
+  border-radius: 4px;
+}
+.motion-session-heading span[data-recording='true'] {
+  color: white;
+  background: #ad352f;
+}
+.motion-session-stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  min-height: clamp(290px, 49dvh, 530px);
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0/24px 24px;
+}
+.motion-session-stage > .studio-stage-viewport {
+  position: absolute !important;
+  inset: 0;
+}
+.motion-session-stage .motion-handle,
+.motion-session-stage .motion-handle:hover {
+  position: absolute;
+  display: block;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  outline-style: dashed;
+  outline-color: var(--accent);
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+.motion-session-stage .motion-handle:focus-visible {
+  outline-style: solid;
+}
+.motion-session-stage .motion-handle[data-live='true'] {
+  cursor: grabbing;
+  outline-color: #d74125;
+}
+.motion-session-options {
+  grid-area: options;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.motion-session-options label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.motion-session-options input,
+.motion-session-options select {
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.motion-session-options p {
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0;
+  color: var(--muted);
+}
+.motion-session-tools {
+  grid-area: transport;
+}
+.motion-session-tools input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--accent);
+  padding-inline: 0;
+}
+.motion-session-tools button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 7px;
+  min-width: 32px;
+}
+.motion-recorder [role='alert'] {
+  color: var(--danger);
+  grid-area: error;
+  margin: 0;
+}
+.motion-session .modal-actions {
+  grid-area: buttons;
+  margin-top: 0;
+}
+.motion-session .modal-actions button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}
+@media (max-width: 740px) {
+  .motion-session {
+    grid-template-columns: 100%;
+    grid-template-areas: 'heading' 'stage' 'transport' 'options' 'error' 'buttons';
+  }
+  .motion-session-stage {
+    min-height: clamp(210px, 35dvh, 360px);
+  }
+  .motion-session-options {
+    gap: 9px;
+  }
+  .motion-session-heading {
+    font-size: 11px;
+  }
+  .motion-recorder .modal-actions {
+    flex-wrap: wrap;
+  }
+}
+
+.motion-session-stage .motion-take-paths {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  stroke: var(--accent);
+}
+.motion-session-tools button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.motion-session-options .motion-close-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.motion-close-path input {
+  width: auto;
+  accent-color: var(--accent);
+}

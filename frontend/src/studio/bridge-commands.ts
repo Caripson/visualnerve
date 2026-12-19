@@ -51,9 +51,11 @@ import {
   studioCastFrameLimit,
   studioStageFrameFields,
   validateStudioCastContent,
+  validateStudioCurvature,
   validateStudioExplainStep,
   validateStudioExploreControl,
   validateStudioPhysicsScenario,
+  validateStudioPositionTween,
   validateStudioRegistrationPoint,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
@@ -84,6 +86,8 @@ import {
   type PreparedStudioImage,
 } from './images';
 import { projectStudioKeyframes } from './keyframes';
+import { recordStudioMotion, studioMotionLimits } from './motion-recording';
+import { setStudioPositionTween } from './position-tween';
 import {
   importStudioMedia,
   prepareStudioMedia,
@@ -187,6 +191,7 @@ const actionFields = {
   'transition.remove': ['pointId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
   'keyframe.remove': ['trackId', 'keyframeId'],
+  'track.positionTween': ['trackId', 'tween'],
   'behavior.definition.upsert': ['scope', 'definition'],
   'behavior.definition.remove': ['definitionId'],
   'behavior.binding.upsert': ['target', 'binding'],
@@ -203,6 +208,7 @@ const actionFields = {
   'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
   'span.reverse': ['spanIds', 'sceneId'],
   'span.spaceToTime': ['sceneId', 'spanIds', 'separation'],
+  'span.recordMotion': ['sceneId', 'firstFrame', 'takes'],
   'stageLayerOrder.set': ['order'],
   'channel.move': ['channelId', 'index'],
 } as const;
@@ -220,6 +226,8 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'span.spaceToTime': ['exposure'],
+  'span.recordMotion': ['keySpacing'],
+  'track.positionTween': ['segments'],
   'physics.enable': ['bodyId'],
 };
 
@@ -364,6 +372,44 @@ function number(value: unknown, path: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value))
     invalid(path, 'Provide a finite number.');
   return value;
+}
+
+function motionTakes(value: unknown, path: string) {
+  const { spans, frames, positions } = studioMotionLimits;
+  if (!Array.isArray(value) || !value.length || value.length > spans)
+    invalid(path, `Provide 1–${spans} motion takes.`);
+  let count = 0;
+  return Array.from(value, (take, index) => {
+    const at = `${path}.${index}`;
+    const input = fields(take, at, ['spanId', 'positions']);
+    const spanId = stableId(input.spanId, `${at}.spanId`);
+    const samples = input.positions;
+    if (!Array.isArray(samples) || !samples.length || samples.length > frames)
+      invalid(`${at}.positions`, `Provide 1–${frames} consecutive frames.`);
+    count += samples.length;
+    if (count > positions) invalid(path, `Use at most ${positions} positions in one recording.`);
+    return {
+      spanId,
+      positions: Array.from(samples, (sample, i) => {
+        const pointPath = `${at}.positions.${i}`;
+        const point = fields(sample, pointPath, ['xPx', 'yPx']);
+        return {
+          xPx: number(point.xPx, `${pointPath}.xPx`),
+          yPx: number(point.yPx, `${pointPath}.yPx`),
+        };
+      }),
+    };
+  });
+}
+
+function positionSegments(value: unknown, path: string) {
+  if (!Array.isArray(value)) invalid(path, 'Provide a list of position segments.');
+  return Array.from(value, (edit, index) => {
+    const at = `${path}.${index}`;
+    const { keyframeId, curvature } = fields(edit, at, ['keyframeId', 'curvature']);
+    if (curvature !== null) validateStudioCurvature(curvature, `${at}.curvature`);
+    return { keyframeId: stableId(keyframeId, `${at}.keyframeId`), curvature };
+  });
 }
 
 function registrationPoint(value: unknown, path: string) {
@@ -990,6 +1036,16 @@ function applyAction(
       );
       return done(sequence.graph, sequence.spanId);
     }
+    case 'span.recordMotion': {
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      const firstFrame = number(input.firstFrame, `${path}.firstFrame`);
+      const keySpacing = Object.hasOwn(input, 'keySpacing')
+        ? number(input.keySpacing, `${path}.keySpacing`)
+        : undefined;
+      const takes = motionTakes(input.takes, `${path}.takes`);
+      const next = recordStudioMotion(graph, { sceneId, firstFrame, takes, keySpacing }, path);
+      return done(next, takes[0].spanId);
+    }
     case 'span.ranges.update':
     case 'span.ranges.scale': {
       const sceneId = stableId(input.sceneId, `${path}.sceneId`);
@@ -1138,10 +1194,15 @@ function applyAction(
         input.keyframe,
         `${path}.keyframe`,
         ['frame', 'value'],
-        ['easing'],
+        ['easing', 'curvature'],
       );
       if (Object.hasOwn(keyframe, 'easing') && !isStudioKeyframeEasing(keyframe.easing))
         invalid(`${path}.keyframe.easing`, 'Choose linear, ease-in, ease-out or ease-in-out.');
+      if (Object.hasOwn(keyframe, 'curvature')) {
+        if (property !== 'position')
+          invalid(`${path}.keyframe.curvature`, 'Only position keys support curvature.');
+        validateStudioCurvature(keyframe.curvature, `${path}.keyframe.curvature`);
+      }
       if (property === 'position') fields(keyframe.value, `${path}.keyframe.value`, ['xPx', 'yPx']);
       const track = project.tracks?.find(
         (item) => item.spanId === spanId && item.property === property,
@@ -1160,6 +1221,15 @@ function applyAction(
       const trackId = stableId(input.trackId, `${path}.trackId`);
       const id = stableId(input.keyframeId, `${path}.keyframeId`);
       return done(removeStudioKeyframe(graph, trackId, id), id, trackId);
+    }
+    case 'track.positionTween': {
+      const trackId = stableId(input.trackId, `${path}.trackId`);
+      const { tween } = input;
+      if (tween !== null) validateStudioPositionTween(tween, `${path}.tween`, fields);
+      const segments = Object.hasOwn(input, 'segments')
+        ? positionSegments(input.segments, `${path}.segments`)
+        : undefined;
+      return done(setStudioPositionTween(graph, trackId, tween, segments, path), trackId);
     }
     case 'behavior.definition.upsert': {
       const scope = input.scope;

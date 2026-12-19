@@ -204,6 +204,36 @@ The first channel keeps one animated sprite. Studio removes the other selected p
 
 Choose 2–256 unlocked still placements. Each needs its own sprite with a single span. Physics bodies, property bindings, previous Cast changes and animation tracks prevent conversion. Match the chart link, Matte, Moveable and pivot settings. For different tints, give every pose a solid tint or fill. Studio checks for overlapping spans and script references before saving. Move any sprite or span scripts you want to keep to the first placement.
 
+## Record sprite motion
+
+To change **one position** at the playhead, stop playback and select the sprite on Stage. Open **Edit Stage keyframes**, choose **Position** and click **Record position on Stage**. Drag the sprite. Releasing it saves one position key at that frame. Choose **Finish recording position** to exit.
+
+To record **a sequence of positions**, select one or more spans in Score. Place the playhead on a frame they share. Choose **Edit Score → Record motion…** or right-click a selected sprite on Stage and choose **Record motion…**. Use unlocked sprites without video, physics bodies or position bindings.
+
+Check the starting frame. If the playhead falls outside the selection, Studio starts at the first shared frame. Optionally enter **Last frame (inclusive)** to limit the take. Choose a **Recording mode** before you begin.
+
+- **Step recording** lets you place each sprite separately. Choose **Step forward** or press **Numpad 3** to copy the pose to the next frame. Drag a sprite or focus it and use the arrow keys to move one pixel. Hold **Shift** to move ten. Choose **Review take** when ready.
+- **Real-time recording** starts when you drag any selected sprite. The group moves together. Release to review. Try **½×** or **¼×** recording speed for more time to draw the path. Playback follows the Score tempo.
+
+In review, choose **Play take** or scrub the frame slider. Toggle **Show motion path** to see where each sprite travels. Use **Edit frames** to adjust individual poses or **Trim after current frame** to cut the end of the take.
+
+**Key spacing (frames)** starts at 1, which saves every frame. Try 6 to leave room for curved motion between keys. A fresh take from frame 0 through 15 then saves keys at 0, 6, 12 and 15. The final pose is always included. For a loop of at least three frames, check **End at starting position** to copy each sprite’s first recorded position to its final frame. This makes the ends match exactly without a precise mouse drag. Existing keys within the take get new positions and keep their timing, easing and curvature.
+
+The recorder previews Score animation without running scripts or physics. One take supports up to 256 spans, 3,600 frames and 20,000 recorded positions across the group. These limits apply before key spacing.
+
+Choose **Save motion** to save the group in one Undo step. Studio can extend shorter spans and the scene. Recording stops before a conflicting placement. **Start over** clears the draft and **Cancel** leaves the saved project unchanged.
+
+## Shape a path with Tweening
+
+Select one span with position keys and choose **Edit Score → Tweening…**. You can also open **Tweening…** from the position keyframe editor. Try the three poses from the Space to Time example above. Two keys alone give a straight line.
+
+1. Move **Curvature** from **Linear** (0) to **Normal** (1) to round the path through the middle pose. **Extreme** (2) bends it further. The keys stay in place.
+2. Click part of the path or choose a **Segment** by frame range. Check **Override curvature** and adjust **Segment curvature** to change just that part. Uncheck it to follow the path setting again.
+3. Use **Smooth changes** to even out speed when keys are unevenly spaced. If the first and last positions match, **Continuous at endpoints** joins the curve across the seam.
+4. Choose **Play preview** or drag the slider. Diamonds mark keys. Dots mark equal frame intervals. At constant tempo, wider gaps indicate faster movement. Choose **Apply tweening** to save.
+
+**Reset tweening** clears the path settings and segment overrides in the preview. Choose **Apply tweening** to keep the reset. The position keys and their easing stay intact.
+
 ## Edit on Score, Stage and Cast
 
 To open a Score frame from a Chart node, select the node in Build and use **Inspector → Behaviors → On click**. Choose a saved marker or **Create marker at playhead…**. Name the marker and confirm its frame. **Add marker** saves the marker and links the node in one Undo step. Use **Preview interactions** and activate the node to try the jump.

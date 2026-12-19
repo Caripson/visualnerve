@@ -49,18 +49,21 @@ export function reverseReviewedStudioSpanSequence(
 function reverseStudioTrack(track: StudioTrack, lastFrame: number): StudioTrack {
   if (lastFrame === 0 || !track.keyframes.length) return track;
   const ordered = [...track.keyframes].sort((a, b) => a.frame - b.frame);
-  const lastEasing = ordered[ordered.length - 1].easing;
+  const last = ordered[ordered.length - 1];
   const byId = new Map(
-    ordered.map(({ easing: _easing, ...key }, index) => {
-      // Easing belongs to an outgoing segment. The otherwise unused final ease survives reversal.
-      const easing =
-        index === 0 ? lastEasing : reverseStudioKeyframeEasing(ordered[index - 1].easing);
+    ordered.map(({ easing: _easing, curvature: _curvature, ...key }, index) => {
+      // Segment settings stay with the same pair of endpoints. Carry the
+      // dormant settings on the final key through a round trip as well.
+      const segment = index === 0 ? last : ordered[index - 1];
+      const easing = index === 0 ? segment.easing : reverseStudioKeyframeEasing(segment.easing);
+      const { curvature } = segment;
       return [
         key.id,
         {
           ...key,
           frame: lastFrame - key.frame,
           ...(easing === undefined ? {} : { easing }),
+          ...(curvature === undefined ? {} : { curvature }),
         },
       ];
     }),

@@ -16,7 +16,6 @@
 .studio-motion-path-line {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 1.5px;
 }
 
 .studio-motion-path-waypoint {

@@ -28,6 +28,8 @@ interface StudioKeyframeDialogProps {
   request: StudioKeyframeRequest;
   close: () => void;
   edit: (target: StudioKeyframeTarget, input?: StudioKeyframeInput) => Promise<void>;
+  onTweenPosition?: (trackId: string) => void;
+  onRecordMotion?: (spanIds: readonly string[], firstFrame: number) => void;
   record?: () => void;
 }
 
@@ -36,6 +38,8 @@ export function StudioKeyframeDialog({
   request,
   close,
   edit,
+  onTweenPosition,
+  onRecordMotion,
   record,
 }: StudioKeyframeDialogProps) {
   const [picked, setPicked] = useState<StudioTrack['property']>(request.property ?? 'position');
@@ -125,6 +129,20 @@ export function StudioKeyframeDialog({
           onSave={(input) => void save(() => edit(target, input), close)}
           onRemove={keyframe ? () => void save(() => edit(target), close) : undefined}
         />
+        {track?.property === 'position' && onTweenPosition && (
+          <button type="button" disabled={saving} onClick={() => onTweenPosition(track.id)}>
+            Tweening…
+          </button>
+        )}
+        {onRecordMotion && property === 'position' && !sprite.locked && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => onRecordMotion([span.id], span.firstFrame + frame)}
+          >
+            Record motion…
+          </button>
+        )}
         {record && property === 'position' && (
           <button type="button" onClick={record} disabled={saving}>
             Record position on Stage

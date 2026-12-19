@@ -16,7 +16,7 @@ import type {
   StudioKeyframe,
   StudioTrack,
 } from './document';
-import { evaluateStudioTrack, studioSpanCastFrameAt } from './keyframes';
+import { motionOffsets, sampleMotionPath } from './motion-path';
 import type { StudioScorePosition } from './score-runtime';
 import './stage-motion-path.css';
 
@@ -48,7 +48,6 @@ interface Drag {
 }
 
 const dragThresholdPx = 4;
-const maxTimeSamples = 48;
 const arrows: Record<string, Position> = {
   ArrowLeft: { xPx: -1, yPx: 0 },
   ArrowRight: { xPx: 1, yPx: 0 },
@@ -75,24 +74,7 @@ export function StudioStageMotionPath({
   const zoom = useStore((state) => state.transform[2]);
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ id: string; position: Position }>();
-  const bitmaps = useMemo(
-    () => new Set(cast.filter((m) => m.content.kind === 'asset').map((m) => m.id)),
-    [cast],
-  );
-  // Each key uses its own artwork, independent of the current playhead.
-  // Bitmap registrations stay at the base center. A shape pivot moves with its box.
-  const offsetAt = useCallback(
-    (frame: number) => {
-      const { widthPx, heightPx } = sprite.transform;
-      const change = studioSpanCastFrameAt(span, frame);
-      const pivot = bitmaps.has(change?.castId ?? sprite.castId) ? undefined : sprite.pivot;
-      return {
-        xPx: widthPx / 2 + ((pivot?.x ?? 0.5) - 0.5) * widthPx * (change?.widthScale ?? 1),
-        yPx: heightPx / 2 + ((pivot?.y ?? 0.5) - 0.5) * heightPx * (change?.heightScale ?? 1),
-      };
-    },
-    [bitmaps, span, sprite],
-  );
+  const offsetAt = useMemo(() => motionOffsets(cast, sprite, span), [cast, span, sprite]);
   const scope = [
     playhead.sceneId,
     playhead.frame,
@@ -102,22 +84,8 @@ export function StudioStageMotionPath({
     track.id,
     zoom,
   ].join('/');
-  const { keys, byId, samples } = useMemo(() => {
-    const keys = track.keyframes
-      .filter((key): key is StudioStageMotionWaypoint => typeof key.value === 'object')
-      .sort((a, b) => a.frame - b.frame);
-    const first = keys[0]?.frame ?? 0;
-    const last = keys.at(-1)?.frame ?? first;
-    const stride = Math.max(1, Math.ceil((last - first) / maxTimeSamples));
-    const keyOffsets = new Set(keys.map(({ frame }) => frame));
-    const samples: { frame: number; position: Position }[] = [];
-    for (let frame = first + stride; frame < last; frame += stride) {
-      if (keyOffsets.has(frame)) continue;
-      const position = evaluateStudioTrack(track, frame);
-      if (typeof position === 'object') samples.push({ frame, position });
-    }
-    return { keys, byId: new Map(keys.map((key) => [key.id, key])), samples };
-  }, [track]);
+  // Keep the saved keys separate so dragging cannot validate its own unsaved preview.
+  const byId = useMemo(() => new Map(track.keyframes.map((key) => [key.id, key])), [track]);
 
   const stop = useCallback((clearPreview = true) => {
     const active = drag.current;
@@ -140,6 +108,7 @@ export function StudioStageMotionPath({
       active.scope === scope &&
       samePosition(active.offset, offsetAt(active.keyframe.frame)) &&
       latest?.frame === active.keyframe.frame &&
+      typeof latest.value === 'object' &&
       samePosition(latest.value, active.keyframe.value) &&
       anchor.x === active.origin.x &&
       anchor.y === active.origin.y
@@ -258,20 +227,18 @@ export function StudioStageMotionPath({
     });
   }
 
-  const center = useCallback(
-    ({ xPx, yPx }: Position, frame: number) => {
-      const offset = offsetAt(frame);
-      return { x: xPx + offset.xPx, y: yPx + offset.yPx };
-    },
-    [offsetAt],
-  );
-  const { waypoints, points } = useMemo(() => {
-    const waypoints = keys.map((key) => ({
-      key,
-      point: center(preview?.id === key.id ? preview.position : key.value, key.frame),
-    }));
-    return { waypoints, points: waypoints.map(({ point }) => `${point.x},${point.y}`).join(' ') };
-  }, [center, keys, preview]);
+  const { waypoints, points, samples } = useMemo(() => {
+    const displayed = preview
+      ? {
+          ...track,
+          keyframes: track.keyframes.map((key) =>
+            key.id === preview.id ? { ...key, value: preview.position } : key,
+          ),
+        }
+      : track;
+    const { waypoints, vertices, samples } = sampleMotionPath(displayed, offsetAt);
+    return { waypoints, samples, points: vertices.map(({ x, y }) => `${x},${y}`).join(' ') };
+  }, [offsetAt, track, preview]);
   return (
     <ViewportPortal>
       <div
@@ -281,22 +248,32 @@ export function StudioStageMotionPath({
       >
         <svg aria-hidden="true" width="1" height="1">
           {waypoints.length > 1 && (
-            <polyline
-              className="studio-motion-path-line"
-              points={points}
-              vectorEffect="non-scaling-stroke"
-            />
+            <>
+              <polyline
+                points={points}
+                fill="none"
+                stroke="var(--surface)"
+                strokeWidth={3.5 / zoom}
+                opacity={0.85}
+              />
+              <polyline
+                className="studio-motion-path-line"
+                points={points}
+                strokeWidth={1.5 / zoom}
+              />
+            </>
           )}
           {!preview &&
-            samples.map(({ frame, position }) => {
-              const point = center(position, frame);
+            samples.map(({ frame, point }) => {
               return (
                 <circle
                   key={frame}
                   data-motion-path-sample=""
                   cx={point.x}
                   cy={point.y}
-                  r={2 / zoom}
+                  r={2.25 / zoom}
+                  stroke="var(--surface)"
+                  strokeWidth={0.8 / zoom}
                 />
               );
             })}

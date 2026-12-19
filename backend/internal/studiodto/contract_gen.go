@@ -743,6 +743,7 @@ func (*StudioActionTransitionRemove) isStudioActionVariant()         {}
 func (*StudioActionCueRemove) isStudioActionVariant()                {}
 func (*StudioActionKeyframeUpsert) isStudioActionVariant()           {}
 func (*StudioActionKeyframeRemove) isStudioActionVariant()           {}
+func (*StudioActionTrackPositionTween) isStudioActionVariant()       {}
 func (*StudioActionBehaviorDefinitionUpsert) isStudioActionVariant() {}
 func (*StudioActionBehaviorDefinitionRemove) isStudioActionVariant() {}
 func (*StudioActionBehaviorBindingUpsert) isStudioActionVariant()    {}
@@ -759,6 +760,7 @@ func (*StudioActionPhysicsGravityUpdate) isStudioActionVariant()     {}
 func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
 func (*StudioActionSpanReverse) isStudioActionVariant()              {}
 func (*StudioActionSpanSpaceToTime) isStudioActionVariant()          {}
+func (*StudioActionSpanRecordMotion) isStudioActionVariant()         {}
 func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
 func (*StudioActionChannelMove) isStudioActionVariant()              {}
 func (*StudioActionSpriteGroupUpdate) isStudioActionVariant()        {}
@@ -808,6 +810,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "cueId"}, path: []string{"type"}, values: []string{"cue.remove"}},
 	{token: objectToken, required: []string{"type", "spanId", "property", "keyframe"}, path: []string{"type"}, values: []string{"keyframe.upsert"}},
 	{token: objectToken, required: []string{"type", "trackId", "keyframeId"}, path: []string{"type"}, values: []string{"keyframe.remove"}},
+	{token: objectToken, required: []string{"type", "trackId", "tween"}, path: []string{"type"}, values: []string{"track.positionTween"}},
 	{token: objectToken, required: []string{"type", "scope", "definition"}, path: []string{"type"}, values: []string{"behavior.definition.upsert"}},
 	{token: objectToken, required: []string{"type", "definitionId"}, path: []string{"type"}, values: []string{"behavior.definition.remove"}},
 	{token: objectToken, required: []string{"type", "target", "binding"}, path: []string{"type"}, values: []string{"behavior.binding.upsert"}},
@@ -824,6 +827,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId", "channelId", "frame"}, path: []string{"type"}, values: []string{"span.copy"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId"}, path: []string{"type"}, values: []string{"span.reverse"}},
 	{token: objectToken, required: []string{"type", "sceneId", "spanIds", "separation"}, path: []string{"type"}, values: []string{"span.spaceToTime"}},
+	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "takes"}, path: []string{"type"}, values: []string{"span.recordMotion"}},
 	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
 	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
 	{token: objectToken, required: []string{"type", "spriteIds", "changes"}, path: []string{"type"}, values: []string{"sprite.group.update"}},
@@ -925,42 +929,46 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 43:
 		decoded = new(StudioActionKeyframeRemove)
 	case 44:
-		decoded = new(StudioActionBehaviorDefinitionUpsert)
+		decoded = new(StudioActionTrackPositionTween)
 	case 45:
-		decoded = new(StudioActionBehaviorDefinitionRemove)
+		decoded = new(StudioActionBehaviorDefinitionUpsert)
 	case 46:
-		decoded = new(StudioActionBehaviorBindingUpsert)
+		decoded = new(StudioActionBehaviorDefinitionRemove)
 	case 47:
-		decoded = new(StudioActionBehaviorBindingRemove)
+		decoded = new(StudioActionBehaviorBindingUpsert)
 	case 48:
-		decoded = new(StudioActionPhysicsEnable)
+		decoded = new(StudioActionBehaviorBindingRemove)
 	case 49:
-		decoded = new(StudioActionPhysicsLink)
+		decoded = new(StudioActionPhysicsEnable)
 	case 50:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 51:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 52:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 53:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 54:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 55:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 56:
-		decoded = new(StudioActionPhysicsGravityUpdate)
+		decoded = new(StudioActionPhysicsMaterialUpdate)
 	case 57:
-		decoded = new(StudioActionSpanCopy)
+		decoded = new(StudioActionPhysicsGravityUpdate)
 	case 58:
-		decoded = new(StudioActionSpanReverse)
+		decoded = new(StudioActionSpanCopy)
 	case 59:
-		decoded = new(StudioActionSpanSpaceToTime)
+		decoded = new(StudioActionSpanReverse)
 	case 60:
-		decoded = new(StudioActionStageLayerOrderSet)
+		decoded = new(StudioActionSpanSpaceToTime)
 	case 61:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionSpanRecordMotion)
 	case 62:
+		decoded = new(StudioActionStageLayerOrderSet)
+	case 63:
+		decoded = new(StudioActionChannelMove)
+	case 64:
 		decoded = new(StudioActionSpriteGroupUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1061,44 +1069,48 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 42
 	case *StudioActionKeyframeRemove:
 		expected = 43
-	case *StudioActionBehaviorDefinitionUpsert:
+	case *StudioActionTrackPositionTween:
 		expected = 44
-	case *StudioActionBehaviorDefinitionRemove:
+	case *StudioActionBehaviorDefinitionUpsert:
 		expected = 45
-	case *StudioActionBehaviorBindingUpsert:
+	case *StudioActionBehaviorDefinitionRemove:
 		expected = 46
-	case *StudioActionBehaviorBindingRemove:
+	case *StudioActionBehaviorBindingUpsert:
 		expected = 47
-	case *StudioActionPhysicsEnable:
+	case *StudioActionBehaviorBindingRemove:
 		expected = 48
-	case *StudioActionPhysicsLink:
+	case *StudioActionPhysicsEnable:
 		expected = 49
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 50
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 51
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 52
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 53
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 54
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 55
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 56
-	case *StudioActionSpanCopy:
+	case *StudioActionPhysicsGravityUpdate:
 		expected = 57
-	case *StudioActionSpanReverse:
+	case *StudioActionSpanCopy:
 		expected = 58
-	case *StudioActionSpanSpaceToTime:
+	case *StudioActionSpanReverse:
 		expected = 59
-	case *StudioActionStageLayerOrderSet:
+	case *StudioActionSpanSpaceToTime:
 		expected = 60
-	case *StudioActionChannelMove:
+	case *StudioActionSpanRecordMotion:
 		expected = 61
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionStageLayerOrderSet:
 		expected = 62
+	case *StudioActionChannelMove:
+		expected = 63
+	case *StudioActionSpriteGroupUpdate:
+		expected = 64
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2608,10 +2620,11 @@ type StudioKeyboardState struct {
 }
 
 type StudioKeyframe struct {
-	Easing *string             `json:"easing,omitempty"`
-	Frame  int64               `json:"frame"`
-	ID     string              `json:"id"`
-	Value  StudioKeyframeValue `json:"value"`
+	Curvature *float64            `json:"curvature,omitempty"`
+	Easing    *string             `json:"easing,omitempty"`
+	Frame     int64               `json:"frame"`
+	ID        string              `json:"id"`
+	Value     StudioKeyframeValue `json:"value"`
 }
 
 type StudioMarker struct {
@@ -2752,6 +2765,11 @@ func (value StudioMessagePayload) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioMessagePayload variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+type StudioMotionTake struct {
+	Positions []StudioMotionTakePositionsItem `json:"positions"`
+	SpanID    string                          `json:"spanId"`
 }
 
 type StudioMovieBinding struct {
@@ -2990,6 +3008,18 @@ type StudioPointerPhase string
 type StudioPosition struct {
 	Frame   int64  `json:"frame"`
 	SceneID string `json:"sceneId"`
+}
+
+type StudioPositionSegmentEdit struct {
+	Curvature  *float64 `json:"curvature"`
+	KeyframeID string   `json:"keyframeId"`
+}
+
+// StudioPositionTween. Path settings for a position track only. Keys without a curvature override inherit the track's curvature. A track without settings defaults to straight segments.
+type StudioPositionTween struct {
+	Continuous    *bool   `json:"continuous,omitempty"`
+	Curvature     float64 `json:"curvature"`
+	SmoothChanges *bool   `json:"smoothChanges,omitempty"`
 }
 
 // StudioPreparedPlayerPackage. Metadata for a transient Player package prepared in the connected Studio tab. The archive and source bytes stay in that tab.
@@ -3684,11 +3714,12 @@ type StudioTimerSnapshot struct {
 }
 
 type StudioTrack struct {
-	ID               string           `json:"id"`
-	Keyframes        []StudioKeyframe `json:"keyframes"`
-	Property         string           `json:"property"`
-	ReversedSampling *bool            `json:"reversedSampling,omitempty"`
-	SpanID           string           `json:"spanId"`
+	ID               string               `json:"id"`
+	Keyframes        []StudioKeyframe     `json:"keyframes"`
+	PositionTween    *StudioPositionTween `json:"positionTween,omitempty"`
+	Property         string               `json:"property"`
+	ReversedSampling *bool                `json:"reversedSampling,omitempty"`
+	SpanID           string               `json:"spanId"`
 }
 
 type StudioTransitionPoint struct {
@@ -4088,6 +4119,14 @@ type StudioActionKeyframeRemove struct {
 	Type       string `json:"type"`
 }
 
+// StudioActionTrackPositionTween. Set position path curvature and optional segment overrides on a saved position track. Easing is independent. The result id is the track UUID.
+type StudioActionTrackPositionTween struct {
+	Segments *[]StudioPositionSegmentEdit         `json:"segments,omitempty"`
+	TrackID  string                               `json:"trackId"`
+	Tween    *StudioActionTrackPositionTweenTween `json:"tween"`
+	Type     string                               `json:"type"`
+}
+
 type StudioActionBehaviorDefinitionUpsert struct {
 	Definition StudioDefinitionInput `json:"definition"`
 	Scope      string                `json:"scope"`
@@ -4189,6 +4228,15 @@ type StudioActionSpanSpaceToTime struct {
 	Separation int64    `json:"separation"`
 	SpanIDs    []string `json:"spanIds"`
 	Type       string   `json:"type"`
+}
+
+// StudioActionSpanRecordMotion. Record position keys on one or more unlocked non-video sprites in one scene. The zero-based scene frame firstFrame must be inside every target span. The spans and scene grow as needed. Overlap and ownership conflicts reject the entire batch. Existing keys retain IDs, easing and curvature. Keys outside the take stay intact. The result id is the first supplied span UUID. Read the saved project for new track and key IDs.
+type StudioActionSpanRecordMotion struct {
+	FirstFrame int64              `json:"firstFrame"`
+	KeySpacing *int64             `json:"keySpacing,omitempty"`
+	SceneID    string             `json:"sceneId"`
+	Takes      []StudioMotionTake `json:"takes"`
+	Type       string             `json:"type"`
 }
 
 // StudioActionStageLayerOrderSet. Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.
@@ -5432,6 +5480,11 @@ type StudioMessagePayloadBoolean struct {
 	Value bool   `json:"value"`
 }
 
+type StudioMotionTakePositionsItem struct {
+	XPx float64 `json:"xPx"`
+	YPx float64 `json:"yPx"`
+}
+
 type StudioMovieBindingParametersValue struct {
 	Value StudioMovieBindingParametersValueVariant
 }
@@ -6119,6 +6172,13 @@ type StudioActionStageFrameSetFrame struct {
 	Background string `json:"background"`
 	HeightPx   int64  `json:"heightPx"`
 	WidthPx    int64  `json:"widthPx"`
+}
+
+// StudioActionTrackPositionTweenTween. Replace the position track settings. Null removes the track settings and leaves per-key overrides in place.
+type StudioActionTrackPositionTweenTween struct {
+	Continuous    *bool   `json:"continuous,omitempty"`
+	Curvature     float64 `json:"curvature"`
+	SmoothChanges *bool   `json:"smoothChanges,omitempty"`
 }
 
 // StudioActionPhysicsMaterialUpdateChanges. Mass and linear damping apply only to dynamic circle bodies.

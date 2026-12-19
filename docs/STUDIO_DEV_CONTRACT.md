@@ -238,6 +238,29 @@ interface ScoreSpan {
   }[];
 }
 
+interface StudioPositionTween {
+  curvature: number;
+  continuous?: boolean;
+  smoothChanges?: boolean;
+}
+
+interface StudioKeyframe {
+  id: UUID;
+  frame: number;
+  value: number | string | { xPx: number; yPx: number };
+  easing?: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+  curvature?: number;
+}
+
+interface StudioTrack {
+  id: UUID;
+  spanId: UUID;
+  property: 'position' | 'scale' | 'rotation' | 'color' | 'opacity';
+  keyframes: StudioKeyframe[];
+  reversedSampling?: true;
+  positionTween?: StudioPositionTween;
+}
+
 interface StudioBehaviorInstance {
   id: UUID;
   spriteId: UUID;
@@ -254,6 +277,7 @@ interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  tracks?: StudioTrack[];
   behaviorInstances?: StudioBehaviorInstance[];
 }
 ```
@@ -277,7 +301,7 @@ interface StudioProjectV1 {
 - Adding, renaming, reordering and removing a Score channel updates the editor after the encrypted transaction completes. A failed write retains the rename draft or removal confirmation. A channel move retries against its original neighbor. A removal review covers the channel and all spans, tracks and span Behavior attachments it would remove. Changed contents require a new review. The editor and bridge use the same channel validation and preserve sprite and Cast identities on channel removal.
 - A group range edit changes selected spans in the same scene. Moving a group applies one frame and channel offset, preserving spacing. Trimming a group moves the same edge by a common frame offset. The reducer validates the complete resulting scene and stores it in one edit. Relative keyframe offsets and Cast switches stay with each span. A trim that makes a saved keyframe or Cast switch fall outside its span rejects the edit. The current run uses the captured version of the scene. [Group range action](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 - The Score editor updates saved spans after the encrypted transaction completes. The range, group and animation forms keep their entered values after a failed save. A failed drag, keyboard move, keyboard trim or **Extend Sprite** can be retried at its original destination. Rapid arrow keys apply in order to the last saved ranges. One Undo restores the whole edit. A range draft protects newer edits to its selected spans, and an animation scale also checks the saved keyframes it would move. The UI and bridge share the same range and animation reducers.
-- Score tracks support position, scale, rotation, color and opacity at span-relative frame offsets. Rotation values are signed radians. The sampler follows the authored angles, so a change from `0` to a full turn keeps that full turn. A keyframe’s optional easing applies to the segment from that keyframe to the next. Older projects and new keys without a curve use linear interpolation. The named ease-in, ease-out and ease-in-out curves use quadratic frame progress. A forward track reads the static value before the first key and holds the final key through the span. Live playback, seek preview and replay use the same frame sample. Physics controls position, scale and rotation for body-linked sprites. Their color and opacity remain available to Score.
+- Score tracks support position, scale, rotation, color and opacity at span-relative frame offsets. Rotation values are signed radians. The sampler follows the authored angles, so a change from `0` to a full turn keeps that full turn. A keyframe’s optional easing applies to the segment from that keyframe to the next. Older projects and new keys without easing use linear progress. Position tracks can separately control [path curvature](#position-curves-and-recorded-motion). The named ease-in, ease-out and ease-in-out curves use quadratic frame progress. A forward track reads the static value before the first key and holds the final key through the span. Live playback, seek preview and replay use the same frame sample. Physics controls position, scale and rotation for body-linked sprites. Their color and opacity remain available to Score.
 - Keyframe edits from Inspector, Score and Stage update the document and create one Undo entry after the encrypted save succeeds. An open editor retains its values and original keyframe after a write failure. A newer edit to that keyframe or span requires reopening the editor. **Retry keyframe edit** retains the exact position or frame requested by a Stage recording, motion path edit or Score move. A Stage retry rechecks the run state and geometry permissions at save time.
 - **Reverse Sequence** mirrors the selected spans inside their combined time window and each keyframe within its owning span. Channels, span lengths, identities and links are retained. The reversed track holds its first key before it and falls back to the authored sprite value after its last key, so sparse animation mirrors its appearance without freezing the current Cast artwork. If a target overlaps another span the entire edit is rejected. Existing runs keep their captured project. Source video playback, absolute frame scripts, cue points and audio tracks keep their normal timing rules.
 - Score paste and reversal use the same project operations as REST and MCP. The editor updates the timeline and adds one Undo entry after the encrypted transaction commits. A paste retry retains the copied group, destination frame and reviewed channel assignments. A reversal retry checks the saved spans and tracks against the reviewed selection. Both revalidate the destination against the saved timeline and reject outdated selections.
@@ -586,6 +610,19 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 `place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
+
+### Position curves and recorded motion
+
+Only position tracks accept `positionTween` and only position keys accept `curvature`. The outgoing key's override takes precedence over the track default. With neither setting, the segment is straight. A `keyframe.upsert` that omits curvature preserves an existing override. In `track.positionTween`, a null `tween` removes the track settings and a null entry curvature removes that individual override. Each segment edit must identify a distinct key on the selected track. The saved project omits cleared properties.
+
+Curvature is finite and ranges from 0 to 2. At 0, the sprite follows a straight line. At 1, Catmull–Rom interpolation uses adjacent positions to curve the path. At 2, the deviation from the straight path doubles. Fractional values blend the effects. Two positions alone give a straight path. Equal adjacent positions hold still. `continuous` joins the ends only when the first and last positions coincide. `smoothChanges` accounts for frame spacing to smooth changes in speed, including on straight segments. Both flags default to false. Easing still controls progress in time. [Edit position curves](STUDIO_DEV_MCP.md#edit-position-curves)
+
+A `span.recordMotion` action saves ordinary position keys on the selected spans. The editor and bridge use the same recording operation.
+
+- Specify `sceneId` and a zero-based scene `firstFrame` inside every target span. Each of 1–256 `takes` supplies a distinct `spanId` and a list of absolute Stage positions in pixels. All lists have the same length of 1–3,600 frames. The action accepts up to 20,000 positions before applying `keySpacing`.
+- Each sample is a finite `{xPx, yPx}` pair. Sample index `i` maps to span offset `firstFrame + i - span.firstFrame`. The optional integer `keySpacing` ranges from 1 to 3,600 and defaults to 1. Save a key when the index is a multiple of the spacing, at the last frame and wherever a position key already exists.
+- Existing position keys in the take retain their IDs, easing and curvature. Their values come from the corresponding samples. The track keeps its settings. Keys outside the take and tracks for other properties stay intact. The saved keys determine playback between samples.
+- The sprite must be unlocked and free of physics and position bindings. Video sprites cannot be recorded. A take can extend a span and its scene. A later placement of the same sprite or another span on the channel blocks any conflicting extension. An invalid take rejects the whole batch. A successful edit is one Undo step. [Record sprite motion](STUDIO_DEV_MCP.md#record-sprite-motion)
 
 ### Space to Time
 

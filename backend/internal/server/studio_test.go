@@ -140,6 +140,27 @@ func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
 	})
 }
 
+func TestStudioMotionForwarding(t *testing.T) {
+	const batch = `{"baseVersion":3,"actions":[
+		{"type":"span.recordMotion","sceneId":"00000000-0000-4000-8000-000000000033","firstFrame":0,"keySpacing":2,
+		 "takes":[{"spanId":"00000000-0000-4000-8000-000000000051","positions":[{"xPx":2.5,"yPx":0},{"xPx":10,"yPx":2}]}]},
+		{"type":"track.positionTween","trackId":"00000000-0000-4000-8000-000000000099","tween":{"curvature":1,"smoothChanges":true},
+		 "segments":[{"keyframeId":"00000000-0000-4000-8000-000000000021","curvature":null}]}
+	]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"span.recordMotion","id":"00000000-0000-4000-8000-000000000051"},{"type":"track.positionTween","id":"00000000-0000-4000-8000-000000000099"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", batch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":2}`, 200},
+		{studioFixturePath + "/commands", "POST", batch, result, 200},
+	})
+	for _, phrase := range []string{
+		"span.recordMotion", "keySpacing", "20,000 positions", "track.positionTween", "curvature from 0 to 2", "continuous", "smoothChanges", "null tween", "null curvature", "omitted curvature",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing Score motion guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioSpaceToTimeForwarding(t *testing.T) {
 	const ids = `"sceneId":"00000000-0000-4000-8000-000000000033","spanIds":["00000000-0000-4000-8000-000000000052","00000000-0000-4000-8000-000000000051"]`
 	const batch = `{"baseVersion":3,"actions":[{"type":"span.spaceToTime",` + ids + `,"separation":0,"exposure":2}]}`
@@ -342,9 +363,9 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		method, path, request, status, response string
 		dependencies                            []string
 	}{
-		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioSprite", "StudioCastFrame", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
-		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun"}},
-		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
+		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioSprite", "StudioCastFrame", "StudioPositionTween", "StudioPropertyBindingSource", "StudioPropertyBindingTarget", "StudioTextRun"}},
+		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioTextRun", "StudioMotionTake", "StudioPositionSegmentEdit"}},
+		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioSpan", "StudioCastFrame", "StudioSpriteChanges", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding", "StudioMotionTake", "StudioPositionSegmentEdit"}},
 		{"POST", studio + "/duplicate", "StudioDuplicateInput", "201", "StudioDuplicateResult", nil},
 		{"POST", studio + "/behavior-trials", "StudioBehaviorTrialInput", "200", "StudioBehaviorTrial", []string{"StudioBehaviorTrialSavedSelector", "StudioBehaviorTrialCapturedSelector", "StudioBehaviorTrialEffect", "StudioSpriteGeometry", "StudioDrawRectangle", "StudioDrawEllipse", "StudioDrawLine", "StudioBehaviorTrialDiagnostic", "StudioFieldValue", "StudioFieldStyle", "StudioTextRun"}},
 		{"GET", castCatalog, "", "200", "StudioCastCollectionCatalog", []string{"StudioCastCollectionSummary", "StudioCastCollectionMember", "StudioCastCollectionBehavior"}},

@@ -10301,6 +10301,109 @@ test('REST and MCP turn aligned Score sprites into one Space to Time animation',
   }
 });
 
+test('REST and MCP record synchronized motion and edit outgoing position curves', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId, spriteId, futureId } = fixture;
+  const project = getStudioProject(graph)!;
+  const spanId = project.spans[0].id;
+  const channelId = randomUUID();
+  const companion = randomUUID();
+  project.channels.push({ id: channelId, sceneId, name: 'Companion' });
+  project.spans.push({ id: companion, spriteId, channelId, firstFrame: 28, endFrame: 32 });
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = studio + '/commands';
+    const validate = commands + '/validate';
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.authoringActions).toEqual(
+      expect.arrayContaining(['span.recordMotion', 'track.positionTween']),
+    );
+    const positions = Array.from({ length: 9 }, (_, i) => ({
+      xPx: 20 + i * 20,
+      yPx: 20 + Math.abs(4 - i) * 20,
+    }));
+    const takes = [
+      { spanId, positions },
+      { spanId: companion, positions: positions.map(({ xPx }) => ({ xPx, yPx: 10.25 })) },
+    ];
+    const action = { type: 'span.recordMotion', sceneId, firstFrame: 30, keySpacing: 4, takes };
+    const batch = { baseVersion: initial.baseVersion, actions: [action] };
+    for (const invalid of [
+      { ...action, keySpacing: 0 },
+      { ...action, takes: [takes[0], takes[0]] },
+      { ...action, takes: [takes[0], { spanId: companion, positions: positions.slice(1) }] },
+    ]) {
+      const body = { ...batch, actions: [invalid] };
+      const rejected = await mcp(validate, 'POST', body, 422);
+      expect(await rest(commands, 'POST', body, 422)).toEqual(rejected);
+    }
+    await rest(validate, 'POST', batch);
+    expect(await mcp<StudioDocument>(studio)).toEqual(initial);
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const committed = await rest<AuthoringResult>(commands, 'POST', batch, 200, operationId);
+    expect(committed.results).toEqual([{ type: action.type, id: spanId }]);
+    expect(await mcp(commands, 'POST', batch, 200, operationId)).toEqual(committed);
+    const recorded = await mcp<StudioDocument>(studio);
+    const tracks = recorded.project!.tracks!;
+    const track = tracks.find((t) => t.spanId === spanId)!;
+    expect(track.keyframes.map((k) => k.frame)).toEqual([0, 4, 8]);
+    expect(tracks.find((t) => t.spanId === companion)!.keyframes.map((k) => k.frame)).toEqual([
+      2, 6, 10,
+    ]);
+    expect(recorded.project!.spans.find((s) => s.id === companion)?.endFrame).toBe(39);
+    const trackId = track.id;
+    const [first, middle] = track.keyframes;
+    const segment = { keyframeId: middle.id, curvature: 0 };
+    const tween = { curvature: 1, smoothChanges: true, continuous: false };
+    const edit = { type: 'track.positionTween', trackId, tween, segments: [segment] };
+    const change = { baseVersion: recorded.baseVersion, actions: [edit] };
+    const badBatch = { ...change, actions: [edit, { ...edit, segments: [segment, segment] }] };
+    const error = await rest(validate, 'POST', badBatch, 422);
+    expect(await mcp(commands, 'POST', badBatch, 422)).toEqual(error);
+    await mcp(validate, 'POST', change);
+    expect(await rest<StudioDocument>(studio)).toEqual(recorded);
+    const updated = await mcp<AuthoringResult>(commands, 'POST', change);
+    expect(updated.results).toEqual([{ type: edit.type, id: trackId }]);
+    const readTrack = async () =>
+      (await rest<StudioDocument>(studio)).project!.tracks!.find((t) => t.id === trackId);
+    expect(await readTrack()).toMatchObject({
+      positionTween: tween,
+      keyframes: [first, { ...middle, curvature: 0 }, track.keyframes[2]],
+    });
+    const preview = page.getByRole('form', { name: 'Preview Score position', exact: true });
+    const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${futureId}"]`);
+    const checkHeight = async (frame: number, top: number) => {
+      await preview.getByLabel('Preview frame').fill(String(frame));
+      await preview.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(sprite).toHaveCSS('top', top + 'px');
+    };
+    await checkHeight(32, 50);
+    await checkHeight(36, 60);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(readTrack).toEqual(track);
+    await checkHeight(32, 60);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await mcp<StudioDocument>(studio)).project)
+      .toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score reversal validates the whole group and retries without reversing it twice', async ({
   page,
   playwright,

@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 63 {
+	if len(actions) != 65 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -1580,6 +1580,75 @@ func TestStudioKeyframeContractDescribesRotationAndOutgoingEasing(t *testing.T) 
 	track := schemas["StudioTrack"].(map[string]any)["properties"].(map[string]any)
 	if !reflect.DeepEqual(track["property"].(map[string]any)["enum"], []any{"position", "scale", "rotation", "color", "opacity"}) {
 		t.Fatal("Studio track property enum should match saved authoring support", track)
+	}
+}
+
+func TestStudioPositionTweenAndMotionContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	actions := map[string]object{}
+	for _, raw := range schemas["StudioAction"].(object)["oneOf"].([]any) {
+		action := raw.(object)
+		name := action["properties"].(object)["type"].(object)["enum"].([]any)[0].(string)
+		actions[name] = action
+	}
+	fields := func(schema object, required []any, expected int) object {
+		t.Helper()
+		if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], required) || len(schema["properties"].(object)) != expected {
+			t.Fatalf("Expected strict schema with %d fields including %v, got %v", expected, required, schema)
+		}
+		return schema["properties"].(object)
+	}
+	position := fields(schemas["StudioPositionTween"].(object), []any{"curvature"}, 3)
+	segment := fields(schemas["StudioPositionSegmentEdit"].(object), []any{"keyframeId", "curvature"}, 2)
+	edit := fields(actions["track.positionTween"], []any{"type", "trackId", "tween"}, 4)
+	tween := edit["tween"].(object)
+	if schemas["StudioTrack"].(object)["properties"].(object)["positionTween"].(object)["$ref"] != "#/components/schemas/StudioPositionTween" ||
+		tween["nullable"] != true || !reflect.DeepEqual(tween["properties"], position) || edit["trackId"].(object)["format"] != "uuid" ||
+		edit["segments"].(object)["items"].(object)["$ref"] != "#/components/schemas/StudioPositionSegmentEdit" || segment["keyframeId"].(object)["format"] != "uuid" {
+		t.Fatal("Position path edits must replace or clear the track settings and address individual segments", edit)
+	}
+	for _, flag := range []string{"continuous", "smoothChanges"} {
+		if position[flag].(object)["type"] != "boolean" || position[flag].(object)["default"] != false {
+			t.Errorf("Position tween %s must default to false", flag)
+		}
+	}
+	for name, obj := range map[string]object{"track": position, "key": schemas["StudioKeyframe"].(object)["properties"].(object), "segment": segment} {
+		c := obj["curvature"].(object)
+		if c["type"] != "number" || c["minimum"] != float64(0) || c["maximum"] != float64(2) || (c["nullable"] == true) != (name == "segment") {
+			t.Errorf("Invalid %s curvature schema %v", name, c)
+		}
+	}
+	for name, schema := range map[string]object{"track": schemas["StudioTrack"].(object), "key": actions["keyframe.upsert"]} {
+		options, ok := schema["anyOf"].([]any)
+		if !ok || len(options) != 2 || !reflect.DeepEqual(options[0].(object)["properties"].(object)["property"].(object)["enum"], []any{"position"}) {
+			t.Fatalf("Expected %s curvature to require a position track", name)
+		}
+		other := options[1].(object)
+		props := other["properties"].(object)
+		rule := props["keyframe"]
+		if name == "track" {
+			if !reflect.DeepEqual(other["not"].(object)["required"], []any{"positionTween"}) {
+				t.Fatal("Only position tracks may specify positionTween")
+			}
+			rule = props["keyframes"].(object)["items"]
+		}
+		if !reflect.DeepEqual(rule.(object)["not"].(object)["required"], []any{"curvature"}) {
+			t.Fatalf("Other %s properties must exclude curvature", name)
+		}
+	}
+	record := fields(actions["span.recordMotion"], []any{"type", "sceneId", "firstFrame", "takes"}, 5)
+	takes, spacing := record["takes"].(object), record["keySpacing"].(object)
+	if record["sceneId"].(object)["format"] != "uuid" || record["firstFrame"].(object)["minimum"] != float64(0) ||
+		takes["minItems"] != float64(1) || takes["maxItems"] != float64(256) || takes["items"].(object)["$ref"] != "#/components/schemas/StudioMotionTake" ||
+		spacing["type"] != "integer" || spacing["minimum"] != float64(1) || spacing["maximum"] != float64(3600) || spacing["default"] != float64(1) {
+		t.Fatal("Invalid recording bounds", record)
+	}
+	take := fields(schemas["StudioMotionTake"].(object), []any{"spanId", "positions"}, 2)
+	points := take["positions"].(object)
+	xy := fields(points["items"].(object), []any{"xPx", "yPx"}, 2)
+	if take["spanId"].(object)["format"] != "uuid" || points["minItems"] != float64(1) || points["maxItems"] != float64(3600) ||
+		xy["xPx"].(object)["type"] != "number" || xy["yPx"].(object)["type"] != "number" {
+		t.Fatal("A motion take must target one span and include 1–3600 sample points", take)
 	}
 }
 

@@ -490,6 +490,149 @@ it('rejects malformed Space to Time input and preserves the original graph', () 
   expect(getStudioProject(source)?.spans).toEqual(spans);
 });
 
+function motionFixture() {
+  const { source, spans, sceneId } = spaceToTimeFixture();
+  const spanId = spans[1].id;
+  const value = { xPx: 24.5, yPx: -10 };
+  const keyframe = { id: id(), frame: 2, value, easing: 'ease-out', curvature: 0.75 };
+  const key = { type: 'keyframe.upsert', spanId, property: 'position', keyframe };
+  const send = (target: Graph, ...actions: unknown[]) =>
+    applyStudioBridgeCommands(target, { baseVersion: target.diagram.version, actions });
+  const { graph, results } = send(source, key);
+  const trackId = results[0].trackId!;
+  const tween = { curvature: 1.25, continuous: true, smoothChanges: false };
+  const edit = { type: 'track.positionTween', trackId, tween };
+  const points = Array.from({ length: 6 }, (_, index) => ({
+    xPx: 20 + 5.5 * index,
+    yPx: 10 - index,
+  }));
+  const take = { spanId, positions: points };
+  const record = { type: 'span.recordMotion', sceneId, firstFrame: 11, takes: [take] };
+  return { graph, spans, send, key, keyframe, edit, record, take, trackId };
+}
+
+it('updates position defaults and outgoing overrides independently of easing', () => {
+  const { graph, send, key, keyframe, edit, trackId } = motionFixture();
+  const change = { ...key, keyframe: { id: keyframe.id, frame: 2, value: { xPx: 3, yPx: 4 } } };
+  const track = (target: Graph) => getStudioProject(target)!.tracks![0];
+  const { graph: saved, results } = send(graph, change, edit);
+  expect(results[1]).toEqual({ type: edit.type, id: trackId });
+  expect(track(saved)).toMatchObject({
+    positionTween: edit.tween,
+    keyframes: [{ ...keyframe, value: change.keyframe.value }],
+  });
+  const segment = { keyframeId: keyframe.id, curvature: 0 };
+  const straight = send(saved, { ...edit, segments: [segment] }).graph;
+  expect(track(straight).keyframes[0].curvature).toBe(0);
+  const cleared = send(straight, { ...edit, tween: null }).graph;
+  expect(track(cleared)).not.toHaveProperty('positionTween');
+  expect(track(cleared).keyframes[0].curvature).toBe(0);
+  const inherited = send(cleared, { ...edit, segments: [{ ...segment, curvature: null }] }).graph;
+  expect(track(inherited).positionTween).toEqual(edit.tween);
+  expect(track(inherited).keyframes[0]).not.toHaveProperty('curvature');
+  expect(track(inherited).keyframes[0].easing).toBe(keyframe.easing);
+});
+
+it('checks position-only fields, explicit nulls, range bounds and distinct segment IDs', () => {
+  const { graph, send, edit, key, keyframe } = motionFixture();
+  const segment = { keyframeId: keyframe.id, curvature: 2 };
+  const { graph: other, results } = send(graph, {
+    ...key,
+    property: 'opacity',
+    keyframe: { id: id(), frame: 0, value: 0.5 },
+  });
+  const before = structuredClone(other);
+  for (const invalid of [
+    { type: edit.type, trackId: edit.trackId },
+    { ...edit, trackId: results[0].trackId },
+    { ...edit, tween: {} },
+    { ...edit, tween: { curvature: -0.5 } },
+    { ...edit, tween: { curvature: 2.01 } },
+    { ...edit, tween: { curvature: null } },
+    { ...edit, tween: { curvature: 1, continuous: 1 } },
+    { ...edit, tween: { curvature: 1, smoothChanges: null } },
+    { ...edit, tween: { curvature: 1, extra: true } },
+    { ...edit, segments: null },
+    { ...edit, segments: [segment, { ...segment, curvature: 0 }] },
+    { ...edit, segments: [{ keyframeId: keyframe.id }] },
+    { ...edit, segments: [{ ...segment, extra: true }] },
+    { ...edit, segments: [{ ...segment, keyframeId: id() }] },
+    { ...edit, segments: [{ ...segment, curvature: Infinity }] },
+    { ...key, keyframe: { ...keyframe, curvature: null } },
+    { ...key, keyframe: { ...keyframe, curvature: 3 } },
+    { ...key, property: 'scale', keyframe: { ...keyframe, id: id(), value: 1 } },
+  ]) {
+    expect(() => send(other, edit, invalid)).toThrow(expect.objectContaining({ status: 422 }));
+  }
+  expect(other).toEqual(before);
+});
+
+it('saves synchronized motion at a stride and keeps the last frame and all old key identities', () => {
+  const { graph, spans, send, key, keyframe, edit, record, take, trackId } = motionFixture();
+  const before = { id: id(), frame: 0, value: { xPx: 7, yPx: 10 } };
+  const takes = [take, { ...take, spanId: spans[0].id }];
+  const { graph: next, results } = send(graph, { ...key, keyframe: before }, edit, {
+    ...record,
+    takes,
+    keySpacing: 3,
+  });
+  const project = getStudioProject(next)!;
+  expect(results[2]).toEqual({ type: record.type, id: take.spanId });
+  expect(project.scenes[0].frameCount).toBe(17);
+  expect(project.spans.map((s) => s.endFrame)).toEqual([17, 17, 14]);
+  const [first, second] = project.tracks!;
+  expect(first).toMatchObject({ id: trackId, positionTween: edit.tween });
+  expect(first.keyframes.map((k) => k.frame)).toEqual([0, 1, 2, 4, 6]);
+  expect(first.keyframes[0]).toEqual(before);
+  expect(first.keyframes[2]).toEqual({ ...keyframe, value: take.positions[1] });
+  expect(second.spanId).toBe(spans[0].id);
+  expect(second.keyframes.map((k) => k.frame)).toEqual([1, 4, 6]);
+  expect(second.keyframes.map((k) => k.value)).toEqual([
+    take.positions[0],
+    take.positions[3],
+    take.positions[5],
+  ]);
+  const dense = getStudioProject(send(graph, record).graph)!;
+  expect(dense.tracks![0].keyframes.map((k) => k.value)).toEqual(take.positions);
+});
+
+it('rejects invalid motion takes before writing any placements', () => {
+  const { graph, spans, send, record, take } = motionFixture();
+  const before = structuredClone(graph);
+  const point = take.positions[0];
+  for (const changes of [
+    { keySpacing: 0 },
+    { keySpacing: 1.5 },
+    { keySpacing: 3601 },
+    { keySpacing: null },
+    { firstFrame: 13 },
+    { firstFrame: 9 },
+    { firstFrame: 10.5 },
+    { takes: [] },
+    { takes: [take, take] },
+    { takes: [take, { spanId: spans[0].id, positions: [point] }] },
+    { takes: [{ ...take, spanId: 'unknown' }] },
+    { takes: [{ ...take, extra: 1 }] },
+    { takes: [{ ...take, positions: [] }] },
+    { takes: [{ ...take, positions: [{ xPx: 1 }] }] },
+    { takes: [{ ...take, positions: [{ ...point, frame: 0 }] }] },
+    { takes: [{ ...take, positions: [point, { ...point, xPx: NaN }, point] }], keySpacing: 2 },
+    { takes: [{ ...take, positions: Array(3601).fill(point) }] },
+    { takes: Array(257).fill(take) },
+    {
+      takes: Array.from({ length: 6 }, () => ({
+        spanId: id(),
+        positions: Array(3600).fill(point),
+      })),
+    },
+  ]) {
+    expect(() => send(graph, { ...record, ...changes })).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+  }
+  expect(graph).toEqual(before);
+});
+
 it('schedules a moveable sprite and preserves or updates the flag on explicit span writes', () => {
   const { graph, actions, second } = fixture();
   const send = (target: Graph, ...actions: unknown[]) =>

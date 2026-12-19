@@ -128,6 +128,10 @@
   vertical-align: top;
 }
 
+.studio-inspector-rendered :is(th, td:last-child) {
+  overflow-wrap: normal;
+}
+
 .studio-inspector-rendered :is(th, td):last-child {
   padding-inline-end: 0;
 }
