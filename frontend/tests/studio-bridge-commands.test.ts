@@ -528,6 +528,46 @@ it('round-trips each backdrop Ink on PNG placements and timed sprites with a PNG
   }
 });
 
+it('preserves explicit Ink colors and switches an RGB mask back to luminance on replacement', () => {
+  const { send, placed, base, span, write, replacement, update } = castFrameFixture();
+  const original = getStudioProject(placed)!;
+  const darken = { kind: 'darken', foreground: '#102030', background: '#EaD5C2' };
+  const lighten = { kind: 'lighten', foreground: '#000000', background: '#ffffff' };
+  const mask = { kind: 'mask', castId: replacement.id };
+  const rgb = { ...mask, colorMode: 'rgb' };
+  const position = { xPx: 10, yPx: 5 };
+  const saved = send(
+    placed,
+    update({ ink: rgb, opacity: 0.6 }),
+    { type: 'sprite.place', spriteId: id(), castId: base.id, position, ink: darken },
+    {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: id(),
+      castId: base.id,
+      position,
+      ink: lighten,
+      sceneId: original.scenes[0].id,
+      frame: span.endFrame,
+      spanId: id(),
+    },
+  );
+  const { capabilities, project } = readStudioBridgeProjection(saved);
+  expect(capabilities.studioSpriteColorInk).toBe(true);
+  expect(project?.sprites.map((s) => s.ink)).toEqual([rgb, darken, lighten]);
+  const ordinary = send(saved, update({ ink: mask }));
+  expect(getStudioProject(ordinary)?.sprites[0].ink).toEqual(mask);
+  const sequence = send(
+    ordinary,
+    update({ ink: darken }),
+    write({ castFrames: [{ frame: 2, castId: replacement.id }] }),
+  );
+  const changed = send(sequence, update({ ink: lighten }));
+  const sprite = getStudioProject(changed)?.sprites.find((s) => s.id === span.spriteId);
+  expect(sprite).toMatchObject({ opacity: 0.6, ink: lighten });
+  expect(getStudioProject(changed)?.cast).toEqual(original.cast);
+  expect(getStudioProject(changed)?.assets).toEqual(original.assets);
+});
+
 it('rejects invalid Ink objects, conflicting Matte and incompatible PNG references atomically', () => {
   const { send, placed, base, replacement, jpeg, shape, write, update } = castFrameFixture();
   const original = structuredClone(placed);
@@ -539,9 +579,22 @@ it('rejects invalid Ink objects, conflicting Matte and incompatible PNG referenc
     position: { xPx: 0, yPx: 0 },
   };
   const rejected = expect.objectContaining({ status: 422 });
+  const darken = { kind: 'darken', foreground: '#010203', background: '#ffffff' };
   for (const changes of [
     { ink: { kind: 'other' } },
     { ink: { kind: 'darken' } },
+    { ink: { kind: 'lighten', background: '#ffffff' } },
+    { ink: { kind: 'darken', foreground: '#000000' } },
+    { ink: { ...darken, foreground: '#fff' } },
+    { ink: { ...darken, background: '#abcdef00' } },
+    { ink: { ...darken, background: 'ffffff' } },
+    { ink: { ...darken, colorMode: 'rgb' } },
+    { ink: darken, matte: true },
+    { ink: darken, castId: jpeg.id },
+    { ink: { ...ink, colorMode: 'RGB' } },
+    { ink: { ...ink, colorMode: 'luminance' } },
+    { ink: { ...ink, colorMode: null } },
+    { ink: { ...ink, colorMode: 'rgb', castId: base.id } },
     { ink: { kind: 'toString' } },
     { ink: { kind: 'notReverse', color: '#ffffff' } },
     { ink: { kind: 'addPin', castId: replacement.id } },
@@ -578,9 +631,11 @@ it('rejects invalid Ink objects, conflicting Matte and incompatible PNG referenc
     expect(() => send(placed, exposure, update({ ink }))).toThrow(rejected);
   }
   const nonPng = write({ castFrames: [{ frame: 2, castId: jpeg.id }] });
-  const add = update({ ink: { kind: 'add' } });
-  expect(() => send(placed, add, nonPng)).toThrow(rejected);
-  expect(() => send(placed, nonPng, add)).toThrow(rejected);
+  for (const mode of [{ kind: 'add' }, darken, { ...ink, colorMode: 'rgb' }]) {
+    const change = update({ ink: mode });
+    expect(() => send(placed, change, nonPng)).toThrow(rejected);
+    expect(() => send(placed, nonPng, change)).toThrow(rejected);
+  }
   expect(placed).toEqual(original);
 });
 
@@ -1878,6 +1933,7 @@ describe('Studio bridge edits', () => {
       studioSpriteHits: true,
       studioSpriteInk: true,
       studioSpriteBackdropInk: true,
+      studioSpriteColorInk: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
@@ -2177,6 +2233,7 @@ describe('Studio bridge edits', () => {
         studioSpriteHits: true,
         studioSpriteInk: true,
         studioSpriteBackdropInk: true,
+        studioSpriteColorInk: true,
         studioSpriteRegistration: true,
         studioSpriteTransforms: true,
         studioSpriteQuad: true,

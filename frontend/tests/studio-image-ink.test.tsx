@@ -44,6 +44,15 @@ function png(id: string, colors: string[], width = colors.length): StudioAssetV1
 }
 
 const mask = { kind: 'mask', castId: 'alpha' } as const;
+const rgb = { ...mask, colorMode: 'rgb' } as const;
+const darken = { kind: 'darken', foreground: '#b00d28', background: '#2a8ad1' } as const;
+const lighten = { ...darken, kind: 'lighten' } as const;
+const variants = [
+  { label: 'Mask', ink: mask },
+  { label: 'RGB Mask', ink: rgb },
+  { label: 'Darken', ink: darken },
+  { label: 'Lighten', ink: lighten },
+];
 const key = { kind: 'backgroundTransparent', color: '#cD1a42' } as const;
 const frame = { widthPx: 160, heightPx: 90, background: 'transparent' as const };
 const transform = { xPx: 0, yPx: 0, widthPx: 120, heightPx: 40, rotationRad: 0 };
@@ -63,6 +72,101 @@ function projectFor(ink: StudioSpriteInk) {
   return project;
 }
 const alpha = (rgba: Uint8ClampedArray) => Array.from(rgba).filter((_, i) => i % 4 === 3);
+
+function artworkBytes(asset: StudioAssetV1, url: string) {
+  const data = url.split(',')[1];
+  return decodeRgbaPng({ ...asset, data, byteLength: Buffer.from(data, 'base64').length });
+}
+
+it('preserves every gray level and alpha with the default Darken and Lighten settings', () => {
+  const ramp = Array.from(
+    { length: 256 },
+    (_, i) => '#' + i.toString(16).padStart(2, '0').repeat(4),
+  );
+  const source = png('ramp', ramp);
+  const original = decodeRgbaPng(source);
+  for (const kind of ['darken', 'lighten'] as const) {
+    const ink = { kind, foreground: '#000000', background: '#ffffff' };
+    expect(studioInkPixels(source, ink)).toEqual(original);
+    expect(studioInkSurface(source, ink).outline).toBeUndefined();
+  }
+  const stencil = png(
+    'gray',
+    ramp.map((color) => color.slice(0, 7)),
+  );
+  expect(studioInkPixels(source, rgb, stencil)).toEqual(studioInkPixels(source, mask, stencil));
+});
+
+it('maps source black and white through each control, rounds midtones and clamps Lighten', () => {
+  const source = png('original', ['#000000', '#ffffff', '#247ab080', '#e4397500']);
+  const before = structuredClone(source);
+  expect([...studioInkPixels(source, darken)]).toEqual([
+    176, 13, 40, 255, 42, 138, 209, 255, 157, 73, 157, 128, 56, 41, 118, 0,
+  ]);
+  expect([...studioInkPixels(source, lighten)]).toEqual([
+    255, 130, 86, 255, 255, 255, 255, 255, 255, 196, 230, 128, 255, 161, 182, 0,
+  ]);
+  expect(source).toEqual(before);
+});
+
+it('samples a smaller RGB mask with soft and transparent pixels and preserves the legacy hit contour', () => {
+  const source = png(
+    'tile',
+    Array(4).fill(['#ffffff', '#ade92f80', '#ffffff', '#ade92f80']).flat(),
+    4,
+  );
+  const stencil = png('mask', ['#ff0000', '#00ff0080', '#0000ff00', '#4080c0da'], 2);
+  const top = [255, 0, 0, 201, 173, 0, 0, 101, 0, 255, 0, 36, 0, 233, 0, 18];
+  const bottom = [0, 0, 255, 0, 0, 0, 47, 0, 127, 191, 255, 116, 86, 175, 47, 58];
+  const colored = studioInkPixels(source, rgb, stencil);
+  expect([...colored]).toEqual([...top, ...top, ...bottom, ...bottom]);
+  const gray = studioInkPixels(source, mask, stencil);
+  expect(alpha(colored)).toEqual(alpha(gray));
+  expect([...gray.slice(0, 4)]).toEqual([255, 255, 255, 201]);
+  const shape = studioInkSurface(source, rgb, stencil).outline;
+  expect(shape).toEqual(studioInkSurface(source, mask, stencil).outline);
+  expect(shape?.holes).toEqual([{ left: 0, right: 2, top: 2, bottom: 4 }]);
+});
+
+it('keeps both colors and the mask mode separate across placements sharing a PNG and an SVG export', () => {
+  const project = projectFor(mask);
+  project.assets[1] = png('mask', ['#ff0000', '#808080', '#ffffff']);
+  const effects = [
+    mask,
+    rgb,
+    darken,
+    { ...darken, foreground: '#ffffff' },
+    { ...darken, background: '#992233' },
+    lighten,
+    { ...lighten, foreground: '#000000' },
+    { ...lighten, background: '#992233' },
+  ];
+  project.sprites = effects.map((ink, i) => ({ ...project.sprites[0], id: String(i), ink }));
+  const { container } = render(
+    <StudioStageSprites
+      project={project}
+      graph={blankGraph('Studio')}
+      interactive={false}
+      selection=""
+      choose={vi.fn()}
+    />,
+  );
+  const images = [...container.querySelectorAll('img')].map((img) => img.src);
+  expect(new Set(images).size).toBe(effects.length);
+  const svg = studioStageFrameSVG({
+    project,
+    frame,
+    chart: { diagramName: 'Stage', nodeTitles: new Map() },
+    theme: captureStudioStageTheme(),
+  });
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  expect([...doc.querySelectorAll('image')].map((img) => img.getAttribute('href'))).toEqual(images);
+  images.forEach((url, i) => {
+    const bytes = artworkBytes(project.assets[0], url);
+    expect(bytes).toEqual(studioInkPixels(project.assets[0], effects[i], project.assets[1]));
+  });
+  expect(container.querySelectorAll('[data-stage-matte]')).toHaveLength(2);
+});
 
 it('multiplies two alpha channels by inverse Rec.709 luminance and rounds only at the end', () => {
   const source = png('tile', [
@@ -191,14 +295,7 @@ it('draws the same masked and keyed PNGs on Stage and standalone SVG without rep
   expect(doc.querySelector('feColorMatrix')?.getAttribute('values')).toEqual(
     container.querySelector('feColorMatrix')?.getAttribute('values'),
   );
-  const read = (index: number) => {
-    const data = images[index].split(',')[1];
-    return decodeRgbaPng({
-      ...project.assets[0],
-      data,
-      byteLength: Buffer.from(data, 'base64').length,
-    });
-  };
+  const read = (index: number) => artworkBytes(project.assets[0], images[index]);
   expect(alpha(read(0))).toEqual([255, 127, 0]);
   expect(alpha(read(1))).toEqual([255, 0, 255]);
   expect(Array.from(read(2).slice(0, 4))).toEqual([0, 0, 0, 255]);
@@ -210,8 +307,9 @@ it('draws the same masked and keyed PNGs on Stage and standalone SVG without rep
     'M0 0H80V40H0Z',
   );
 });
-it('applies local ink and mask references inside shared Film Loops', () => {
-  const project = projectFor(mask);
+it.each(variants)('applies $label inside shared Film Loops', ({ ink }) => {
+  const project = projectFor(ink);
+  project.assets[1] = png('mask', ['#ff0000', '#808080', '#ffffff']);
   const loop: StudioFilmLoop = {
     kind: 'filmLoop',
     loop: true,
@@ -246,8 +344,13 @@ it('applies local ink and mask references inside shared Film Loops', () => {
     theme: captureStudioStageTheme(),
   });
   const layer = container.querySelector<HTMLElement>('[data-film-layer]')!;
-  expect(layer.style.clipPath).toContain('M0 0H80V40H0Z');
-  expect(svg).toContain(layer.querySelector('img')!.src);
+  if (ink.kind === 'mask') expect(layer.style.clipPath).toContain('M0 0H80V40H0Z');
+  else expect(layer.style.clipPath).toBe('');
+  const url = layer.querySelector('img')!.src;
+  expect(artworkBytes(project.assets[0], url)).toEqual(
+    studioInkPixels(project.assets[0], ink, project.assets[1]),
+  );
+  expect(svg).toContain(url);
 });
 
 it('projects holes with the four corners before testing the other sprite', () => {
@@ -277,13 +380,13 @@ it('projects holes with the four corners before testing the other sprite', () =>
   expect(at(110).intersects).toBe(false);
 });
 
-it('previews the same ink across exposures in Space to Time', () => {
+it.each(variants)('previews $label across exposures in Space to Time', ({ ink }) => {
   const uuid = () => crypto.randomUUID();
   const project = emptyStudioProject(),
     sceneId = uuid(),
     maskId = uuid();
   project.scenes.push({ id: sceneId, name: 'Motion', frameCount: 20 });
-  const maskAsset = png(uuid(), ['#000000', '#808080', '#ffffff']);
+  const maskAsset = png(uuid(), ['#00ff00', '#808080', '#ffffff']);
   project.assets.push(maskAsset);
   project.cast.push({
     id: maskId,
@@ -303,7 +406,7 @@ it('previews the same ink across exposures in Space to Time', () => {
       castId,
       opacity: 1,
       transform: { ...transform, xPx: i * 120 },
-      ink: { kind: 'mask', castId: maskId },
+      ink: ink.kind === 'mask' ? { ...ink, castId: maskId } : ink,
     });
     project.channels.push({ id: channelId, sceneId, name: color });
     project.spans.push({ id: uuid(), spriteId, channelId, firstFrame: 0, endFrame: 4 });
@@ -319,15 +422,13 @@ it('previews the same ink across exposures in Space to Time', () => {
     />,
   );
   const preview = screen.getByRole('img', { name: 'Motion preview' });
-  const cast = new Map(project.cast.map((m) => [m.id, m]));
-  const assets = new Map(project.assets.map((a) => [a.id, a]));
   for (let i = 0; i < 2; i++) {
     fireEvent.click(screen.getByRole('button', { name: 'Preview step ' + (i + 1) }));
-    const ink = studioInkArtwork(project.sprites[i], project.assets[i + 1], cast, assets);
-    expect(preview.querySelector('image')).toHaveAttribute(
-      'href',
-      'data:image/png;base64,' + ink!.png,
-    );
-    expect(preview.querySelector('clipPath > path')).toHaveAttribute('d', 'M0 0H80V40H0Z');
+    const image = project.assets[i + 1];
+    const url = preview.querySelector('image')!.getAttribute('href')!;
+    expect(artworkBytes(image, url)).toEqual(studioInkPixels(image, ink, maskAsset));
+    if (ink.kind === 'mask')
+      expect(preview.querySelector('clipPath > path')).toHaveAttribute('d', 'M0 0H80V40H0Z');
+    else expect(preview.querySelector('clipPath')).toBeNull();
   }
 });

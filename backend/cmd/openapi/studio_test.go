@@ -891,7 +891,7 @@ func TestStudioSpriteRegistrationContract(t *testing.T) {
 func TestStudioSpriteInkContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
-	for _, key := range []string{"studioSpriteInk", "studioSpriteBackdropInk"} {
+	for _, key := range []string{"studioSpriteInk", "studioSpriteBackdropInk", "studioSpriteColorInk"} {
 		if properties("StudioAuthoringCapabilities")[key].(object)["type"] != "boolean" {
 			t.Errorf("Missing %s capability", key)
 		}
@@ -904,6 +904,9 @@ func TestStudioSpriteInkContract(t *testing.T) {
 	}
 	for patch, union := range map[bool]object{false: schemas["StudioSpriteInk"].(object), true: properties("StudioSpriteChanges")["ink"].(object)} {
 		kinds := map[string][]any{"mask": {"kind", "castId"}, "backgroundTransparent": {"kind", "color"}, "notCopy": {"kind"}, "blend": {"kind"}}
+		for _, kind := range []string{"lighten", "darken"} {
+			kinds[kind] = []any{"kind", "foreground", "background"}
+		}
 		for _, kind := range []string{"transparent", "reverse", "ghost", "notTransparent", "notReverse", "notGhost", "addPin", "add", "subtractPin", "subtract", "lightest", "darkest"} {
 			kinds[kind] = []any{"kind"}
 		}
@@ -916,11 +919,25 @@ func TestStudioSpriteInkContract(t *testing.T) {
 				t.Fatalf("Expected a single discriminator per ink variant, got %v", values)
 			}
 			kind := values[0].(string)
-			if branch["additionalProperties"] != false || !reflect.DeepEqual(branch["required"], kinds[kind]) || len(fields) != len(kinds[kind]) {
+			fieldCount := len(kinds[kind])
+			if kind == "mask" {
+				fieldCount++ // colorMode is optional, including on updates.
+				mode := fields["colorMode"].(object)
+				if fields["castId"].(object)["format"] != "uuid" || mode["type"] != "string" || mode["nullable"] == true || !reflect.DeepEqual(mode["enum"], []any{"rgb"}) {
+					t.Errorf("Invalid mask ink parameters %v", fields)
+				}
+			}
+			if branch["additionalProperties"] != false || !reflect.DeepEqual(branch["required"], kinds[kind]) || len(fields) != fieldCount {
 				t.Errorf("Unexpected %s ink schema %v", kind, branch)
 			}
-			if kind == "mask" && fields["castId"].(object)["format"] != "uuid" || kind == "backgroundTransparent" && fields["color"].(object)["pattern"] != "^#[0-9a-fA-F]{6}$" {
-				t.Errorf("Invalid %s ink parameter %v", kind, fields)
+			for _, name := range kinds[kind] {
+				if name == "kind" || name == "castId" {
+					continue
+				}
+				color := fields[name.(string)].(object)
+				if color["type"] != "string" || color["pattern"] != "^#[0-9a-fA-F]{6}$" || color["nullable"] == true {
+					t.Errorf("Invalid %s ink color %s: %v", kind, name, color)
+				}
 			}
 			if branch["nullable"] == true {
 				nullable++

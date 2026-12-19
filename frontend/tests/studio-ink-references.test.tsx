@@ -33,7 +33,7 @@ import { StudioPlayerStageReview } from '../src/studio/StudioPlayerStageReview';
 
 const id = () => crypto.randomUUID();
 
-function fixture() {
+function fixture(rgb = false) {
   const project = emptyStudioProject();
   const sceneId = id(),
     channelId = id(),
@@ -66,7 +66,7 @@ function fixture() {
     name: 'Portrait',
     castId: photo.id,
     opacity: 1,
-    ink: { kind: 'mask', castId: mask.id },
+    ink: { kind: 'mask', castId: mask.id, ...(rgb && { colorMode: 'rgb' as const }) },
     transform: { xPx: 12, yPx: 10, widthPx: 8, heightPx: 8, rotationRad: 0 },
   });
   project.spans.push({ id: id(), spriteId, channelId, firstFrame: 0, endFrame: 4 });
@@ -131,13 +131,13 @@ it('reveals the masked sprite in Score and identifies the dependent Film Loop in
 });
 
 it('rebinds the shared mask in cloned projects and Film Loops copied through Cast collections', () => {
-  const { capture, mask, sceneId } = fixture();
+  const { capture, mask, sceneId } = fixture(true);
   const { graph, castId } = capture();
   const copied = remapStudioGraph(graph, new Map(), { clone: true });
   const clone = getStudioProject(copied)!;
   const cloneMask = clone.cast.find((m) => m.name === mask.name)!;
   expect(cloneMask.id).not.toBe(mask.id);
-  expect(clone.sprites[0].ink).toEqual({ kind: 'mask', castId: cloneMask.id });
+  expect(clone.sprites[0].ink).toEqual({ kind: 'mask', castId: cloneMask.id, colorMode: 'rgb' });
   expect(loop(clone).source.sprites[0].ink).toEqual(clone.sprites[0].ink);
   const identity = backupGraphIdentity(graph, copied);
   const revision = remapStudioGraph(graph, identity.nodes, { idMap: identity.studio });
@@ -155,7 +155,11 @@ it('rebinds the shared mask in cloned projects and Film Loops copied through Cas
   expect(stencil.id).not.toBe(mask.id);
   expect(() => deleteStudioCastMember(imported, stencil.id)).toThrow(/Film Loop/);
   const restored = restoreStudioFilmLoop(imported, loop(project).id, sceneId, 0).graph;
-  expect(getStudioProject(restored)?.sprites[0].ink).toEqual({ kind: 'mask', castId: stencil.id });
+  expect(getStudioProject(restored)?.sprites[0].ink).toEqual({
+    kind: 'mask',
+    castId: stencil.id,
+    colorMode: 'rgb',
+  });
 });
 
 it('keeps the mask separate from every exposure and reviews the original mask on exchange', () => {
@@ -184,7 +188,7 @@ it('keeps the mask separate from every exposure and reviews the original mask on
 });
 
 it('lets a Film Loop switch mask without editing the outer sprite', () => {
-  const { capture, spare, mask, photo } = fixture();
+  const { capture, spare, mask, photo } = fixture(true);
   const project = getStudioProject(capture().graph)!;
   const { source } = loop(project);
   const onChange = vi.fn();
@@ -202,8 +206,12 @@ it('lets a Film Loop switch mask without editing the outer sprite', () => {
   expect(select).toHaveValue(mask.id);
   expect(select.textContent).not.toContain(photo.name);
   fireEvent.change(select, { target: { value: spare.id } });
-  expect(onChange.mock.calls[0][0].sprites[0].ink).toEqual({ kind: 'mask', castId: spare.id });
-  expect(project.sprites[0].ink).toEqual({ kind: 'mask', castId: mask.id });
+  expect(onChange.mock.calls[0][0].sprites[0].ink).toEqual({
+    kind: 'mask',
+    castId: spare.id,
+    colorMode: 'rgb',
+  });
+  expect(project.sprites[0].ink).toEqual({ kind: 'mask', castId: mask.id, colorMode: 'rgb' });
 });
 
 it('combines poses only if their Ink and mask agree', () => {
@@ -220,6 +228,8 @@ it('combines poses only if their Ink and mask agree', () => {
       separation: 0,
     });
   expect(getStudioProject(combine().graph)?.sprites[0].ink).toEqual(sprite.ink);
+  sprite.ink = { kind: 'mask', castId: project.cast[1].id, colorMode: 'rgb' };
+  expect(combine).toThrow(/Ink settings/);
   sprite.ink = { kind: 'mask', castId: project.sprites[0].castId };
   expect(combine).toThrow(/Ink settings/);
 });

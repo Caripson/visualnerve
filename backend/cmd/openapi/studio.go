@@ -274,8 +274,10 @@ func addStudioSchemas(schemas object) {
 	// branch of oneOf for a patch with an explicit null to match.
 	ink := func(patch bool) object {
 		blend := studioShape("blend", nil, object{})
+		maskColorMode := behaviorChoice("rgb")
+		maskColorMode["description"] = "Use capabilities.studioSpriteColorInk to opt into RGB mask tinting. Omit for the original luminance mask."
 		choices := []any{
-			studioShape("mask", []string{"castId"}, object{"castId": id}),
+			studioShape("mask", []string{"castId"}, object{"castId": id, "colorMode": maskColorMode}),
 			studioShape("backgroundTransparent", []string{"color"}, object{"color": hexColor}),
 			studioShape("notCopy", nil, object{}),
 			blend,
@@ -296,6 +298,14 @@ func addStudioSchemas(schemas object) {
 		} {
 			choice := studioShape(effect.kind, nil, object{})
 			choice["description"] = effect.description
+			choices = append(choices, choice)
+		}
+		for _, effect := range []struct{ kind, description string }{
+			{"lighten", "Brighten each channel as its background value decreases, then add the foreground."},
+			{"darken", "Map each channel from the foreground at black to the background at white."},
+		} {
+			choice := studioShape(effect.kind, []string{"foreground", "background"}, object{"foreground": hexColor, "background": hexColor})
+			choice["description"] = effect.description + " Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area."
 			choices = append(choices, choice)
 		}
 		result := object{"type": "object", "oneOf": choices}
@@ -781,6 +791,7 @@ func addStudioSchemas(schemas object) {
 		"studioSpriteTransforms":   object{"type": "boolean", "description": "Use sprite.update changes.transform with flipH, flipV or skewDeg for an individual sprite. Film Loop layers use the same transform. Physics body poses keep their original rigid format."},
 		"studioSpriteInk":          object{"type": "boolean", "description": "Set per-sprite ink in sprite.place, sprite.placeAtPlayhead and sprite.update. Set changes.ink to null to remove it."},
 		"studioSpriteBackdropInk":  object{"type": "boolean", "description": "The connected browser can combine static PNG sprites with the artwork behind them using per-channel logical, arithmetic and min/max Ink effects."},
+		"studioSpriteColorInk":     object{"type": "boolean", "description": "The connected browser supports Lighten and Darken with explicit foreground and background colors, and Mask with colorMode set to rgb. All require static PNG artwork on every exposure."},
 		"studioSpriteQuad":         object{"type": "boolean", "description": "Use sprite.update changes.transform.quad to set all four perspective corners or null to reset them. Film Loop layers can also include a saved quad."},
 		"studioVectorShapes":       object{"type": "boolean", "description": "Use cast.upsert with kind vector for reusable open and closed Bézier paths, a shared stroke and solid or gradient fills."},
 		"studioCastFrames":         object{"type": "boolean", "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork."},

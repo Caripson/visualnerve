@@ -627,6 +627,30 @@ Use the same `ink` object directly on `sprite.place` or `sprite.placeAtPlayhead`
 
 Send `"changes":{"ink":null}` to clear Ink while keeping opacity. Setting `matte` to `true` clears Ink. Choosing Ink clears active Matte. Sending both together fails validation. [Pixel and hit-test rules](STUDIO_DEV_CONTRACT.md#sprite-ink)
 
+### Change Ink colors
+
+Check `capabilities.studioSpriteColorInk` in `GET /diagrams/{diagramId}/studio`. Choose a PNG sprite with an opaque `#808080` area and no tint. Replace the ID and revision. Send this batch through the same [validation and command routes](#apply-sprite-ink).
+
+```json
+{
+  "baseVersion": 16,
+  "actions": [
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": {
+        "ink": { "kind": "darken", "foreground": "#102030", "background": "#e0c0a0" },
+        "opacity": 1
+      }
+    }
+  ]
+}
+```
+
+[Export a frame](#export-a-stage-frame) at the new revision. Sample inside the gray patch. At full opacity the patch becomes `#787068`. Submit the complete object again with `kind` set to `lighten` and the latest revision. This time the patch becomes `#9fbfdf`. To restore neutral colors while keeping the effect, send `"foreground":"#000000"` and `"background":"#ffffff"` alongside the kind. Both fields are required.
+
+For a colored mask, replace `changes.ink` with `{"kind":"mask","castId":"00000000-0000-4000-8000-000000000003","colorMode":"rgb"}`. Use the UUID of another PNG in Cast. Send the mask again with just `kind` and `castId` to turn off tinting. Alpha and click targets stay the same. In Studio, toggle **Tint with mask colors**. [Channel formulas and examples](STUDIO_DEV_CONTRACT.md#color-ink)
+
 ### Combine a sprite with its backdrop
 
 Check `capabilities.studioSpriteBackdropInk` in `GET /diagrams/{diagramId}/studio`. Use a PNG foreground with an opaque `#3c3c3c` area over an opaque `#d2d2d2` background. Choose a frame where both colors overlap without any tint or opacity animation. Replace the ID and revision in this batch.

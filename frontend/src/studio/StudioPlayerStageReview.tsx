@@ -56,7 +56,10 @@ function inkLabel({ ink, matte }: SpriteInstance, names: ReadonlyMap<string, str
   if (isStudioBackdropInk(ink)) return backdropInkLabels[ink.kind];
   switch (ink?.kind) {
     case 'mask':
-      return `Mask · ${names.get(ink.castId) ?? ink.castId}`;
+      return `${ink.colorMode ? 'RGB mask' : 'Mask'} · ${names.get(ink.castId) ?? ink.castId}`;
+    case 'lighten':
+    case 'darken':
+      return `${ink.kind === 'lighten' ? 'Lighten' : 'Darken'} · ${ink.foreground} / ${ink.background}`;
     case 'notCopy':
       return 'Not Copy';
     case 'backgroundTransparent':

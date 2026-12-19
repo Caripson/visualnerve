@@ -269,7 +269,8 @@ interface CastMember {
 }
 
 type StudioSpriteInk =
-  | { kind: 'mask'; castId: UUID }
+  | { kind: 'mask'; castId: UUID; colorMode?: 'rgb' }
+  | { kind: 'lighten' | 'darken'; foreground: string; background: string }
   | { kind: 'backgroundTransparent'; color: string }
   | { kind: 'notCopy' }
   | { kind: 'transparent' | 'reverse' | 'ghost' | 'notTransparent' | 'notReverse' | 'notGhost' }
@@ -851,6 +852,9 @@ With `capabilities.studioSpriteInk`, `ink` belongs to the sprite. Two placements
 | Value | Effect |
 | --- | --- |
 | `{"kind":"mask","castId":"<UUID>"}` | Select a separate static PNG Cast member in this project. Opaque black reveals the source. White or fully transparent pixels hide it. Gray produces partial opacity. |
+| `{"kind":"mask","castId":"<UUID>","colorMode":"rgb"}` | Tint the image using the mask’s colors. Requires [color Ink](#color-ink). |
+| `{"kind":"darken","foreground":"#102030","background":"#e0c0a0"}` | Map each source channel between two endpoints. Requires [color Ink](#color-ink). |
+| `{"kind":"lighten","foreground":"#102030","background":"#e0c0a0"}` | Brighten each channel and add the foreground color. Requires [color Ink](#color-ink). |
 | `{"kind":"backgroundTransparent","color":"#00ff00"}` | Set alpha to zero wherever the original RGB exactly matches the six-digit hexadecimal key, before tint. Other pixels keep their original alpha. |
 | `{"kind":"notCopy"}` | Subtract each original RGB channel from 255. Preserve alpha and the default rectangular hit area. |
 | `{"kind":"blend"}` | Use the sprite’s existing opacity and its normal animation. Blend has no separate amount and works on every sprite. |
@@ -860,6 +864,19 @@ All Ink effects except Blend require static PNGs for the base image and every `c
 For each source pixel, Mask samples the nearest mask pixel at the corresponding pixel center, scaling each axis independently. For example, the horizontal index is `floor((x + 0.5) * maskWidth / sourceWidth)`. Given byte components, compute `Y = 0.2126 R + 0.7152 G + 0.0722 B` on the mask’s encoded sRGB channels. The output alpha is `round(sourceAlpha × (maskAlpha / 255) × (1 − Y / 255))`. Round once at the end. Mask and Background Transparent derive their contours from the resulting nonzero alpha. White source pixels can therefore remain visible. Both modes use the [same contour limits](#sprite-hit-tests) as Matte.
 
 Pass `ink` directly to `sprite.place` or `sprite.placeAtPlayhead`. In `sprite.update`, replace `changes.ink` as a whole, omit it to preserve the effect or set it to `null` to remove it. Only an update accepts null. Setting an ink object clears active Matte. Setting `matte: true` clears Ink. Supplying both in one edit returns 422. With neither active, the sprite uses its original artwork and the normal box hit test.
+
+#### Color ink
+
+With `capabilities.studioSpriteColorInk`, Lighten, Darken and RGB masks change source colors before sprite tint and opacity. These effects use the PNG itself and the supplied controls. The following calculations document Studio’s interpretation of Director’s effects. They have not been compared pixel by pixel with the original Director runtime.
+
+Lighten and Darken both require `foreground` and `background` in six-digit `#RRGGBB` format. Studio starts with black foreground and white background, which preserve the source colors. Both effects preserve PNG alpha and use the sprite box for clicks and overlap tests. For each channel, let `S` be the original byte, `F` the foreground byte and `B` the background byte.
+
+| `kind` | Result per channel | Source `#808080`, foreground `#102030`, background `#e0c0a0` |
+| --- | --- | --- |
+| `darken` | `round(F + S × (B − F) / 255)` | `#787068` |
+| `lighten` | `min(255, round(F + 255 − (255 − S) × B / 255))` | `#9fbfdf` |
+
+For Mask, omit `colorMode` to preserve the original RGB. Set `colorMode` to `"rgb"` to tint it. In both cases the same [mask alpha](#sprite-ink) determines coverage and the hit contour. Set `peak` to the largest of the sampled mask’s three RGB bytes. For each matching mask channel `M`, the result is `round(S × (255 − peak + M) / 255)`. A gray mask leaves RGB untouched. A fully opaque red mask over opaque white gives red with alpha 201. A mask without `colorMode` gives white with the same alpha. [Try these values through REST or MCP](STUDIO_DEV_MCP.md#change-ink-colors)
 
 #### Backdrop ink
 
@@ -884,7 +901,7 @@ The table gives Studio’s interpretation of the Director modes per red, green a
 | `lightest` | `max(S, D)` | 210 |
 | `darkest` | `min(S, D)` | 60 |
 
-With `D = 20` and `S = 60`, `subtractPin` gives 0 and `subtract` wraps to 216. Lightest and Darkest choose each component independently. Lighten and Darken are separate Director effects and are unavailable here.
+With `D = 20` and `S = 60`, `subtractPin` gives 0 and `subtract` wraps to 216. Lightest and Darkest choose each component independently. [Lighten and Darken](#color-ink) use two explicit color values.
 
 For backdrop alpha byte `A`, use `round(((255 − A) × S + A × B) / 255)` as the straight source channel. Composite this color with ordinary source-over using the source alpha and sprite opacity once. A fully transparent backdrop therefore leaves the source untouched. With a fully opaque backdrop, a fully opaque source and sprite opacity 1, the result is exactly `B`. [Try Orbit lights](STUDIO_DEV_MCP.md#try-orbit-lights) · [Try an overlapping pair](STUDIO_DEV_MCP.md#combine-a-sprite-with-its-backdrop)
 

@@ -124,7 +124,7 @@ export function StudioFilmLoopScore({
             </select>
           </label>
         )}
-        {mask && (
+        {ink?.kind === 'mask' && (
           <label>
             Layer mask
             <select
@@ -137,7 +137,7 @@ export function StudioFilmLoopScore({
                     sprites: local.sprites.map((s) => {
                       if (s.id !== sprite.id) return s;
                       const next = { ...s };
-                      if (castId) next.ink = { kind: 'mask', castId };
+                      if (castId) next.ink = { ...ink, castId };
                       else delete next.ink;
                       return next;
                     }),

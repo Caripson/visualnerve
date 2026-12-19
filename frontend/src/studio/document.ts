@@ -258,7 +258,7 @@ export function studioInkMaskSource(project: StudioProjectV1 | undefined, value:
   return project?.cast.find((m) => m.id === value.castId)?.content;
 }
 
-/** Mask and color-key inks consume original PNG pixels. Blend is independent of the artwork. */
+/** Pixel inks consume original PNG pixels. Blend is independent of the artwork. */
 export function supportsStudioInk(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
   return content.kind === 'asset' && asset?.mime === 'image/png';
 }
@@ -290,7 +290,8 @@ export { isStudioBackdropInk, type StudioBackdropInkKind } from './ink-modes';
 
 export type StudioSpriteInk =
   | { kind: StudioBackdropInkKind }
-  | { kind: 'mask'; castId: UUID }
+  | { kind: 'mask'; castId: UUID; colorMode?: 'rgb' }
+  | { kind: 'lighten' | 'darken'; foreground: string; background: string }
   | { kind: 'backgroundTransparent'; color: string }
   | { kind: 'notCopy' }
   | { kind: 'blend' };
@@ -1311,8 +1312,20 @@ export function validateStudioInk(
   }
   switch (value.kind) {
     case 'mask':
-      fields(value, path, ['kind', 'castId']);
+      fields(value, path, ['kind', 'castId'], ['colorMode']);
       identity(value.castId, path + '.castId');
+      if ('colorMode' in value)
+        requireValue(value.colorMode === 'rgb', path + '.colorMode', 'Use rgb for a color mask.');
+      break;
+    case 'lighten':
+    case 'darken':
+      fields(value, path, ['kind', 'foreground', 'background']);
+      for (const key of ['foreground', 'background'] as const)
+        requireValue(
+          isHexColor(value[key]),
+          path + '.' + key,
+          'Use a six-digit hexadecimal color.',
+        );
       break;
     case 'backgroundTransparent':
       fields(value, path, ['kind', 'color']);

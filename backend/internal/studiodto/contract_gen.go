@@ -1222,6 +1222,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteBackdropInk         *bool    `json:"studioSpriteBackdropInk,omitempty"`
+	StudioSpriteColorInk            *bool    `json:"studioSpriteColorInk,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
 	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
 	StudioSpriteInk                 *bool    `json:"studioSpriteInk,omitempty"`
@@ -3927,6 +3928,8 @@ func (*StudioSpriteInkSubtractPin) isStudioSpriteInkVariant()           {}
 func (*StudioSpriteInkSubtract) isStudioSpriteInkVariant()              {}
 func (*StudioSpriteInkLightest) isStudioSpriteInkVariant()              {}
 func (*StudioSpriteInkDarkest) isStudioSpriteInkVariant()               {}
+func (*StudioSpriteInkLighten) isStudioSpriteInkVariant()               {}
+func (*StudioSpriteInkDarken) isStudioSpriteInkVariant()                {}
 
 var rulesForStudioSpriteInk = []variantRule{
 	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
@@ -3945,6 +3948,8 @@ var rulesForStudioSpriteInk = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtract"}},
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"lightest"}},
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"darkest"}},
+	{token: objectToken, required: []string{"kind", "foreground", "background"}, path: []string{"kind"}, values: []string{"lighten"}},
+	{token: objectToken, required: []string{"kind", "foreground", "background"}, path: []string{"kind"}, values: []string{"darken"}},
 }
 
 func (value *StudioSpriteInk) UnmarshalJSON(data []byte) error {
@@ -3986,6 +3991,10 @@ func (value *StudioSpriteInk) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioSpriteInkLightest)
 	case 15:
 		decoded = new(StudioSpriteInkDarkest)
+	case 16:
+		decoded = new(StudioSpriteInkLighten)
+	case 17:
+		decoded = new(StudioSpriteInkDarken)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioSpriteInk: %w", err)
@@ -4029,6 +4038,10 @@ func (value StudioSpriteInk) MarshalJSON() ([]byte, error) {
 		expected = 14
 	case *StudioSpriteInkDarkest:
 		expected = 15
+	case *StudioSpriteInkLighten:
+		expected = 16
+	case *StudioSpriteInkDarken:
+		expected = 17
 	default:
 		return nil, fmt.Errorf("StudioSpriteInk needs a variant")
 	}
@@ -6914,6 +6927,8 @@ func (*StudioSpriteChangesInkSubtractPin) isStudioSpriteChangesInkVariant()     
 func (*StudioSpriteChangesInkSubtract) isStudioSpriteChangesInkVariant()              {}
 func (*StudioSpriteChangesInkLightest) isStudioSpriteChangesInkVariant()              {}
 func (*StudioSpriteChangesInkDarkest) isStudioSpriteChangesInkVariant()               {}
+func (*StudioSpriteChangesInkLighten) isStudioSpriteChangesInkVariant()               {}
+func (*StudioSpriteChangesInkDarken) isStudioSpriteChangesInkVariant()                {}
 
 var rulesForStudioSpriteChangesInk = []variantRule{
 	{token: objectToken, required: []string{"kind", "castId"}, path: []string{"kind"}, values: []string{"mask"}},
@@ -6932,6 +6947,8 @@ var rulesForStudioSpriteChangesInk = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"subtract"}},
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"lightest"}},
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"darkest"}},
+	{token: objectToken, required: []string{"kind", "foreground", "background"}, path: []string{"kind"}, values: []string{"lighten"}},
+	{token: objectToken, required: []string{"kind", "foreground", "background"}, path: []string{"kind"}, values: []string{"darken"}},
 }
 
 func (value *StudioSpriteChangesInk) UnmarshalJSON(data []byte) error {
@@ -6973,6 +6990,10 @@ func (value *StudioSpriteChangesInk) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioSpriteChangesInkLightest)
 	case 15:
 		decoded = new(StudioSpriteChangesInkDarkest)
+	case 16:
+		decoded = new(StudioSpriteChangesInkLighten)
+	case 17:
+		decoded = new(StudioSpriteChangesInkDarken)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioSpriteChangesInk: %w", err)
@@ -7016,6 +7037,10 @@ func (value StudioSpriteChangesInk) MarshalJSON() ([]byte, error) {
 		expected = 14
 	case *StudioSpriteChangesInkDarkest:
 		expected = 15
+	case *StudioSpriteChangesInkLighten:
+		expected = 16
+	case *StudioSpriteChangesInkDarken:
+		expected = 17
 	default:
 		return nil, fmt.Errorf("StudioSpriteChangesInk needs a variant")
 	}
@@ -7053,8 +7078,9 @@ type StudioSpriteChangesTransform struct {
 }
 
 type StudioSpriteInkMask struct {
-	CastID string `json:"castId"`
-	Kind   string `json:"kind"`
+	CastID    string  `json:"castId"`
+	ColorMode *string `json:"colorMode,omitempty"`
+	Kind      string  `json:"kind"`
 }
 
 type StudioSpriteInkBackgroundTransparent struct {
@@ -7128,6 +7154,20 @@ type StudioSpriteInkLightest struct {
 // StudioSpriteInkDarkest. Take the lesser source or backdrop value for each channel.
 type StudioSpriteInkDarkest struct {
 	Kind string `json:"kind"`
+}
+
+// StudioSpriteInkLighten. Brighten each channel as its background value decreases, then add the foreground. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.
+type StudioSpriteInkLighten struct {
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Kind       string `json:"kind"`
+}
+
+// StudioSpriteInkDarken. Map each channel from the foreground at black to the background at white. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.
+type StudioSpriteInkDarken struct {
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Kind       string `json:"kind"`
 }
 
 type StudioVectorEffectFillNone struct {
@@ -7879,8 +7919,9 @@ type StudioSpriteBindingParametersValueNumber float64
 type StudioSpriteBindingParametersValueBoolean bool
 
 type StudioSpriteChangesInkMask struct {
-	CastID string `json:"castId"`
-	Kind   string `json:"kind"`
+	CastID    string  `json:"castId"`
+	ColorMode *string `json:"colorMode,omitempty"`
+	Kind      string  `json:"kind"`
 }
 
 type StudioSpriteChangesInkBackgroundTransparent struct {
@@ -7954,6 +7995,20 @@ type StudioSpriteChangesInkLightest struct {
 // StudioSpriteChangesInkDarkest. Take the lesser source or backdrop value for each channel.
 type StudioSpriteChangesInkDarkest struct {
 	Kind string `json:"kind"`
+}
+
+// StudioSpriteChangesInkLighten. Brighten each channel as its background value decreases, then add the foreground. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.
+type StudioSpriteChangesInkLighten struct {
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Kind       string `json:"kind"`
+}
+
+// StudioSpriteChangesInkDarken. Map each channel from the foreground at black to the background at white. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.
+type StudioSpriteChangesInkDarken struct {
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Kind       string `json:"kind"`
 }
 
 type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool

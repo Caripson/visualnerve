@@ -293,14 +293,14 @@ function EditField<T extends string | number>({
 
 function SpriteColorField({
   content,
-  backgroundKey = false,
+  inkLabel,
   color,
   disabled,
   saving,
   onUpdate,
 }: {
   content: CastMember['content'];
-  backgroundKey?: boolean;
+  inkLabel?: 'Transparent color' | 'Foreground' | 'Background';
   color?: string;
   disabled: boolean;
   saving: boolean;
@@ -310,7 +310,7 @@ function SpriteColorField({
   const pickerOriginal = useRef<{ color: string | undefined }>(undefined);
   const [fieldRevision, setFieldRevision] = useState(0);
   const shape = content.kind === 'shape';
-  const label = backgroundKey ? 'Transparent color' : shape ? 'Sprite fill' : 'Sprite tint';
+  const label = inkLabel ?? (shape ? 'Sprite fill' : 'Sprite tint');
   const inherited = shape ? (content.style?.fill ?? 'Theme default') : 'Original colors';
   const swatch = (color ?? (isHexColor(inherited) ? inherited : '#ffffff')).toLowerCase();
   const canReset = color !== undefined && !disabled && !saving;
@@ -358,20 +358,14 @@ function SpriteColorField({
           ref={picker}
           type="color"
           defaultValue={swatch}
-          aria-label={
-            backgroundKey
-              ? 'Choose transparent color'
-              : shape
-                ? 'Choose sprite fill'
-                : 'Choose sprite tint'
-          }
+          aria-label={`Choose ${label.toLowerCase()}`}
           disabled={disabled || saving}
           onClick={() => {
             pickerOriginal.current = { color };
           }}
         />
       </div>
-      {!backgroundKey && (
+      {!inkLabel && (
         <>
           <p>{color === undefined ? 'From Cast' : 'Sprite override'}</p>
           <button
@@ -584,6 +578,19 @@ const backdropHints: Record<StudioBackdropInkKind, string> = {
   darkest: 'Keep the lower red, green and blue values from the image and the artwork behind it.',
 };
 
+const defaultInkColors = { foreground: '#000000', background: '#ffffff' };
+
+const inkHints = {
+  ...backdropHints,
+  mask: 'Black reveals the image. White hides it. Gray lets the background show through.',
+  backgroundTransparent:
+    'Click through transparent pixels and exact matches in the original image, before tinting.',
+  notCopy: 'Invert the original colors and keep their transparency.',
+  lighten: 'A darker background color lightens this sprite. Add a foreground color to tint it.',
+  darken: 'Map shadows to the foreground color and highlights to the background color.',
+  blend: 'Adjust Opacity to blend the sprite with the artwork behind it.',
+};
+
 export function StudioSpriteInspector({
   sprite,
   member,
@@ -677,13 +684,15 @@ export function StudioSpriteInspector({
       return;
     }
     const next: StudioSpriteInk | null =
-      value === 'mask' && suggestedMask
-        ? { kind: 'mask', castId: suggestedMask.id }
-        : value === 'backgroundTransparent'
-          ? { kind: 'backgroundTransparent', color: '#ffffff' }
-          : value === 'notCopy' || value === 'blend' || isStudioBackdropInkKind(value)
-            ? { kind: value }
-            : null;
+      value === 'lighten' || value === 'darken'
+        ? { ...(ink && 'foreground' in ink ? ink : defaultInkColors), kind: value }
+        : value === 'mask' && suggestedMask
+          ? { kind: 'mask', castId: suggestedMask.id }
+          : value === 'backgroundTransparent'
+            ? { kind: 'backgroundTransparent', color: '#ffffff' }
+            : value === 'notCopy' || value === 'blend' || isStudioBackdropInkKind(value)
+              ? { kind: value }
+              : null;
     changeProperty('ink', 'Ink', next, ink ?? null, value === 'mask' ? suggestedMask?.name : label);
   }
   return (
@@ -807,54 +816,125 @@ export function StudioSpriteInspector({
                 </option>
                 <option value="backgroundTransparent">Background Transparent</option>
                 <option value="notCopy">Not Copy</option>
+                <optgroup label="Sprite colors">
+                  <option value="lighten">Lighten</option>
+                  <option value="darken">Darken</option>
+                </optgroup>
                 <optgroup label="Logical">{logicalInks.map(inkOption)}</optgroup>
                 <optgroup label="Color arithmetic">{arithmeticInks.map(inkOption)}</optgroup>
               </>
             )}
           </select>
         </Field>
-        {mask && (
-          <div className="studio-mask-source">
-            <img width="34" height="34" alt="" src={'data:image/png;base64,' + mask.asset.data} />
-            <Field title="Mask image">
-              <select
-                value={mask.id}
+        {mask && ink?.kind === 'mask' && (
+          <>
+            <div className="studio-mask-source">
+              <img width="34" height="34" alt="" src={'data:image/png;base64,' + mask.asset.data} />
+              <Field title="Mask image">
+                <select
+                  value={mask.id}
+                  disabled={disabled || inkSaving}
+                  onChange={(event) => {
+                    const castId = event.currentTarget.value;
+                    changeProperty(
+                      'ink',
+                      'Mask image',
+                      { ...ink, castId },
+                      ink,
+                      event.currentTarget.selectedOptions[0].text,
+                    );
+                  }}
+                >
+                  {pixelSources?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.index + 1} · {m.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {onPaintMask && (
+                <button
+                  type="button"
+                  className="studio-action-icon"
+                  disabled={disabled || inkSaving}
+                  title="Edit mask in Paint"
+                  aria-label="Edit mask in Paint"
+                  onClick={() => onPaintMask(mask.id)}
+                >
+                  <Brush size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <label className="studio-mask-tint">
+              <input
+                type="checkbox"
+                checked={ink.colorMode === 'rgb'}
                 disabled={disabled || inkSaving}
                 onChange={(event) => {
-                  const castId = event.currentTarget.value;
+                  const tint = event.currentTarget.checked;
                   changeProperty(
                     'ink',
-                    'Mask image',
-                    { kind: 'mask', castId },
-                    ink ?? null,
-                    event.currentTarget.selectedOptions[0].text,
+                    'Tint with mask colors',
+                    tint ? { ...ink, colorMode: 'rgb' } : { kind: 'mask', castId: ink.castId },
+                    ink,
+                    tint ? 'On' : 'Off',
                   );
                 }}
-              >
-                {pixelSources?.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.index + 1} · {m.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {onPaintMask && (
-              <button
-                type="button"
-                className="studio-action-icon"
-                disabled={disabled || inkSaving}
-                title="Edit mask in Paint"
-                aria-label="Edit mask in Paint"
-                onClick={() => onPaintMask(mask.id)}
-              >
-                <Brush size={16} aria-hidden="true" />
-              </button>
-            )}
+              />
+              Tint with mask colors
+            </label>
+          </>
+        )}
+        {ink && 'foreground' in ink && (
+          <div className="studio-ink-colors">
+            {(['foreground', 'background'] as const).map((field) => (
+              <SpriteColorField
+                key={ink.kind + field}
+                inkLabel={field === 'foreground' ? 'Foreground' : 'Background'}
+                content={member.content}
+                color={ink[field]}
+                disabled={disabled}
+                saving={inkSaving}
+                onUpdate={(color, original, label) => {
+                  if (color && original)
+                    changeProperty(
+                      'ink',
+                      label,
+                      { ...ink, [field]: color },
+                      { ...ink, [field]: original },
+                      color,
+                    );
+                }}
+              />
+            ))}
+            <button
+              type="button"
+              className="studio-action-icon"
+              disabled={
+                disabled ||
+                inkSaving ||
+                (ink.foreground === defaultInkColors.foreground &&
+                  ink.background.toLowerCase() === defaultInkColors.background)
+              }
+              title="Reset ink colors"
+              aria-label="Reset ink colors"
+              onClick={() =>
+                changeProperty(
+                  'ink',
+                  'Ink colors',
+                  { kind: ink.kind, ...defaultInkColors },
+                  ink,
+                  'Black and white',
+                )
+              }
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
           </div>
         )}
         {ink?.kind === 'backgroundTransparent' && (
           <SpriteColorField
-            backgroundKey
+            inkLabel="Transparent color"
             content={member.content}
             color={ink.color}
             disabled={disabled}
@@ -873,19 +953,11 @@ export function StudioSpriteInspector({
         )}
         {mode !== 'copy' && (
           <p id={inkHint}>
-            {isStudioBackdropInkKind(mode)
-              ? backdropHints[mode]
-              : mode === 'matte'
-                ? member.content.kind === 'asset'
-                  ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
-                  : 'Use the shape outline for clicks and overlap tests.'
-                : mode === 'mask'
-                  ? 'Black reveals the image. White hides it. Gray lets the background show through.'
-                  : mode === 'backgroundTransparent'
-                    ? 'Click through transparent pixels and exact matches in the original image, before tinting.'
-                    : mode === 'notCopy'
-                      ? 'Invert the original colors and keep their transparency.'
-                      : 'Adjust Opacity to blend the sprite with the artwork behind it.'}
+            {mode === 'matte'
+              ? member.content.kind === 'asset'
+                ? 'Hide pure white and fully transparent pixels. Click through these areas to the artwork below.'
+                : 'Use the shape outline for clicks and overlap tests.'
+              : inkHints[mode]}
           </p>
         )}
         {propertySaveError('ink')}

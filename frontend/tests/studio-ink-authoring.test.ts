@@ -15,6 +15,7 @@ import {
   getStudioProject,
   studioCastOriginalKey,
   studioInkMaskSource,
+  validateStudioInk,
 } from '../src/studio/document';
 import {
   importStudioImage,
@@ -110,6 +111,8 @@ it('keeps Blend on a mixed sequence while refusing pixel effects on its later JP
   for (const ink of [
     { kind: 'notCopy' },
     { kind: 'backgroundTransparent', color: '#ffffff' },
+    { kind: 'lighten', foreground: '#000000', background: '#ffffff' },
+    { kind: 'darken', foreground: '#000000', background: '#ffffff' },
   ] as const)
     expect(() => updateStudioSprite(blended, spriteId, { ink })).toThrow(/Score frames/);
   const reset = updateStudioSprite(blended, spriteId, { ink: null });
@@ -195,4 +198,24 @@ it('guards Inspector drafts against changed originals, masks and Matte and persi
     useEditor.getState().setGraph(null);
     await db.delete();
   }
+});
+
+it('requires both RGB colors and rejects foreign fields or invalid color mask modes', () => {
+  const colors = { foreground: '#1E2D32', background: '#ffd7be' };
+  const mask = { kind: 'mask', castId: id() };
+  for (const kind of ['lighten', 'darken']) {
+    expect(() => validateStudioInk({ kind, ...colors }, 'ink')).not.toThrow();
+    for (const fields of [
+      { foreground: colors.foreground },
+      { background: colors.background },
+      { ...colors, background: '#FFF' },
+      { ...colors, foreground: '#000000ff' },
+      { ...colors, colorMode: 'rgb' },
+      { ...colors, castId: mask.castId },
+    ])
+      expect(() => validateStudioInk({ kind, ...fields }, 'ink')).toThrow();
+  }
+  for (const colorMode of [true, 'RGB', null, '', 0])
+    expect(() => validateStudioInk({ ...mask, colorMode }, 'ink')).toThrow();
+  expect(() => validateStudioInk({ ...mask, ...colors }, 'ink')).toThrow();
 });

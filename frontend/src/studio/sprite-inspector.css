@@ -283,6 +283,25 @@
   }
 }
 
+.studio-ink-colors {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.studio-ink-colors > button {
+  grid-area: 1 / 2 / 3;
+}
+
+.studio-mask-tint {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+
 .studio-mask-source {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

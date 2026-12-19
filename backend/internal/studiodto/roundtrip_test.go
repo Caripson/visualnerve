@@ -174,7 +174,13 @@ func TestStudioSpriteRegistrationRoundTrip(t *testing.T) {
 func TestStudioSpriteInkRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const member = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
-	inks := []string{`{"kind":"mask","castId":"d85b6c4a-429a-48ef-9764-f8af68774c1d"}`, `{"kind":"backgroundTransparent","color":"#f5a320"}`}
+	inks := []string{
+		`{"kind":"mask","castId":"d85b6c4a-429a-48ef-9764-f8af68774c1d"}`,
+		`{"kind":"mask","castId":"d85b6c4a-429a-48ef-9764-f8af68774c1d","colorMode":"rgb"}`,
+		`{"kind":"backgroundTransparent","color":"#f5a320"}`,
+		`{"kind":"darken","foreground":"#101010","background":"#e0c0a0"}`,
+		`{"kind":"lighten","foreground":"#000000","background":"#ffffff"}`,
+	}
 	for _, kind := range []string{
 		"notCopy", "blend", "transparent", "reverse", "ghost", "notTransparent", "notReverse", "notGhost",
 		"addPin", "add", "subtractPin", "subtract", "lightest", "darkest",
@@ -191,16 +197,19 @@ func TestStudioSpriteInkRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"type":"sprite.update","spriteId":`+sprite+`,"changes":{"ink":null,"matte":true}}`), &StudioAction{})
 }
 
-func TestStudioBackdropInkRejectsStrayFields(t *testing.T) {
+func TestStudioInkRejectsMissingAndStrayFields(t *testing.T) {
 	for _, wire := range []string{
 		`{"kind":"add","color":"#ffffff"}`,
 		`{"kind":"notReverse","castId":"d85b6c4a-429a-48ef-9764-f8af68774c1d"}`,
 		`{"kind":"subtractPin","opacity":0.4}`,
 		`{"kind":"lighten"}`,
+		`{"kind":"lighten","foreground":"#000000"}`,
+		`{"kind":"darken","background":"#ffffff"}`,
+		`{"kind":"mask","colorMode":"rgb"}`,
 	} {
 		for _, target := range []any{&StudioSpriteInk{}, &StudioSpriteChangesInk{}} {
 			if err := json.Unmarshal([]byte(wire), target); err == nil {
-				t.Errorf("%T accepted invalid backdrop ink %s", target, wire)
+				t.Errorf("%T accepted invalid ink %s", target, wire)
 			}
 		}
 	}

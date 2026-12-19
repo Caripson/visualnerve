@@ -5,7 +5,7 @@ type CastRemap = (id: string) => string;
 /** Rebind all originals on a cloned sprite without mutating a shared Ink setting. */
 export function remapSpriteCast(sprite: SpriteInstance, remap: CastRemap) {
   sprite.castId = remap(sprite.castId);
-  if (sprite.ink?.kind === 'mask') sprite.ink = { kind: 'mask', castId: remap(sprite.ink.castId) };
+  if (sprite.ink?.kind === 'mask') sprite.ink = { ...sprite.ink, castId: remap(sprite.ink.castId) };
 }
 
 /** Film Loop Score ids are local. Only Cast references follow the outer project. */

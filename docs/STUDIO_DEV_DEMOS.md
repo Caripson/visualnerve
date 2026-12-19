@@ -223,6 +223,14 @@ Klick på vänster vinge ska lämna båda kvar. Höger vinge ska försvinna vid 
 3. Klicka på penseln vid masken och ändra en öppning i Paint. Spara. Prova **Preview Stage** och fristående Player. Vitt och helt genomskinligt släpper igenom klick. Grått blandar bilderna och fångar klick så länge resultatet har alfa över noll. Svart bevarar originalets alfa, även på vita detaljer. Jämför samma bildruta i PNG och SVG.
 4. Välj **Background Transparent** och ange en färg i originalet. Endast exakta träffar på färgen ska försvinna. Med **Not Copy** blir RGB-värdet (220, 68, 32) i stället (35, 187, 223). Välj **Blend**, sänk **Opacity** och byt till **Copy**. Värdet ska ligga kvar. Ingen av dessa ändringar skriver över bilden i Cast.
 
+### Färgsätt flera sprites med samma bild
+
+1. Skapa en PNG i Paint med färgen `#cc6633`. Placera den fyra gånger på Stage. Välj **Inspector → Sprite appearance → Ink → Darken** på den första. Svart förgrund och vit bakgrund ger originalet.
+2. Ange `#331122` i **Foreground** och `#99cc66` i **Background**. Den första spriten ska visa RGB (133, 92, 48). Välj **Lighten** med samma färger på den andra. Den ska visa (255, 150, 207). Bakomliggande lager påverkar varken Lighten eller Darken. Jämför med **Lightest** och **Darkest** över ett färgat lager.
+3. Byt mellan de två lägena och kontrollera att färgerna följer med. Klicka på **Reset ink colors** och ångra. Kontrollera båda fälten.
+4. Skapa en röd PNG (`#ff0000`) i Cast. Välj den som **Mask image** för de två sista placeringarna. Kryssa i **Tint with mask colors** på den tredje. Före blandning med bakgrunden blir dess pixel (204, 0, 0, 201) och den fjärdes (204, 102, 51, 201). Klickytan är densamma. Prova även grått, svart och vitt.
+5. Spara, öppna på nytt och jämför med PNG, SVG och Player. Byt mask i en Film Loop. Originalet i Cast ska vara oförändrat.
+
 ### Ink i Director och Studio
 
 Numren följer *Director MX Lingo Dictionary*, s. 312–313, uppslagsordet `ink`. De används här för jämförelsen. Studio lagrar [namngivna effekter](STUDIO_DEV_CONTRACT.md#sprite-ink) och läser också tidigare projekt med `matte`.
@@ -232,20 +240,20 @@ Numren följer *Director MX Lingo Dictionary*, s. 312–313, uppslagsordet `ink`
 | 0 | Copy | Standardläge. Bildens egen alfa och spritens opacitet gäller. |
 | 4 | Not Copy | Invertera RGB i PNG och bevara alfa. Träffytan är hela placeringen. |
 | 8 | Matte | Formens kontur eller PNG utan helt vita och genomskinliga pixlar. Även inneslutna vita ytor blir hål. |
-| 9 | Mask | Separat PNG i Cast. Svart, grått och vitt styr täckningen. Valet sparas med medlems-ID. |
+| 9 | Mask | Separat PNG i Cast. Ljusstyrka och alfa styr täckningen. **Tint with mask colors** ger även ett färgfilter. |
 | 32 | Blend | Använd den befintliga opaciteten per placering. Även Copy respekterar opaciteten. |
 | 36 | Background Transparent | Ta bort en exakt RGB-färg i PNG före toning. |
 | 1, 2, 3 | Transparent, Reverse, Ghost | Beräkna AND, XOR med inverterad källa respektive OR med inverterad källa per färgkanal. |
 | 5, 6, 7 | Not Transparent, Not Reverse, Not Ghost | Invertera först källan och välj sedan motsvarande läge ovan. |
 | 33, 34, 35, 38 | Add Pin, Add, Subtract Pin, Subtract | Addera källan till bakgrunden eller dra av källan från den. Pin stannar vid 0 och 255. De andra två räknar modulo 256. |
 | 37, 39 | Lightest, Darkest | Välj största eller minsta värde per färgkanal. |
-| 40, 41 | Lighten, Darken | Återstår. Director har särskilda reglage för förgrunds- och bakgrundsfärg. |
+| 40, 41 | Lighten, Darken | Välj förgrund och bakgrund per sprite. Färgerna påverkar originalets RGB före eventuell toning. |
 
-[Using Director MX 2004, s. 79](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=79) och [s. 80](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=80) beskriver färglägena. [Columbias kursblad](https://www.columbia.edu/itc/visualarts/r4110/s2001/handouts/02_07_Ink_Effects.pdf) beskriver hur svart och vitt fungerar i Ghost. De logiska lägenas RGB-formler är Studios tolkning. Vi har ännu ingen pixeljämförelse med en installation av Director.
+[Using Director MX 2004, s. 79](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=79) och [s. 80](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=80) beskriver färglägena. [Columbias kursblad](https://www.columbia.edu/itc/visualarts/r4110/s2001/handouts/02_07_Ink_Effects.pdf) beskriver hur svart och vitt fungerar i Ghost. RGB-formlerna för de logiska lägena, Lighten, Darken och färgmasker är Studios tolkning. Vi har ännu ingen pixeljämförelse med en installation av Director.
 
 **Kontrollera överlappningen.** Lägg en PNG med färgen `#cc6633` över `#b555f0`. Add ger (129, 187, 35) medan Add Pin ger (255, 187, 255). Subtract ger (233, 239, 189) och Subtract Pin ger (0, 0, 189). Halvera förgrundens alfa och kontrollera att bakgrunden syns delvis. Provet i `frontend/tests/studio-e2e/ink.spec.ts` läser pixlar i skärmbilder från Studio och offline-Player och i exporterad PNG och SVG. Det täcker samtliga tolv lägen som läser bakgrunden. I en Film Loop är gruppens egna lager bakgrund. I en SVG-export blir de berörda lagren inbäddade PNG-bilder.
 
-[Using Director MX 2004, s. 78](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=78) beskriver masken i nästa Cast-position och hur en 32-bitars färgmask kan tona motivet. Studio föreslår nästa kompatibla bild och använder ljusstyrka och alfa för täckningen. Färgtoning från masken och rörelsespår med **Trails** återstår.
+[Using Director MX 2004, s. 78](https://www.easymanua.ls/macromedia/director-mx-2004-using-director/manual?p=78) beskriver masken i nästa Cast-position och hur en 32-bitars färgmask kan tona motivet. Studio föreslår nästa kompatibla bild och använder ljusstyrka och alfa för täckningen. Färgtoning är ett aktivt val per sprite så att befintliga projekt ser likadana ut när de öppnas. Rörelsespår med **Trails** återstår.
 
 ## Guidad förklaring med Explain
 

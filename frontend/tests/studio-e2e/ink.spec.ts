@@ -31,6 +31,30 @@ const swatches = [
 ] as const;
 const frame = { widthPx: 480, heightPx: 300, background: '#174361' };
 
+function addPng(
+  studio: ReturnType<typeof interactiveExample>['studio'],
+  name: string,
+  data: Uint8ClampedArray<ArrayBuffer>,
+) {
+  const height = data.length / 4;
+  const bytes = Buffer.from(encodeBitmapPng({ width: 1, height, data }));
+  const assetId = randomUUID();
+  studio.assets.push({
+    id: assetId,
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    widthPx: 1,
+    heightPx: height,
+    data: bytes.toString('base64'),
+    byteLength: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const castId = randomUUID();
+  studio.cast.push({ name, content: { kind: 'asset', assetId }, id: castId });
+  return castId;
+}
+
 function sheet() {
   const { graph, studio, add, place } = interactiveExample('Ink chart', 'Overlaps', frame);
   const behind = add(
@@ -46,21 +70,7 @@ function sheet() {
     300,
   );
   const data = new Uint8ClampedArray([204, 102, 51, 255, 204, 102, 51, 128]);
-  const bytes = Buffer.from(encodeBitmapPng({ width: 1, height: 2, data }));
-  const assetId = randomUUID();
-  studio.assets.push({
-    id: assetId,
-    formatVersion: 1,
-    mime: 'image/png',
-    encoding: 'base64',
-    widthPx: 1,
-    heightPx: 2,
-    data: bytes.toString('base64'),
-    byteLength: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-  });
-  const castId = randomUUID();
-  studio.cast.push({ name: 'Orange', content: { kind: 'asset', assetId }, id: castId });
+  const castId = addPng(studio, 'Orange', data);
   const ids = swatches.map(([kind], i) => {
     const spriteId = place(kind, castId, 10 + 120 * (i % 4), 10 + 100 * Math.floor(i / 4), 100, 80);
     studio.sprites.at(-1)!.ink = { kind };
@@ -258,6 +268,8 @@ test('Orbit lights recomputes overlapping lenses while scrubbing, playing and re
   await button(controls, 'Play').click();
   await expect.poll(async () => (await at())[0]).toBeGreaterThan(365);
   await button(controls, 'Pause').click();
+  // The final Score tick may still be pending when the click resolves.
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
   const sprite = stage.locator('[data-sprite-id="' + lens.id + '"]');
   const settled = await sprite.evaluate((el) =>
     [parseFloat((el as HTMLElement).style.left), parseFloat((el as HTMLElement).style.top)].map(
@@ -269,4 +281,103 @@ test('Orbit lights recomputes overlapping lenses while scrubbing, playing and re
   await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
   await expect.poll(at).toEqual(settled);
   await button(controls, 'Stop run').click();
+});
+
+test('Lighten, Darken and a color mask share one original through undo, reload, export and offline playback', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(125000);
+  const { graph, studio, place } = interactiveExample('Color inks', 'Swatches', frame);
+  const orange = addPng(studio, 'Orange', new Uint8ClampedArray([204, 102, 51, 255]));
+  const red = addPng(studio, 'Red mask', new Uint8ClampedArray([255, 0, 0, 255]));
+  const colors = { foreground: '#331122', background: '#99cc66' };
+  const first = place('Shadows', orange, 10, 90, 100, 120);
+  place('Highlights', orange, 130, 90, 100, 120);
+  studio.sprites.at(-1)!.ink = { kind: 'lighten', ...colors };
+  const masked = place('Tinted', orange, 250, 90, 100, 120);
+  place('Untinted', orange, 370, 90, 100, 120);
+  studio.sprites.at(-1)!.ink = { kind: 'mask', castId: red };
+  graph.diagram.settings.studio = studio;
+  const password = await open(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const ink = inspector.getByRole('combobox', { name: 'Ink', exact: true });
+  const fg = inspector.getByRole('textbox', { name: 'Foreground', exact: true });
+  const bg = inspector.getByRole('textbox', { name: 'Background', exact: true });
+  await picker.selectOption(first);
+  await ink.selectOption('lighten');
+  await expect(fg).toHaveValue('#000000');
+  await expect(bg).toHaveValue('#ffffff');
+  await fg.fill(colors.foreground);
+  await fg.press('Enter');
+  await expect(inspector.getByLabel('Choose foreground')).toHaveValue(colors.foreground);
+  await bg.fill(colors.background);
+  await bg.press('Enter');
+  await expect(inspector.getByLabel('Choose background')).toHaveValue(colors.background);
+  await ink.selectOption('darken');
+  await expect(ink).toHaveValue('darken');
+  await expect(fg).toHaveValue(colors.foreground);
+  await expect(bg).toHaveValue(colors.background);
+  await button(inspector, 'Reset ink colors').click();
+  await expect(fg).toHaveValue('#000000');
+  await expect(bg).toHaveValue('#ffffff');
+  await button(page, 'Undo').click();
+  await expect(fg).toHaveValue(colors.foreground);
+  await expect(bg).toHaveValue(colors.background);
+  await picker.selectOption(masked);
+  await ink.selectOption('mask');
+  const tint = inspector.getByRole('checkbox', { name: 'Tint with mask colors' });
+  await expect(tint).not.toBeChecked();
+  await tint.click();
+  await expect(tint).toBeChecked();
+  await button(page, 'Undo').click();
+  await expect(tint).not.toBeChecked();
+  await button(page, 'Redo').click();
+  await expect(tint).toBeChecked();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  const saved = authored(await exportStudio(page));
+  expect(saved.assets).toEqual(studio.assets);
+  expect(saved.sprites.map((s) => s.ink)).toEqual([
+    { kind: 'darken', ...colors },
+    { kind: 'lighten', ...colors },
+    { kind: 'mask', castId: red, colorMode: 'rgb' },
+    { kind: 'mask', castId: red },
+  ]);
+  const probes = [60, 180, 300, 420].map((x) => ({ x, y: 150 }));
+  // Both masks retain identical opacity over the navy Stage. Only one filters orange to red.
+  async function checkColors(page: Page, bytes: Buffer, mime: string) {
+    const rgba = await samples(page, bytes, mime, probes);
+    const expected = [
+      [133, 92, 48],
+      [255, 150, 207],
+      [166, 14, 21],
+      [166, 95, 61],
+    ];
+    for (const [index, rgb] of expected.entries())
+      for (const [channel, amount] of [...rgb, 255].entries())
+        expect(
+          Math.abs(rgba[index][channel] - amount),
+          'Pixel ' + index + ' was ' + rgba[index],
+        ).toBeLessThanOrEqual(2);
+  }
+  async function checkScreen(root: Locator) {
+    const surface = root.locator('[data-stage-frame]');
+    await expect(root.locator('[data-stage-ink] img')).toHaveCount(4);
+    await checkColors(root.page(), await surface.screenshot({ scale: 'css' }), 'png');
+  }
+  const stage = page.locator('.studio-dock-stage');
+  await button(stage, 'Preview Stage').click();
+  await checkScreen(stage);
+  for (const format of ['png', 'svg'] as const)
+    await checkColors(page, await exportFrame(page, format), format === 'svg' ? 'svg+xml' : format);
+  await offlinePackage(page, browser, async (player) => {
+    await button(player, 'Play').click();
+    await checkScreen(player.getByRole('region', { name: 'Stage', exact: true }));
+    await button(player, 'Pause').click();
+    await button(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+  });
 });

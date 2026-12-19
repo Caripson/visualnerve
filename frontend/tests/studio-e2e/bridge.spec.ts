@@ -767,6 +767,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     const initial = await rest<StudioDocument>(path);
     expect(initial.capabilities.studioSpriteInk).toBe(true);
     expect(initial.capabilities.studioSpriteBackdropInk).toBe(true);
+    expect(initial.capabilities.studioSpriteColorInk).toBe(true);
     const image = (name: string, bitmap: ReturnType<typeof createBitmap>) => ({
       type: 'cast.image.import',
       castId: randomUUID(),
@@ -777,6 +778,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     const stencil = createBitmap(3, 1, '#000000');
     stencil.data.set([128, 128, 128, 255, 255, 255, 255, 255], 4);
     const mask = image('Shading', stencil);
+    const red = image('Red filter', createBitmap(1, 1, '#ff0000'));
     const spriteId = randomUUID();
     const ink = { kind: 'mask', castId: mask.castId };
     const update = (changes: object) => ({ type: 'sprite.update', spriteId, changes });
@@ -785,6 +787,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
       actions: [
         art,
         mask,
+        red,
         {
           type: 'sprite.placeAtPlayhead',
           spriteId,
@@ -800,6 +803,7 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     const read = await mcp<StudioDocument>(path);
     expect(read.capabilities.studioSpriteInk).toBe(true);
     expect(read.capabilities.studioSpriteBackdropInk).toBe(true);
+    expect(read.capabilities.studioSpriteColorInk).toBe(true);
     const sprite = (document: StudioDocument) =>
       document.project!.sprites.find((s) => s.id === spriteId)!;
     expect(sprite(read).ink).toEqual(ink);
@@ -828,9 +832,18 @@ test('REST and MCP apply sprite ink to exported pixels and clear it atomically',
     expect(failure).toMatchObject({ issues: [{ path: 'actions.1.changes.ink' }] });
     expect(await rest(commands, 'POST', invalid, 422)).toEqual(failure);
     expect(await rest<StudioDocument>(path)).toEqual(read);
-    let version = saved.baseVersion;
+    const colored = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [update({ ink: { kind: 'mask', castId: red.castId, colorMode: 'rgb' } })],
+    });
+    for (const pixel of await samples(colored.baseVersion))
+      for (const [i, n] of [81, 54, 54, 255].entries())
+        expect(Math.abs(pixel[i] - n)).toBeLessThanOrEqual(1);
+    let version = colored.baseVersion;
     const inverted = [221, 187, 153, 255];
     for (const [effect, expected] of [
+      [{ kind: 'darken', foreground: '#ffffff', background: '#000000' }, inverted],
+      [{ kind: 'lighten', foreground: '#001022', background: '#ffffff' }, [34, 84, 136, 255]],
       [{ kind: 'backgroundTransparent', color: '#224466' }, white],
       [{ kind: 'notCopy' }, inverted],
       [{ kind: 'addPin' }, white],

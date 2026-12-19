@@ -132,8 +132,18 @@ Select a sprite on Stage and open **Inspector → Sprite appearance → Ink**. T
 **Paint a separate mask.** Place a PNG over a button. Import a second PNG into Cast or make one with **New bitmap in Paint**. Only the first image needs a sprite.
 
 1. Select the first image on Stage and choose **Ink → Mask**. Studio suggests the next available PNG in Cast and wraps to the beginning if needed. Choose a different **Mask image** to change the pattern. Rearranging Cast keeps your selection.
-2. Click the brush next to the mask to **Edit mask in Paint**. Paint black to show the original, white to hide it and gray to reveal some of the background. A fully transparent mask pixel hides the original too. Colored masks use brightness. The mask stretches to fit the image.
+2. Click the brush next to the mask to **Edit mask in Paint**. Paint black to show the original, white to hide it and gray to reveal some of the background. A fully transparent mask pixel hides the original too. Colored masks use brightness to control how much shows through. The mask stretches to fit the image.
 3. Save the bitmap and try **Preview Stage**. Click a white area to reach the button behind it. Click a gray area where the sprite is still visible to hit the sprite. Editing the mask updates every placement that uses it. Switch back to **Copy** to remove the mask from one placement.
+
+**Tint with mask colors.** Paint a red stripe across the mask and turn on **Tint with mask colors**. The stripe now acts as a red filter. Uncheck it to keep the same transparency without filtering the colors. Black, white and gray areas look the same either way. Each placement has its own setting.
+
+**Recolor a PNG.** Choose **Ink → Darken** or **Lighten**. Use the swatches or enter six-digit hex values. Every Score exposure for this sprite must use a PNG.
+
+- For a duotone, choose **Darken**. Set **Foreground** to `#14213d` for deep blue shadows and **Background** to `#ffb469` for warm highlights. This works particularly well on a grayscale picture.
+- Switch to **Lighten** to reuse those colors. Darkening the background swatch brightens the sprite. Use the foreground swatch to add a tint.
+- **Reset ink colors** restores the black foreground and white background. Both effects now show the original colors. Opacity, the rectangular click area and the Cast image stay the same.
+
+These controls work on the sprite itself. **Lightest** and **Darkest** compare each channel with the artwork behind the sprite.
 
 **Remove one color.** Choose **Background Transparent** and set **Transparent color** with the color picker or enter a six-digit hex color. Exact matches in the original become holes, even inside the picture. **Not Copy** inverts the colors and keeps the original alpha and rectangular click target. Mask, Background Transparent and Not Copy need PNG originals for every Score frame. A mask must be a separate Cast member from all those frames.
 

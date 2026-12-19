@@ -133,6 +133,34 @@ export function inkMaskAsset(
   return member?.content.kind === 'asset' ? assets.get(member.content.assetId) : undefined;
 }
 
+// Studio maps source bytes through the sprite's two color controls before
+// applying any animated tint. These modes never sample the Stage backdrop.
+function mapInkColors(
+  pixels: Uint8ClampedArray,
+  ink: Extract<StudioPixelInk, { kind: 'darken' | 'lighten' }>,
+) {
+  function channel(offset: number) {
+    const foreground = Number.parseInt(ink.foreground.slice(offset, offset + 2), 16);
+    const background = Number.parseInt(ink.background.slice(offset, offset + 2), 16);
+    const table = new Uint8ClampedArray(256);
+    for (let s = 0; s < 256; s++)
+      table[s] = Math.round(
+        ink.kind === 'darken'
+          ? foreground + (s * (background - foreground)) / 255
+          : foreground + 255 - ((255 - s) * background) / 255,
+      );
+    return table;
+  }
+  const red = channel(1),
+    green = channel(3),
+    blue = channel(5);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = red[pixels[i]];
+    pixels[i + 1] = green[pixels[i + 1]];
+    pixels[i + 2] = blue[pixels[i + 2]];
+  }
+}
+
 // Use the original untinted image for both the visible surface and its
 // pointer contour. In particular a white pixel is valid ink under a black
 // mask, unlike the white-keyed Matte mode.
@@ -145,12 +173,14 @@ export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?
       pixels[i + 1] ^= 255;
       pixels[i + 2] ^= 255;
     }
+  } else if (ink.kind === 'darken' || ink.kind === 'lighten') {
+    mapInkColors(pixels, ink);
   } else if (ink.kind === 'backgroundTransparent') {
     const key = Number.parseInt(ink.color.slice(1), 16);
     for (let i = 0; i < pixels.length; i += 4) {
       if (((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]) === key) pixels[i + 3] = 0;
     }
-  } else {
+  } else if (ink.kind === 'mask') {
     if (!mask) throw new Error('Choose a PNG Cast member for Mask ink.');
     const coverage = decodeRgbaPng(mask);
     const { widthPx: w, heightPx: h } = asset;
@@ -162,8 +192,18 @@ export function studioInkPixels(asset: StudioAssetV1, ink: StudioPixelInk, mask?
       for (let x = 0; x < w; x++) {
         const from = (row + Math.floor(((x + 0.5) * mw) / w)) * 4;
         const to = (y * w + x) * 4 + 3;
-        const luminance =
-          2126 * coverage[from] + 7152 * coverage[from + 1] + 722 * coverage[from + 2];
+        const r = coverage[from],
+          g = coverage[from + 1],
+          b = coverage[from + 2];
+        // Studio uses the mask's color differences for tint. A gray mask
+        // leaves RGB unchanged. Both modes use the same coverage for hits.
+        if (ink.colorMode === 'rgb') {
+          const base = 255 - Math.max(r, g, b);
+          pixels[to - 3] = Math.round((pixels[to - 3] * (base + r)) / 255);
+          pixels[to - 2] = Math.round((pixels[to - 2] * (base + g)) / 255);
+          pixels[to - 1] = Math.round((pixels[to - 1] * (base + b)) / 255);
+        }
+        const luminance = 2126 * r + 7152 * g + 722 * b;
         pixels[to] = Math.round(
           (pixels[to] * coverage[from + 3] * (2550000 - luminance)) / (255 * 2550000),
         );
@@ -192,20 +232,30 @@ function sameImage(a: StudioAssetV1 | undefined, b: StudioAssetV1 | undefined) {
   );
 }
 
+// Surface identity also keys the encoded artwork, even without an outline.
+function inkKey(ink: StudioPixelInk) {
+  switch (ink.kind) {
+    case 'mask':
+      return 'mask:' + (ink.colorMode ?? 'luma') + ':' + ink.castId;
+    case 'backgroundTransparent':
+      return ink.color.toLowerCase();
+    case 'lighten':
+    case 'darken':
+      return ink.kind + ink.foreground.toLowerCase() + ink.background.toLowerCase();
+    default:
+      return ink.kind;
+  }
+}
+
 function readInk(asset: StudioAssetV1, ink: StudioPixelInk, mask?: StudioAssetV1): InkResult {
-  const key =
-    ink.kind === 'mask'
-      ? 'mask:' + ink.castId
-      : ink.kind === 'backgroundTransparent'
-        ? ink.color.toLowerCase()
-        : ink.kind;
+  const key = inkKey(ink);
   let cache = inkCache.get(asset);
   if (!cache) inkCache.set(asset, (cache = new Map()));
   const known = cache.get(key);
   if (known && sameImage(asset, known.source) && sameImage(mask, known.mask)) return known.result;
   let result: InkResult;
   try {
-    if (ink.kind === 'notCopy' || isStudioBackdropInk(ink)) {
+    if (ink.kind !== 'mask' && ink.kind !== 'backgroundTransparent') {
       // Validate the PNG but keep the rectangular hit area.
       decodeMattePng(asset);
       result = {};

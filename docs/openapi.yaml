@@ -41339,6 +41339,10 @@
             "description": "The connected browser can combine static PNG sprites with the artwork behind them using per-channel logical, arithmetic and min/max Ink effects.",
             "type": "boolean"
           },
+          "studioSpriteColorInk": {
+            "description": "The connected browser supports Lighten and Darken with explicit foreground and background colors, and Mask with colorMode set to rgb. All require static PNG artwork on every exposure.",
+            "type": "boolean"
+          },
           "studioSpriteEditability": {
             "description": "Override a text member's editable setting with sprite.update changes.editable. In Studio v4 read fieldEditable(id). In sprite events use set editable of sprite to enabled for the current span or set editable of member to enabled for all fields sharing the Cast member during this run.",
             "type": "boolean"
@@ -53057,6 +53061,13 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "colorMode": {
+                    "description": "Use capabilities.studioSpriteColorInk to opt into RGB mask tinting. Omit for the original luminance mask.",
+                    "enum": [
+                      "rgb"
+                    ],
+                    "type": "string"
+                  },
                   "kind": {
                     "enum": [
                       "mask"
@@ -53310,6 +53321,58 @@
                 },
                 "required": [
                   "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Brighten each channel as its background value decreases, then add the foreground. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.",
+                "properties": {
+                  "background": {
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "type": "string"
+                  },
+                  "foreground": {
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "lighten"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "foreground",
+                  "background"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Map each channel from the foreground at black to the background at white. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.",
+                "properties": {
+                  "background": {
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "type": "string"
+                  },
+                  "foreground": {
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "darken"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "foreground",
+                  "background"
                 ],
                 "type": "object"
               }
@@ -53638,6 +53701,13 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "colorMode": {
+                "description": "Use capabilities.studioSpriteColorInk to opt into RGB mask tinting. Omit for the original luminance mask.",
+                "enum": [
+                  "rgb"
+                ],
+                "type": "string"
+              },
               "kind": {
                 "enum": [
                   "mask"
@@ -53890,6 +53960,58 @@
             },
             "required": [
               "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Brighten each channel as its background value decreases, then add the foreground. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.",
+            "properties": {
+              "background": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "foreground": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "lighten"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "foreground",
+              "background"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Map each channel from the foreground at black to the background at white. Requires capabilities.studioSpriteColorInk. Black foreground and white background preserve the original colors. Keeps PNG alpha and the box hit area.",
+            "properties": {
+              "background": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "foreground": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "darken"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "foreground",
+              "background"
             ],
             "type": "object"
           }
