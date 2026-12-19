@@ -109,8 +109,8 @@ function actionPrefix(parts: string[], args: object) {
   return parts.slice(0, index < 0 ? parts.length : index);
 }
 
-/** A drawing's color, size or width can also be the name of a variable. */
-function highlightDrawing(
+/** Stage action syntax can also use identifiers such as width or layer as variables. */
+function highlightStageAction(
   tokens: BehaviorSourceToken[],
   parts: string[],
   args: object,
@@ -119,6 +119,11 @@ function highlightDrawing(
   let index = 0;
   for (const [part, word] of parts.entries()) {
     if (!tokens[index]) return;
+    if (word.startsWith('"')) {
+      if (tokens[index].kind !== 'string') return;
+      index++;
+      continue;
+    }
     if (!argumentAt(parts, part, args)) {
       if (tokens[index].text !== word) return;
       if (tokens[index].kind === 'word') commandWords.add(tokens[index]);
@@ -245,8 +250,8 @@ export function highlightBehaviorSource(source: string, version: number) {
         const parts = actionParts(command.syntax).required;
         const prefix = actionPrefix(parts, command.arguments);
         if (prefix.every((part, index) => content[index]?.text === part)) {
-          if (studio && head?.text === 'draw')
-            highlightDrawing(content, parts, command.arguments, commandWords);
+          if (studio && (head?.text === 'draw' || head?.text === 'place'))
+            highlightStageAction(content, parts, command.arguments, commandWords);
           if (
             command === contract.actions.startTimer ||
             command === contract.actions.setTimeout ||
@@ -261,11 +266,12 @@ export function highlightBehaviorSource(source: string, version: number) {
     if ((head?.text === 'end' && !second) || closing) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
+      if (commandWords.has(token)) return { kind: 'keyword', text };
       if (typeWords.has(token) || (text !== 'decimal' && types.has(text)))
         return { kind: 'type', text };
       if ((opening || closing) && token === second && context) return { kind: 'event', text };
       if (context && Object.hasOwn(context.fields, text)) return { kind: 'field', text };
-      if (contract.keywords.has(text) || commandWords.has(token)) return { kind: 'keyword', text };
+      if (contract.keywords.has(text)) return { kind: 'keyword', text };
       if (functionNames.has(token)) return { kind: 'function', text };
       return { kind, text };
     });
@@ -603,7 +609,7 @@ function argumentTypes(
 interface SyntaxValue {
   type: SourceType;
   alternatives?: readonly BehaviorParameterType[];
-  message?: boolean;
+  quoted?: Candidate;
   preferred?: Candidate[];
   identifier?: boolean;
 }
@@ -655,8 +661,8 @@ function completePattern(
       if (!current) return [choice(part)];
       if (current.text !== part) return [];
       index += 1;
-    } else if (part.message) {
-      if (!current) return [messageChoice];
+    } else if (part.quoted) {
+      if (!current) return [part.quoted];
       if (current.kind !== 'string') return [];
       index += 1;
     } else if (part.identifier) {
@@ -921,7 +927,12 @@ function candidateList(
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
   if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
-  if (studio && currentEvent && scope.bindingTargets.length && (studioScope || prefix))
+  if (
+    studio &&
+    currentEvent &&
+    (studioScope || prefix) &&
+    (scope.bindingTargets.length || Object.hasOwn(eventFields, 'event.spriteId'))
+  )
     calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
@@ -1001,13 +1012,20 @@ function candidateList(
     if (!args)
       return operands(
         first === 'draw' ||
+          first === 'place' ||
           (first === 'set' &&
             (second === 'position' || second === 'fieldSelection') &&
             third === 'of')
           ? 'number'
           : undefined,
       );
-    if (args.spriteTarget) return scope.bindingTargets.map((name) => choice(name, 'Stage sprite'));
+    if (args.spriteTarget)
+      return [
+        ...(Object.hasOwn(eventFields, 'event.spriteId')
+          ? [choice('event.spriteId', 'Current sprite')]
+          : []),
+        ...scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
+      ];
     if (args.fieldId)
       return [
         ...(Object.hasOwn(eventFields, 'event.spriteId')
@@ -1062,7 +1080,14 @@ function candidateList(
     }
     return forms.flatMap((parts) => {
       const pattern = parts.map<string | SyntaxValue>((part, index) => {
-        if (part.startsWith('"')) return { type: 'text', message: true };
+        if (part.startsWith('"'))
+          return {
+            type: 'text',
+            quoted:
+              entry === contract.actions.placeSprite
+                ? { label: part, detail: 'Exact Cast member name', cursor: 1 }
+                : messageChoice,
+          };
         if (part === entry.result?.name && index === parts.length - 1) {
           return {
             type: entry.result.type,
@@ -1111,6 +1136,12 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (studio && (last === 'sprite' || (first === 'set' && second === 'layer' && last === 'to')))
+        return options.map((item) => (item.label === '0' ? choice('1', 'One-based index') : item));
+      if (entry === contract.actions.placeSprite && last === 'size')
+        return options.map((item) =>
+          item.label === '0' ? choice('100', 'Positive integer') : item,
+        );
       if (studio && (first === 'draw' || first === 'erase'))
         return options.map((item) => {
           if (item.label === '""')

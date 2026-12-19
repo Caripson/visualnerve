@@ -21,6 +21,7 @@ export type StudioTemplateKey =
   | 'studio-headline'
   | 'studio-proof'
   | 'studio-sunrise'
+  | 'studio-pinwheels'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -167,6 +168,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The sun and its reflection move together. Pause to export the current frame.',
     edit: 'In Cast, open Behaviors and edit First light. Change a color in on startMovie, then save and review the new source.',
+  },
+  {
+    key: 'studio-pinwheels',
+    name: 'Pinwheels',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Place, animate and remove sprites from shared Cast members with one movie script.',
+    assumptions: 'The movie uses its own channels. Reset clears them and leaves Cast unchanged.',
+    steps: [
+      'Open Window → Code and choose Movie. Under Saved Behavior, select Breeze, then review and allow it.',
+      'Choose Preview Stage and Play. Click either wheel to stop or restart it. Remove the right wheel and add it again.',
+    ],
+    result:
+      'Two copies of the same blades spin independently. Open Script channels in Score to inspect them.',
+    edit: 'Edit Breeze in Cast. Change the step in the timer or the size of the first wheel.',
   },
   {
     key: 'studio-redundancy',

@@ -104,28 +104,44 @@ async function tryDrawing(page: Page, stage: Locator, controls: Locator) {
   return newX;
 }
 
-test('runs Scripted sunrise without sprites in Studio, frame export and the offline Player', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(110_000);
-  const { code, movie, stage, controls } = await example(
-    page,
-    'Scripted sunrise',
-    'Morning on the bay',
-  );
-  const envelope = await exportStudio(page);
-  const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
-  expect(authored(envelope).sprites).toHaveLength(0);
-  await page.getByRole('button', { name: 'Window', exact: true }).click();
-  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-  await code.getByRole('combobox', { name: 'Code scope', exact: true }).selectOption('movie');
-  await movie
-    .getByRole('combobox', { name: 'Saved Behavior', exact: true })
-    .selectOption({ label: 'First light' });
-  await approve(movie, 'First light');
-  await button(code, 'Close Code panel').click();
-  await button(stage, 'Preview Stage').click();
+async function tryPinwheels(page: Page, stage: Locator, controls: Locator) {
+  await button(controls, 'Play').click();
+  const sprite = (n: number) => stage.locator(`[data-runtime-channel="${n}"]`);
+  await expect(stage.locator('[data-runtime-channel]')).toHaveCount(17);
+  const original = await sprite(21).getAttribute('data-sprite-id');
+  const angle = async (n: number) => sprite(n).evaluate((el) => getComputedStyle(el).transform);
+  const initial = await angle(11);
+  await expect.poll(() => angle(11)).not.toBe(initial);
+  await sprite(14).click();
+  await expect(sprite(31)).toHaveText('Stopped');
+  const stopped = await angle(11);
+  const moving = await angle(21);
+  await expect.poll(() => angle(21)).not.toBe(moving);
+  expect(await angle(11)).toBe(stopped);
+  await sprite(30).click();
+  await expect(sprite(24)).toHaveCount(0);
+  await expect(sprite(32)).toHaveCount(0);
+  await expect(sprite(30)).toHaveText('Add right wheel');
+  await sprite(30).click();
+  await expect(sprite(24)).toHaveCount(1);
+  expect(await sprite(21).getAttribute('data-sprite-id')).not.toBe(original);
+  await expect(sprite(32)).toHaveText('Spinning');
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  expect(await angle(11)).toBe(stopped);
+  await expect(sprite(31)).toHaveText('Stopped');
+  if (await page.getByRole('region', { name: 'Score panel', exact: true }).count()) {
+    const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+    await expect(button(cast, 'Blue vane')).toHaveAccessibleDescription(/2 script channels/);
+    await controls.getByText('Script channels (17)', { exact: true }).click();
+    const rows = page.getByRole('table', { name: 'Script channels' }).getByRole('row');
+    await expect(rows).toHaveCount(18);
+    await expect(rows.filter({ hasText: 'Blue vane' })).toHaveCount(2);
+  }
+}
+
+async function verifySunrise(page: Page, stage: Locator, controls: Locator) {
   const newX = await tryDrawing(page, stage, controls);
   const svg = (await exportFrame(page, 'svg', true)).toString('utf8');
   // The drawing named Sky has the same color as the omitted background.
@@ -145,48 +161,84 @@ test('runs Scripted sunrise without sprites in Studio, frame export and the offl
     return [...context.getImageData(245, 90, 1, 1).data];
   }, png.toString('base64'));
   expect(pixel).toEqual([255, 109, 53, 255]);
-  await button(controls, 'Stop run').click();
+}
 
-  const publish = await openExport(page);
-  await expect(button(publish, 'Review package')).toBeVisible();
-  await review(publish);
-  const download = page.waitForEvent('download');
-  await button(publish, 'Download Player package').click();
-  const archive = await download;
-  const buffer = await readFile(await archive.path());
-  const hosting = await servePackage(unzipSync(buffer), false);
-  const viewer = await browser.newContext({ serviceWorkers: 'block' });
-  try {
-    const offline = await viewer.newPage();
-    await offline.goto(hosting.url);
-    const open = offline.getByLabel('Open Player package', { exact: true });
-    await expect(open).toBeEnabled();
-    const requests: string[] = [];
-    await viewer.route(/^https?:/, (route) => {
-      requests.push(route.request().url());
-      return route.abort();
-    });
-    await open.setInputFiles({
-      name: archive.suggestedFilename(),
-      mimeType: 'application/zip',
-      buffer,
-    });
-    const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
-    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-    for (const { name, version, source } of definitions) {
-      await expect(button(player, 'Play')).toBeDisabled();
-      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
-      await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
-        'textContent',
-        source,
+for (const [template, title, script] of [
+  ['Scripted sunrise', 'Morning on the bay', 'First light'],
+  ['Pinwheels', 'Summer wind', 'Breeze'],
+] as const)
+  test(`runs ${template} without saved sprites in Studio, frame export and the offline Player`, async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(110_000);
+    const { code, movie, stage, controls } = await example(page, template, title);
+    const envelope = await exportStudio(page);
+    const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
+    expect(authored(envelope).sprites).toHaveLength(0);
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    await code.getByRole('combobox', { name: 'Code scope', exact: true }).selectOption('movie');
+    await movie
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption({ label: script });
+    await approve(movie, script);
+    await button(code, 'Close Code panel').click();
+    await button(stage, 'Preview Stage').click();
+    if (template === 'Pinwheels') {
+      await tryPinwheels(page, stage, controls);
+      const svg = (await exportFrame(page, 'svg')).toString('utf8');
+      expect(svg).toContain('#275e92');
+      expect(svg).toContain('Stopped');
+      expect(svg).toContain('Spinning');
+      expect((await exportFrame(page, 'png')).length).toBeGreaterThan(5000);
+    } else await verifySunrise(page, stage, controls);
+    await button(controls, 'Stop run').click();
+
+    const publish = await openExport(page);
+    await expect(button(publish, 'Review package')).toBeVisible();
+    await review(publish);
+    const download = page.waitForEvent('download');
+    await button(publish, 'Download Player package').click();
+    const archive = await download;
+    const buffer = await readFile(await archive.path());
+    const hosting = await servePackage(unzipSync(buffer), false);
+    const viewer = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const offline = await viewer.newPage();
+      await offline.goto(hosting.url);
+      const open = offline.getByLabel('Open Player package', { exact: true });
+      await expect(open).toBeEnabled();
+      const requests: string[] = [];
+      await viewer.route(/^https?:/, (route) => {
+        requests.push(route.request().url());
+        return route.abort();
+      });
+      await open.setInputFiles({
+        name: archive.suggestedFilename(),
+        mimeType: 'application/zip',
+        buffer,
+      });
+      const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
+      const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+      for (const { name, version, source } of definitions) {
+        await expect(button(player, 'Play')).toBeDisabled();
+        await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+        await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
+          'textContent',
+          source,
+        );
+        await button(sources, `Allow ${name}`).click();
+      }
+
+      await (template === 'Pinwheels' ? tryPinwheels : tryDrawing)(
+        offline,
+        player.getByRole('region', { name: 'Stage', exact: true }),
+        player,
       );
-      await button(sources, `Allow ${name}`).click();
+      expect(requests).toEqual([]);
+    } finally {
+      await viewer.close();
+      await hosting.close();
     }
-
-    await tryDrawing(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
-    expect(requests).toEqual([]);
-  } finally {
-    await viewer.close();
-    await hosting.close();
-  }
-});
+  });

@@ -41,6 +41,8 @@ const examples = Array.from(
 
 const exampleVersions = {
   'draw-on-start': 4,
+  'place-badge': 4,
+  'turn-badge': 4,
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
@@ -84,7 +86,7 @@ function compileExample(id: keyof typeof exampleVersions) {
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
   const scope =
-    id === 'member-forward'
+    id === 'member-forward' || id === 'turn-badge'
       ? 'cast'
       : id === 'points-id'
         ? 'module'
@@ -93,7 +95,8 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
           : id === 'movie-id' ||
               id === 'count-calls-id' ||
               id === 'movie-clocks' ||
-              id === 'draw-on-start'
+              id === 'draw-on-start' ||
+              id === 'place-badge'
             ? 'movie'
             : 'sprite';
   return version === 4
@@ -151,6 +154,35 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('places a badge at startup and turns it on Cast pointer input', () => {
+    expect(
+      execute('place-badge', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,
+    ).toMatchObject([
+      { kind: 'placeSprite', channel: 1, member: 'Badge', x: 40, y: 50, width: 60, height: 60 },
+      { kind: 'placeSprite', channel: 2, member: 'Caption' },
+      { kind: 'setSpriteText', channel: 2, text: 'Badge selected' },
+      { kind: 'setSpriteVisible', channel: 2, visible: false },
+    ]);
+    const pointer = defaultStudioBehaviorTrialEvent('castPointer');
+    const press = (channel: number) =>
+      execute('turn-badge', {}, pointer, {
+        spriteGeometry: () => ({
+          channel,
+          x: 40,
+          y: 50,
+          left: 40,
+          right: 100,
+          top: 50,
+          bottom: 110,
+        }),
+      }).actions;
+    expect(press(0)).toEqual([]);
+    expect(press(1)).toMatchObject([
+      { kind: 'setSpriteAngle', channel: 1, angle: 45 },
+      { kind: 'setSpriteVisible', channel: 2, visible: true },
+    ]);
+  });
+
   it('draws the panel at movie start and moves the dot after one second', () => {
     expect(
       execute('draw-on-start', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,

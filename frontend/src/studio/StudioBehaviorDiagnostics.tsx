@@ -63,7 +63,7 @@ type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
 type PayloadType = StudioMessagePayload['type'] | 'none';
 type ArgumentDraft = { type: StudioMessagePayload['type']; value: string };
-type GeometryDraft = Partial<Record<(typeof trialGeometryFields)[number], string>>;
+type GeometryDraft = Partial<Record<(typeof trialGeometryFields)[number] | 'channel', string>>;
 const payloadDefaults: Record<PayloadType, string> = {
   none: '',
   number: '0',
@@ -713,13 +713,21 @@ function HandlerTrial({
   const geometryParameters = program?.spriteGeometryParameters ?? [];
   // Two parameters can refer to one sprite. Keep edits with its ID across binding changes.
   const geometryRows = new Map<string, { name: string; values: GeometryDraft }>();
-  for (const name of geometryParameters) {
-    const spriteId = parameterEdits[name] ?? initialParameters[name];
+  const eventSpriteId =
+    program?.eventSpriteGeometry && eventFields.find(({ name }) => name === 'spriteId')?.value;
+  const geometryTargets = geometryParameters.map((name) => ({
+    name,
+    spriteId: parameterEdits[name] ?? initialParameters[name],
+  }));
+  if (eventSpriteId) geometryTargets.push({ name: 'event.spriteId', spriteId: eventSpriteId });
+  for (const { name, spriteId } of geometryTargets) {
     if (!isStudioSpriteId(spriteId) || geometryRows.has(spriteId)) continue;
     const captured = fromCapture?.spriteGeometry?.find((entry) => entry.spriteId === spriteId);
     const values: GeometryDraft = {};
     for (const field of trialGeometryFields)
       values[field] = geometryEdits[spriteId]?.[field] ?? String(captured?.[field] ?? '');
+    if (program?.eventSpriteChannel || captured?.channel !== undefined)
+      values.channel = geometryEdits[spriteId]?.channel ?? String(captured?.channel ?? '');
     geometryRows.set(spriteId, { name, values });
   }
   const loadSavedSprite = (name: string, spriteId: string) => {
@@ -798,10 +806,9 @@ function HandlerTrial({
                     {
                       spriteId,
                       ...Object.fromEntries(
-                        Object.entries(values).map(([field, value]) => [
-                          field,
-                          trialValue(value, 'number'),
-                        ]),
+                        Object.entries(values)
+                          .filter(([field, value]) => field !== 'channel' || !!value)
+                          .map(([field, value]) => [field, trialValue(value, 'number')]),
                       ),
                     },
                   ]
@@ -1082,14 +1089,15 @@ function HandlerTrial({
           </div>
         </fieldset>
       )}
-      {geometryParameters.length > 0 && (
+      {(geometryParameters.length > 0 || !!eventSpriteId) && (
         <fieldset>
           <legend>Simulated sprite geometry</legend>
           <small>
-            Enter a sprite UUID for {geometryParameters.join(', ')} above
+            Enter a sprite UUID for {geometryTargets.map((t) => t.name).join(', ')} above
             {project?.sprites.length ? ' or load its saved layout below' : ''}. Use whole Stage
-            pixels for the registration point and bounds. Leave all six fields blank to simulate
-            unavailable geometry.
+            pixels for the registration point and bounds. Leave all fields blank to simulate
+            unavailable geometry.{' '}
+            {program?.eventSpriteChannel && 'Channel 0 represents a saved sprite.'}
           </small>
           {!!project?.sprites.length && (
             <div className="studio-diagnostics-fields">
@@ -1115,7 +1123,7 @@ function HandlerTrial({
           )}
           {[...geometryRows].map(([spriteId, { name, values }]) => (
             <div className="studio-diagnostics-fields" key={spriteId}>
-              {trialGeometryFields.map((field) => (
+              {(Object.keys(values) as (keyof GeometryDraft)[]).map((field) => (
                 <ValueField
                   key={field}
                   label={`${field[0].toUpperCase()}${field.slice(1)} · ${name}`}

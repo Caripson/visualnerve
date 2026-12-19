@@ -78,6 +78,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
+| `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
@@ -210,6 +211,35 @@ end
 
 In playback, the first press removes the ray. Repeated presses leave the other drawings intact. Any Studio event handler can update the same [named drawings](STUDIO_DEV_CONTRACT.md#scripted-stage-drawings). Use a run snapshot to [export the scene](#export-a-stage-frame).
 
+### Try runtime sprite channels
+
+Create a freeform **Pinwheels** copy with `POST /diagrams` and `{"name":"Wind","template":"studio-pinwheels"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeSprites`. Review the scripts in Studio and allow execution. During playback read `state.behaviors.runtimeSprites`. Match each `castId` to `project.cast` and use the runtime `spriteId` for pointer events.
+
+For a small example, create a text Cast member named **Badge** in a separate project. Save this VNS 4 script with [movie scope](#attach-a-movie-or-scene-script). The member name must be a quoted literal and match exactly one text, bitmap image or shape member. Only text members accept `set text`.
+
+```text
+on startMovie
+  place sprite 1 from member "Badge" at 40, 50 size 60, 60
+  set angle of sprite 1 to 45
+  set layer of sprite 1 to 2
+  set text of sprite 1 to "Hi"
+end
+
+on moviePointer
+  if event.phase == "down" and event.spriteId != "" then
+    if spriteChannel(event.spriteId) == 1 then
+      set visible of sprite 1 to false
+    end if
+  end if
+end
+
+on movieStopped
+  remove sprite 1
+end
+```
+
+After Play, channel 1 shows **Hi** at 45 degrees on layer 2. [Send a pointer down](#inspect-a-stage-pointer-event) to that `spriteId` at (70, 80). Check that `visible` becomes false while the same ID stays in the list. Pause and [try the captured handler](#try-a-studio-behavior-handler). The `moviePointer` row records `channel: 1` in `spriteGeometry` and the trial proposes `setSpriteVisible`. An authored sprite and the Stage background both return channel zero, also the default when a sample omits it. The stop handler frees channel 1. [Channel limits and placement rules](STUDIO_DEV_CONTRACT.md#runtime-sprite-channels)
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across movies, scenes, frames, sprites and spans. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -313,7 +343,7 @@ To try a shorter rail, add the following field at the top level, replacing the U
 }
 ```
 
-A saved-source trial uses the same field together with its complete event and `parameters` mapping each sprite parameter to a UUID. An explicit array replaces the whole captured set. Supply up to 16 unique sprite UUIDs with all six integer coordinates in ±1,000,000 Stage pixels. Left must not exceed right, and top must not exceed bottom. Invalid entries produce a `parameters` trial failure. A missing target fails when read. A successful result returns only geometry the handler actually read. [Position and constraint rules](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion)
+A saved-source trial uses the same field together with its complete event and `parameters` mapping each sprite parameter to a UUID. An explicit array replaces the whole captured set. Geometry readers accept `event.spriteId` alongside the 16 bound parameters. Supply up to 17 unique sprite UUIDs with all six integer coordinates in ±1,000,000 Stage pixels. The optional `channel` is an integer from 0 to 128. For a background hit, `spriteChannel(event.spriteId)` returns zero without a geometry sample. Left must not exceed right, and top must not exceed bottom. Invalid entries produce a `parameters` trial failure. A missing target fails when read. A successful result returns only geometry the handler actually read. [Position and constraint rules](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion)
 
 ### Try editable text
 
@@ -530,7 +560,7 @@ When `GET /studio` shows an empty `project.scenes` array, send `"source":{"kind"
 
 For the state observed in a Studio run, set `source` to `{"kind":"run","baseVersion":12,"runId":"00000000-0000-4000-8000-000000000044","snapshotId":7}`. Read the captured revision and snapshot ID from the same `GET /studio/runs/{runId}` response. The run can publish a newer snapshot before the export request arrives. Read again if the browser reports a conflict. For either source, use `format: "png"` for a raster image. Leaving `transparentBackground` off or setting it to false preserves the authored background.
 
-Run snapshots include the active `state.behaviors.drawings` above sprites in both SVG and PNG. A saved frame leaves the script drawing layer empty because it does not dispatch events.
+Run snapshots include visible `state.behaviors.runtimeSprites` above the authored sprites and active `state.behaviors.drawings` above both in SVG and PNG. A saved frame renders the authored artwork without dispatching events.
 
 When `capabilities.stageFrameExportAnimationToggle` is true, use `animationsEnabled: false` alongside `format` to match the editor's **Animate keyframes** checkbox when unchecked. Omit the option or set it to `true` to sample Score keyframes. This applies to PNG and SVG for either source. Both settings use the supplied frame's active spans, media and fade, along with available run effects. The request makes its own choice independently of the editor checkbox. An animation value other than a boolean returns 422.
 

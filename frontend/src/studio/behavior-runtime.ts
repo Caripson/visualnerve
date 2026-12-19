@@ -1,3 +1,4 @@
+import { RuntimeSprites, runtimeTransform, type RuntimeSprite } from './runtime-sprites';
 import { behaviorDocumentLimits, type BehaviorDefinition } from '../behaviors/document';
 import {
   behaviorHandlerLocation,
@@ -18,6 +19,7 @@ import {
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
   type StudioDrawingAction,
+  type StudioPlacementAction,
   type StudioFieldState,
   type StudioFieldValue,
   type StudioKeyData,
@@ -472,6 +474,7 @@ export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' 
 
 export interface StudioBehaviorSnapshot {
   drawings?: StudioDrawing[];
+  runtimeSprites?: RuntimeSprite[];
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
   spritePosition?: StudioSpritePositionOverride[];
@@ -518,6 +521,7 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 /** Evaluates events and schedules callbacks against the captured Studio clock. */
 export class StudioBehaviorRuntime {
   readonly timers = new StudioTimers();
+  readonly runtimeSprites: RuntimeSprites;
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly activations = new Map<string, ActiveBinding[]>();
   private readonly steps = new Map<string, ActiveBinding[]>();
@@ -600,6 +604,7 @@ export class StudioBehaviorRuntime {
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.fields = new StudioFields(project);
+    this.runtimeSprites = new RuntimeSprites(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     for (const { id, content } of project.cast)
       if (content.kind === 'asset') this.bitmapCasts.add(id);
@@ -732,7 +737,7 @@ export class StudioBehaviorRuntime {
         if (this.spritePointers.has(id) || this.castPointers.has(castId))
           this.pointerTargets.add(id);
     }
-    if (this.pointerTargets.size) {
+    if (this.pointerTargets.size || this.castPointers.size) {
       for (const { id, content } of project.cast)
         if (content.kind === 'text') this.textCasts.add(id);
     }
@@ -746,7 +751,43 @@ export class StudioBehaviorRuntime {
     }
   }
 
-  /** Score channel order first, then untimed sprites in authored order. */
+  private updateRuntimeSprite(action: StudioPlacementAction) {
+    const { before, after } = this.runtimeSprites.apply(action);
+    if (before && (before.spriteId !== after?.spriteId || action.kind === 'placeSprite'))
+      this.positions.delete(before.spriteId);
+    if (before && before.spriteId !== after?.spriteId) {
+      this.opacity.delete(before.spriteId);
+      this.color.delete(before.spriteId);
+      this.highlights.delete(before.spriteId);
+    }
+    if (before?.spriteId === after?.spriteId && before?.visible === after?.visible) {
+      if (after) this.transforms.set(after.spriteId, runtimeTransform(after));
+      return;
+    }
+    this.activeKeyPlacements = undefined;
+    if (before) {
+      const id = before.spriteId;
+      this.castBySprite.delete(id);
+      this.transforms.delete(id);
+      this.pointerTargets.delete(id);
+      this.keyTargets.delete(id);
+      const previous = this.keyPlacements.indexOf(id);
+      if (previous !== -1) this.keyPlacements.splice(previous, 1);
+    }
+    if (!after) return;
+    const { spriteId: id, castId } = after;
+    this.castBySprite.set(id, castId);
+    this.transforms.set(id, runtimeTransform(after));
+    if (!after.visible) return;
+    if (!this.pointerTargets.has('') && this.castPointers.has(castId)) this.pointerTargets.add(id);
+    if (this.castKeys.has(castId) || this.castReaders.has(castId)) {
+      this.keyboard ??= { heldCodes: [], lastKey: '', lastCode: '' };
+      if (this.castKeys.has(castId)) this.keyTargets.add(id);
+      this.keyPlacements.push(id);
+    }
+  }
+
+  /** Score channel order first, then untimed sprites in authored order and runtime channels. */
   private messageListeners(activeSpanIds: readonly string[]) {
     const ids = new Set<string>();
     const include = (spriteId: string, spanId?: string) => {
@@ -766,6 +807,12 @@ export class StudioBehaviorRuntime {
       include(id);
       if (ids.size > BEHAVIOR_LIMITS.spriteMessageListeners) break;
     }
+    if (this.runtimeSprites.size && ids.size <= BEHAVIOR_LIMITS.spriteMessageListeners) {
+      for (const { spriteId } of this.runtimeSprites.inChannelOrder()) {
+        include(spriteId);
+        if (ids.size > BEHAVIOR_LIMITS.spriteMessageListeners) break;
+      }
+    }
     return [...ids];
   }
 
@@ -774,6 +821,7 @@ export class StudioBehaviorRuntime {
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
     return {
+      ...(this.runtimeSprites.size && { runtimeSprites: this.runtimeSprites.snapshot() }),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
@@ -895,6 +943,13 @@ export class StudioBehaviorRuntime {
       throw new Error(
         `The sprite position and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,
       );
+    // Keep channel coordinates, rotation checks and Stage overrides on the same box.
+    const live = this.runtimeSprites.get(spriteId);
+    if (live) {
+      live.x = point.xPx;
+      live.y = point.yPx;
+      this.transforms.set(spriteId, runtimeTransform(live));
+    }
     this.positions.set(spriteId, {
       ...projection,
       ...point,
@@ -913,6 +968,7 @@ export class StudioBehaviorRuntime {
     const castId = this.castBySprite.get(spriteId);
     return (
       castId !== undefined &&
+      this.runtimeSprites.get(spriteId)?.visible !== false &&
       (!textHit || this.textCasts.has(castId)) &&
       (this.pointerTargets.has('') || this.pointerTargets.has(spriteId))
     );
@@ -1161,10 +1217,13 @@ export class StudioBehaviorRuntime {
   }
 
   canReceiveKey(spriteId: string, phase: StudioKeyData['phase']) {
-    return phase === 'cancel' ? !!this.keyboard && spriteId === '' : this.keyTargets.has(spriteId);
+    if (phase === 'cancel') return !!this.keyboard && spriteId === '';
+    // A held key can outlive its placement. The input journal still verifies the owner of the release.
+    if (phase === 'up' && this.keyboard && this.runtimeSprites.issued(spriteId)) return true;
+    return this.keyTargets.has(spriteId);
   }
 
-  // Only a span or physics membership change can affect focused placements.
+  // Score spans, physics membership and script placements can affect focus.
   // Check frame/scene readers separately so normal playback never scans all sprites.
   private keyFocus(opening?: StudioScoreSnapshot) {
     if (!this.activeKeyPlacements) {
@@ -1679,7 +1738,9 @@ export class StudioBehaviorRuntime {
         spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
         spriteGeometry: (spriteId) => {
           // Pure reads share the handler's entry state. Effects are applied below.
-          const geometry = this.measureSprite(spriteId)?.current.geometry;
+          const measured = this.measureSprite(spriteId)?.current.geometry;
+          const channel = this.runtimeSprites.get(spriteId)?.channel;
+          const geometry = measured && channel ? { ...measured, channel } : measured;
           if (geometry) (spriteGeometry ??= []).push({ spriteId, ...geometry });
           return geometry;
         },
@@ -1694,6 +1755,13 @@ export class StudioBehaviorRuntime {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if ('channel' in effect) {
+          try {
+            this.updateRuntimeSprite(effect);
+            record('applied', effect, `Runtime channel ${effect.channel} · ${effect.kind}`);
+          } catch (error) {
+            return fail(effect, error instanceof Error ? error.message : String(error));
+          }
         } else if (
           'name' in effect &&
           (effect.kind === 'drawRectangle' ||
@@ -1840,7 +1908,7 @@ export class StudioBehaviorRuntime {
             return fail(effect, detail);
           }
         } else if (effect.kind === 'highlightSprite' && 'spanId' in event) {
-          if (event.kind === 'spriteExited') {
+          if (event.kind === 'spriteExited' || !this.castBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'The sprite has left the span.');
           } else {
             const { spriteId, color, durationTicks } = effect;
@@ -1877,6 +1945,8 @@ export class StudioBehaviorRuntime {
           const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${property}`);
           if (event.kind === 'spriteExited') {
             record('conflict', effect, 'The sprite has left the span.');
+          } else if (!this.castBySprite.has(effect.spriteId)) {
+            record('conflict', effect, 'The script removed this sprite.');
           } else if (property === 'position' && this.bodyBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'Physics controls position on this sprite.');
           } else if (modelBinding) {

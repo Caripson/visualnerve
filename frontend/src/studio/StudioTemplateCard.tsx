@@ -60,6 +60,29 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-pinwheels' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#fff4db" />
+            <circle cx="62" cy="12" r="6" fill="#ffcc57" />
+            <path fill="#5ba592" d="M3 42 Q29 34 71 50 Q92 36 121 43 V60 H3Z" />
+            <path fill="#12515a" d="M3 51H121V60Q121 64 117 64H7Q3 64 3 60Z" />
+            {[35, 89].map((x, i) => (
+              <g key={x} transform={`translate(${x},${26 + i * 4}) scale(${1 - i * 0.17})`}>
+                <path d="M0 0V30" stroke="#163848" strokeWidth="2" />
+                {['#275e92', '#129c8a', '#ed6945'].map((color, j) => (
+                  <ellipse
+                    key={color}
+                    fill={color}
+                    rx="19"
+                    ry="4"
+                    transform={`rotate(${j * 60 + i * 20})`}
+                  />
+                ))}
+                <circle r="3" fill="#ffcf56" stroke="white" />
+              </g>
+            ))}
+          </svg>
+        )}
         {template.key === 'studio-sunrise' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />

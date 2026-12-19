@@ -1521,6 +1521,184 @@ end`;
   }
 });
 
+test('REST and MCP target runtime sprite channels and replay captured placement effects', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  const castId = randomUUID();
+  project.cast.push({ id: castId, name: 'Badge', content: { kind: 'text', text: 'Shared' } });
+  fixture.definition.name = 'Badge channels';
+  fixture.definition.source = `On startMovie
+  place sprite 1 from member "Badge" at 120, 100 size 70, 30
+  place sprite 2 from member "Badge" at 210, 100 size 70, 30
+end
+on moviePointer
+  if event.phase == "down" then
+    local channel as number = spriteChannel(event.spriteId)
+    if channel == 1 then
+      set text of sprite channel to "Changed"
+      set angle of sprite channel to 45
+      set layer of sprite channel to 3
+      place sprite channel from member "Badge" at 110, 75 size 80, 40
+    end if
+    if channel == 2 then
+      set visible of sprite channel to false
+      remove sprite 1
+    end if
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: fixture.definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioRuntimeSprites).toBe(true);
+    expect((await rest<StudioDocument>(path)).capabilities.studioRuntimeSprites).toBe(true);
+    expect(initial.project!.cast.find((member) => member.id === castId)?.name).toBe('Badge');
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
+    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(fixture.definition.id);
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    const sprites = async () => (await rest<Run>(run)).state?.behaviors?.runtimeSprites;
+    await expect.poll(sprites).toHaveLength(2);
+    const [first, second] = (await sprites())!;
+    const box = { castId, y: 100, width: 70, height: 30, visible: true, angle: 0 };
+    expect(first).toMatchObject({ ...box, channel: 1, layer: 1, x: 120 });
+    expect(second).toMatchObject({ ...box, channel: 2, layer: 2, x: 210 });
+    expect(first.spriteId).not.toBe(second.spriteId);
+    const stageSprite = (id: string) =>
+      page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
+    const pointer = (spriteId: string, x: number) => ({
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x,
+      y: 115,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await mcp(controls, 'POST', pointer(first.spriteId, 155));
+    await expect(stageSprite(first.spriteId)).toContainText('Changed');
+    await expect(stageSprite(second.spriteId)).toContainText('Shared');
+    const movedBox = { x: 110, y: 75, width: 80, height: 40 };
+    const changed = { ...first, ...movedBox, text: 'Changed', angle: 45, layer: 3 };
+    await expect.poll(sprites).toEqual([second, changed]);
+    await rest(controls, 'POST', pointer(second.spriteId, 245));
+    const remaining = [{ ...second, visible: false }];
+    await expect.poll(sprites).toEqual(remaining);
+    await expect(stageSprite(first.spriteId)).toHaveCount(0);
+    await expect(stageSprite(second.spriteId)).toHaveCount(0);
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const { trace, runtimeSprites } = paused.state!.behaviors!;
+    expect(runtimeSprites).toEqual(remaining);
+    const trials = path + '/behavior-trials';
+    const events = trace.filter((row) => row.outcome === 'handled');
+    expect(events.map((row) => row.event.kind)).toEqual([
+      'movieStarted',
+      'moviePointer',
+      'moviePointer',
+    ]);
+    const geometry = {
+      spriteId: first.spriteId,
+      channel: 1,
+      x: 120,
+      y: 100,
+      left: 120,
+      right: 190,
+      top: 100,
+      bottom: 130,
+    };
+    expect(events[1]).toMatchObject({
+      event: { spriteId: first.spriteId, castId },
+      spriteGeometry: [geometry],
+    });
+    const expected = [
+      [
+        { kind: 'placeSprite', channel: 1, member: 'Badge', x: 120 },
+        { kind: 'placeSprite', channel: 2, member: 'Badge', x: 210 },
+      ],
+      [
+        { kind: 'setSpriteText', channel: 1, text: 'Changed' },
+        { kind: 'setSpriteAngle', channel: 1, angle: 45 },
+        { kind: 'setSpriteLayer', channel: 1, layer: 3 },
+        { kind: 'placeSprite', channel: 1, member: 'Badge', ...movedBox },
+      ],
+      [
+        { kind: 'setSpriteVisible', channel: 2, visible: false },
+        { kind: 'removeSprite', channel: 1 },
+      ],
+    ];
+    for (const [index, row] of events.entries()) {
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: trace.indexOf(row),
+      };
+      const trial = await rest(trials, 'POST', { source });
+      expect(trial).toMatchObject({
+        result: {
+          ok: true,
+          event: row.event,
+          effects: expected[index],
+          ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
+        },
+      });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      if (row === events[1]) {
+        const spriteGeometry = [{ ...geometry, channel: 2 }];
+        expect(await mcp(trials, 'POST', { source, spriteGeometry })).toMatchObject({
+          result: { ok: true, spriteGeometry, effects: expected[2] },
+        });
+      }
+    }
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: paused.state!.tick, inputCount: 2 });
+    expect(replay.state?.behaviors?.runtimeSprites).toEqual(remaining);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    expect(await sprites()).toBeUndefined();
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.project!.sprites).toEqual(initial.project!.sprites);
+    expect(saved.project!.cast).toEqual(initial.project!.cast);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
   page,
   playwright,
@@ -15355,6 +15533,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-fields',
       'studio-headline',
       'studio-mass-and-impulse',
+      'studio-pinwheels',
       'studio-proof',
       'studio-queue',
       'studio-quiz',
@@ -15438,6 +15617,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-headline', 'freeform'],
       ['studio-proof', 'freeform'],
       ['studio-sunrise', 'freeform'],
+      ['studio-pinwheels', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

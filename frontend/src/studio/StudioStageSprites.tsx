@@ -17,6 +17,7 @@ import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
+import { runtimeSpriteContent } from './runtime-sprites';
 import { studioDrawingShape } from './stage-drawing';
 import {
   scriptMenuAnchor,
@@ -869,7 +870,7 @@ export function StudioStageSprites({
         {(orderedFields?.sprites ?? project.sprites).map((sprite) => {
           const member = cast.get(sprite.castId);
           if (!member) return null;
-          const { content } = member;
+          const content = runtimeSpriteContent(sprite, member.content);
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
           const video = content.kind === 'media' ? media?.get(sprite.id) : undefined;
           const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
@@ -992,6 +993,7 @@ export function StudioStageSprites({
                 pointerTarget && content.kind === 'text' && rotationRad ? rotationRad : undefined
               }
               data-sprite-id={sprite.id}
+              data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
               data-span-id={pose?.spanId}
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
@@ -1034,7 +1036,7 @@ export function StudioStageSprites({
               style={{ ...geometry, opacity, zIndex: orderedFields?.layers.get(sprite.id) }}
             >
               <StageSpriteArtwork
-                member={member}
+                member={member.content === content ? member : { ...member, content }}
                 field={
                   field
                     ? { sprite, route: field, enabled: !!fieldEditor && inputVisible }

@@ -6,6 +6,7 @@ export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FIELD_LIMIT = 64;
 export const STUDIO_DRAWING_LIMIT = 256;
+export const STUDIO_PLACEMENT_LIMIT = 128;
 
 /** Director spelling for the existing Studio movie start event. */
 export function isStartMovieAlias(name?: string) {
@@ -33,8 +34,9 @@ export const studioFieldReaders = {
   fieldFocus: { args: [], result: 'text' },
 } as const;
 export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
-/** Each geometry reader returns a number. The first argument is a saved sprite binding. */
+/** Each geometry reader takes a saved sprite binding or event.spriteId and returns a number. */
 export const studioGeometryReaders = {
+  spriteChannel: ['text'],
   spriteX: ['text'],
   spriteY: ['text'],
   spriteLeft: ['text'],
@@ -203,6 +205,12 @@ export type BehaviorActionKind =
   | 'drawStageEllipse'
   | 'drawStageLine'
   | 'eraseDrawing'
+  | 'placeSprite'
+  | 'removeSprite'
+  | 'setSpriteAngle'
+  | 'setSpriteVisible'
+  | 'setSpriteLayer'
+  | 'setSpriteText'
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpritePosition'
@@ -269,6 +277,12 @@ interface ActionArguments {
   drawStageEllipse: ActionArguments['drawStageRectangle'];
   drawStageLine: 'name' | 'x' | 'y' | 'x2' | 'y2' | 'width' | 'color';
   eraseDrawing: 'name';
+  placeSprite: 'channel' | 'memberName' | 'x' | 'y' | 'width' | 'height';
+  removeSprite: 'channel';
+  setSpriteAngle: 'channel' | 'angle';
+  setSpriteVisible: 'channel' | 'visible';
+  setSpriteLayer: 'channel' | 'layer';
+  setSpriteText: 'channel' | 'text';
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpritePosition: 'x' | 'y';
@@ -608,6 +622,7 @@ const studioEvents = [
 ] as const;
 const timersUnavailable = 'Timers are only available during a Studio event.';
 const drawingUnavailable = 'Stage drawings are only available during a Studio event.';
+const placementUnavailable = 'Runtime sprites are only available during a Studio event.';
 const stageShapeArguments = {
   name: 'text',
   x: 'number',
@@ -792,6 +807,49 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { name: 'text' },
       unavailable: drawingUnavailable,
+    },
+    placeSprite: {
+      syntax: 'place sprite channel from member "member name" at x, y size width, height',
+      events: studioEvents,
+      arguments: {
+        channel: 'number',
+        memberName: 'text',
+        x: 'number',
+        y: 'number',
+        width: 'number',
+        height: 'number',
+      },
+      unavailable: placementUnavailable,
+    },
+    removeSprite: {
+      syntax: 'remove sprite channel',
+      events: studioEvents,
+      arguments: { channel: 'number' },
+      unavailable: placementUnavailable,
+    },
+    setSpriteAngle: {
+      syntax: 'set angle of sprite channel to angle',
+      events: studioEvents,
+      arguments: { channel: 'number', angle: 'number' },
+      unavailable: placementUnavailable,
+    },
+    setSpriteVisible: {
+      syntax: 'set visible of sprite channel to visible',
+      events: studioEvents,
+      arguments: { channel: 'number', visible: 'boolean' },
+      unavailable: placementUnavailable,
+    },
+    setSpriteLayer: {
+      syntax: 'set layer of sprite channel to layer',
+      events: studioEvents,
+      arguments: { channel: 'number', layer: 'number' },
+      unavailable: placementUnavailable,
+    },
+    setSpriteText: {
+      syntax: 'set text of sprite channel to text',
+      events: studioEvents,
+      arguments: { channel: 'number', text: 'text' },
+      unavailable: placementUnavailable,
     },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',

@@ -292,6 +292,47 @@ function artworkKind(content: ArtworkMember['content']) {
   }
 }
 
+function StageMemberPlacements({
+  member,
+  frame,
+  placements,
+}: {
+  member: CastMember;
+  frame: StudioProjectV1['stageFrame'];
+  placements: ReturnType<typeof stagePlacements>;
+}) {
+  const saved = placements.sprites.get(member.id);
+  if (!saved) {
+    const style = member.content.kind === 'shape' && member.content.style;
+    return (
+      <>
+        <p>Referenced by a script · No saved Stage placement</p>
+        {style && (
+          <p>
+            Cast style
+            {style.fill && ` · Fill ${style.fill}`}
+            {style.stroke && ` · Outline ${style.stroke}`}
+            {style.strokeWidthPx !== undefined && ` · ${style.strokeWidthPx} px`}
+          </p>
+        )}
+      </>
+    );
+  }
+  return (
+    <ul>
+      {saved.map((placement) => (
+        <StagePlacement
+          key={placement.sprite.id}
+          saved={placement}
+          frame={frame}
+          spans={placements.positions.get(placement.sprite.id)}
+          artwork={isArtworkMember(member) ? member.content : undefined}
+        />
+      ))}
+    </ul>
+  );
+}
+
 function ArtworkCastReview({
   member,
   frame,
@@ -302,25 +343,13 @@ function ArtworkCastReview({
   placements: ReturnType<typeof stagePlacements>;
 }) {
   const [open, setOpen] = useState(false);
-  const { id, name, content } = member;
+  const { name, content } = member;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         {artworkKind(content)} · {name}
       </summary>
-      {open && (
-        <ul>
-          {placements.sprites.get(id)?.map((saved) => (
-            <StagePlacement
-              key={saved.sprite.id}
-              saved={saved}
-              frame={frame}
-              spans={placements.positions.get(saved.sprite.id)}
-              artwork={content}
-            />
-          ))}
-        </ul>
-      )}
+      {open && <StageMemberPlacements member={member} frame={frame} placements={placements} />}
     </details>
   );
 }
@@ -337,7 +366,10 @@ export function StudioPlayerStageReview({
   const members = project.cast.filter(isTextMember);
   const artwork = useMemo(() => {
     const placed = new Set(project.sprites.map(({ castId }) => castId));
-    return project.cast.filter(isArtworkMember).filter(({ id }) => placed.has(id));
+    // Audio clips share the media Cast kind with Stage video.
+    return project.cast
+      .filter(isArtworkMember)
+      .filter(({ id, content }) => content.kind !== 'media' || placed.has(id));
   }, [project.cast, project.sprites]);
   const reviewOpen = textOpen || artworkOpen;
   const placements = useMemo(
@@ -367,29 +399,21 @@ export function StudioPlayerStageReview({
           <summary>Included Stage text ({members.length})</summary>
           {textOpen &&
             placements &&
-            members.map(({ id, name, content }) => (
-              <details key={id}>
+            members.map((member) => (
+              <details key={member.id}>
                 <summary>
-                  {content.kind === 'button' ? 'Button title' : 'Cast text'} · {name}
+                  {member.content.kind === 'button' ? 'Button title' : 'Cast text'} · {member.name}
                 </summary>
-                <pre className="studio-player-stage-text-value">{content.text}</pre>
-                {content.kind === 'text' && <SavedTextStyle content={content} />}
-                {content.kind === 'button' && content.action && (
+                <pre className="studio-player-stage-text-value">{member.content.text}</pre>
+                {member.content.kind === 'text' && <SavedTextStyle content={member.content} />}
+                {member.content.kind === 'button' && member.content.action && (
                   <p>
                     Go to marker ·{' '}
-                    {placements.markers.get(content.action.markerId) ?? content.action.markerId}
+                    {placements.markers.get(member.content.action.markerId) ??
+                      member.content.action.markerId}
                   </p>
                 )}
-                <ul>
-                  {placements.sprites.get(id)?.map((saved) => (
-                    <StagePlacement
-                      key={saved.sprite.id}
-                      saved={saved}
-                      frame={frame}
-                      spans={placements.positions.get(saved.sprite.id)}
-                    />
-                  ))}
-                </ul>
+                <StageMemberPlacements member={member} frame={frame} placements={placements} />
               </details>
             ))}
         </details>

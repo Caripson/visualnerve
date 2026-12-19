@@ -32,6 +32,7 @@ import {
 import {
   studioBehaviorLanguageContract,
   studioBehaviorScopes,
+  STUDIO_PLACEMENT_LIMIT,
   studioPointerButtons,
   studioPointerPhases,
   studioPointerTypes,
@@ -361,7 +362,7 @@ function listenerList(input: unknown) {
 function readSpriteGeometry(input: unknown) {
   const entries = new Map<string, TrialSpriteGeometry>();
   if (input === undefined) return entries;
-  const rows = readList(input, 'spriteGeometry', BEHAVIOR_LIMITS.parameters);
+  const rows = readList(input, 'spriteGeometry', BEHAVIOR_LIMITS.parameters + 1);
   for (const [index, raw] of rows.entries()) {
     const path = `spriteGeometry.${index}`;
     if (!raw || typeof raw !== 'object')
@@ -370,8 +371,19 @@ function readSpriteGeometry(input: unknown) {
     if (!isStudioSpriteId(spriteId) || entries.has(spriteId))
       throw new TrialInputError(`${path}.spriteId`, 'Enter one unique sprite UUID per geometry.');
     for (const key of Object.keys(geometry))
-      if (!trialGeometryFields.some((field) => field === key))
+      if (key !== 'channel' && !trialGeometryFields.some((field) => field === key))
         throw new TrialInputError(`${path}.${key}`, 'Unknown sprite geometry field.');
+    if (
+      'channel' in geometry &&
+      (typeof geometry.channel !== 'number' ||
+        !Number.isInteger(geometry.channel) ||
+        geometry.channel < 0 ||
+        geometry.channel > STUDIO_PLACEMENT_LIMIT)
+    )
+      throw new TrialInputError(
+        `${path}.channel`,
+        `Enter a channel from 0 to ${STUDIO_PLACEMENT_LIMIT}.`,
+      );
     if (!isStudioSpriteGeometry(geometry)) {
       const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
       for (const field of trialGeometryFields) {

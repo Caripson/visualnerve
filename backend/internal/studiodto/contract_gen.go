@@ -1169,6 +1169,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
+	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
@@ -1335,6 +1336,7 @@ type StudioBehaviorRunProjection struct {
 	Keyboard           *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	PointerPhases      *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets     *[]string                                           `json:"pointerTargets,omitempty"`
+	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
@@ -1551,6 +1553,12 @@ func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVarian
 func (*StudioBehaviorTrialEffectDrawEllipse) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectDrawLine) isStudioBehaviorTrialEffectVariant()            {}
 func (*StudioBehaviorTrialEffectEraseDrawing) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectPlaceSprite) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectRemoveSprite) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetSpriteAngle) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectSetSpriteVisible) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectSetSpriteLayer) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVariant()       {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1579,6 +1587,12 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawEllipse"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "x2", "y2", "width", "color"}, path: []string{"kind"}, values: []string{"drawLine"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"eraseDrawing"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "member", "x", "y", "width", "height"}, path: []string{"kind"}, values: []string{"placeSprite"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel"}, path: []string{"kind"}, values: []string{"removeSprite"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "angle"}, path: []string{"kind"}, values: []string{"setSpriteAngle"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "visible"}, path: []string{"kind"}, values: []string{"setSpriteVisible"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "layer"}, path: []string{"kind"}, values: []string{"setSpriteLayer"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "text"}, path: []string{"kind"}, values: []string{"setSpriteText"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1640,6 +1654,18 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectDrawLine)
 	case 25:
 		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
+	case 26:
+		decoded = new(StudioBehaviorTrialEffectPlaceSprite)
+	case 27:
+		decoded = new(StudioBehaviorTrialEffectRemoveSprite)
+	case 28:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteAngle)
+	case 29:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteVisible)
+	case 30:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteLayer)
+	case 31:
+		decoded = new(StudioBehaviorTrialEffectSetSpriteText)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1703,6 +1729,18 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 24
 	case *StudioBehaviorTrialEffectEraseDrawing:
 		expected = 25
+	case *StudioBehaviorTrialEffectPlaceSprite:
+		expected = 26
+	case *StudioBehaviorTrialEffectRemoveSprite:
+		expected = 27
+	case *StudioBehaviorTrialEffectSetSpriteAngle:
+		expected = 28
+	case *StudioBehaviorTrialEffectSetSpriteVisible:
+		expected = 29
+	case *StudioBehaviorTrialEffectSetSpriteLayer:
+		expected = 30
+	case *StudioBehaviorTrialEffectSetSpriteText:
+		expected = 31
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3305,6 +3343,21 @@ type StudioRunState struct {
 	Trace         []StudioScoreTraceRow        `json:"trace"`
 }
 
+// StudioRuntimeSprite. A Cast placement owned by the run. The same member placed again on this channel keeps its spriteId, angle, visibility, layer and text. A different member starts with a new spriteId, zero angle, visible and layer equal to channel.
+type StudioRuntimeSprite struct {
+	Angle    int64   `json:"angle"`
+	CastID   string  `json:"castId"`
+	Channel  int64   `json:"channel"`
+	Height   int64   `json:"height"`
+	Layer    int64   `json:"layer"`
+	SpriteID string  `json:"spriteId"`
+	Text     *string `json:"text,omitempty"`
+	Visible  bool    `json:"visible"`
+	Width    int64   `json:"width"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+}
+
 type StudioScene struct {
 	FrameCount int64  `json:"frameCount"`
 	ID         string `json:"id"`
@@ -3432,6 +3485,7 @@ type StudioSpriteChanges struct {
 
 type StudioSpriteGeometry struct {
 	Bottom   int64  `json:"bottom"`
+	Channel  *int64 `json:"channel,omitempty"`
 	Left     int64  `json:"left"`
 	Right    int64  `json:"right"`
 	SpriteID string `json:"spriteId"`
@@ -3440,7 +3494,7 @@ type StudioSpriteGeometry struct {
 	Y        int64  `json:"y"`
 }
 
-// StudioSpriteGeometrySamples. One entry per distinct sprite UUID. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden.
+// StudioSpriteGeometrySamples. One sample per distinct sprite UUID for up to 16 parameters plus event.spriteId. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden. For a Stage background event, spriteChannel(event.spriteId) returns zero without a sample.
 type StudioSpriteGeometrySamples []StudioSpriteGeometry
 
 type StudioSpriteGroupChanges struct {
@@ -3608,7 +3662,7 @@ type StageFrameExportSourceSaved struct {
 	Position    *StudioPosition `json:"position,omitempty"`
 }
 
-// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include the snapshot's active script drawings above Stage sprites.
+// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, followed by active script drawings.
 type StageFrameExportSourceRun struct {
 	BaseVersion int64  `json:"baseVersion"`
 	Kind        string `json:"kind"`
@@ -4421,6 +4475,58 @@ type StudioBehaviorTrialEffectEraseDrawing struct {
 	Kind   string `json:"kind"`
 	Line   int64  `json:"line"`
 	Name   string `json:"name"`
+}
+
+type StudioBehaviorTrialEffectPlaceSprite struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Height  int64  `json:"height"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Member  string `json:"member"`
+	Width   int64  `json:"width"`
+	X       int64  `json:"x"`
+	Y       int64  `json:"y"`
+}
+
+// StudioBehaviorTrialEffectRemoveSprite. Release this runtime channel. Removing an empty channel has no effect.
+type StudioBehaviorTrialEffectRemoveSprite struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteAngle struct {
+	Angle   int64  `json:"angle"`
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteVisible struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Visible bool   `json:"visible"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteLayer struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Layer   int64  `json:"layer"`
+	Line    int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectSetSpriteText struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Text    string `json:"text"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {

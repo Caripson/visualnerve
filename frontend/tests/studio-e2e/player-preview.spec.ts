@@ -770,6 +770,98 @@ end`,
   expect(data).not.toMatch(/Excluded .* note/);
 });
 
+test('reviews and plays script-only Cast members from a movie with no saved sprites', async ({
+  context,
+  page,
+}) => {
+  const graph = blankGraph('Runtime title card');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  project.scenes.push({ id: crypto.randomUUID(), name: 'Opening', frameCount: 900 });
+  project.stageFrame = { widthPx: 360, heightPx: 220, background: '#ffffff' };
+  project.cast.push(
+    {
+      id: crypto.randomUUID(),
+      name: 'Badge',
+      content: { kind: 'shape', shape: 'ellipse', style: { fill: '#125466' } },
+    },
+    { id: crypto.randomUUID(), name: 'Greeting', content: { kind: 'text', text: 'Welcome home' } },
+    { id: crypto.randomUUID(), name: 'Spare', content: { kind: 'text', text: 'Private note' } },
+  );
+  const movie = {
+    id: crypto.randomUUID(),
+    name: 'Title card',
+    version: 4,
+    source: `on startMovie
+  place sprite 1 from member "Badge" at 40, 50 size 60, 60
+  place sprite 2 from member "Greeting" at 120, 60 size 180, 40
+end
+on moviePointer
+  if event.phase == "down" and spriteChannel(event.spriteId) == 1 then
+    remove sprite 1
+  end if
+  if event.phase == "upOutside" then
+    set text of sprite 2 to "Unexpected release"
+  end if
+end`,
+  };
+  project.movieBehaviors = [
+    { id: crypto.randomUUID(), definitionId: movie.id, enabled: true, parameters: {} },
+  ];
+  graph.diagram.settings.behaviors = { bindings: [], definitions: [movie] };
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'title-card.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  for (const label of [
+    'Included Stage artwork (1)',
+    'Ellipse · Badge',
+    'Included Stage text (1)',
+    'Cast text · Greeting',
+  ])
+    await included.getByText(label, { exact: true }).press('Enter');
+  await expect(included.getByText('Welcome home', { exact: true })).toBeVisible();
+  await expect(included.getByText('Cast style · Fill #125466')).toBeVisible();
+  await expect(included.getByText(/No saved Stage placement/)).toHaveCount(2);
+  await expect(included.getByText('Private note')).toHaveCount(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  await expect(player.locator('[data-runtime-channel]')).toHaveCount(0);
+  await expect(button(player, 'Play')).toBeDisabled();
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText('Title card · v4', { exact: true }).click();
+  await button(sources, 'Allow Title card').click();
+  await button(player, 'Play').click();
+  const badge = player.locator('[data-runtime-channel="1"]');
+  await expect(badge).toHaveCSS('left', '40px');
+  await expect(badge.locator('.studio-stage-shape')).toHaveCSS(
+    'background-color',
+    'rgb(18, 84, 102)',
+  );
+  const greeting = player.locator('[data-runtime-channel="2"]');
+  await expect(greeting).toHaveText('Welcome home');
+  await badge.hover();
+  await tab.mouse.down();
+  await expect(badge).toHaveCount(0);
+  await tab.mouse.up();
+  // Wait for the worker to process the release before checking for an input error.
+  const currentFrame = async () =>
+    Number((await player.getByText(/^Live frame \d+$/).innerText()).split(' ').at(-1));
+  const releasedAt = await currentFrame();
+  await expect.poll(currentFrame).toBeGreaterThan(releasedAt + 1);
+  await expect(tab.getByRole('alert')).toHaveCount(0);
+  await expect(greeting).toHaveText('Welcome home');
+  await button(player, 'Reset').click();
+  await expect(player.locator('[data-runtime-channel]')).toHaveCount(0);
+  await tab.close();
+});
+
 test('discloses packaged Cast text outside the frame and before its Score placement is visible', async ({
   context,
   page,

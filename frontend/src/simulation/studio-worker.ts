@@ -268,6 +268,9 @@ export class StudioWorkerRun {
       ...(this.projectedKeys.size > 0 && { projectedKeys: [...this.projectedKeys] }),
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
+      ...(this.behaviors?.runtimeSprites.revision && {
+        runtimeSpriteSequence: this.behaviors.runtimeSprites.revision,
+      }),
       timers: this.behaviors?.timers.replayProjection(),
       pressureHigh: this.pressureHigh,
       pausedExploreThrough: this.pausedExploreThrough,
@@ -421,6 +424,15 @@ export class StudioWorkerRun {
     if (intent.kind === 'stage-pointer') {
       if (!this.running || this.previewing || this.pauseAfterExplore !== undefined)
         throw new StorageError(409, 'Play the live Stage before sending pointer input.');
+      // A script can hide or replace the pressed sprite before the host receives
+      // the new frame. Never retarget that gesture to the next channel occupant.
+      if (
+        typeof intent.spriteId === 'string' &&
+        isStudioPointerData(intent) &&
+        this.behaviors?.runtimeSprites.issued(intent.spriteId) &&
+        !this.behaviors.runtimeSprites.get(intent.spriteId)?.visible
+      )
+        throw new StorageError(409, 'This Stage pointer target has left the Stage.');
       if (
         typeof intent.spriteId !== 'string' ||
         !isStudioPointerData(intent) ||

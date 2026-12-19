@@ -133,7 +133,7 @@ it.each([
   ['set constraint of sprite to "id"', 'syntax'],
   ['set constraint of sprite to concat(track, "")', 'syntax'],
   ['clear constraint of sprite to track', 'syntax'],
-  ['set x of sprite to spriteX(event.spriteId)', 'syntax'],
+  ['set x of sprite to spriteX(event.spanId)', 'syntax'],
   ['set x of sprite to spriteRight("id")', 'syntax'],
   ['set x of sprite to spriteX()', 'type'],
   ['set x of sprite to spriteTop(42)', 'type'],

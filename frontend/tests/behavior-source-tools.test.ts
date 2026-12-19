@@ -363,7 +363,7 @@ on spritePointer
       ]),
     );
     expect(options('set constraint of sprite to ')).toEqual(['track']);
-    expect(options('set position of sprite to constrainH(')).toEqual(['track']);
+    expect(options('set position of sprite to constrainH(')).toEqual(['event.spriteId', 'track']);
     expect(options('set position of sprite to constrainH(track, ')).toContain('event.x');
     expect(options('set position of sprite to constrainH(track, event.x) ')).toEqual([',']);
     expect(options('set position of sprite to constrainH(track, event.x), ')).not.toContain(

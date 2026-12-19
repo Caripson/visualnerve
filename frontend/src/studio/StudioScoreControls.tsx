@@ -11,7 +11,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
 import type { StudioScoreEntryChange } from './score-authoring';
@@ -43,6 +43,7 @@ interface ScoreScenarioChoice {
 }
 
 interface StudioScoreControlsProps {
+  scriptChannels?: ReactNode;
   onEditScoreEntry?: (change: StudioScoreEntryChange) => Promise<void>;
   project: StudioProjectV1;
   sceneId: string;
@@ -258,6 +259,7 @@ function ScoreAuthoring({
 
 export function StudioScoreControls({
   project,
+  scriptChannels,
   sceneId,
   playbackOnly = false,
   snapshot,
@@ -641,6 +643,7 @@ export function StudioScoreControls({
           )}
         </p>
       )}
+      {!resetting && !preview && scriptChannels}
       {!resetting && !preview && waits.length > 0 && (
         <ul className="studio-score-signal-waits" aria-label="Score signal waits">
           {waits.map((wait) => (

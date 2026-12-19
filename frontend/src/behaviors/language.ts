@@ -4,6 +4,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
+  STUDIO_PLACEMENT_LIMIT,
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
@@ -195,6 +196,8 @@ export interface StudioPointerData {
 }
 
 export interface StudioSpriteGeometry {
+  /** Zero or omitted for authored sprites, one-based for runtime placements. */
+  channel?: number;
   x: number;
   y: number;
   left: number;
@@ -207,6 +210,11 @@ export function isStudioSpriteGeometry(value: unknown): value is StudioSpriteGeo
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const data = value as StudioSpriteGeometry;
   return (
+    (!Object.hasOwn(data, 'channel') ||
+      (typeof data.channel === 'number' &&
+        Number.isInteger(data.channel) &&
+        data.channel >= 0 &&
+        data.channel <= STUDIO_PLACEMENT_LIMIT)) &&
     (['x', 'y', 'left', 'right', 'top', 'bottom'] as const).every(
       (key) =>
         Object.hasOwn(data, key) &&
@@ -516,10 +524,21 @@ export type StudioDrawingAction = BehaviorLocation &
     | ({ kind: 'drawLine' } & DrawingLine<number, string>)
     | { kind: 'eraseDrawing'; name: string }
   );
+type StudioPlacement<N, B, T> = { channel: N } & (
+  | { kind: 'placeSprite'; member: string; x: N; y: N; width: N; height: N }
+  | { kind: 'removeSprite' }
+  | { kind: 'setSpriteAngle'; angle: N }
+  | { kind: 'setSpriteVisible'; visible: B }
+  | { kind: 'setSpriteLayer'; layer: N }
+  | { kind: 'setSpriteText'; text: T }
+);
+export type StudioPlacementAction = BehaviorLocation & StudioPlacement<number, boolean, string>;
+
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | StudioDrawingAction
+    | StudioPlacementAction
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
@@ -708,6 +727,7 @@ type Statement = BehaviorLocation &
         color: Expression;
         width: Expression;
       }
+    | StudioPlacement<Expression, Expression, Expression>
     | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
     | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
     | { kind: 'eraseDrawing'; name: Expression }
@@ -818,6 +838,8 @@ export interface BehaviorProgram {
   readonly imports?: readonly StudioImport[];
   readonly dependencies?: readonly string[];
   readonly spriteGeometryParameters?: readonly string[];
+  readonly eventSpriteGeometry?: true;
+  readonly eventSpriteChannel?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1055,7 +1077,19 @@ function drawingName(value: BehaviorValue, where: BehaviorLocation) {
 }
 
 function drawingSize(value: BehaviorValue, where: BehaviorLocation) {
-  return integerInRange(value, 100_000, where, 'Drawing size', 1);
+  return integerInRange(value, 100_000, where, 'Stage size', 1);
+}
+
+function spriteChannel(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite channel', 1);
+}
+
+function spriteLayer(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite layer', 1);
+}
+
+function spriteAngle(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 360, where, 'Sprite angle in degrees', -360);
 }
 
 function drawingLineWidth(value: BehaviorValue, where: BehaviorLocation) {
@@ -1123,6 +1157,8 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
 class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
+  private eventSpriteGeometry = false;
+  private eventSpriteChannel = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1261,6 +1297,8 @@ class Parser {
       ...(this.spriteGeometryParameters.size && {
         spriteGeometryParameters: [...this.spriteGeometryParameters],
       }),
+      ...(this.eventSpriteGeometry && { eventSpriteGeometry: true as const }),
+      ...(this.eventSpriteChannel && { eventSpriteChannel: true as const }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -1916,10 +1954,19 @@ class Parser {
           command.text === 'force' ? 'applyForce' : 'applyImpulse',
         );
       }
+      case 'place':
+        if (!this.studio) break;
+        return this.parsePlacement(line, event, start);
       case 'add':
       case 'remove': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const command = start.text;
+        if (command === 'remove' && line.accept('sprite')) {
+          const args = this.actionArguments('removeSprite', event, start);
+          const channel = this.stageArgument(line, event, args.channel, spriteChannel);
+          line.finish();
+          return { ...where, kind: 'removeSprite', channel };
+        }
         const args = this.actionArguments(
           command === 'add' ? 'addBody' : 'removeBody',
           event,
@@ -1951,11 +1998,53 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, place, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
+  }
+
+  private stageArgument(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+    validate: (value: BehaviorValue, where: BehaviorLocation) => unknown,
+  ) {
+    const expression = this.parseExpression(line, event, type);
+    if (expression.kind === 'literal') validate(expression.value, expression);
+    return expression;
+  }
+
+  private parseStageBox(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    args: Record<'x' | 'y' | 'width' | 'height', BehaviorParameterType>,
+  ) {
+    line.expect('at');
+    const x = this.stageArgument(line, event, args.x, stageCoordinate);
+    line.expect(',');
+    const y = this.stageArgument(line, event, args.y, stageCoordinate);
+    line.expect('size');
+    const width = this.stageArgument(line, event, args.width, drawingSize);
+    line.expect(',');
+    const height = this.stageArgument(line, event, args.height, drawingSize);
+    return { x, y, width, height };
+  }
+
+  private parsePlacement(line: SourceLine, event: BehaviorEvent['kind'], start: Token): Statement {
+    const args = this.actionArguments('placeSprite', event, start);
+    line.expect('sprite');
+    const channel = this.stageArgument(line, event, args.channel, spriteChannel);
+    line.expect('from');
+    line.expect('member');
+    // Keep an exact, statically discoverable Cast reference for Player packaging.
+    const literal = line.take();
+    const member = stringValue(literal);
+    if (!member.trim()) fail('binding', literal, 'Enter a nonblank Cast member name.');
+    const box = this.parseStageBox(line, event, args);
+    line.finish();
+    return { ...location(start), kind: 'placeSprite', channel, member, ...box };
   }
 
   private parseStageDrawing(
@@ -1966,14 +2055,6 @@ class Parser {
     const shape = line.take();
     if (shape.text !== 'line' && shape.text !== 'rectangle' && shape.text !== 'ellipse')
       fail('syntax', shape, 'Expected rectangle, ellipse or line.');
-    const argument = (
-      type: BehaviorParameterType,
-      validate: (value: BehaviorValue, where: BehaviorLocation) => unknown,
-    ) => {
-      const expression = this.parseExpression(line, event, type);
-      if (expression.kind === 'literal') validate(expression.value, expression);
-      return expression;
-    };
     const kind =
       shape.text === 'line'
         ? 'drawStageLine'
@@ -1981,31 +2062,28 @@ class Parser {
           ? 'drawStageEllipse'
           : 'drawStageRectangle';
     const args = this.actionArguments(kind, event, start);
-    const name = argument(args.name, drawingName);
-    line.expect(kind === 'drawStageLine' ? 'from' : 'at');
-    const x = argument(args.x, stageCoordinate);
-    line.expect(',');
-    const y = argument(args.y, stageCoordinate);
+    const name = this.stageArgument(line, event, args.name, drawingName);
     const finish = () => {
       line.expect('color');
-      const color = argument(args.color, stageColor);
+      const color = this.stageArgument(line, event, args.color, stageColor);
       line.finish();
       return color;
     };
     if (kind === 'drawStageLine') {
-      line.expect('to');
-      const x2 = argument(args.x2, stageCoordinate);
+      line.expect('from');
+      const x = this.stageArgument(line, event, args.x, stageCoordinate);
       line.expect(',');
-      const y2 = argument(args.y2, stageCoordinate);
+      const y = this.stageArgument(line, event, args.y, stageCoordinate);
+      line.expect('to');
+      const x2 = this.stageArgument(line, event, args.x2, stageCoordinate);
+      line.expect(',');
+      const y2 = this.stageArgument(line, event, args.y2, stageCoordinate);
       line.expect('width');
-      const width = argument(args.width, drawingLineWidth);
+      const width = this.stageArgument(line, event, args.width, drawingLineWidth);
       return { ...location(start), kind, name, x, y, x2, y2, width, color: finish() };
     }
-    line.expect('size');
-    const width = argument(args.width, drawingSize);
-    line.expect(',');
-    const height = argument(args.height, drawingSize);
-    return { ...location(start), kind, name, x, y, width, height, color: finish() };
+    const box = this.parseStageBox(line, event, args);
+    return { ...location(start), kind, name, ...box, color: finish() };
   }
 
   private studioBindingTarget(
@@ -2208,6 +2286,43 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (
+        line.peek(1).text === 'of' &&
+        (property === 'angle' ||
+          property === 'layer' ||
+          property === 'visible' ||
+          property === 'text')
+      ) {
+        const kinds = {
+          angle: 'setSpriteAngle',
+          layer: 'setSpriteLayer',
+          visible: 'setSpriteVisible',
+          text: 'setSpriteText',
+        } as const;
+        const kind = kinds[property];
+        const args = this.actionArguments(kind, event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        const channel = this.stageArgument(line, event, args.channel, spriteChannel);
+        line.expect('to');
+        const value = this.parseExpression(line, event, args[property]);
+        line.finish();
+        const base = { ...location(start), channel };
+        switch (kind) {
+          case 'setSpriteAngle':
+            if (value.kind === 'literal') spriteAngle(value.value, value);
+            return { ...base, kind, angle: value };
+          case 'setSpriteLayer':
+            if (value.kind === 'literal') spriteLayer(value.value, value);
+            return { ...base, kind, layer: value };
+          case 'setSpriteVisible':
+            return { ...base, kind, visible: value };
+          case 'setSpriteText':
+            if (value.kind === 'literal') fieldText(value.value, value);
+            return { ...base, kind, text: value };
+        }
+      }
       if (property === 'editable' && line.peek(1).text === 'of') {
         line.take();
         line.take();
@@ -2656,7 +2771,10 @@ class Parser {
       const signature = studioGeometryReaders[name];
       if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
         fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
-      args[0] = this.geometryTarget(args[0], 'Stage sprite');
+      if (args[0].kind === 'field' && args[0].name === 'event.spriteId') {
+        this.eventSpriteGeometry = true;
+        if (name === 'spriteChannel') this.eventSpriteChannel = true;
+      } else args[0] = this.geometryTarget(args[0], 'Stage sprite');
       return { ...location(token), kind: 'call', spriteGeometry: true, type: 'number', name, args };
     }
     if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
@@ -3340,21 +3458,36 @@ export function runBehavior(
 
   // Effects are applied after the handler returns. Keep every read of the same
   // placement on its entry snapshot, including reads through different parameters.
-  let geometryById: Map<string, StudioSpriteGeometry> | undefined;
+  let geometryById: Map<string, StudioSpriteGeometry | null> | undefined;
   function geometryCall(expression: Extract<Expression, { kind: 'call' }>): number {
     const [target, value] = expression.args;
-    const id = studioBindingId(read(target), target, 'Choose a saved Stage sprite UUID.');
+    const raw = read(target);
+    const eventTarget = target.kind === 'field' && target.name === 'event.spriteId';
+    const id =
+      eventTarget && typeof raw === 'string'
+        ? raw
+        : studioBindingId(raw, target, 'Choose a saved Stage sprite UUID.');
     geometryById ??= new Map();
     let geometry = geometryById.get(id);
-    if (!geometry) {
-      const current = options.spriteGeometry?.(id);
-      if (!isStudioSpriteGeometry(current))
-        fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
-      const { x, y, left, right, top, bottom } = current;
-      geometry = { x, y, left, right, top, bottom };
+    if (geometry === undefined) {
+      const current = id ? options.spriteGeometry?.(id) : undefined;
+      if (current === undefined) geometry = null;
+      else {
+        if (!isStudioSpriteGeometry(current))
+          fail('binding', target, 'The Stage sprite has invalid geometry for this event.');
+        const { x, y, left, right, top, bottom, channel } = current;
+        geometry = { x, y, left, right, top, bottom, channel: channel ?? 0 };
+      }
       geometryById.set(id, geometry);
     }
+    if (!geometry) {
+      // Background input and an event forwarded after removal have no channel.
+      if (eventTarget && expression.name === 'spriteChannel') return 0;
+      fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
+    }
     switch (expression.name as keyof typeof studioGeometryReaders) {
+      case 'spriteChannel':
+        return geometry.channel ?? 0;
       case 'spriteX':
         return geometry.x;
       case 'spriteY':
@@ -3739,6 +3872,70 @@ export function runBehavior(
             targetId: read(statement.target) as string,
           });
           break;
+        case 'placeSprite': {
+          const channel = spriteChannel(read(statement.channel), statement.channel);
+          const x = stageCoordinate(read(statement.x), statement.x);
+          const y = stageCoordinate(read(statement.y), statement.y);
+          const width = drawingSize(read(statement.width), statement.width);
+          const height = drawingSize(read(statement.height), statement.height);
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            channel,
+            member: statement.member,
+            x,
+            y,
+            width,
+            height,
+          });
+          break;
+        }
+        case 'removeSprite':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            channel: spriteChannel(read(statement.channel), statement.channel),
+          });
+          break;
+        case 'setSpriteAngle':
+        case 'setSpriteLayer':
+        case 'setSpriteVisible':
+        case 'setSpriteText': {
+          const channel = spriteChannel(read(statement.channel), statement.channel);
+          const base = { ...where, channel };
+          const { kind } = statement;
+          switch (kind) {
+            case 'setSpriteAngle':
+              actions.push({
+                ...base,
+                kind,
+                angle: spriteAngle(read(statement.angle), statement.angle),
+              });
+              break;
+            case 'setSpriteLayer':
+              actions.push({
+                ...base,
+                kind,
+                layer: spriteLayer(read(statement.layer), statement.layer),
+              });
+              break;
+            case 'setSpriteVisible': {
+              const visible = read(statement.visible);
+              if (typeof visible !== 'boolean')
+                fail('type', statement.visible, 'Visibility requires a boolean.');
+              actions.push({ ...base, kind, visible });
+              break;
+            }
+            case 'setSpriteText':
+              actions.push({
+                ...base,
+                kind,
+                text: fieldText(read(statement.text), statement.text),
+              });
+              break;
+          }
+          break;
+        }
         case 'eraseDrawing': {
           const name = drawingName(read(statement.name), statement.name);
           actions.push({ ...where, kind: 'eraseDrawing', name });

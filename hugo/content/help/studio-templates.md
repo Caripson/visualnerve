@@ -231,6 +231,27 @@ In Inspector, review **Digits only** on **Postal code** and choose **Allow saved
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
 
+### Pinwheels
+
+Choose **Window → Code**, set **Code scope** to **Movie** and choose **Breeze** under **Saved Behavior**. Review the script, choose **Allow saved source**, then **Preview Stage → Play**. The Stage starts empty. A single movie script places 17 sprites from 11 Cast members.
+
+1. Click the left wheel to stop it. The right wheel keeps turning.
+2. Choose **Remove right** and **Add right wheel**. Only the right wheel restarts.
+3. Pause and open **Score → Script channels**. Channels 11 and 21 use the same **Blue vane** in Cast. Each has its own size, position, angle and click target.
+4. Choose **Verify replay**. The left wheel should still be stopped. **Reset** clears all 17 placements. The original artwork stays in Cast.
+
+To try this in your own movie, give a Cast shape the unique name **Coin**. You can reuse the original of a shape you drew on Stage. In **Cast → New movie script**, name your script and enter the following.
+
+```text
+on startMovie
+  place sprite 1 from member "Coin" at 40, 60 size 72, 72
+  place sprite 2 from member "Coin" at 180, 60 size 48, 48
+  set angle of sprite 2 to 30
+end
+```
+
+Choose **Save and attach → Review saved source → Allow saved source**, select **Enabled** and play the movie. Script channels last for the run. Any sprite already placed on Stage keeps its own saved Score span. [Respond to a click in a Cast script](/help/visual-nerve-script/#place-a-cast-member-from-a-script)
+
 ### Scripted sunrise
 
 Choose **Window → Code** and set **Code scope** to **Movie**. Under **Saved Behavior**, choose **First light**. Review the source and choose **Allow saved source**. Select **Preview Stage → Play**. The movie draws the whole scene on an empty Stage. Click the sky or drag the sun. Its reflection follows along the water. Pause and choose **Export Stage** to save the current frame as SVG or PNG.

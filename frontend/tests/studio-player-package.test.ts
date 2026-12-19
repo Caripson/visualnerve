@@ -4,6 +4,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { importStudioImage, prepareStudioImage } from '../src/studio/images';
 import {
   createStudioPlayerCapture,
   projectStudioPlayer,
@@ -83,6 +84,41 @@ async function bundle(graph = createStudioExploreExample('redundancy')) {
 function file(entries: Record<string, Uint8Array>) {
   return new File([zipSync(entries)], 'player.zip') as unknown as globalThis.File;
 }
+
+it('round-trips an image used only by a movie script in the offline Player ZIP', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }));
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const image = await prepareStudioImage(
+    new File([png], 'Badge.png') as unknown as globalThis.File,
+  );
+  const { graph, assetId, castId } = importStudioImage(
+    createStudioExploreExample('redundancy'),
+    image,
+    { name: 'Badge' },
+  );
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Start',
+    version: 4,
+    source: 'on startMovie\n  place sprite 1 from member "Badge" at 40, 50 size 60, 60\nend',
+  };
+  graph.diagram.settings.behaviors = { bindings: [], definitions: [definition] };
+  getStudioProject(graph)!.movieBehaviors = [
+    { id: crypto.randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+  ];
+  const { runtime, entries } = await bundle(graph);
+  expect(load(entries['manifest.json']).media).toEqual([
+    { id: assetId, mime: 'image/png', bytes: png.length, sha256: sha(png) },
+  ]);
+  const { content } = await openStudioPlayerPackage(file(entries), runtime);
+  const capture = createStudioPlayerCapture(content, crypto.randomUUID());
+  expect(capture.project.cast).toMatchObject([{ id: castId, name: 'Badge' }]);
+  expect(capture.project.assets[0].data).toEqual(png.toString('base64'));
+  expect(capture.behaviorSources).toEqual([definition]);
+});
 
 it('pins the runtime and saved revision in a runnable static bundle and locally opens only its data', async () => {
   const { content, runtime, entries } = await bundle();

@@ -95,6 +95,25 @@ All Studio event handlers can draw on the same layer above the sprites. The laye
 
 Each effect carries `name`, `line` and `column`. Drawing effects also carry the coordinates, dimensions and lowercase color from the command. Names are case-sensitive, nonblank text up to 80 UTF-16 code units without control characters. Colors are text in `#RRGGBB` form. Coordinates are integer Stage pixels from −1,000,000 through 1,000,000. Box dimensions are integers from 1 through 100,000 and line widths are integers from 1 through 128. The compiler checks literals and the evaluator checks computed values before returning proposals. The v3 editor workflow syntax still produces diagram strokes with `from` and `to` pairs.
 
+### Runtime sprite channels
+
+Every Studio event can place a Cast member on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
+
+| VNS command | Effect and arguments |
+| --- | --- |
+| `place sprite channel from member "member name" at x, y size width, height` | `placeSprite` places the named member at the top-left corner of the box. Coordinates and dimensions have the same limits as drawing a rectangle. The rotated bounds must stay within ±1,000,000 Stage pixels. |
+| `remove sprite channel` | `removeSprite` clears the channel. Removing an empty channel has no effect. |
+| `set angle of sprite channel to angle` | `setSpriteAngle` sets the clockwise rotation about the center in whole degrees from −360 to 360. |
+| `set visible of sprite channel to visible` | `setSpriteVisible` takes a boolean. Hidden sprites still receive broadcasts but cannot be input targets. |
+| `set layer of sprite channel to layer` | `setSpriteLayer` changes the stacking order and keeps the channel number. |
+| `set text of sprite channel to text` | `setSpriteText` replaces a text sprite’s value for this run and clears its inline styles. The text follows the same LF and length limits as `set fieldText`. |
+
+Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, bitmap image or text member by name. Other arguments can be typed expressions.
+
+Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer and text. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. The four setters require an occupied channel. Text changes require a text member.
+
+`spriteChannel(event.spriteId)` reads the channel at handler entry. It returns zero for authored sprites, background events or targets removed before a forwarded event arrives. Geometry trial rows can include an integer `channel` from 0 through 128. Omitting it means zero.
+
 ## Studio version 4 Stage activation
 
 `on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.
@@ -202,7 +221,7 @@ Open **Behavior diagnostics → Trace → Pointer input** to inspect the capture
 
 Version 4 supports `set position of sprite to x, y`, `set x of sprite to x` and `set y of sprite to y` on the same events as sprite opacity. Only the event sprite moves. Each coordinate is an integer Stage pixel within ±1,000,000. Use `round` on fractional input. A single-axis move preserves the other axis unless the current constraint limits it.
 
-Bind a required text parameter without a default to a saved sprite UUID. `spriteX(track)` and `spriteY(track)` return its registration point. `spriteLeft(track)`, `spriteRight(track)`, `spriteTop(track)` and `spriteBottom(track)` return its axis-aligned bounds after scale and rotation. The bitmap registration point is the center. Other members register at their transformed local top left. Reads round to integer pixels and use the handler’s entry state, including effects applied by previous handlers. An inactive target, a removed physics body or out-of-range geometry fails the read.
+Use `event.spriteId` to read the current sprite or bind a required text parameter without a default to a saved sprite UUID. `spriteX(track)` and `spriteY(track)` return its registration point. `spriteLeft(track)`, `spriteRight(track)`, `spriteTop(track)` and `spriteBottom(track)` return its axis-aligned bounds after scale and rotation. The bitmap registration point is the center. Other members register at their transformed local top left. Reads round to integer pixels and use the handler’s entry state, including effects applied by previous handlers. An inactive target, a removed physics body or out-of-range geometry fails a position or bounds read.
 
 `constrainH(track, x)` and `constrainV(track, y)` clamp a coordinate to the corresponding inclusive bounds without moving anything. `set constraint of sprite to track` limits both axes immediately and on each subsequent move. A target moving independently does not cause a move. Self-references and cycles fail. `clear constraint of sprite` releases the limit while preserving the position, even after the target disappears. [Two working scripts](../hugo/content/help/visual-nerve-script.md#move-a-sprite-along-a-rail) · [Position ownership](STUDIO_DEV_CONTRACT.md#scripted-stage-positions)
 

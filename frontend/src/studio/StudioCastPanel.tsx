@@ -180,6 +180,7 @@ function revealCastMember(member: HTMLButtonElement) {
 
 interface StudioCastPanelProps {
   project: StudioProjectV1 | undefined;
+  runtimeSprites?: readonly { castId: string }[];
   graph?: Graph;
   documentSession?: number;
   selectedCastId?: string;
@@ -252,6 +253,7 @@ function CastUsageReference({
 
 export function StudioCastPanel({
   project,
+  runtimeSprites,
   graph,
   documentSession = 0,
   selectedCastId,
@@ -382,6 +384,9 @@ export function StudioCastPanel({
     }
     return index;
   }, [projectSpans]);
+  const occupiedChannels = new Map<string, number>();
+  for (const { castId } of runtimeSprites ?? [])
+    occupiedChannels.set(castId, (occupiedChannels.get(castId) ?? 0) + 1);
   const usageCounts = new Map([...uses].map(([id, sprites]) => [id, sprites.length]));
   for (const clip of project?.audioClips ?? [])
     usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
@@ -693,6 +698,7 @@ export function StudioCastPanel({
                 ? { icon: Video, type: 'Video' }
                 : appearances[content.kind === 'shape' ? content.shape : content.kind];
             const count = usageCounts.get(member.id) ?? 0;
+            const occupied = occupiedChannels.get(member.id) ?? 0;
             const scriptCount = scriptCounts.get(member.id) ?? 0;
             const descriptionId = `${heading}-${member.id}`;
             return (
@@ -770,7 +776,10 @@ export function StudioCastPanel({
                   <span className="studio-cast-member-text">
                     <strong title={member.name}>{member.name}</strong>
                     <small id={descriptionId}>
-                      {asset?.mime ?? type} · {count} {count === 1 ? 'use' : 'uses'}
+                      {asset?.mime ?? type}
+                      {(count > 0 || !occupied) && ` · ${count} ${count === 1 ? 'use' : 'uses'}`}
+                      {occupied > 0 &&
+                        ` · ${occupied} script ${occupied === 1 ? 'channel' : 'channels'}`}
                       {scriptCount > 0 &&
                         ` · ${scriptCount} ${scriptCount === 1 ? 'Behavior' : 'Behaviors'}`}
                       {needsNode && ' · Choose a Chart node to place'}

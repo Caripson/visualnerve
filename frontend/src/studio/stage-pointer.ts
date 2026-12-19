@@ -98,6 +98,7 @@ function observePointers(
   ): StudioStagePointerIntent | undefined {
     const { route, coordinates } = current();
     if (!route || !listens(phase)) return;
+    if (target.hasAttribute('data-runtime-channel') && !canvas.contains(target)) return;
     const spriteId = target.dataset.spriteId ?? '';
     if (!route.targets.has('') && !route.targets.has(spriteId)) return;
     const point = coordinates({ x: event.clientX, y: event.clientY });

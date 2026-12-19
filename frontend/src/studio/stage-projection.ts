@@ -11,6 +11,7 @@ import {
   type StudioStageFrame,
 } from './document';
 import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './keyframes';
+import { withRuntimeSprites } from './runtime-sprites';
 import { projectStudioMedia } from './media-projection';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import { projectStudioPropertyBindings } from './property-bindings';
@@ -218,7 +219,10 @@ export function captureStudioStageFrameExport(
   return {
     frame,
     chart,
-    project: projectStudioStage(project, animation, undefined, layerPosition),
+    project: withRuntimeSprites(
+      projectStudioStage(project, animation, undefined, layerPosition),
+      effects.behavior?.runtimeSprites,
+    ),
     animation,
     boundProperties: effects.boundProperties,
     media: effects.videos,

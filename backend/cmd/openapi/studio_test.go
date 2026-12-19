@@ -751,6 +751,9 @@ func TestStudioSpriteMotionContract(t *testing.T) {
 	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioSpriteMotion"].(object)["type"] != "boolean" {
 		t.Error("missing sprite motion capability")
 	}
+	if schemas["StudioSpriteGeometrySamples"].(object)["maxItems"] != float64(17) {
+		t.Error("geometry samples must accommodate 16 bound sprites and the event sprite")
+	}
 	for _, name := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess"} {
 		if schemas[name].(object)["properties"].(object)["spriteGeometry"].(object)["$ref"] != "#/components/schemas/StudioSpriteGeometrySamples" {
 			t.Errorf("%s missing sprite geometry", name)
@@ -763,7 +766,8 @@ func TestStudioSpriteMotionContract(t *testing.T) {
 		}
 	}
 	projection := schemas["StudioBehaviorRunProjection"].(object)["properties"].(object)
-	if projection["spritePosition"] == nil || projection["trace"].(object)["items"].(object)["properties"].(object)["spriteGeometry"] == nil {
+	trace := projection["trace"].(object)["items"].(object)["properties"].(object)
+	if projection["spritePosition"] == nil || trace["spriteGeometry"].(object)["$ref"] != "#/components/schemas/StudioSpriteGeometrySamples" {
 		t.Error("expected position overrides and trace geometry")
 	}
 }
@@ -1509,6 +1513,80 @@ func studioTrialEffectsByKind(schemas object) map[string]object {
 		effects[kind] = effect
 	}
 	return effects
+}
+
+func TestStudioRuntimeSpriteContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioRuntimeSprites"].(object)["type"] != "boolean" {
+		t.Fatal("Runtime sprite channels must be discoverable")
+	}
+	sprites := properties("StudioBehaviorRunProjection")["runtimeSprites"].(object)
+	if sprites["minItems"] != float64(1) || sprites["maxItems"] != float64(128) ||
+		sprites["items"].(object)["$ref"] != "#/components/schemas/StudioRuntimeSprite" ||
+		slices.Contains(schemas["StudioBehaviorRunProjection"].(object)["required"].([]any), any("runtimeSprites")) {
+		t.Fatal("The run can omit an empty channel list and publish up to 128 runtime sprites", sprites)
+	}
+	schema := schemas["StudioRuntimeSprite"].(object)
+	sprite := properties("StudioRuntimeSprite")
+	required := []any{"spriteId", "castId", "channel", "x", "y", "width", "height", "angle", "visible", "layer"}
+	if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], required) ||
+		len(sprite) != len(required)+1 || sprite["spriteId"].(object)["format"] != "uuid" ||
+		sprite["castId"].(object)["format"] != "uuid" || sprite["visible"].(object)["type"] != "boolean" ||
+		!reflect.DeepEqual(sprite["text"], properties("StudioFieldValue")["text"]) {
+		t.Fatal("Runtime sprites require UUIDs, geometry, channel, angle, visibility and layer, with optional text")
+	}
+	for key, bounds := range map[string][2]int{"channel": {1, 128}, "layer": {1, 128}, "angle": {-360, 360}} {
+		field := sprite[key].(object)
+		if field["type"] != "integer" || field["minimum"] != float64(bounds[0]) || field["maximum"] != float64(bounds[1]) {
+			t.Errorf("Unexpected %s bounds", key)
+		}
+	}
+	for _, key := range []string{"x", "y"} {
+		field := sprite[key].(object)
+		if field["type"] != "number" || field["minimum"] != float64(-1000000) || field["maximum"] != float64(1000000) {
+			t.Errorf("Moved runtime sprite %s must allow fractional offsets within the Stage limits", key)
+		}
+	}
+	for _, key := range []string{"width", "height"} {
+		if !reflect.DeepEqual(sprite[key], properties("StudioDrawRectangle")[key]) {
+			t.Errorf("Runtime sprite %s must have the same limits as drawing geometry", key)
+		}
+	}
+	channel := properties("StudioSpriteGeometry")["channel"].(object)
+	if channel["type"] != "integer" || channel["minimum"] != float64(0) || channel["maximum"] != float64(128) ||
+		channel["default"] != float64(0) || slices.Contains(schemas["StudioSpriteGeometry"].(object)["required"].([]any), any("channel")) {
+		t.Fatal("Authored sprites and older geometry samples must default to channel zero")
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for kind, args := range map[string][]string{
+		"placeSprite": {"member", "x", "y", "width", "height"}, "removeSprite": {},
+		"setSpriteAngle": {"angle"}, "setSpriteVisible": {"visible"}, "setSpriteLayer": {"layer"}, "setSpriteText": {"text"},
+	} {
+		effect := effects[kind]
+		required := append([]string{"kind", "line", "column", "channel"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) {
+			t.Fatalf("Expected %s with channel, source location and arguments", kind)
+		}
+		props := effect["properties"].(object)
+		if len(props) != len(required) {
+			t.Errorf("Unexpected fields on %s", kind)
+		}
+		for _, arg := range required[3:] {
+			if arg == "member" {
+				member := props[arg].(object)
+				if member["type"] != "string" || member["pattern"] != `\S` || member["maxLength"] != float64(16384) {
+					t.Error("A placed member requires a nonblank literal within the script size limit")
+				}
+			} else if arg == "x" || arg == "y" {
+				if !reflect.DeepEqual(props[arg], properties("StudioDrawRectangle")[arg]) {
+					t.Errorf("placeSprite.%s requires whole Stage pixels", arg)
+				}
+			} else if !reflect.DeepEqual(props[arg], sprite[arg]) {
+				t.Errorf("%s.%s differs from the runtime projection", kind, arg)
+			}
+		}
+	}
 }
 
 func TestStudioDrawingContract(t *testing.T) {

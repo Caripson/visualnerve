@@ -249,6 +249,12 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `draw ellipse name at x, y size width, height color color` | All Studio handlers | Fill an ellipse inside the specified box. |
 | `draw line name from x, y to x2, y2 width width color color` | All Studio handlers | Draw a line between two points. |
 | `erase drawing name` | All Studio handlers | Remove a named drawing from Stage. |
+| `place sprite channel from member "member name" at x, y size width, height` | All Studio handlers | Place a Cast member on a numbered runtime channel. |
+| `remove sprite channel` | All Studio handlers | Clear one runtime channel. |
+| `set angle of sprite channel to angle` | All Studio handlers | Turn the sprite clockwise about its center by setting its angle in degrees. |
+| `set visible of sprite channel to visible` | All Studio handlers | Show the sprite with `true` or hide it with `false`. |
+| `set layer of sprite channel to layer` | All Studio handlers | Change which sprites appear in front of one another. |
+| `set text of sprite channel to text` | All Studio handlers | Replace a text sprite’s value for this run. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
 | `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
 | `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
@@ -308,6 +314,43 @@ end
 **Reuse a drawing.** All Studio handlers share one drawing layer above the sprites. Reusing `"dot"` replaces the dot in its original drawing order. Erasing a missing drawing is harmless. Choose a distinct name for each drawing you want to keep. Names are case-sensitive and can contain up to 80 UTF-16 units. Avoid blank names and control characters. Up to 256 drawings can be visible at once. Reset clears them. The script stays in Cast.
 
 **Set the geometry.** Coordinates are whole Stage pixels from −1,000,000 to 1,000,000. For rectangles and ellipses, give the top-left corner of the box and a width and height from 1 to 100,000. Equal dimensions make a circle. For a line, give both endpoints and a width from 1 to 128. Use a six-digit hex color such as `"#197150"`. You can supply variables and expressions in place of these values.
+
+### Place a Cast member from a script
+
+Create a square shape named **Badge** and a text member named **Caption** in Cast. Give each a unique name. In **Cast → New movie script**, save and attach this script. It places both sprites when playback starts and hides the caption.
+
+<!-- vn-script: place-badge v4 -->
+```text
+on startMovie
+  place sprite 1 from member "Badge" at 40, 50 size 60, 60
+  place sprite 2 from member "Caption" at 130, 65 size 180, 40
+  set text of sprite 2 to "Badge selected"
+  set visible of sprite 2 to false
+end
+```
+
+In Cast, select **Badge** and choose **Open Cast scripts**. Attach this second script to the member. Review and allow both sources. Press **Play**, then click the square. It turns 45 degrees and the caption appears.
+
+<!-- vn-script: turn-badge v4 -->
+```text
+on castPointer
+  if event.phase == "down" then
+    local channel as number = spriteChannel(event.spriteId)
+    if channel > 0 then
+      set angle of sprite channel to 45
+      set visible of sprite 2 to true
+    end if
+  end if
+end
+```
+
+**Choose a member.** Put the exact Cast name in double quotes, including any spaces. Choose a shape, bitmap image or text member. Studio needs a literal name so it can include that member in Player. Use variables or expressions for the channel, position and size. The top-left coordinates and dimensions use the same Stage pixels as a rectangle. Keep the whole box within ±1,000,000 pixels, including its rotated corners. To see the current positions and angles during playback, open **Score → Script channels** in the [Pinwheels example](/help/studio-templates/#pinwheels).
+
+**Reuse a channel.** Choose a number from 1 to 128. Place the same member on that channel again to move or resize it while keeping its angle, visibility, layer and text. Change the member to get a new, visible sprite with zero rotation. Use `remove sprite 1` to clear the channel. Removing an empty channel is harmless. Place a sprite before editing it. Only text members accept `set text`.
+
+**Stack and turn sprites.** Runtime sprites appear above saved sprites and below script drawings. The initial layer matches the channel number. Use `set layer of sprite 1 to 3` to put the badge in front of a sprite on layer 2. Layers run from 1 to 128. On the same layer the higher channel appears in front. Angles are whole degrees from −360 to 360. Positive angles turn clockwise about the center. Hidden sprites can receive broadcasts but cannot receive clicks.
+
+**Find the current channel.** `spriteChannel(event.spriteId)` returns zero for a saved sprite, a background event or a sprite removed during event delivery. Check for a positive value before changing the channel. You can also use `spriteX(event.spriteId)`, `spriteY(event.spriteId)` and the bounds readers to measure a sprite at the start of the handler. Reset clears the runtime channels and leaves the saved Score and Cast unchanged.
 
 ### Highlight a sprite
 

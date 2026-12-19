@@ -1,0 +1,192 @@
+import type { StudioPlacementAction } from '../behaviors/language';
+import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { measureStudioSprite } from './behavior-sprite-geometry';
+import { StorageError } from '../model/errors';
+import type { CastContent, CastMember, SpriteInstance, StudioProjectV1 } from './document';
+
+export interface RuntimeSprite {
+  spriteId: string;
+  castId: string;
+  channel: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
+  visible: boolean;
+  layer: number;
+  text?: string;
+}
+
+export function resolveRuntimeMember(
+  project: Pick<StudioProjectV1, 'cast'>,
+  name: string,
+): CastMember {
+  const members = project.cast.filter((member) => member.name === name);
+  if (!members.length) throw new StorageError(422, `No Cast member is named “${name}”.`);
+  if (members.length > 1)
+    throw new StorageError(
+      422,
+      `More than one Cast member is named “${name}”. Give it a unique name before placing it.`,
+    );
+  const [member] = members;
+  if (
+    member.content.kind !== 'shape' &&
+    member.content.kind !== 'asset' &&
+    member.content.kind !== 'text'
+  )
+    throw new StorageError(422, `Choose a shape, image or text member instead of “${name}”.`);
+  return member;
+}
+
+export function runtimeTransform(sprite: RuntimeSprite): SpriteInstance['transform'] {
+  return {
+    xPx: sprite.x,
+    yPx: sprite.y,
+    widthPx: sprite.width,
+    heightPx: sprite.height,
+    rotationRad: (sprite.angle * Math.PI) / 180,
+  };
+}
+
+const prefix = '00000000-0000-4000-8000-';
+const runtimeId = (sequence: number) => prefix + sequence.toString(16).padStart(12, '0');
+
+// A channel can be reused. Allocate a fresh target for each new occupant so
+// a late pointer release or queued message cannot reach its replacement.
+export class RuntimeSprites {
+  private readonly byChannel = new Map<number, RuntimeSprite>();
+  private readonly byId = new Map<string, RuntimeSprite>();
+  private readonly resolved = new Map<string, CastMember>();
+  private readonly textMembers = new Set<string>();
+  private reserved?: Set<string>;
+  private sequence = 0;
+  constructor(private readonly project: StudioProjectV1) {}
+  issued(id: string) {
+    if (!this.sequence || !id.startsWith(prefix) || id.length !== 36 || this.reserved?.has(id))
+      return false;
+    const n = Number.parseInt(id.slice(prefix.length), 16);
+    return n > 0 && n <= this.sequence && runtimeId(n) === id;
+  }
+  get revision() {
+    return this.sequence;
+  }
+  get size() {
+    return this.byChannel.size;
+  }
+  get(id: string) {
+    return this.byId.get(id);
+  }
+  private allocate() {
+    this.reserved ??= new Set(this.project.sprites.map(({ id }) => id.toLowerCase()));
+    let id: string;
+    do {
+      id = runtimeId(++this.sequence);
+    } while (this.reserved.has(id));
+    return id;
+  }
+  inChannelOrder() {
+    return [...this.byChannel.values()].sort((a, b) => a.channel - b.channel);
+  }
+  snapshot() {
+    return Array.from(this.byChannel.values(), (sprite) => ({ ...sprite })).sort(
+      (a, b) => a.layer - b.layer || a.channel - b.channel,
+    );
+  }
+  apply(action: StudioPlacementAction) {
+    const { channel } = action;
+    const before = this.byChannel.get(channel);
+    let after: RuntimeSprite | undefined;
+    if (action.kind === 'placeSprite') {
+      const { x, y, width, height } = action;
+      const member =
+        this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
+      this.resolved.set(action.member, member);
+      if (member.content.kind === 'text') this.textMembers.add(member.id);
+      const defaults =
+        before?.castId === member.id
+          ? before
+          : {
+              spriteId: this.allocate(),
+              castId: member.id,
+              angle: 0,
+              visible: true,
+              layer: channel,
+            };
+      after = { ...defaults, channel, x, y, width, height };
+    } else if (action.kind !== 'removeSprite') {
+      if (!before) throw new Error(`Place a sprite in runtime channel ${channel} first.`);
+      after = { ...before };
+      switch (action.kind) {
+        case 'setSpriteAngle':
+          after.angle = action.angle;
+          break;
+        case 'setSpriteVisible':
+          after.visible = action.visible;
+          break;
+        case 'setSpriteLayer':
+          after.layer = action.layer;
+          break;
+        case 'setSpriteText':
+          if (!this.textMembers.has(before.castId))
+            throw new Error(`Runtime channel ${channel} needs a text member.`);
+          after.text = action.text;
+          break;
+      }
+    }
+    // Reject unusable bounds before publishing the replacement. Both types of
+    // registration lie inside this same rotated box.
+    if (
+      after &&
+      (action.kind === 'placeSprite' || action.kind === 'setSpriteAngle') &&
+      !measureStudioSprite({ transform: runtimeTransform(after), scale: 1 }, false)
+    )
+      throw new Error(
+        `The sprite and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,
+      );
+    if (before && before.spriteId !== after?.spriteId) this.byId.delete(before.spriteId);
+    if (after) {
+      this.byChannel.set(channel, after);
+      this.byId.set(after.spriteId, after);
+    } else this.byChannel.delete(channel);
+    return { before, after };
+  }
+}
+
+// Project into the same renderer as Score sprites without changing the saved
+// sprite list or the shared Cast. Text overrides only affect their own copy.
+export function withRuntimeSprites(
+  project: StudioProjectV1,
+  live?: readonly RuntimeSprite[],
+): StudioProjectV1 {
+  if (!live?.length) return project;
+  const members = new Map(project.cast.map((member) => [member.id, member]));
+  const sprites = [...project.sprites];
+  for (const entry of live) {
+    if (!entry.visible) continue;
+    const member = members.get(entry.castId);
+    if (!member) continue;
+    const sprite: SpriteInstance & { runtimeText?: string; runtimeChannel: number } = {
+      id: entry.spriteId,
+      castId: entry.castId,
+      name: `${member.name} · ${entry.channel}`,
+      transform: runtimeTransform(entry),
+      opacity: 1,
+      locked: true,
+      runtimeChannel: entry.channel,
+      ...(entry.text !== undefined && { runtimeText: entry.text }),
+    };
+    sprites.push(sprite);
+  }
+  return { ...project, sprites };
+}
+
+export function runtimeSpriteContent(sprite: SpriteInstance, content: CastContent): CastContent {
+  if (
+    content.kind !== 'text' ||
+    !('runtimeText' in sprite) ||
+    typeof sprite.runtimeText !== 'string'
+  )
+    return content;
+  return { ...content, text: sprite.runtimeText, runs: undefined };
+}

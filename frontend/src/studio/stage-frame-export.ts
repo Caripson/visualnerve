@@ -8,6 +8,7 @@ import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../exp
 import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
+import { runtimeSpriteContent } from './runtime-sprites';
 import { studioDrawingShape } from './stage-drawing';
 import {
   studioStageFrameMaxPixels,
@@ -110,7 +111,7 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
     const color = svgPaint(rendered.color, '');
     yield {
       sprite,
-      content: member.content,
+      content: runtimeSpriteContent(sprite, member.content),
       spanId: pose?.spanId ?? '',
       w,
       h,

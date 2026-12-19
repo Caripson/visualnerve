@@ -15,6 +15,7 @@ import type { StudioMediaPlayback } from '../media-projection';
 import type { StudioPhysicsSnapshot } from '../physics-runtime';
 import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
+import { withRuntimeSprites } from '../runtime-sprites';
 import { projectStudioStage } from '../stage-projection';
 import type { StagePointerRoute } from '../stage-pointer';
 import type { StageFields } from '../stage-fields';
@@ -76,7 +77,11 @@ export function PlayerStage({
         : undefined,
     [project, sceneId, frame],
   );
-  const visible = useMemo(() => projectStudioStage(project, pose), [project, pose]);
+  const placements = state?.behaviors?.runtimeSprites;
+  const visible = useMemo(
+    () => withRuntimeSprites(projectStudioStage(project, pose), placements),
+    [project, pose, placements],
+  );
   const spriteActivationIds = useMemo(
     () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),
     [pose, spriteActivationIndex],
@@ -88,7 +93,7 @@ export function PlayerStage({
           <StudioStageViewport
             coordinates={coordinates}
             pointers={pointers}
-            sprites={project.sprites}
+            sprites={placements ? visible.sprites : project.sprites}
             stageOnly
             frame={project.stageFrame}
             drawing={false}

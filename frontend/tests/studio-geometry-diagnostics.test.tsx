@@ -53,12 +53,32 @@ it('reports only the distinct geometry read during the trial, with all proposed 
   });
 });
 
+it('replays a Cast event on its captured runtime channel without a saved placement', () => {
+  const spriteGeometry = [{ ...entry, spriteId, channel: 8 }];
+  expect(
+    evaluateStudioBehaviorTrial({
+      source: {
+        version: 4,
+        source: 'on castPointer\n  set angle of sprite spriteChannel(event.spriteId) to 30\nend',
+      },
+      scope: 'cast',
+      event: { ...defaultStudioBehaviorTrialEvent('castPointer'), spriteId },
+      spriteGeometry,
+    }),
+  ).toMatchObject({
+    ok: true,
+    spriteGeometry,
+    effects: [{ kind: 'setSpriteAngle', channel: 8, angle: 30 }],
+  });
+});
+
 it('rejects malformed, oversized and accessor-based geometry before invoking the handler', () => {
   const getter = vi.fn(() => 12);
   const withGetter = Object.defineProperty({ ...entry }, 'x', { enumerable: true, get: getter });
   for (const [spriteGeometry, path] of [
     [null, 'spriteGeometry'],
-    [Array(BEHAVIOR_LIMITS.parameters + 1).fill(entry), 'spriteGeometry'],
+    [Array(BEHAVIOR_LIMITS.parameters + 2).fill(entry), 'spriteGeometry'],
+    [[{ ...entry, channel: 129 }], 'spriteGeometry.0.channel'],
     [[entry, entry], 'spriteGeometry.1.spriteId'],
     [[{ ...entry, spriteId: 'missing' }], 'spriteGeometry.0.spriteId'],
     [[{ ...entry, right: -12 }], 'spriteGeometry.0'],

@@ -157,6 +157,32 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioRuntimeSpritesRoundTrip(t *testing.T) {
+	const ids = `"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const placement = `"channel":1,"x":40,"y":50,"width":60,"height":60`
+	for _, action := range []string{
+		`{"kind":"placeSprite","member":"Badge",` + placement + `,"line":2,"column":3}`,
+		`{"kind":"setSpriteAngle","channel":1,"angle":-360,"line":3,"column":3}`,
+		`{"kind":"setSpriteVisible","channel":1,"visible":false,"line":4,"column":3}`,
+		`{"kind":"setSpriteLayer","channel":1,"layer":128,"line":5,"column":3}`,
+		`{"kind":"setSpriteText","channel":1,"text":"","line":6,"column":3}`,
+		`{"kind":"removeSprite","channel":1,"line":7,"column":3}`,
+	} {
+		roundTrip(t, []byte(action), &StudioBehaviorTrialEffect{})
+	}
+	const runtime = `{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"runtimeSprites":[{` + ids + `,` + placement + `,"angle":0,"visible":false,"layer":128,"text":""}]}`
+	roundTrip(t, []byte(runtime), &StudioBehaviorRunProjection{})
+	const moved = `"channel":1,"x":-12.25,"y":50.875,"width":60,"height":60`
+	roundTrip(t, []byte(`{`+ids+`,`+moved+`,"angle":45,"visible":true,"layer":1}`), &StudioRuntimeSprite{})
+	if err := json.Unmarshal([]byte(`{"kind":"placeSprite","member":"Badge",`+moved+`,"line":2,"column":3}`), &StudioBehaviorTrialEffect{}); err == nil {
+		t.Fatal("placeSprite requires integer coordinates even when runtime offsets can be fractional")
+	}
+	const geometry = `{"spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","x":40,"y":50,"left":40,"top":50,"right":100,"bottom":110`
+	for _, channel := range []string{"", `,"channel":0`, `,"channel":128`} {
+		roundTrip(t, []byte(geometry+channel+`}`), &StudioSpriteGeometry{})
+	}
+}
+
 func TestStudioDrawingsRoundTrip(t *testing.T) {
 	const sea = `{"kind":"drawRectangle","name":"sea","x":0,"y":180,"width":640,"height":180,"color":"#20678a","line":2,"column":3}`
 	const sun = `{"kind":"drawEllipse","name":"sol","x":220,"y":60,"width":100,"height":100,"color":"#FFBF44","line":3,"column":3}`

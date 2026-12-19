@@ -44,6 +44,10 @@ Expand **Included Stage text** to read the exact Cast text, saved typography and
 
 Expand **Included Stage artwork** to inspect shapes, images, video sprites and Chart objects by Cast member. Review the saved position, rotation, size, opacity, fill or tint and outline on each placement. A placement at 0% opacity can still carry artwork in the ZIP. The review shows where a placement is scheduled or whether it is untimed, and flags saved positions outside the Stage frame.
 
+**Referenced by a script · No saved Stage placement** marks a shape, image or text member that a script can place during playback. For example, `place sprite 1 from member "Badge" at 40, 50 size 60, 60` includes the original named **Badge** even when it has no sprite in the selected scenes. The quoted name must match exactly one supported member in the full Cast, including capitalization. Package preparation stops if the name is missing, ambiguous or belongs to an unsupported type.
+
+Review the original under **Included Stage artwork** or **Included Stage text**, the image bytes under **Included image originals** and the commands under **Included Behavior sources**. The exporter follows every placement in a published script, including conditional branches. It includes the member's enabled Cast scripts, their imports and any further originals they place. Each original is included once, even when two Cast scripts refer to one another. A reference to an original alone leaves its placements in unselected scenes private.
+
 A placement linked to a Chart node shows its published title and node ID. Match that ID in **Included Chart content** to distinguish nodes with the same title or placements that share a Cast member.
 
 Compare **Saved layer** numbers to see the order back to front in the reviewed package. When Stage uses **Score channels**, the review also lists each scheduled placement's **Score row** in its scene. Active sprites in lower Score rows appear in front of those in higher rows. Untimed sprites keep their saved layers.

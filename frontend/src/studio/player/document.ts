@@ -3,7 +3,12 @@ import {
   validateBehaviorLibrary,
   type BehaviorDefinition,
 } from '../../behaviors/document';
-import { BEHAVIOR_LIMITS, compileBehavior, type BehaviorBindings } from '../../behaviors/language';
+import {
+  BEHAVIOR_LIMITS,
+  compileBehavior,
+  type BehaviorBindings,
+  type BehaviorProgram,
+} from '../../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../../behaviors/language-contract';
 import { StorageError } from '../../model/errors';
 import type { Graph } from '../../model/types';
@@ -20,6 +25,7 @@ import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
 import { studioFieldDependencies } from '../behavior-reference-remap';
 import {
+  studioBehaviorStatements,
   studioEditableFieldIds,
   studioMarkerParameters,
   studioSpriteTargetRoles,
@@ -40,6 +46,7 @@ import { getStudioExplainStepMissingReferences } from '../explain-step-authoring
 import { getStudioExploreTargetIssue, selectStudioExploreControls } from '../explore-controls';
 import { resolveStudioPhysicsScenario } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
+import { resolveRuntimeMember } from '../runtime-sprites';
 import type { StudioMarker, StudioScorePosition } from '../score-runtime';
 
 export interface StudioPlayerSelection {
@@ -345,6 +352,23 @@ function readOptions(
   };
 }
 
+// Resolve names only in reachable programs. Each literal is independent of the
+// binding parameters, even when the same script runs on several Cast members.
+function collectPlacedMembers(project: StudioProjectV1, add: (id: string) => void) {
+  const visited = new Set<BehaviorProgram>();
+  const names = new Set<string>();
+  return (program: BehaviorProgram) => {
+    if (visited.has(program)) return;
+    visited.add(program);
+    for (const { body } of program.handlers)
+      for (const statement of studioBehaviorStatements(body)) {
+        if (statement.kind !== 'placeSprite' || names.has(statement.member)) continue;
+        names.add(statement.member);
+        add(resolveRuntimeMember(project, statement.member).id);
+      }
+  };
+}
+
 function checkStudioSources(
   project: StudioProjectV1,
   definitions: ReadonlyMap<string, BehaviorDefinition>,
@@ -366,8 +390,14 @@ function checkStudioSources(
   }
   const sources = captureStudioBehaviorSources(project, [...definitions.values()]);
   const used = new Set(sources.map(({ id }) => id));
-  for (const entry of compileStudioBehaviorBindings(project, sources)) {
+  const compiled = compileStudioBehaviorBindings(project, sources);
+  const usedMembers = new Set(
+    [...project.sprites, ...(project.audioClips ?? [])].map(({ castId }) => castId),
+  );
+  const addPlacements = collectPlacedMembers(project, (id) => usedMembers.add(id));
+  for (const entry of compiled) {
     const { source, program, parameters } = entry;
+    if (entry.scope !== 'cast') addPlacements(program);
     needsPhysics ||= entry.needsPhysics;
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
     const resolveFields = fieldDependencies.get(source.id) ?? studioFieldDependencies(program);
@@ -385,7 +415,15 @@ function checkStudioSources(
       );
     }
   }
-  return { used, needsPhysics, declaredParameters };
+  // A cycle of Cast scripts alone is not a root. Follow only members reached
+  // from saved placements or other scopes, visiting each new member once.
+  const memberBindings = group(
+    compiled.filter((entry) => entry.scope === 'cast'),
+    ({ binding }) => binding.castId,
+  );
+  for (const id of usedMembers)
+    for (const { program } of memberBindings.get(id) ?? []) addPlacements(program);
+  return { used, usedMembers, needsPhysics, declaredParameters };
 }
 
 function retainedScenarioIds(
@@ -562,7 +600,11 @@ export function projectStudioPlayer(
     [...spritePrograms, ...castPrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
       ([id, program]) => [
         id,
-        { roles: studioSpriteTargetRoles(program), fields: studioFieldDependencies(program) },
+        {
+          program,
+          roles: studioSpriteTargetRoles(program),
+          fields: studioFieldDependencies(program),
+        },
       ],
     ),
   );
@@ -630,7 +672,13 @@ export function projectStudioPlayer(
   const includedCast = new Set<string>();
   const fieldIds = studioEditableFieldIds(original);
   let computedFieldTarget = false;
-  const pending: { kind: 'scene' | 'node'; id: string }[] = [];
+  const pending: { kind: 'scene' | 'node' | 'cast'; id: string }[] = [];
+  const addMember = (id: string) => {
+    if (includedCast.has(id)) return;
+    includedCast.add(id);
+    pending.push({ kind: 'cast', id });
+  };
+  const addPlacements = collectPlacedMembers(original, addMember);
   const add = (kind: 'scene' | 'node', id: string) => {
     const current = kind === 'scene' ? includedScenes : includedNodes;
     const available = kind === 'scene' ? scenes : nodes;
@@ -662,6 +710,7 @@ export function projectStudioPlayer(
       }
       const targets = spriteTargets.get(definitionId);
       if (!targets) continue;
+      addPlacements(targets.program);
       const fields = targets.fields(parameters);
       computedFieldTarget ||= fields.computed;
       const targetIds = fields.ids;
@@ -686,13 +735,7 @@ export function projectStudioPlayer(
     const sprite = sprites.get(id)!;
     includedSprites.add(id);
     if (sprite.nodeId !== undefined) add('node', sprite.nodeId);
-    // A member's scripts and state are shared across its included placements.
-    if (!includedCast.has(sprite.castId)) {
-      includedCast.add(sprite.castId);
-      const { content } = cast.get(sprite.castId)!;
-      if (content.kind === 'button' && content.action) addMarker(content.action.markerId);
-      addBehaviorDependencies(behaviorsByMember.get(sprite.castId));
-    }
+    addMember(sprite.castId);
     addBehaviorDependencies(behaviorsBySprite.get(id));
   };
   for (const id of requestedScenes) add('scene', id);
@@ -712,7 +755,11 @@ export function projectStudioPlayer(
   for (const edge of graph.simulation?.edges ?? []) addEdge(edge.id);
   for (const { id } of original.sprites) if (!spansBySprite.has(id)) addSprite(id);
   for (const { kind, id } of pending) {
-    if (kind === 'node') {
+    if (kind === 'cast') {
+      const { content } = cast.get(id)!;
+      if (content.kind === 'button' && content.action) addMarker(content.action.markerId);
+      addBehaviorDependencies(behaviorsByMember.get(id));
+    } else if (kind === 'node') {
       const node = nodes.get(id)!;
       if (node.parentId) add('node', node.parentId);
       const binding = bindingByNode.get(id);
@@ -1162,9 +1209,6 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
         ),
       'Player simulation contains unpublished scenarios or metadata.',
     );
-  const usedMembers = new Set(
-    [...project.sprites, ...(project.audioClips ?? [])].map(({ castId }) => castId),
-  );
   const usedAssets = new Set(
     project.cast.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
   );
@@ -1172,7 +1216,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
     project.cast.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
   );
   requireValue(
-    project.cast.every(({ id }) => usedMembers.has(id)) &&
+    project.cast.every(({ id }) => studio.usedMembers.has(id)) &&
       project.assets.every(({ id }) => usedAssets.has(id)) &&
       (project.mediaAssets?.every(({ id }) => usedMedia.has(id)) ?? true),
     'Player content contains unused Cast members or media.',

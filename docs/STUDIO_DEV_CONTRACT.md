@@ -515,13 +515,34 @@ Each command accepts typed expressions. Every proposed effect includes `kind`, `
 
 `state.behaviors.drawings` contains the active draw actions in paint order, including their source locations. An empty layer omits the array. Reusing a name replaces the previous drawing in place. Erasing and then redrawing puts it on top. At 256 active names, a new name faults at its source line. Replacements and erasures remain available. Reset clears the layer. The next live start runs initialization again. Drawings leave Cast and Score unchanged. [SVG and PNG run exports](STUDIO_DEV_MCP.md#export-a-stage-frame) include the published layer.
 
+### Runtime sprite channels
+
+With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. A placement uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)
+
+Every proposed effect contains `kind`, `channel`, `line` and `column`. Channels and layers are integers from 1 to 128.
+
+| Effect | Additional fields | Meaning |
+| --- | --- | --- |
+| `placeSprite` | `member`, `x`, `y`, `width`, `height` | Place or resize the member. Use whole Stage pixels from −1,000,000 to 1,000,000 for coordinates and 1–100,000 for dimensions. |
+| `removeSprite` | None | Free the channel. Removing an empty channel has no effect. |
+| `setSpriteAngle` | `angle` | Set rotation in whole degrees from −360 to 360. |
+| `setSpriteVisible` | `visible` | Show or hide the sprite with a boolean. Hiding keeps the channel occupied. |
+| `setSpriteLayer` | `layer` | Change paint order while retaining the channel number. |
+| `setSpriteText` | `text` | Override one text sprite with valid Unicode, LF line breaks and at most 16,384 UTF-16 units. An empty string clears its displayed text. |
+
+Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the captured member's `castId` UUID, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
+
+`place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels.
+
+`state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
+
 ### Scripted Stage positions
 
 When `capabilities.studioSpriteMotion` is available, a live handler can [move the current sprite](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion). Each applied move or constraint stores a run-local `state.behaviors.spritePosition` entry for the sprite, active span and owning instance. Its `xPx` and `yPx` give the unrotated, unscaled top-left transform offsets. These can be fractional even when the registration point is integral. An optional `constraintId` identifies the limiting sprite. Span exit and Reset clear the temporary position. Editing, scrubbing and a fresh run retain the authored transform.
 
 Physics, a model position binding, a position track on that span or an existing position owner prevents another script taking control. Delivery reports a conflict. An invalid target or out-of-range move faults without applying that move. Reads include current keyframes, projected model inputs, physics and already applied script positions. Hiding animations in the workspace changes the display only. Player and replay use the captured projection.
 
-Successful geometry reads appear on the trace row in `spriteGeometry`. **Use event in trial** loads those observations. **Load saved sprite** uses its saved transform at scale 1. Trials start from declared script defaults and return proposed effects. They do not enforce movement ownership or run receivers. [REST and MCP example](STUDIO_DEV_MCP.md#try-a-constrained-drag)
+Geometry readers accept `event.spriteId` or a bound sprite parameter. A trace row or isolated trial can hold up to 17 distinct `spriteGeometry` samples for 16 parameters plus the event sprite. Successful reads appear on the trace row. **Use event in trial** loads those observations. **Load saved sprite** uses its saved transform at scale 1. Trials start from declared script defaults and return proposed effects. They do not enforce movement ownership or run receivers. [REST and MCP example](STUDIO_DEV_MCP.md#try-a-constrained-drag)
 
 ### Controls and lifetime
 

@@ -104,6 +104,8 @@ import {
   type StudioCastBehaviorTarget,
   type StudioCastUsageTarget,
 } from './StudioCastPanel';
+import { withRuntimeSprites } from './runtime-sprites';
+import { RuntimeChannels } from './RuntimeChannels';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
 import { studioKeyWarning, studioPointerWarning } from '../simulation/studio-input-limits';
@@ -1511,7 +1513,7 @@ function StudioWorkspaceView({
   const stageSceneId = recordingScene ?? frameScene ?? scene?.id;
   const stageChannelView =
     !stageAudience && stageSceneId ? channelViews.get(stageSceneId) : undefined;
-  const stageProject = useMemo(
+  const authoredStage = useMemo(
     () =>
       stageSource &&
       projectStudioStage(
@@ -1554,6 +1556,11 @@ function StudioWorkspaceView({
     media,
     transitionOpacity,
   } = stageEffects;
+  const livePlacements = stageBehavior?.runtimeSprites;
+  const stageProject = useMemo(
+    () => authoredStage && withRuntimeSprites(authoredStage, livePlacements),
+    [authoredStage, livePlacements],
+  );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;
   const arrangementPosition = arrangementSceneId
@@ -4264,7 +4271,7 @@ function StudioWorkspaceView({
           <StudioStageViewport
             coordinates={coordinates}
             pointers={stagePointers}
-            sprites={project?.sprites}
+            sprites={livePlacements ? stageProject?.sprites : project?.sprites}
             focusSprite={stageFocus?.documentSession === documentSession ? stageFocus : undefined}
             stageOnly={stageOnly}
             frame={stageFrame}
@@ -4487,6 +4494,7 @@ function StudioWorkspaceView({
   const castPanel = (
     <StudioCastPanel
       graph={graph}
+      runtimeSprites={livePlacements}
       project={project}
       documentSession={documentSession}
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
@@ -5128,6 +5136,11 @@ function StudioWorkspaceView({
       <StudioScoreControls
         key={`controls:${documentSession}`}
         project={scoreControlProject}
+        scriptChannels={
+          livePlacements && (
+            <RuntimeChannels sprites={livePlacements} project={capture ?? scoreControlProject} />
+          )
+        }
         sceneId={scoreControlScene.id}
         playbackOnly={!scene}
         snapshot={live?.score}
