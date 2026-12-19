@@ -96,6 +96,16 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
   return names;
 }
 
+/** Fields are placements. Two sprites sharing one editable Cast member have distinct values. */
+export function studioEditableFieldIds(project: Pick<StudioProjectV1, 'cast' | 'sprites'>) {
+  const members = new Set(
+    project.cast
+      .filter(({ content }) => content.kind === 'text' && content.editable)
+      .map(({ id }) => id),
+  );
+  return new Set(project.sprites.filter(({ castId }) => members.has(castId)).map(({ id }) => id));
+}
+
 type SpriteTargetKind = 'timer' | 'message' | 'geometry';
 type SpriteTargetRole = 'message recipient' | 'timer target' | 'Stage sprite';
 

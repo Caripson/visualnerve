@@ -23,6 +23,7 @@ import type {
 } from '../../src/studio/document';
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { getStudioExplainStepMissingReferences } from '../../src/studio/explain-step-authoring';
+import { digitsOnlySource } from '../../src/studio/field-example';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
@@ -653,6 +654,143 @@ end`;
     expect(reset.state?.inputs).toEqual([]);
     expect(reset.state?.behaviors?.spritePosition).toBeUndefined();
     await expect(sprite).toHaveCSS('left', '15px');
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Studio, REST and MCP synchronize editable fields, validated paste, trial overrides and replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId } = fixture;
+  const project = getStudioProject(graph)!;
+  const fieldId = project.sprites.find((s) => s.id === spriteId)!.castId;
+  project.cast.find((m) => m.id === fieldId)!.content = { kind: 'text', text: '', editable: true };
+  project.sprites.find((s) => s.id === decorativeId)!.castId = fieldId;
+  fixture.definition.source = digitsOnlySource;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { nextField: decorativeId } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio';
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioEditableFields).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const focus = { kind: 'stage-field', spriteId, action: 'focus', start: 0, end: 0 };
+    const insert = {
+      kind: 'stage-field',
+      spriteId,
+      action: 'insert',
+      input: 'paste',
+      text: '12A3',
+    };
+    await rest(controls, 'POST', focus, 409);
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', insert, 409);
+    for (const invalid of [
+      { ...focus, extra: true },
+      { ...focus, end: -1 },
+      { ...focus, start: 2, end: 1 },
+      { ...focus, end: 20 },
+      { ...insert, text: 'x'.repeat(65) },
+      { ...insert, text: '\r' },
+      { ...insert, input: 'key' },
+      { ...insert, start: 1 },
+      { ...focus, spriteId: fixture.offstageId },
+    ]) {
+      await mcp(controls, 'POST', invalid, 422);
+    }
+    await rest(controls, 'POST', focus);
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const accepted = await mcp<Run>(controls, 'POST', insert, 200, operationId);
+    expect(accepted.acceptedActivationTick).toBeGreaterThan(0);
+    expect(
+      (await rest<Run>(controls, 'POST', insert, 200, operationId)).acceptedActivationTick,
+    ).toBe(accepted.acceptedActivationTick);
+    const field = page.locator(`[data-stage-text-field="${spriteId}"]`);
+    const other = page.locator(`[data-stage-text-field="${decorativeId}"]`);
+    await expect(field).toHaveValue('123');
+    await expect(other).toHaveValue('');
+    await rest(controls, 'POST', { ...focus, action: 'select', start: 1, end: 3 });
+    const cut = { ...focus, action: 'cut', start: 1, end: 3 };
+    await mcp(controls, 'POST', { ...cut, observedRevision: 0 }, 409);
+    const observedRevision = (await rest<Run>(run)).state!.behaviors!.fields!.revision;
+    await mcp(controls, 'POST', { ...cut, observedRevision });
+    await expect(field).toHaveValue('1');
+    await mcp(controls, 'POST', { ...insert, input: 'composition', text: '4' });
+    await expect(field).toHaveValue('14');
+    await rest(controls, 'POST', { ...focus, action: 'blur', start: 2, end: 2 });
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    const sample = { spriteId, text: '14', start: 2, end: 2 };
+    expect(state.behaviors?.fields).toMatchObject({
+      focus: 'score',
+      values: [sample, { spriteId: decorativeId, text: '', start: 0, end: 0 }],
+    });
+    expect(state.behaviors?.instanceProperties[0].values).toMatchObject({ accepted: '14' });
+    const trace = state.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      ({ event, fields }) =>
+        event.kind === 'spriteKey' &&
+        event.phase === 'up' &&
+        event.key === '4' &&
+        fields?.values[0].text === '14',
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        properties: { accepted: '14' },
+        fields: { focus: spriteId, values: [sample] },
+      },
+    });
+    const trial = { focus: spriteId, values: [{ ...sample, text: '98' }] };
+    expect(await rest(trials, 'POST', { source, fields: trial })).toMatchObject({
+      result: { ok: true, properties: { accepted: '98' } },
+    });
+    expect(
+      await mcp(trials, 'POST', {
+        source,
+        fields: { ...trial, values: [{ ...sample, text: '🪐', start: 1 }] },
+      }),
+    ).toMatchObject({ result: { ok: false, stage: 'parameters', path: 'fields' } });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: state.inputs.length });
+    expect(replay.state?.behaviors?.fields).toEqual(state.behaviors?.fields);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await rest<Run>(run)).state?.behaviors?.fields?.values.map((v) => v.text)).toEqual([
+      '',
+      '',
+    ]);
+    expect(
+      (await mcp<StudioDocument>(path)).project?.cast.find((m) => m.id === fieldId)?.content,
+    ).toEqual({ kind: 'text', text: '', editable: true });
   } finally {
     await request.dispose();
   }
@@ -14807,6 +14945,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-blank',
       'studio-bouncing-ball',
       'studio-countdown',
+      'studio-fields',
       'studio-mass-and-impulse',
       'studio-queue',
       'studio-quiz',
@@ -14885,6 +15024,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-countdown', 'freeform'],
       ['studio-quiz', 'flowchart'],
       ['studio-slider', 'freeform'],
+      ['studio-fields', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
@@ -14902,6 +15042,14 @@ test('REST and MCP discover Studio templates and make independent editable copie
       if (templateKey === 'studio-quiz') {
         expect(document.capabilities.studioFunctions).toBe(true);
         expect(document.project?.behaviorInstances).toHaveLength(3);
+      }
+      if (templateKey === 'studio-fields') {
+        expect(document.capabilities.studioEditableFields).toBe(true);
+        expect(
+          document.project?.cast.filter(
+            ({ content }) => content.kind === 'text' && content.editable,
+          ),
+        ).toHaveLength(2);
       }
       if (templateKey === 'studio-slider') {
         expect(document.capabilities.studioSpriteMotion).toBe(true);

@@ -4,7 +4,11 @@ import {
   studioBehaviorEventReferences,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
-import { studioBehaviorBindingGroups, studioScopedPrograms } from './behavior-references';
+import {
+  studioBehaviorBindingGroups,
+  studioEditableFieldIds,
+  studioScopedPrograms,
+} from './behavior-references';
 import { studioBehaviorInstances, type StudioProjectV1 } from './document';
 
 function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
@@ -28,6 +32,8 @@ export function studioEventComparisonRemovalMessage(
     senderBindings: removedIds(studioBehaviorInstances(before), remaining),
   };
   if (!Object.values(removed).some(({ size }) => size)) return;
+  const removedField = [...studioEditableFieldIds(before)].some((id) => removed.sprites?.has(id));
+  let usesField = false;
 
   const definitions = getBehaviorLibrary(graph).definitions;
   const names = new Map(definitions.map(({ id, name }) => [id, name]));
@@ -56,18 +62,23 @@ export function studioEventComparisonRemovalMessage(
       const program = byDefinition.get(definitionId);
       if (!program) continue;
       const hasReference = program.comparisons.some((reference) => {
-        if (reference.computed) return true;
+        if (reference.computed) {
+          if (!reference.field) return true;
+          if (removedField) usesField = true;
+          return removedField;
+        }
         const { target, literals, parameters: used } = reference;
         const ids = removed[target]!;
-        return (
+        const found =
           [...literals].some(({ value }) => ids.has(value)) ||
           [...used].some((name) => {
             const value = Object.hasOwn(parameters, name)
               ? parameters[name]
               : program.defaults.get(name);
             return typeof value === 'string' && ids.has(value);
-          })
-        );
+          });
+        if (found && reference.field) usesField = true;
+        return found;
       });
       if (!hasReference) continue;
       const location =
@@ -82,5 +93,5 @@ export function studioEventComparisonRemovalMessage(
     }
   }
   if (references.size)
-    return `This removal could break an event comparison or a shared event ID in ${[...references].join(', ')}. Update those references or detach the Behaviors first.`;
+    return `This removal could break ${usesField ? 'an editable field reference' : 'an event comparison or a shared event ID'} in ${[...references].join(', ')}. Update those references or detach the Behaviors first.`;
 }

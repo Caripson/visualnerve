@@ -18,6 +18,20 @@ export function GeometryTraceDetails({
   );
 }
 
+export function FieldTraceDetails({ fields }: { fields: NonNullable<TraceRow['fields']> }) {
+  return (
+    <details>
+      <summary>Text fields ({fields.values.length})</summary>
+      <small>Focus · {fields.focus}</small>
+      {fields.values.map(({ spriteId, text, start, end }) => (
+        <small key={spriteId}>
+          {spriteId} · Selection {start}–{end} · <code>{JSON.stringify(text)}</code>
+        </small>
+      ))}
+    </details>
+  );
+}
+
 export function KeyboardTraceDetails({
   keyboard,
 }: {
@@ -91,6 +105,7 @@ export function StudioBehaviorTrace({
                 propagation,
                 spriteGeometry,
                 keyboard,
+                fields,
               },
               index,
             ) => (
@@ -114,6 +129,7 @@ export function StudioBehaviorTrace({
                 {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
                 {'phase' in event && <StageInputDetails event={event} />}
                 {keyboard && <KeyboardTraceDetails keyboard={keyboard} />}
+                {fields && <FieldTraceDetails fields={fields} />}
                 {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}
                 {propagation && <small>Propagation · {propagation}</small>}
                 {message && (

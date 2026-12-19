@@ -9,6 +9,33 @@ const text: CastMember = {
   content: { kind: 'text', text: 'Old title' },
 };
 
+it('enables playback text entry and independently configures the Tab key without changing the saved style', async () => {
+  const onSave = vi.fn();
+  const content = {
+    kind: 'text' as const,
+    text: 'Heading',
+    style: { color: '#005533' },
+    intrinsicSize: { widthPx: 240, heightPx: 88 },
+  };
+  const { unmount } = render(
+    <StudioCastContentEditor member={{ ...text, content }} onSave={onSave} />,
+  );
+  expect(screen.queryByLabelText('Tab moves to the next field')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Editable during playback'));
+  const tab = screen.getByLabelText('Tab moves to the next field');
+  expect(tab).toBeChecked();
+  fireEvent.click(tab);
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  const editable = { ...content, editable: true, autoTab: false };
+  await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(editable));
+  unmount();
+  render(<StudioCastContentEditor member={{ ...text, content: editable }} onSave={onSave} />);
+  expect(screen.getByLabelText('Tab moves to the next field')).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText('Editable during playback'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(content));
+});
+
 it('preserves legacy theme defaults and saves optional text appearance with shared content', async () => {
   const onSave = vi.fn();
   render(<StudioCastContentEditor member={text} onSave={onSave} />);
@@ -19,6 +46,9 @@ it('preserves legacy theme defaults and saves optional text appearance with shar
   fireEvent.change(value, { target: { value: 'Shared\nHeading' } });
   fireEvent.change(screen.getByLabelText('Text color', { exact: true }), {
     target: { value: 'solid' },
+  });
+  fireEvent.change(screen.getByLabelText('Text background', { exact: true }), {
+    target: { value: 'transparent' },
   });
   fireEvent.change(screen.getByLabelText('Text color value'), { target: { value: '#1e4470' } });
   fireEvent.change(screen.getByLabelText('Font size (px)'), { target: { value: '22.5' } });
@@ -32,6 +62,7 @@ it('preserves legacy theme defaults and saves optional text appearance with shar
       text: 'Shared\nHeading',
       style: {
         color: '#1e4470',
+        background: 'transparent',
         fontSizePx: 22.5,
         fontWeight: 'bold',
         fontStyle: 'italic',

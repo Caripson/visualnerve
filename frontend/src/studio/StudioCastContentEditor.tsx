@@ -36,6 +36,8 @@ type Draft =
       kind: 'text';
       text: string;
       fontSize: string;
+      editable?: boolean;
+      autoTab?: boolean;
     } & Omit<StudioTextStyle, 'fontSizePx'>)
   | {
       kind: 'shape';
@@ -50,7 +52,14 @@ function draftFrom(content: StudioEditableCastContent): Draft {
   switch (content.kind) {
     case 'text': {
       const { fontSizePx, ...style } = content.style ?? {};
-      return { kind: 'text', text: content.text, fontSize: String(fontSizePx ?? ''), ...style };
+      return {
+        kind: 'text',
+        text: content.text,
+        editable: content.editable,
+        autoTab: content.autoTab,
+        fontSize: String(fontSizePx ?? ''),
+        ...style,
+      };
     }
     case 'shape':
       return {
@@ -84,12 +93,18 @@ function authoredContent(
 ): StudioEditableCastContent {
   switch (draft.kind) {
     case 'text': {
-      const { kind, text, fontSize, ...appearance } = draft;
+      const { kind, text, fontSize, editable, autoTab, ...appearance } = draft;
       const style = contentStyle({
         ...appearance,
         fontSizePx: pixels(fontSize, 'Font size', minFontSizePx, maxFontSizePx),
       });
-      return { kind, text, ...(style ? { style } : {}) };
+      return {
+        kind,
+        text: editable ? text.replace(/\r\n?/g, '\n') : text,
+        ...(style ? { style } : {}),
+        ...(editable !== undefined && { editable }),
+        ...(editable && autoTab !== undefined && { autoTab }),
+      };
     }
     case 'shape': {
       const { kind, shape, fill, stroke, strokeWidth } = draft;
@@ -238,12 +253,45 @@ function CastContentForm({
                 onChange={(event) => update({ ...draft, text: event.currentTarget.value })}
               />
             </Field>
+            <label className="studio-cast-field-option">
+              <input
+                type="checkbox"
+                checked={!!draft.editable}
+                onChange={(event) =>
+                  update({ ...draft, editable: event.currentTarget.checked || undefined })
+                }
+              />
+              Editable during playback
+            </label>
+            {draft.editable && (
+              <>
+                <label className="studio-cast-field-option">
+                  <input
+                    type="checkbox"
+                    checked={draft.autoTab !== false}
+                    onChange={(event) => update({ ...draft, autoTab: event.currentTarget.checked })}
+                  />
+                  Tab moves to the next field
+                </label>
+                <p>
+                  Each sprite starts with this text. Reset restores it. Scripts and replay can read
+                  what you type. Avoid sensitive data.
+                </p>
+              </>
+            )}
             <div className="studio-cast-content-fields">
               <ContentColor
                 label="Text color"
                 value={draft.color}
                 fallback="#222222"
                 onChange={(color) => update({ ...draft, color })}
+              />
+              <ContentColor
+                label="Text background"
+                value={draft.background}
+                fallback="#ffffff"
+                transparent
+                onChange={(background) => update({ ...draft, background })}
               />
               <Field title="Font size (px)">
                 <input

@@ -75,6 +75,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
+| `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
@@ -284,6 +285,26 @@ To try a shorter rail, add the following field at the top level, replacing the U
 ```
 
 A saved-source trial uses the same field together with its complete event and `parameters` mapping each sprite parameter to a UUID. An explicit array replaces the whole captured set. Supply up to 16 unique sprite UUIDs with all six integer coordinates in ±1,000,000 Stage pixels. Left must not exceed right, and top must not exceed bottom. Invalid entries produce a `parameters` trial failure. A missing target fails when read. A successful result returns only geometry the handler actually read. [Position and constraint rules](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion)
+
+### Try editable text
+
+Create a `studio-fields` copy, review **Digits only** on **Postal code** and grant execution in Studio. Check `capabilities.studioEditableFields` and start playback. Find the Postal code sprite in the project. Substitute its ID for the example UUID in both requests. If you later cut a selection, include the last displayed `state.behaviors.fields.revision` as `observedRevision` on the cut. Refresh and reselect after a 409. Check the value after delivery in case a more recent edit or a handler canceled the removal. Use `visual_nerve_request` to POST each object separately to `/diagrams/{diagramId}/studio/runs/{runId}/controls`.
+
+```json
+{
+  "kind": "stage-field", "action": "focus",
+  "spriteId": "00000000-0000-4000-8000-000000000033", "start": 0, "end": 0
+}
+```
+
+```json
+{
+  "kind": "stage-field", "action": "insert",
+  "spriteId": "00000000-0000-4000-8000-000000000033", "input": "paste", "text": "12A3"
+}
+```
+
+Read the run after the accepted tick. The Postal code entry in `state.behaviors.fields.values` has text `123` and both offsets equal to 3. Try `select` with start 1 and end 3, then insert `4`. Expect `14` and an unchanged City field. Use `blur` with both offsets at 2 to release focus. A [captured trial](../API.md) of the last `spriteKey` up event shows the accepted text. Pause and verify replay. Reset restores both empty fields. Text can appear in the run and its trace, so use sample data.
 
 ### Try simultaneous keys
 

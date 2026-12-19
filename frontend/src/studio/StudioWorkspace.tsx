@@ -74,6 +74,7 @@ import {
   type StudioControlCommand,
   type StudioExploreIntent,
   type StudioStageActivityIntent,
+  type StudioStageFieldIntent,
   type StudioStageKeyIntent,
   type StudioStagePointerIntent,
 } from '../simulation/protocol';
@@ -107,6 +108,7 @@ import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
 import { studioKeyWarning, studioPointerWarning } from '../simulation/studio-input-limits';
 import { useStageKeyboard } from './stage-keyboard';
+import { useStageFields } from './stage-fields';
 import { studioStagePointers } from './stage-pointer';
 import { importStudioCastCollection } from './cast-collections';
 import {
@@ -4159,14 +4161,15 @@ function StudioWorkspaceView({
       )}
     </div>
   );
-  const inputWarning = [studioPointerWarning(live), studioKeyWarning(live)]
-    .filter(Boolean)
-    .join(' ');
   const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
   const stageInput =
     editable && !resetting && !previewPosition && !recording && !run?.error ? live : undefined;
   function observeStage(
-    intent: StudioStageActivityIntent | StudioStagePointerIntent | StudioStageKeyIntent,
+    intent:
+      | StudioStageActivityIntent
+      | StudioStagePointerIntent
+      | StudioStageKeyIntent
+      | StudioStageFieldIntent,
   ) {
     if (!run || !isPlaybackDocumentCurrent()) return;
     // Background input never starts or resumes playback, or waits in front of an activation.
@@ -4184,10 +4187,19 @@ function StudioWorkspaceView({
       });
   }
   const stageSession = run && `${run.id}/${run.resetRevision}`;
+  const stageFields = useStageFields(
+    replaying ? undefined : stageInput,
+    observeStage,
+    stageSession,
+  );
+  const inputWarning = [studioPointerWarning(live), studioKeyWarning(live), stageFields?.warning]
+    .filter(Boolean)
+    .join(' ');
   const stageKeyboard = useStageKeyboard(
     replaying ? undefined : stageInput,
     observeStage,
     stageSession,
+    stageFields?.editor,
   );
   const stagePointers = studioStagePointers(stageInput, observeStage, stageSession);
   const stage = (
@@ -4307,6 +4319,7 @@ function StudioWorkspaceView({
                 spriteActivationIds={visibleActivationIds}
                 pointerTargets={stagePointers?.targets}
                 keyTargets={stageKeyboard.targets}
+                fields={stageFields}
                 onActivateSprite={
                   stageAudience && editable
                     ? (spriteId, input) =>

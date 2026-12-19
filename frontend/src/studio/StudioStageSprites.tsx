@@ -43,6 +43,8 @@ import {
   type StudioSpritePositionOverride,
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
+import { orderStageFields, StudioStageField } from './StudioStageField';
+import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
 import type { StageSpriteGeometryChange } from './stage-sprite-geometry';
 import {
@@ -247,6 +249,7 @@ function StageActionOutline({ geometry, scale }: { geometry: CSSProperties; scal
 
 const StageSpriteArtwork = memo(function StageSpriteArtwork({
   member,
+  field,
   keyTarget,
   asset,
   video,
@@ -259,6 +262,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   available = true,
 }: {
   member: CastMember;
+  field?: { sprite: SpriteInstance; route: NonNullable<StageFields>; enabled: boolean };
   keyTarget?: string;
   asset?: StudioAssetV1;
   video?: StudioMediaPlayback;
@@ -289,7 +293,10 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
 
   const { content } = member;
   const button = content.kind === 'button';
-  const label = content.kind === 'text' || button ? content.text : nodeTitle;
+  const label =
+    content.kind === 'text' || button
+      ? (field?.route.values.get(field.sprite.id) ?? content.text)
+      : nodeTitle;
   const artwork =
     (content.kind === 'text' && content.style) || button ? (
       <span className="studio-stage-text-content">{label}</span>
@@ -309,6 +316,16 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
     fontStyle: text?.fontStyle,
     textAlign: text?.textAlign,
   };
+  if (content.kind === 'text' && field?.route.editor && field.enabled)
+    return (
+      <StudioStageField
+        sprite={field.sprite}
+        autoTab={content.autoTab ?? true}
+        editor={field.route.editor}
+        disabled={field.route.disabled}
+        style={appearance}
+      />
+    );
   if (button && onActivate)
     return (
       <StageActivationButton
@@ -371,6 +388,7 @@ export function StudioStageSprites({
   spriteActivationIds,
   pointerTargets,
   keyTargets,
+  fields,
   onActivateSprite,
   buttonAvailable,
   audienceFrame,
@@ -413,6 +431,7 @@ export function StudioStageSprites({
   spriteActivationIds?: ReadonlySet<string>;
   pointerTargets?: ReadonlySet<string>;
   keyTargets?: ReadonlySet<string>;
+  fields?: StageFields;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
   audienceFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
@@ -811,6 +830,7 @@ export function StudioStageSprites({
   }
 
   const highlights: ReactNode[] = [];
+  const orderedFields = orderStageFields(project, animation, fields);
   const highlightedNames: string[] = [];
   const actionFocus: { label?: string; outline?: ReactNode } = {};
   const artwork = (
@@ -820,7 +840,10 @@ export function StudioStageSprites({
         role={onActivateSprite ? 'group' : undefined}
         aria-label={onActivateSprite ? 'Stage artwork' : undefined}
         tabIndex={onActivateSprite ? -1 : undefined}
-        style={transitionOpacity === 1 ? undefined : { opacity: transitionOpacity }}
+        style={{
+          opacity: transitionOpacity === 1 ? undefined : transitionOpacity,
+          isolation: orderedFields ? 'isolate' : undefined,
+        }}
         inert={!hasVisibleArtwork || undefined}
         onFocus={
           showActionFocus
@@ -834,7 +857,7 @@ export function StudioStageSprites({
         }
         onBlur={showActionFocus ? () => setFocusedActionId(undefined) : undefined}
       >
-        {project.sprites.map((sprite) => {
+        {(orderedFields?.sprites ?? project.sprites).map((sprite) => {
           const member = cast.get(sprite.castId);
           if (!member) return null;
           const { content } = member;
@@ -861,9 +884,19 @@ export function StudioStageSprites({
           const { xPx, yPx } = dragging ? preview.position : transform;
           const { widthPx, heightPx } = (dragging && preview.size) || transform;
           const { rotationRad } = transform;
+          const field =
+            !interactive &&
+            content.kind === 'text' &&
+            content.editable &&
+            fields?.values.has(sprite.id)
+              ? fields
+              : undefined;
+          const fieldEditor = field?.editor && (field.disabled || keyTargets?.has(sprite.id));
           const button = content.kind === 'button';
           const activate =
-            !interactive && ((button && content.action) || spriteActivationIds?.has(sprite.id))
+            !interactive &&
+            !fieldEditor &&
+            ((button && content.action) || spriteActivationIds?.has(sprite.id))
               ? onActivateSprite
               : undefined;
           const offFrame =
@@ -876,6 +909,7 @@ export function StudioStageSprites({
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
           const pointerTarget =
             !interactive &&
+            !fieldEditor &&
             !invisible &&
             scale > 0 &&
             (pointerTargets?.has('') || pointerTargets?.has(sprite.id));
@@ -895,11 +929,9 @@ export function StudioStageSprites({
               : undefined;
           const hiddenArtwork = audienceArtwork && invisible;
           const available = buttonAvailable?.(sprite.id) !== false;
-          const keyTarget =
-            !interactive && !invisible && available && scale > 0 && keyTargets?.has(sprite.id)
-              ? sprite.id
-              : undefined;
-          const focusArtwork = !!keyTarget && !activate;
+          const inputVisible = !interactive && !invisible && available && scale > 0;
+          const keyTarget = inputVisible && keyTargets?.has(sprite.id) ? sprite.id : undefined;
+          const focusArtwork = !!keyTarget && !activate && !fieldEditor;
           const geometry = {
             left: xPx,
             top: yPx,
@@ -910,7 +942,7 @@ export function StudioStageSprites({
           if (
             showActionFocus &&
             focusedActionId === sprite.id &&
-            (activate || keyTarget) &&
+            (activate || (keyTarget && !fieldEditor)) &&
             available &&
             !invisible &&
             scale > 0
@@ -929,6 +961,7 @@ export function StudioStageSprites({
                 aria-hidden="true"
                 style={{
                   ...geometry,
+                  zIndex: orderedFields ? project.sprites.length : undefined,
                   outline: `${stageSpriteHighlightStrokePx}px solid ${highlight.color}`,
                 }}
               />,
@@ -989,10 +1022,15 @@ export function StudioStageSprites({
                     }
                   : undefined
               }
-              style={{ ...geometry, opacity }}
+              style={{ ...geometry, opacity, zIndex: orderedFields?.layers.get(sprite.id) }}
             >
               <StageSpriteArtwork
                 member={member}
+                field={
+                  field
+                    ? { sprite, route: field, enabled: !!fieldEditor && inputVisible }
+                    : undefined
+                }
                 keyTarget={keyTarget}
                 asset={asset}
                 video={video}
@@ -1099,6 +1137,7 @@ export function StudioStageSprites({
                   );
                 })}
               {hasVisibleArtwork &&
+                !fieldEditor &&
                 body?.type === 'dynamic' &&
                 bodyState &&
                 !sprite.locked &&

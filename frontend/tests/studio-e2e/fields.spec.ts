@@ -1,0 +1,155 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
+import { authored, exportStudio, openWorkspace } from './fixtures';
+import { button, openExport, review, servePackage } from './player-preview-fixtures';
+import { approveScriptedStageSource } from './scripted-stage';
+
+async function editLabel(page: Page, stage: Locator, controls: Locator) {
+  const postal = stage.getByRole('textbox', { name: 'Postal code', exact: true });
+  const city = stage.getByRole('textbox', { name: 'City', exact: true });
+  await button(controls, 'Play').click();
+  await expect(postal).toBeEditable();
+  await expect(city).toBeEditable();
+  const heading = stage.locator('.studio-stage-shape').filter({ hasText: /^Parcel label$/ });
+  await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(heading).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  await postal.click();
+  await page.keyboard.type('12A3');
+  await expect(postal).toHaveValue('123');
+  await page.keyboard.press('Tab');
+  await expect(city).toBeFocused();
+  await page.keyboard.type('Lund');
+  await expect(city).toHaveValue('Lund');
+  await page.keyboard.press('Shift+Tab');
+  await expect(postal).toBeFocused();
+  await postal.press('End');
+  await postal.press('Shift+ArrowLeft');
+  await postal.press('9');
+  await expect(postal).toHaveValue('129');
+  await postal.press('Backspace');
+  await expect(postal).toHaveValue('12');
+  await postal.press('8');
+  await expect(postal).toHaveValue('128');
+  // A clipboard replacement must not bypass the field's normal key handlers.
+  await postal.press('Shift+ArrowLeft');
+  await postal.evaluate((element) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'A7');
+    const paste = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: data,
+    });
+    // Firefox constructs an empty clipboard for synthetic events.
+    if (!paste.clipboardData?.getData('text/plain'))
+      Object.defineProperty(paste, 'clipboardData', { value: data });
+    element.dispatchEvent(paste);
+  });
+  await expect(postal).toHaveValue('127');
+  // Exercise a user cut without touching the host's clipboard.
+  await postal.press('Shift+ArrowLeft');
+  const copied = await postal.evaluate((element) => {
+    const data = new DataTransfer();
+    const cut = new ClipboardEvent('cut', { bubbles: true, cancelable: true });
+    Object.defineProperty(cut, 'clipboardData', { value: data });
+    element.dispatchEvent(cut);
+    return data.getData('text/plain');
+  });
+  expect(copied).toBe('7');
+  await expect(postal).toHaveValue('12');
+  await postal.press('7');
+  await expect(postal).toHaveValue('127');
+  await postal.press('Enter');
+  await expect(city).toBeFocused();
+  await expect(city).toHaveValue('Lund');
+  await expect(postal).toHaveValue('127');
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await expect(postal).toHaveValue('');
+  await expect(city).toHaveValue('');
+  await button(controls, 'Pause').click();
+}
+
+test('edits the Parcel label in Studio and the exported offline Player and verifies both replays', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110_000);
+  await openWorkspace(page);
+  await page
+    .getByRole('button', { name: /^(New diagram\b|Create a diagram$)/ })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+  await dialog.getByLabel('Template collection', { exact: true }).selectOption('studio');
+  await dialog.getByRole('button', { name: /^Parcel label\b/ }).click();
+  const title = 'Parcel label';
+  await dialog.getByLabel('New diagram name', { exact: true }).fill(title);
+  await button(dialog, 'Create diagram').click();
+  await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
+  const envelope = await exportStudio(page);
+  const project = authored(envelope);
+  const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
+  expect(envelope.graph.diagram.metadata.studioTemplate).toBe('studio-fields');
+  for (const { definitionId, spriteId } of project.behaviorInstances!) {
+    const definition = definitions.find((item) => item.id === definitionId)!;
+    await approveScriptedStageSource(
+      page,
+      { spriteId, definition },
+      project.sprites.find((item) => item.id === spriteId)!.name,
+    );
+  }
+  const stage = page.locator('.studio-dock-stage');
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await button(stage, 'Preview Stage').click();
+  await editLabel(page, stage, controls);
+  await button(controls, 'Stop run').click();
+
+  const publish = await openExport(page);
+  await expect(button(publish, 'Review package')).toBeVisible();
+  await review(publish);
+  const download = page.waitForEvent('download');
+  await button(publish, 'Download Player package').click();
+  const archive = await download;
+  const buffer = await readFile(await archive.path());
+  const content = JSON.parse(new TextDecoder().decode(unzipSync(buffer)['content.json']));
+  expect(JSON.stringify(content)).not.toContain('Lund');
+  const hosting = await servePackage(unzipSync(buffer), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const offline = await viewer.newPage();
+    await offline.goto(hosting.url);
+    const open = offline.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests: string[] = [];
+    await viewer.route(/^https?:/, (route) => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    await open.setInputFiles({
+      name: archive.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer,
+    });
+    const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    for (const { name, version, source } of definitions) {
+      await expect(button(player, 'Play')).toBeDisabled();
+      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
+      await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
+        'textContent',
+        source,
+      );
+      await button(sources, `Allow ${name}`).click();
+    }
+    await editLabel(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
+    expect(requests).toEqual([]);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});

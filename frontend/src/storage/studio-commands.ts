@@ -19,6 +19,7 @@ import {
   studioBridgeOriginalRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import { isStudioStageFieldIntent } from '../studio/field-input';
 import { prepareStudioDuplicate } from '../studio/duplicate';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { studioBridgeGrant, studioRunVersionConflict } from '../studio/bridge-authority';
@@ -259,6 +260,11 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'spriteId',
       ...pointerFields,
       ...keyFields,
+      'action',
+      'start',
+      'end',
+      'observedRevision',
+      'text',
       'input',
       'signal',
       'arrivalOrdinal',
@@ -317,6 +323,17 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-field': {
+      if (!isStudioStageFieldIntent(input))
+        throw new StorageError(
+          422,
+          'Choose a Stage field and a valid focus, select, blur, cut or insert operation.',
+        );
+      return {
+        kind: 'studio-input',
+        intent: { ...input, spriteId: entityId(input.spriteId, 'spriteId') },
+      };
     }
     case 'stage-key': {
       fields(payload, ['kind', 'spriteId', ...keyFields], 'a Stage keyboard event');

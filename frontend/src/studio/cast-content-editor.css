@@ -27,6 +27,20 @@
   border: 0;
 }
 
+.studio-cast-field-option {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+}
+
+.studio-cast-field-option input[type='checkbox'] {
+  margin: 0;
+  width: 1rem;
+  flex: 0 0 1rem;
+  accent-color: var(--accent);
+}
+
 .studio-cast-content-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));

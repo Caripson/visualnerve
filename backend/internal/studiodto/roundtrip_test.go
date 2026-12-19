@@ -140,6 +140,23 @@ func TestStudioBehaviorTrialRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(response+`{"ok":false,"stage":"event","diagnostic":{"line":1,"column":1,"code":"context","message":"Choose a Studio event for sprite scope."},"path":"event.kind"}}`), &StudioBehaviorTrial{})
 }
 
+func TestStudioEditableFieldsRoundTrip(t *testing.T) {
+	const id = "254178ca-7c27-4403-a151-3a7be7459b0a"
+	const field = `"spriteId":"` + id + `"`
+	const projection = `"focus":"` + id + `","values":[{` + field + `,"text":"Å🪐","start":1,"end":3}]`
+	roundTrip(t, []byte(`{"kind":"stage-field","action":"focus",`+field+`,"start":0,"end":0}`), &StudioRunControl{})
+	roundTrip(t, []byte(`{"kind":"stage-field","action":"cut",`+field+`,"start":1,"end":3}`), &StudioRunControl{})
+	guardedCut := []byte(`{"kind":"stage-field","action":"cut",` + field + `,"start":1,"end":3,"observedRevision":0}`)
+	roundTrip(t, guardedCut, &StudioRunControl{})
+	roundTrip(t, guardedCut, &StudioRunStateInputsItemIntent{})
+	roundTrip(t, []byte(`{"kind":"stage-field","action":"insert",`+field+`,"input":"paste","text":"123"}`), &StudioRunControl{})
+	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"`+id+`","snapshotId":1,"traceIndex":0},"fields":{`+projection+`}}`), &StudioBehaviorTrialInput{})
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"fields":{"revision":2,`+projection+`}}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{"kind":"setFieldText",`+field+`,"text":"","line":1,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"kind":"setFieldFocus","targetId":"score","line":2,"column":1}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
+}
+
 func TestStudioKeyboardRoundTrip(t *testing.T) {
 	const input = `"spriteId":"","phase":"up","key":"å","code":"BracketLeft","repeat":false,"shift":false,"ctrl":true,"alt":false,"meta":false`
 	const ids = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"arrivalOrdinal":1,"tick":60,"castId":"","spanId":"","bodyId":""`

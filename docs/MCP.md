@@ -576,6 +576,8 @@ Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MC
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+When `capabilities.studioEditableFields` is available, [try the Parcel label example](STUDIO_DEV_MCP.md#try-editable-text). Use `stage-field` to focus or select a range, cut a selection, insert pasted or composed text or blur. Type with `stage-key`. The current value of each editable sprite appears in `state.behaviors.fields`. On `cut`, send its `revision` as `observedRevision` to protect against removing text that changed after you read it. Input can appear in the run journal and in handler trials.
+
 When `capabilities.studioKeyboardEvents` is available, [try simultaneous keys](STUDIO_DEV_MCP.md#try-simultaneous-keys). Use `stage-key` during Play with a target from `state.behaviors.keyTargets`. Inspect the current `keyboard` snapshot, or supply an isolated snapshot in a trial. The run journal and trace can contain characters received by the focused Stage.
 
 Check `capabilities.studioSpriteMotion` to [try the Daylight slider](STUDIO_DEV_MCP.md#try-a-constrained-drag) with `studio-slider`. Read `state.behaviors.spritePosition` and repeat a captured movement trial with the original or edited `spriteGeometry`. The trial leaves the live positions unchanged.

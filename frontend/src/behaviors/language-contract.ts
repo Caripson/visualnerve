@@ -4,6 +4,7 @@ export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
 export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
+export const STUDIO_FIELD_LIMIT = 64;
 export const studioMessageReaders = {
   argumentType: 'text',
   numberArgument: 'number',
@@ -16,6 +17,13 @@ export const studioKeyboardReaders = {
   lastKey: { args: [], result: 'text' },
   lastKeyCode: { args: [], result: 'text' },
 } as const;
+export const studioFieldReaders = {
+  fieldText: { args: ['text'], result: 'text' },
+  fieldStart: { args: ['text'], result: 'number' },
+  fieldEnd: { args: ['text'], result: 'number' },
+  fieldFocus: { args: [], result: 'text' },
+} as const;
+export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldReaders } as const;
 /** Each geometry reader returns a number. The first argument is a saved sprite binding. */
 export const studioGeometryReaders = {
   spriteX: ['text'],
@@ -58,6 +66,15 @@ export const BEHAVIOR_LIMITS = {
   messagesPerTime: 128,
   messagesPerRun: 4096,
 } as const;
+
+/** Use the same LF text and UTF-16 offsets in saved fields, live edits and VNS. */
+export function isStudioFieldText(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= BEHAVIOR_LIMITS.sourceLength &&
+    !/[\r\uD800-\uDFFF]/u.test(value)
+  );
+}
 
 const contexts = ['editor', 'simulation'] as const;
 const parameterTypes = ['text', 'number', 'boolean', 'node', 'resource'] as const;
@@ -181,6 +198,8 @@ export type BehaviorActionKind =
   | 'setSpriteConstraint'
   | 'clearSpriteConstraint'
   | 'setSpriteColor'
+  | 'setFieldFocus'
+  | 'setFieldText'
   | 'highlightSprite'
   | 'applyImpulse'
   | 'applyForce'
@@ -237,6 +256,8 @@ interface ActionArguments {
   setSpriteConstraint: 'track';
   clearSpriteConstraint: never;
   setSpriteColor: 'color';
+  setFieldFocus: 'target';
+  setFieldText: 'text';
   highlightSprite: 'color' | 'duration';
   applyImpulse: 'x' | 'y' | 'bodyId';
   applyForce: ActionArguments['applyImpulse'];
@@ -747,6 +768,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { color: 'text' },
       unavailable: 'Sprite color can only be changed during a sprite event.',
+    },
+    setFieldFocus: {
+      syntax: 'set fieldFocus to target',
+      events: studioEvents,
+      arguments: { target: 'text' },
+      unavailable: 'Field focus is only available during a Studio event.',
+    },
+    setFieldText: {
+      syntax: 'set fieldText of sprite to text',
+      events: studioSpriteEvents,
+      arguments: { text: 'text' },
+      unavailable: 'Field text can only be changed during a sprite event.',
     },
     highlightSprite: {
       syntax: 'highlight sprite with color for duration ticks',

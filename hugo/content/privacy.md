@@ -124,6 +124,8 @@ Full walkthrough preloading can retain narration beyond its 32 MiB prepared-clip
 
 Approved Studio scripts can respond to input on Stage. A run with pointer scripts can record positions, buttons, modifier flags and text hit indices. A run with keyboard handlers or keyboard readers can record the key, physical code, modifier flags and repeats while a Stage target has focus. These observations let Studio and Player replay the run. The editor’s form fields are separate from Stage input. Avoid entering sensitive information on Stage.
 
+An editable text sprite records its value and selection in the run even when the film has no scripts. Pasted or composed text can be included in the input journal. Input that a script rejects can still appear in the journal. Use sample data in these fields. Reset restores the authored text. A Player export uses the saved Cast text and starts a fresh run.
+
 The run journal and Behavior trace are available to authorized readers of a connected Studio run. Exporting a Player package includes the saved scripts and project content. The viewer starts a fresh input history. [Inspect Stage keyboard events](/help/visual-nerve-script/#use-the-keyboard-on-stage)
 
 ## Optional API and MCP access

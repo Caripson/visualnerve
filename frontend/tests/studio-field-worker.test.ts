@@ -1,0 +1,643 @@
+import { expect, it } from 'vitest';
+import type {
+  StudioRunCapture,
+  StudioRuntimeIntent,
+  StudioStageFieldIntent,
+  StudioStageKeyIntent,
+} from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { isStudioStageFieldIntent } from '../src/studio/field-input';
+
+const first = 'bb6b138a-ec74-47bf-9081-bac9490016f3';
+const second = 'a383661c-1234-4a05-95f5-55e30e4e6d7f';
+
+function fixture(
+  text = '',
+  scripts: { sprite?: string[]; movie?: string; cast?: string; autoTab?: boolean } = {},
+): StudioRunCapture {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'scene', name: 'Fields', frameCount: 12 }];
+  project.cast = [
+    {
+      id: 'label',
+      name: 'Label',
+      content: {
+        kind: 'text',
+        text,
+        editable: true,
+        ...(scripts.autoTab !== undefined && { autoTab: scripts.autoTab }),
+      },
+    },
+  ];
+  project.sprites = [first, second].map((id) => ({
+    id,
+    name: id,
+    castId: 'label',
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 40, heightPx: 10, rotationRad: 0 },
+  }));
+  const behaviorSources: { id: string; name: string; version: number; source: string }[] = [];
+  function bind(source: string) {
+    const id = 'script-' + behaviorSources.length;
+    behaviorSources.push({ id, name: id, version: 4, source });
+    return { id, definitionId: id, enabled: true, parameters: {} };
+  }
+  if (scripts.sprite)
+    project.behaviorInstances = scripts.sprite.map((source) => ({
+      ...bind(source),
+      spriteId: first,
+    }));
+  if (scripts.cast) project.castBehaviors = [{ ...bind(scripts.cast), castId: 'label' }];
+  if (scripts.movie) project.movieBehaviors = [bind(scripts.movie)];
+  return {
+    project,
+    ...(behaviorSources.length && { behaviorSources }),
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 3, seed: 1, runId: 'fields' },
+  };
+}
+
+function selection(
+  start = 0,
+  end = start,
+  spriteId = first,
+  action: 'focus' | 'select' | 'blur' = 'focus',
+): StudioStageFieldIntent {
+  return { kind: 'stage-field', spriteId, start, end, action };
+}
+
+function insert(text: string, input: 'paste' | 'composition' = 'paste'): StudioStageFieldIntent {
+  return { kind: 'stage-field', spriteId: first, action: 'insert', text, input };
+}
+
+function key(
+  key = 'a',
+  code = 'KeyA',
+  options: Partial<StudioStageKeyIntent> = {},
+): StudioStageKeyIntent {
+  return {
+    kind: 'stage-key',
+    spriteId: first,
+    phase: 'down',
+    key,
+    code,
+    shift: false,
+    ctrl: false,
+    meta: false,
+    alt: false,
+    repeat: false,
+    ...options,
+  };
+}
+
+function start(capture = fixture()) {
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  const play = () => history.apply(run, { kind: 'studio-play' });
+  const pause = () => history.apply(run, { kind: 'studio-pause' });
+  const send = (intent: StudioRuntimeIntent) =>
+    history.apply(run, { kind: 'studio-input', intent });
+  const press = (intent: StudioStageKeyIntent) => {
+    send(intent);
+    send({ ...intent, phase: 'up', repeat: false });
+  };
+  const fields = () => run.state().behaviors!.fields!;
+  const verify = () => {
+    if (run.running) pause();
+    const replay = history.prepare(run);
+    let done = false;
+    for (let i = 0; i < 20000 && !done; i++) done = replay.advance();
+    expect(done).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  };
+  play();
+  return { run, play, pause, send, press, fields, verify };
+}
+
+it('edits each placement independently without scripts, including during Hold, and replays and resets', () => {
+  const capture = fixture('A😀B');
+  const { run, send, press, fields, verify } = start(capture);
+  const before = fields();
+  expect(before).toMatchObject({ focus: 'score', revision: 0 });
+  expect(run.state().behaviors?.keyTargets).toEqual([first, second]);
+  send({ kind: 'hold' });
+  expect(send(selection(1, 3))).toBe(1);
+  press(key('ä', 'Quote'));
+  send(selection(2, 2, first, 'select'));
+  press(key('🚀', 'KeyR'));
+  run.advance(1);
+  expect(run.state().score.held).toBe(true);
+  expect(fields()).toEqual({
+    focus: first,
+    revision: 4,
+    values: [
+      { spriteId: first, text: 'Aä🚀B', start: 4, end: 4 },
+      { spriteId: second, text: 'A😀B', start: 0, end: 0 },
+    ],
+  });
+  expect(before.values[0].text).toBe('A😀B');
+  expect(capture.project.cast[0].content).toMatchObject({ text: 'A😀B' });
+  press(key('Backspace', 'Backspace'));
+  send(selection(1, 1, second));
+  press(key('Delete', 'Delete', { spriteId: second }));
+  run.advance(2);
+  expect(fields().values.map((v) => v.text)).toEqual(['AäB', 'AB']);
+  verify();
+  run.reset();
+  expect(fields()).toEqual(before);
+});
+
+it('supports queued focus switches and REST blur without waiting for key releases', () => {
+  const { run, send, fields, verify } = start();
+  send(selection());
+  send(key());
+  send(selection(1, 1, first, 'blur'));
+  send(selection(1));
+  send(key());
+  send(selection(0, 0, second));
+  expect(() => send(key('b', 'KeyB'))).toThrow(/Focus/);
+  send(key('a', 'KeyA', { spriteId: second }));
+  run.advance(1);
+  expect(fields().values.map((v) => v.text)).toEqual(['aa', 'a']);
+  expect(fields().focus).toBe(second);
+  send(selection(1, 1, second, 'blur'));
+  run.advance(2);
+  expect(fields().focus).toBe('score');
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  send(selection(1, 1, second));
+  send(key('a', 'KeyA', { spriteId: second }));
+  run.advance(3);
+  expect(fields().values[1].text).toBe('aa');
+  verify();
+});
+
+it('rejects unknown, unfocused, malformed, split-surrogate and oversized input before the journal', () => {
+  const { run, send, pause, play, fields } = start(fixture('A😀'));
+  expect(() => send(key())).toThrow(/Focus/);
+  expect(() => send(insert('x'))).toThrow(/Focus/);
+  expect(() => send(selection(0, 0, first, 'select'))).toThrow(/Focus/);
+  expect(() => send(selection(0, 0, 'unknown'))).toThrow(/editable/);
+  for (const [a, b] of [
+    [-1, 1],
+    [1, 0],
+    [0.2, 1],
+    [2, 2],
+    [0, 2],
+    [4, 4],
+  ]) {
+    expect(() => send(selection(a, b))).toThrow(expect.objectContaining({ status: 422 }));
+  }
+  pause();
+  expect(() => send(selection())).toThrow(/live/);
+  play();
+  expect(run.state().inputs).toHaveLength(0);
+  send(selection());
+  for (const invalid of ['', 'a'.repeat(65), '😀'.repeat(33), '\r', '\0', '\udfff']) {
+    expect(() => send(insert(invalid))).toThrow(expect.objectContaining({ status: 422 }));
+  }
+  expect(isStudioStageFieldIntent({ ...insert('a'), input: 'unknown' })).toBe(false);
+  expect(isStudioStageFieldIntent({ ...insert('a'), source: 'paste' })).toBe(false);
+  expect(isStudioStageFieldIntent({ ...selection(), text: 'secret' })).toBe(false);
+  run.advance(1);
+  expect(run.state().inputs).toHaveLength(1);
+  expect(fields().values[0].text).toEqual('A😀');
+});
+
+it('edits only after all matching handlers pass, and exposes the new value and caret to keyup', () => {
+  const script = `global observed as text = ""
+global caret as number = 0
+on spriteKey
+  if event.phase == "up" then
+    set observed to fieldText(fieldFocus())
+    set caret to fieldStart(event.spriteId) + fieldEnd(event.spriteId)
+  end if
+  pass
+end`;
+  const movie = `global seen as text = ""
+on primaryKey
+  set seen to fieldFocus()
+  pass
+end
+on movieKey
+  pass
+end`;
+  const { run, send, press, fields, verify } = start(
+    fixture('Hi', { movie, sprite: [script], cast: 'on castKey\n  pass\nend' }),
+  );
+  send(selection(2));
+  press(key());
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(fields().values[0].text).toBe('Hia');
+  expect(state.behaviors?.globals).toMatchObject({ observed: 'Hia', caret: 6, seen: first });
+  const traces = state.behaviors!.trace.filter((row) => row.outcome === 'handled');
+  expect(traces.map((row) => row.event.kind)).toEqual([
+    'primaryKey',
+    'spriteKey',
+    'castKey',
+    'movieKey',
+    'primaryKey',
+    'spriteKey',
+    'castKey',
+    'movieKey',
+  ]);
+  expect(traces[0].fields).toEqual({ focus: first, values: [] });
+  expect(traces[1].fields).toBeUndefined();
+  expect(traces[5].fields).toEqual({ focus: first, values: [fields().values[0]] });
+  verify();
+});
+
+it('applies each pasted or composed scalar through the key chain and keeps the original composite journal', () => {
+  const script = `on spriteKey
+  if event.key == "x" then
+    stopEvent
+  else
+    pass
+  end if
+end`;
+  const { run, send, fields, verify } = start(fixture('old', { sprite: [script] }));
+  const actions = [selection(0, 3), insert('xå\n\t😀'), insert('xé', 'composition')];
+  for (const action of actions) send(action);
+  run.advance(1);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.inputs.map(({ intent }) => intent)).toEqual(actions);
+  expect(fields().values[0]).toMatchObject({ text: 'å\n\t😀é', start: 6, end: 6 });
+  expect(fields().revision).toBe(8);
+  expect(state.behaviors?.keyboard).toEqual({ heldCodes: [], lastCode: 'Convert', lastKey: 'é' });
+  const trace = state.behaviors!.trace.filter((row) => row.outcome === 'handled');
+  expect(trace).toHaveLength(14);
+  expect(trace[0]).toMatchObject({
+    event: { phase: 'down', key: 'x', code: 'Paste' },
+    propagation: 'stopEvent',
+  });
+  expect(trace.at(-1)).toMatchObject({
+    event: { phase: 'up', key: 'é', code: 'Convert' },
+    propagation: 'pass',
+  });
+  verify();
+});
+
+it('lets a consuming sprite peer block default editing even when its sibling passes', () => {
+  const { run, send, press, fields } = start(
+    fixture('old', {
+      sprite: [
+        'on spriteKey\n  pass\nend',
+        'on spriteKey\n  set fieldText of sprite to "filtered"\nend',
+      ],
+    }),
+  );
+  send(selection(0, 3));
+  press(key());
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toMatchObject({ text: 'filtered', start: 8, end: 8 });
+  expect(fields().revision).toBe(4);
+});
+
+it('limits editing to text keys, uses automatic Tab navigation by default and respects the UTF-16 limit', () => {
+  for (const autoTab of [undefined, false]) {
+    const { run, send, press, fields } = start(fixture('', { autoTab }));
+    send(selection());
+    for (const modifier of ['alt', 'meta', 'ctrl']) press(key('a', 'KeyA', { [modifier]: true }));
+    press(key('ArrowDown', 'ArrowDown'));
+    press(key('Enter', 'Enter'));
+    press(key('Tab', 'Tab'));
+    send(key('z', 'KeyZ'));
+    send(key('z', 'KeyZ', { repeat: true }));
+    run.advance(1);
+    expect(fields().values[0].text).toBe(autoTab === false ? '\n\tzz' : '\nzz');
+  }
+  const { run, send, press, fields } = start(fixture('x'.repeat(16_383)));
+  send(selection(16_383));
+  press(key('😀', 'KeyA'));
+  press(key());
+  press(key());
+  run.advance(1);
+  expect(fields().values[0].text).toBe('x'.repeat(16_383) + 'a');
+});
+
+it('honors script focus changes, disabled input, cancellations and stale text ranges', () => {
+  const movie = `on movieStarted
+  set fieldFocus to "${first}"
+end
+on movieKey
+  if event.key == "a" then
+    set fieldFocus to "disabled"
+  else
+    set fieldFocus to "${first}"
+  end if
+  pass
+end`;
+  const { run, send, fields, verify } = start(fixture('', { movie }));
+  run.advance(0);
+  expect(fields().focus).toBe(first);
+  send(key());
+  run.advance(1);
+  expect(fields().focus).toBe('disabled');
+  expect(fields().values[0].text).toBe('');
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(run.state().behaviors?.keyTargets).toEqual(['']);
+  expect(() => send(selection())).toThrow(/active/);
+  expect(() => send(key())).toThrow(/active/);
+  send(key('b', 'KeyB', { spriteId: '' }));
+  run.advance(2);
+  expect(fields().focus).toBe(first);
+  send(key('z', 'KeyZ'));
+  send(key('', '', { spriteId: '', phase: 'cancel' }));
+  run.advance(3);
+  expect(fields().focus).toBe(first);
+  expect(fields().values[0].text).toBe('z');
+  send(key());
+  run.advance(4);
+  expect(fields().focus).toBe('disabled');
+  verify();
+});
+
+it('drops field focus and held reservations when a span exits, without erasing its text', () => {
+  const capture = fixture();
+  capture.project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Fields' }];
+  capture.project.spans = [
+    { id: 'visible', channelId: 'channel', spriteId: first, firstFrame: 0, endFrame: 1 },
+    { id: 'again', channelId: 'channel', spriteId: first, firstFrame: 2, endFrame: 3 },
+  ];
+  const { run, send, fields, verify } = start(capture);
+  send(selection());
+  send(key());
+  run.advance(100);
+  expect(fields().focus).toBe('score');
+  expect(run.state().behaviors!.keyTargets).toEqual([second]);
+  expect(run.state().behaviors!.keyboard?.heldCodes).toEqual([]);
+  expect(() => send(selection())).toThrow(/active/);
+  run.advance(200);
+  send(selection(1));
+  send(key());
+  run.advance(201);
+  expect(fields().values[0].text).toBe('aa');
+  verify();
+});
+
+it('faults explicitly at the source handler when a paste exceeds the per-tick handler budget', () => {
+  const { run, send, fields, verify } = start(
+    fixture('', { sprite: ['on spriteKey\n  pass\nend'] }),
+  );
+  send(selection());
+  send(insert('a'.repeat(64)));
+  send(insert('b'.repeat(64)));
+  send(insert('c'));
+  run.advance(1);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 1,
+    event: { kind: 'spriteKey', key: 'c' },
+    message: expect.stringMatching(/256 Behavior handlers/),
+  });
+  expect(fields().values[0].text).toBe('a'.repeat(64) + 'b'.repeat(64));
+  expect(run.state().behaviors!.keyboard?.heldCodes).toEqual([]);
+  verify();
+});
+
+it('revalidates selections after script replacement and still releases a blurred field', () => {
+  const script = `on spriteKey
+  set fieldText of sprite to "🎹"
+end`;
+  const { run, send, fields, verify } = start(fixture('', { sprite: [script] }));
+  send(selection());
+  send(key());
+  // An optimistic "a" ends at 1, but the actual replacement has two UTF-16 units.
+  send(selection(1, 1, first, 'select'));
+  send(selection(1, 1, first, 'blur'));
+  run.advance(1);
+  expect(fields().focus).toBe('score');
+  expect(fields().values[0]).toMatchObject({ text: '🎹', start: 2, end: 2 });
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  send(selection(2));
+  send(key());
+  run.advance(2);
+  verify();
+});
+
+it('pauses and resumes queued field operations without relatching held keys', () => {
+  const { run, send, pause, play, fields, verify } = start();
+  send(selection());
+  send(key());
+  pause();
+  expect(fields().values[0].text).toBe('');
+  play();
+  run.advance(1);
+  expect(fields().values[0].text).toBe('a');
+  expect(run.state().behaviors?.keyboard?.heldCodes).toEqual([]);
+  send(key());
+  run.advance(2);
+  expect(fields().values[0].text).toBe('aa');
+  verify();
+});
+
+it('restarts keyboard inactivity for an insertion, but never for selection alone', () => {
+  const { run, send, verify } = start(
+    fixture('', {
+      movie: `global elapsed as number = 0
+on movieStarted
+  set timeout to 1 ms using keyboard
+end
+on timeOut
+  set elapsed to elapsed + 1
+end`,
+    }),
+  );
+  run.advance(2);
+  send(selection());
+  send(insert('😀'));
+  run.advance(3);
+  expect(run.state().behaviors?.inactivity?.dueTick).toBe(6);
+  run.advance(5);
+  send(selection(0, 2, first, 'select'));
+  run.advance(6);
+  expect(run.state().behaviors?.globals?.elapsed).toBe(1);
+  verify();
+});
+
+it('diagnoses a script attempting to focus an inactive placement at the requesting statement', () => {
+  const capture = fixture('', {
+    movie: `on movieStarted
+  set fieldFocus to "${first}"
+end`,
+  });
+  capture.project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Fields' }];
+  capture.project.spans = [
+    { id: 'later', channelId: 'channel', spriteId: first, firstFrame: 1, endFrame: 2 },
+  ];
+  const { run, fields, verify } = start(capture);
+  run.advance(0);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 2,
+    column: 3,
+    event: { kind: 'movieStarted' },
+    message: expect.stringMatching(/active editable/),
+  });
+  expect(fields().focus).toBe('score');
+  verify();
+});
+
+function cut(start: number, end: number) {
+  return { kind: 'stage-field', spriteId: first, action: 'cut', start, end } as const;
+}
+
+it('cuts only the confirmed selection through one Delete/Cut pair and replays its pending checkpoint', () => {
+  const { run, send, play, fields, verify } = start(
+    fixture('A😀B', {
+      movie: `on movieStarted
+  set timeout to 1 ms using keyboard
+end`,
+      sprite: ['on spriteKey\n  pass\nend'],
+    }),
+  );
+  run.advance(2);
+  expect(() => send(cut(1, 3))).toThrow(/Focus/);
+  send(selection());
+  expect(() => send(cut(0, 0))).toThrow(expect.objectContaining({ status: 422 }));
+  expect(() => send(cut(1, 2))).toThrow(expect.objectContaining({ status: 422 }));
+  expect(() => send(cut(1, 3))).toThrow(/exact range/);
+  send(selection(1, 3, first, 'select'));
+  send(cut(1, 3));
+  verify();
+  play();
+  run.advance(3);
+  const state = run.state();
+  expect(fields().values[0]).toEqual({ spriteId: first, text: 'AB', start: 1, end: 1 });
+  expect(fields().revision).toBe(3);
+  expect(state.behaviors?.keyboard?.heldCodes).toEqual([]);
+  expect(state.behaviors?.inactivity?.dueTick).toBe(6);
+  expect(state.inputs.at(-1)).toEqual({ tick: 3, sequence: 3, intent: cut(1, 3) });
+  expect(
+    state.behaviors?.trace.filter((row) => row.event.kind === 'spriteKey').map((row) => row.event),
+  ).toMatchObject([
+    { key: 'Delete', code: 'Cut', phase: 'down' },
+    { key: 'Delete', code: 'Cut', phase: 'up' },
+  ]);
+  verify();
+});
+
+it('does not delete after scripts absorb Cut, replace the field, or switch focus and back', () => {
+  for (const [body, expected] of [
+    ['stopEvent', 'abcd'],
+    ['set fieldText of sprite to "ABCD"\n    pass', 'ABCD'],
+    [`set fieldFocus to "${second}"\n    set fieldFocus to "${first}"\n    pass`, 'abcd'],
+  ]) {
+    const { run, send, fields, verify } = start(
+      fixture('abcd', {
+        sprite: [
+          `on spriteKey
+  if event.phase == "down" then
+    ${body}
+  end if
+end`,
+        ],
+      }),
+    );
+    send(selection(1, 3));
+    send(cut(1, 3));
+    run.advance(1);
+    expect(run.state().behaviorFault).toBeUndefined();
+    expect(fields().values[0].text).toBe(expected);
+    verify();
+  }
+});
+
+it('invalidates a queued cut when an earlier script replaces the text even at matching offsets', () => {
+  const { run, send, press, fields, verify } = start(
+    fixture('abcd', {
+      sprite: [
+        `on spriteKey
+  if event.code == "KeyA" then
+    set fieldText of sprite to "ABCD"
+  end if
+  pass
+end`,
+      ],
+    }),
+  );
+  send(selection());
+  send(key('Cut', 'Cut'));
+  send(selection(1, 3, first, 'select'));
+  expect(() => send(cut(1, 3))).toThrow(/Release held/);
+  send(key('Cut', 'Cut', { phase: 'up' }));
+  press(key());
+  send(selection(1, 3, first, 'select'));
+  send(cut(1, 3));
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toMatchObject({ text: 'ABCD', start: 1, end: 3 });
+  expect(run.state().behaviors?.keyboard?.lastCode).toBe('KeyA');
+  send(cut(1, 3));
+  run.advance(2);
+  expect(fields().values[0].text).toBe('AD');
+  verify();
+});
+
+it('protects the copied text across pending edits, stale renders and rapid repeated cuts', () => {
+  const { run, send, press, fields, verify } = start(fixture('abcd'));
+  send(selection());
+  const copied = { ...cut(0, 1), observedRevision: fields().revision };
+  press(key('z', 'KeyZ'));
+  send(selection(0, 1, first, 'select'));
+  send(copied);
+  run.advance(1);
+  expect(fields().values[0].text).toBe('zabcd');
+  expect(() => send(copied)).toThrow(expect.objectContaining({ status: 409 }));
+  expect(() => send({ ...copied, observedRevision: fields().revision + 1 })).toThrow(
+    /current Stage text/,
+  );
+  const updated = { ...copied, observedRevision: fields().revision };
+  send(updated);
+  send(selection(0, 1, first, 'select'));
+  send(updated);
+  run.advance(2);
+  expect(fields().values[0].text).toBe('abcd');
+  verify();
+});
+
+it('permits a cut through selection and other placement changes without recording clipboard data', () => {
+  const { run, send, press, fields, verify } = start(fixture('abcd'));
+  const copied = { ...cut(0, 1), observedRevision: fields().revision };
+  send(selection(0, 0, second));
+  press(key('q', 'KeyQ', { spriteId: second }));
+  send(selection(0, 1));
+  run.advance(1);
+  for (const invalid of [-1, 0.1, null, undefined, '0', 2 ** 53])
+    expect(isStudioStageFieldIntent({ ...copied, observedRevision: invalid })).toBe(false);
+  for (const invalid of [selection(), insert('Q')])
+    expect(isStudioStageFieldIntent({ ...invalid, observedRevision: 0 })).toBe(false);
+  expect(isStudioStageFieldIntent({ ...copied, text: 'a' })).toBe(false);
+  send(copied);
+  run.advance(2);
+  expect(fields().values.map((entry) => entry.text)).toEqual(['bcd', 'qabcd']);
+  expect(run.state().inputs.at(-1)?.intent).toEqual(copied);
+  verify();
+});
+
+it('does not cut different text at optimistic offsets after a pending edit was consumed', () => {
+  const { run, send, press, fields, verify } = start(
+    fixture('abcd', {
+      sprite: [
+        `on spriteKey
+  if event.code == "KeyA" then
+    stopEvent
+  else
+    pass
+  end if
+end`,
+      ],
+    }),
+  );
+  send(selection());
+  press(key('z', 'KeyA'));
+  send(selection(0, 1, first, 'select'));
+  send(cut(0, 1));
+  run.advance(1);
+  expect(fields().values[0].text).toBe('abcd');
+  verify();
+});

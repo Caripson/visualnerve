@@ -92,9 +92,18 @@ export type StudioStageKeyIntent = StudioKeyData & {
   /** Empty for the Stage itself, including global focus cancellation. */
   spriteId: string;
 };
+export type StudioStageFieldIntent = {
+  kind: 'stage-field';
+  spriteId: string;
+} & (
+  | { action: 'focus' | 'select' | 'blur'; start: number; end: number }
+  | { action: 'cut'; start: number; end: number; observedRevision?: number }
+  | { action: 'insert'; text: string; input: 'paste' | 'composition' }
+);
 export type StudioActivationIntent =
   | StudioStagePointerIntent
   | StudioStageKeyIntent
+  | StudioStageFieldIntent
   | { kind: 'chart-activate'; nodeId: string }
   | StudioStageActivityIntent
   | StudioSpriteActivationIntent;

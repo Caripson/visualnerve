@@ -52,6 +52,7 @@ const eventTargets: ReadonlyMap<string, StudioBehaviorEventTarget> = new Map([
   ['event.castId', 'cast'],
   ['event.spriteId', 'sprites'],
   ['event.senderSpriteId', 'sprites'],
+  ['fieldFocus()', 'sprites'],
   ['event.sceneId', 'scenes'],
   ['event.spanId', 'spans'],
   ['event.senderBindingId', 'senderBindings'],
@@ -110,6 +111,24 @@ function referencedEventDomains({ fields }: ValueOrigins) {
   );
 }
 
+// A shared function can read a field through private state or an argument, outside
+// the binding's source. Follow method overrides without importing unrelated scripts.
+function sharedFieldReader(program: BehaviorProgram, alias: string, method?: string) {
+  let owner = program.imports?.find((item) => item.alias === alias);
+  if (method?.startsWith('ancestor.')) {
+    owner = owner?.program.imports?.find((item) => item.inherited);
+    method = method.slice('ancestor.'.length);
+  }
+  while (owner) {
+    for (const fn of owner.program.functions ?? []) {
+      if (fn.name === method) return !!fn.usesFields;
+      if (method === undefined && fn.usesFields) return true;
+    }
+    owner = owner.program.imports?.find((item) => item.inherited);
+  }
+  return false;
+}
+
 function analyzeStudioReferences(program: BehaviorProgram) {
   const scopes = [...program.handlers, ...(program.functions ?? [])];
   const statements = scopes.flatMap(({ body }) => [...studioBehaviorStatements(body)]);
@@ -117,6 +136,13 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   const writes = new Map<string, Expression[]>();
   const inputs = new Map<string, BehaviorLocation>();
   const targets = new Map<Expression, ReferenceUse>();
+  const fieldTargets = new Map<Expression, 'read' | 'focus'>();
+  const activeFieldTargets = new Set<Expression>();
+  let sharedFields = false;
+  function fieldTarget(operand: Expression, role: 'read' | 'focus') {
+    fieldTargets.set(operand, role);
+    targets.set(operand, 'sprites');
+  }
   function recordWrite(key: string, value: Expression) {
     const earlier = writes.get(key);
     if (earlier) earlier.push(value);
@@ -128,24 +154,43 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   if (
     program.functions?.length ||
     program.dependencies?.length ||
+    program.usesFields ||
     program.spriteGeometryParameters?.length
   ) {
     const functions = new Map(program.functions?.map((fn) => [fn.name, fn]));
-    function indexCalls(value: unknown) {
+    const activeFunctions = new Set<string>();
+    function indexCalls(value: unknown, active: boolean) {
       if (!value || typeof value !== 'object') return;
       const expression = value as Expression;
       if (expression.kind === 'call') {
         if (expression.spriteGeometry) targets.set(expression.args[0], 'sprites');
-        if (expression.name.includes('.')) sharedCalls.push(expression);
+        if (expression.field && expression.args[0]) {
+          fieldTarget(expression.args[0], 'read');
+          if (active) activeFieldTargets.add(expression.args[0]);
+        }
+        const separator = expression.name.indexOf('.');
+        if (separator > 0) {
+          sharedCalls.push(expression);
+          if (active && program.usesFields)
+            sharedFields ||= sharedFieldReader(
+              program,
+              expression.name.slice(0, separator),
+              expression.name.slice(separator + 1),
+            );
+        } else if (active && functions.has(expression.name)) activeFunctions.add(expression.name);
         functions.get(expression.name)?.args.forEach(({ slot }, index) => {
           const key = localKey(slot);
           recordWrite(key, expression.args[index]);
           inputs.set(key, expression);
         });
       }
-      for (const child of Object.values(value)) indexCalls(child);
+      for (const child of Object.values(value)) indexCalls(child, active);
     }
-    for (const { body } of scopes) indexCalls(body);
+    for (const { body } of program.handlers) indexCalls(body, true);
+    // Visiting reachable functions first closes over nested calls. Keep unused
+    // definitions remappable without letting them publish additional scenes.
+    for (const name of activeFunctions) indexCalls(functions.get(name)!.body, true);
+    for (const [name, fn] of functions) if (!activeFunctions.has(name)) indexCalls(fn.body, false);
   }
   for (const property of program.properties ?? []) {
     if (typeof property.initialValue === 'string') {
@@ -189,9 +234,14 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         result.computed ??= current;
         pending.push(current.index);
       } else if (current.kind === 'call') {
+        if (current.field && current.name === 'fieldFocus') {
+          result.fields.add('fieldFocus()');
+          continue;
+        }
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
-        pending.push(...current.args);
+        // A field's text and selection offsets do not carry the identity of its sprite.
+        if (!current.field) pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
       } else if (current.kind === 'sum') {
@@ -227,6 +277,17 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'invoke':
         recordSharedValue(statement.method);
         for (const argument of statement.args) recordSharedValue(argument);
+        if (program.usesFields) {
+          const method =
+            statement.method.kind === 'literal' ? String(statement.method.value) : undefined;
+          sharedFields ||= statement.receivers.some((alias) =>
+            sharedFieldReader(
+              program,
+              alias,
+              statement.ancestor && method ? 'ancestor.' + method : method,
+            ),
+          );
+        }
         break;
       case 'physics':
       case 'physicsMembership':
@@ -237,6 +298,10 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
       case 'setSpriteConstraint':
         if (statement.target) targets.set(statement.target, 'sprites');
+        break;
+      case 'setFieldFocus':
+        fieldTarget(statement.target, 'focus');
+        activeFieldTargets.add(statement.target);
         break;
       case 'startTimer':
         if (statement.target) targets.set(statement.target, 'sprites');
@@ -282,12 +347,97 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
     }
   }
-  return { statements, targets, origins, crossDomainComparisons, computedComparisons };
+  for (const operand of fieldTargets.keys()) {
+    const source = origins(operand);
+    // Arguments of a standalone module have no call sites in the definition
+    // itself. A caller could supply any ID, just as a received message could.
+    if (
+      (!source.literals.size && !source.parameters.size && !source.fields.size) ||
+      [...source.fields].some((name) => eventTargets.get(name) !== 'sprites')
+    )
+      source.computed ??= operand;
+  }
+  return {
+    statements,
+    targets,
+    fieldTargets,
+    activeFieldTargets,
+    sharedFields,
+    origins,
+    crossDomainComparisons,
+    computedComparisons,
+  };
+}
+
+function activeFieldReferences(program: BehaviorProgram) {
+  if (
+    !program.usesFields &&
+    !program.handlers.some(({ body }) =>
+      [...studioBehaviorStatements(body)].some(({ kind }) => kind === 'setFieldFocus'),
+    )
+  )
+    return { references: [], computed: false };
+  const { activeFieldTargets, fieldTargets, sharedFields, origins } =
+    analyzeStudioReferences(program);
+  const references = [...activeFieldTargets].map((operand) => ({
+    ...origins(operand),
+    focus: fieldTargets.get(operand) === 'focus',
+  }));
+  const computed = sharedFields || references.some(({ computed }) => computed);
+  return { references, computed };
+}
+
+/** Reading a field requires a placement even if the same parameter also sets focus. */
+export function studioFieldParameterRoles(program: BehaviorProgram) {
+  const roles = new Map<string, 'focus' | 'read'>();
+  for (const reference of activeFieldReferences(program).references) {
+    if (reference.computed) continue;
+    for (const name of reference.parameters)
+      if (roles.get(name) !== 'read') roles.set(name, reference.focus ? 'focus' : 'read');
+  }
+  return roles;
+}
+
+/** Compile once per definition. Resolve each placement's saved overrides separately. */
+export function studioFieldDependencies(program: BehaviorProgram) {
+  const { references, computed } = activeFieldReferences(program);
+  const defaults = new Map(
+    program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
+  );
+  return (bindings: BehaviorBindings) => {
+    const ids = new Set<string>();
+    for (const reference of references) {
+      if (reference.computed) continue;
+      const add = (value: unknown) => {
+        if (typeof value !== 'string') return;
+        if (reference.focus && (value === 'score' || value === 'disabled')) return;
+        ids.add(value);
+      };
+      // Empty local or property initializers may be replaced before use.
+      for (const { value } of reference.literals) if (value) add(value);
+      for (const name of reference.parameters)
+        add(Object.hasOwn(bindings, name) ? bindings[name] : defaults.get(name));
+    }
+    return { ids, computed };
+  };
 }
 
 /** A mixed alias can still read the event identity on one path. */
 export function* studioBehaviorEventReferences(program: BehaviorProgram) {
-  const { targets, origins, computedComparisons } = analyzeStudioReferences(program);
+  const { targets, origins, computedComparisons, fieldTargets, sharedFields } =
+    analyzeStudioReferences(program);
+  if (sharedFields)
+    yield {
+      target: 'sprites' as const,
+      field: true,
+      computed: true,
+      literals: new Set<LiteralOrigin>(),
+      parameters: new Set<string>(),
+    };
+  for (const operand of fieldTargets.keys()) {
+    const { literals, parameters, computed } = origins(operand);
+    yield { target: 'sprites' as const, field: true, literals, parameters, computed: !!computed };
+  }
   for (const target of computedComparisons.keys())
     yield {
       target,

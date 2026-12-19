@@ -8,6 +8,7 @@ import type {
 } from '../simulation/protocol';
 import { studioKeyLimit } from '../simulation/studio-input-limits';
 import { studioStageActivityEvents } from './stage-activity';
+import type { StageFieldEditor } from './stage-fields';
 
 type Send = (intent: StudioStageKeyIntent | StudioStageActivityIntent) => void;
 type Session = string | number;
@@ -21,7 +22,7 @@ type Presses = {
 
 const excluded = [
   'input',
-  'textarea',
+  'textarea:not([data-stage-text-field])',
   'select',
   'a',
   'button:not([data-stage-activation])',
@@ -49,6 +50,7 @@ export function useStageKeyboard(
   state: StudioRunState | undefined,
   send: Send,
   session: Session | undefined,
+  fields?: StageFieldEditor,
 ) {
   const activity = studioStageActivityEvents(state, send);
   const ids = state?.behaviors?.keyTargets;
@@ -124,6 +126,7 @@ export function useStageKeyboard(
       !event.isPrimary ||
       event.button !== 0 ||
       !(target instanceof Element) ||
+      target instanceof HTMLTextAreaElement ||
       target.closest(excluded) ||
       (target !== event.currentTarget && !target.closest('[data-studio-stage-surface]'))
     )
@@ -149,9 +152,40 @@ export function useStageKeyboard(
     }
     const active = owner.current;
     const held = active?.target === target && active.codes.has(event.code);
+    const field = target instanceof HTMLTextAreaElement;
+    if (field && !fields?.owns(target)) return;
+    if (field && event.key === 'Escape' && !event.nativeEvent.isComposing && phase === 'down') {
+      event.preventDefault();
+      event.stopPropagation();
+      target.blur();
+      return;
+    }
+    if (
+      field &&
+      event.key === 'Tab' &&
+      target.dataset.autoTab !== 'false' &&
+      phase === 'down' &&
+      !event.nativeEvent.isComposing &&
+      !event.defaultPrevented
+    ) {
+      const inputs = [
+        ...(target
+          .closest('.studio-stage-artwork')
+          ?.querySelectorAll<HTMLTextAreaElement>(
+            'textarea[data-stage-text-field]:not(:disabled)',
+          ) ?? []),
+      ];
+      const next = inputs[inputs.indexOf(target) + (event.shiftKey ? -1 : 1)];
+      if (next) {
+        event.preventDefault();
+        event.stopPropagation();
+        next.focus({ preventScroll: true });
+      }
+      return;
+    }
     // Leave focus traversal, fullscreen escape and commands already claimed by the host alone.
     if (
-      event.key === 'Tab' ||
+      (event.key === 'Tab' && (!field || target.dataset.autoTab !== 'false')) ||
       event.key === 'Escape' ||
       event.nativeEvent.isComposing ||
       event.defaultPrevented
@@ -197,7 +231,9 @@ export function useStageKeyboard(
       event.altKey ||
       modifier.test(event.code) ||
       /^F\d+$/u.test(event.code);
-    if (!activation && !nativeShortcut) event.preventDefault();
+    const nativeSelection =
+      field && /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/u.test(event.key);
+    if (!activation && !nativeShortcut && !nativeSelection) event.preventDefault();
     event.stopPropagation();
     if (phase === 'down') {
       if (
@@ -214,6 +250,10 @@ export function useStageKeyboard(
       if (!held || !active) return;
       active.codes.delete(event.code);
       if (!active.codes.size) owner.current = undefined;
+    }
+    if (field && !fields?.beforeKey(target, intent)) {
+      cancel();
+      return;
     }
     send(intent);
     if (swallowed) cancel();

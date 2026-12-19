@@ -1,0 +1,295 @@
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { isStudioFieldOffset, type StudioFieldValue } from '../behaviors/language';
+import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import type {
+  StudioRunState,
+  StudioStageFieldIntent,
+  StudioStageKeyIntent,
+} from '../simulation/protocol';
+import { isStudioStageFieldIntent } from './field-input';
+import type { StudioFieldSnapshot } from './field-runtime';
+
+type Selection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
+type Send = (intent: StudioStageFieldIntent) => void;
+type Field = HTMLTextAreaElement;
+
+function matches(intent: Selection, incoming: StudioRunState['inputs'][number]['intent']) {
+  return (
+    incoming.kind === 'stage-field' &&
+    incoming.spriteId === intent.spriteId &&
+    incoming.action === intent.action &&
+    incoming.start === intent.start &&
+    incoming.end === intent.end
+  );
+}
+
+function syncValue(element: Field, value: StudioFieldValue) {
+  if (element.value !== value.text) element.value = value.text;
+  if (element.selectionStart !== value.start || element.selectionEnd !== value.end)
+    element.setSelectionRange(value.start, value.end);
+}
+
+function mayMoveFocus(field: Field) {
+  const doc = field.ownerDocument;
+  const active = doc.activeElement;
+  if (doc.hidden || doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'))
+    return false;
+  if (field.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  return !active?.closest(
+    'input, textarea:not([data-stage-text-field]), select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
+  );
+}
+
+/** Show only text accepted by the worker. Track local focus and selection independently
+ * so a stale snapshot cannot move the caret back or steal focus during fast typing. */
+export class StageFieldEditor {
+  private readonly elements = new Map<string, Field>();
+  private values = new Map<string, StudioFieldValue>();
+  private focus = 'score';
+  private queuedFocus?: string;
+  private applying = false;
+  private composing?: Field;
+  private pending: Selection[] = [];
+  private confirmed?: StudioFieldSnapshot;
+  private inputCount = 0;
+  private expiry?: ReturnType<typeof setTimeout>;
+  private send: Send = () => {};
+
+  constructor(private readonly warn: (message: string) => void) {}
+
+  register(id: string, field: Field) {
+    this.elements.set(id, field);
+    // React Flow may mount the viewport portal after the first playback snapshot.
+    const value = this.values.get(id);
+    if (value) syncValue(field, value);
+    if (this.queuedFocus === id) {
+      this.queuedFocus = undefined;
+      if (this.focus === id && mayMoveFocus(field)) {
+        this.applying = true;
+        try {
+          field.focus({ preventScroll: true });
+        } finally {
+          this.applying = false;
+        }
+      }
+    }
+    return () => {
+      if (this.composing === field) this.composing = undefined;
+      this.elements.delete(id);
+    };
+  }
+
+  owns(field: Field) {
+    return this.elements.get(field.dataset.stageTextField!) === field;
+  }
+
+  dispose() {
+    clearTimeout(this.expiry);
+  }
+
+  update(snapshot: StudioFieldSnapshot, inputs: StudioRunState['inputs'], send: Send) {
+    this.send = send;
+    const previous = this.pending.length;
+    for (let i = this.inputCount; i < inputs.length && this.pending.length; i++) {
+      const index = this.pending.findIndex((entry) => matches(entry, inputs[i].intent));
+      if (index >= 0) this.pending.splice(0, index + 1);
+    }
+    this.inputCount = inputs.length;
+    if (this.confirmed?.revision === snapshot.revision && previous === this.pending.length) return;
+    this.confirmed = snapshot;
+    if (snapshot.focus === 'disabled') this.pending = [];
+    if (!this.pending.length) clearTimeout(this.expiry);
+    this.project(snapshot);
+  }
+
+  private project(snapshot: StudioFieldSnapshot) {
+    const oldFocus = this.focus;
+    const oldValues = this.values;
+    this.focus = snapshot.focus;
+    this.values = new Map(snapshot.values.map((value) => [value.spriteId, value]));
+    for (const edit of this.pending) this.apply(edit);
+    this.applying = true;
+    try {
+      for (const [id, element] of this.elements) {
+        const value = this.values.get(id);
+        if (!value || element === this.composing) continue;
+        // Native caret movement can precede select/keyup. A snapshot acknowledging
+        // an earlier key must not restore the old caret in that interval.
+        const old = oldValues.get(id);
+        if (
+          old?.text !== value.text ||
+          old.start !== value.start ||
+          old.end !== value.end ||
+          (oldFocus !== this.focus && this.focus === id)
+        )
+          syncValue(element, value);
+      }
+      if (oldFocus === this.focus) return;
+      const previous = this.elements.get(oldFocus);
+      const next = this.elements.get(this.focus);
+      this.queuedFocus = !next && this.values.has(this.focus) ? this.focus : undefined;
+      if (next && mayMoveFocus(next)) next.focus({ preventScroll: true });
+      else if (previous?.ownerDocument.activeElement === previous) previous?.blur();
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  private apply({ spriteId, action, start, end }: Selection) {
+    const value = this.values.get(spriteId);
+    if (!value) return;
+    if (action === 'focus') this.focus = spriteId;
+    if (action === 'blur' && this.focus === spriteId) this.focus = 'score';
+    if (isStudioFieldOffset(value.text, start) && isStudioFieldOffset(value.text, end))
+      this.values.set(spriteId, { ...value, start, end });
+  }
+
+  private submit(intent: Selection) {
+    this.apply(intent);
+    this.pending.push(intent);
+    // A command rejected at the input limit never appears in the journal.
+    clearTimeout(this.expiry);
+    this.expiry = setTimeout(() => {
+      if (!this.pending.length || !this.confirmed) return;
+      this.pending = [];
+      this.project(this.confirmed);
+      this.warn(
+        'The last field selection could not be confirmed. Showing the current run selection.',
+      );
+    }, 3000);
+    this.send(intent);
+  }
+
+  selection(field: Field, action: 'focus' | 'select' | 'blur') {
+    if (action === 'blur' && this.composing === field) {
+      this.composing = undefined;
+      this.restore(field);
+    }
+    if (this.applying || this.composing === field || field.disabled) return;
+    const spriteId = field.dataset.stageTextField!;
+    const value = this.values.get(spriteId);
+    if (!value || this.focus === 'disabled' || (action !== 'focus' && this.focus !== spriteId))
+      return;
+    const { selectionStart: start, selectionEnd: end } = field;
+    if (action === 'select' && value.start === start && value.end === end) return;
+    if (!isStudioFieldOffset(value.text, start) || !isStudioFieldOffset(value.text, end)) {
+      syncValue(field, value);
+      return;
+    }
+    this.submit({ kind: 'stage-field', spriteId, action, start, end });
+  }
+
+  beforeKey(field: Field, intent: StudioStageKeyIntent) {
+    if (this.composing === field) return false;
+    this.selection(field, 'select');
+    if (intent.phase === 'down') this.warn('');
+    return true;
+  }
+
+  beginComposition(field: Field) {
+    this.selection(field, 'select');
+    this.composing = field;
+  }
+
+  restore(field: Field) {
+    const value = this.values.get(field.dataset.stageTextField!);
+    if (value && this.composing !== field) syncValue(field, value);
+  }
+
+  insert(field: Field, raw: string, input: 'paste' | 'composition') {
+    if (input === 'composition') {
+      if (this.composing !== field) return;
+      this.composing = undefined;
+      this.restore(field);
+      if (!raw) return;
+    } else this.selection(field, 'select');
+    const spriteId = field.dataset.stageTextField!;
+    const value = this.values.get(spriteId);
+    if (!value || this.focus !== spriteId) return;
+    const text = raw.replace(/\r\n?/gu, '\n');
+    const intent = { kind: 'stage-field', spriteId, action: 'insert', text, input } as const;
+    if (!isStudioStageFieldIntent(intent)) {
+      this.warn(
+        'Insert 1–64 printable characters at a time, including tabs and line breaks. Some characters count twice.',
+      );
+      return;
+    }
+    if (
+      value.text.length + text.length - (value.end - value.start) >
+      BEHAVIOR_LIMITS.sourceLength
+    ) {
+      this.warn('This edit exceeds the field limit of 16,384 characters.');
+      return;
+    }
+    this.warn('');
+    this.send(intent);
+  }
+
+  cut(field: Field, clipboard: DataTransfer | null) {
+    const spriteId = field.dataset.stageTextField!;
+    const value = this.values.get(spriteId);
+    const { selectionStart: start, selectionEnd: end } = field;
+    if (
+      this.composing === field ||
+      field.disabled ||
+      field.ownerDocument.activeElement !== field ||
+      this.focus !== spriteId ||
+      !this.confirmed ||
+      !value ||
+      value.text !== field.value ||
+      start >= end ||
+      !isStudioFieldOffset(value.text, start) ||
+      !isStudioFieldOffset(value.text, end)
+    )
+      return;
+    const unavailable = 'Could not write to the clipboard. The selection is unchanged.';
+    if (!clipboard?.setData) return this.warn(unavailable);
+    try {
+      clipboard.setData('text/plain', value.text.slice(start, end));
+    } catch {
+      return this.warn(unavailable);
+    }
+    // Copy only in the native cut event. The worker validates the range and
+    // runs the Delete handlers before publishing any change to the text.
+    const observedRevision = this.confirmed.revision;
+    this.warn('');
+    this.selection(field, 'select');
+    this.send({ kind: 'stage-field', spriteId, action: 'cut', start, end, observedRevision });
+  }
+}
+
+export function useStageFields(
+  state: StudioRunState | undefined,
+  send: Send,
+  session?: string | number,
+) {
+  const snapshot = state?.behaviors?.fields;
+  const active =
+    !!snapshot &&
+    session !== undefined &&
+    state?.status === 'running' &&
+    !state.preview &&
+    !state.behaviorFault;
+  const [warning, setWarning] = useState('');
+  const editor = useMemo(
+    () => (active ? new StageFieldEditor(setWarning) : undefined),
+    [active, session],
+  );
+  useLayoutEffect(() => {
+    if (snapshot && state) editor?.update(snapshot, state.inputs, send);
+  });
+  useLayoutEffect(() => {
+    setWarning('');
+    return () => editor?.dispose();
+  }, [editor]);
+  return snapshot
+    ? {
+        editor,
+        disabled: snapshot.focus === 'disabled',
+        values: new Map(snapshot.values.map((value) => [value.spriteId, value.text])),
+        warning,
+      }
+    : undefined;
+}
+
+export type StageFields = ReturnType<typeof useStageFields>;

@@ -21,6 +21,7 @@ import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
+import { digitsOnlySource } from '../src/studio/field-example';
 import { sliderSource, sunSource } from '../src/studio/slider-example';
 import quiz from '../src/studio/template-fixtures/quiz.json';
 import { getDrawingLayer } from '../src/drawing/types';
@@ -49,6 +50,7 @@ const exampleVersions = {
   'sprite-clock': 4,
   'pointer-release': 4,
   'held-keys': 4,
+  'digits-only': 4,
   'slide-handle': 4,
   'lift-sun': 4,
   'score-quiz': 4,
@@ -160,6 +162,10 @@ describe('published Visual Nerve Script reference', () => {
     expect(on(['KeyA', 'KeyB'], 'down', 'KeyB')).toMatchObject([{ percent: 80 }]);
     expect(on(['KeyB'], 'up', 'KeyA')).toMatchObject([{ percent: 80 }]);
     expect(on([], 'up', 'KeyB')).toMatchObject([{ percent: 100 }]);
+  });
+
+  it('publishes the tested Postal code script', () => {
+    expect(examples.find((e) => e.id === 'digits-only')?.source).toBe(digitsOnlySource);
   });
 
   it('publishes both scripts from the Daylight slider', () => {

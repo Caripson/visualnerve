@@ -3,7 +3,8 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioGeometryReaders,
-  studioKeyboardReaders,
+  studioStateReaders,
+  studioFieldReaders,
   studioKeyPhasesFor,
   isStudioKeyEvent,
   studioMessageReaders,
@@ -481,8 +482,8 @@ function typeChoices(
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
-  if (Object.hasOwn(studioKeyboardReaders, name)) {
-    const signature = studioKeyboardReaders[name as keyof typeof studioKeyboardReaders];
+  if (Object.hasOwn(studioStateReaders, name)) {
+    const signature = studioStateReaders[name as keyof typeof studioStateReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
   if (scope.event && Object.hasOwn(studioGeometryReaders, name))
@@ -536,6 +537,11 @@ function argumentTypes(
       oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
       spriteTarget: builtin && !previous.length && Object.hasOwn(studioGeometryReaders, name),
       keyCode: builtin && !previous.length && name === 'keyPressed',
+      fieldId:
+        builtin &&
+        !previous.length &&
+        name !== 'fieldFocus' &&
+        Object.hasOwn(studioFieldReaders, name),
     };
   }
 }
@@ -555,6 +561,10 @@ const pointerValues = new Map<string, readonly string[]>([
   ['event.button', studioPointerButtons],
 ]);
 const navigationKeys = ['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'];
+const fieldFocusModes = [
+  choice('"score"', 'Follow Score focus'),
+  choice('"disabled"', 'Disable editable field focus'),
+];
 const keyCodeExamples = ['Space', ...navigationKeys, 'KeyA', 'KeyD', 'KeyS', 'KeyW'];
 const keyValues = new Map<string, readonly string[]>([
   ['event.key', [' ', ...navigationKeys, 'a', 'd', 's', 'w']],
@@ -850,7 +860,7 @@ function candidateList(
   );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
   if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
-    calls.push(...Object.keys(studioKeyboardReaders).filter((name) => !scope.functions.has(name)));
+    calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
   if (studio && currentEvent && scope.bindingTargets.length && (studioScope || prefix))
     calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
@@ -876,7 +886,10 @@ function candidateList(
   ];
 
   const actions = Object.values(contract.actions).filter(
-    (entry) => event && entry.events.includes(event),
+    (entry) =>
+      event &&
+      entry.events.includes(event) &&
+      (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')),
   );
   const block = scope.blocks.at(-1);
   if (!first) {
@@ -929,6 +942,14 @@ function candidateList(
         first === 'set' && second === 'position' && third === 'of' ? 'number' : undefined,
       );
     if (args.spriteTarget) return scope.bindingTargets.map((name) => choice(name, 'Stage sprite'));
+    if (args.fieldId)
+      return [
+        ...(Object.hasOwn(eventFields, 'event.spriteId')
+          ? [choice('event.spriteId', 'Current sprite')]
+          : []),
+        ...scope.bindingTargets.map((name) => choice(name, 'Field sprite ID')),
+        ...operands('text').filter(({ label }) => !label.startsWith('event.')),
+      ];
     if (args.keyCode)
       return [
         ...keyCodeExamples.map((code) => choice(JSON.stringify(code), 'Physical key code')),
@@ -981,6 +1002,8 @@ function candidateList(
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
+        if (entry === contract.actions.setFieldFocus)
+          return { type: 'text', preferred: fieldFocusModes };
         if (entry === contract.actions.setSpriteConstraint)
           return {
             type: 'text',
@@ -1081,6 +1104,13 @@ function candidateList(
       contract.comparisons.some((operator) => operator === text),
     );
     if (comparison === condition.length - 1) {
+      if (
+        studio &&
+        comparison === 3 &&
+        condition[0].text === 'fieldFocus' &&
+        !scope.functions.has('fieldFocus')
+      )
+        return [...fieldFocusModes, ...operands('text')];
       if (comparison === 1 && (isStudioPointerEvent(event) || isStudioKeyEvent(event))) {
         const field = condition[0].text;
         const values = isStudioKeyEvent(event)

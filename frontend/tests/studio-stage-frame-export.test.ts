@@ -425,6 +425,7 @@ it('keeps styled artwork and animated fill while exporting buttons as inert vect
         text: 'Ready',
         style: {
           color: '#334499',
+          background: 'transparent',
           fontSizePx: 18,
           fontWeight: 'bold',
           fontStyle: 'italic',
@@ -472,6 +473,8 @@ it('keeps styled artwork and animated fill while exporting buttons as inert vect
   expect(animated.getAttribute('rx')).toBe('13');
   const [caption, control] = svg.querySelectorAll('text');
   expect(caption.getAttribute('fill')).toBe('#334499');
+  expect(caption.previousElementSibling?.getAttribute('fill')).toBe('transparent');
+  expect(caption.previousElementSibling?.getAttribute('stroke')).toBe('transparent');
   expect(caption.getAttribute('font-size')).toBe('18');
   expect(caption.getAttribute('font-weight')).toBe('700');
   expect(caption.getAttribute('font-style')).toBe('italic');

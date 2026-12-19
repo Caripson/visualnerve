@@ -17,6 +17,8 @@ import {
   type BehaviorProperty,
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
+  type StudioFieldState,
+  type StudioFieldValue,
   type StudioKeyData,
   type StudioKeyboardState,
   type StudioMessagePayload,
@@ -34,6 +36,7 @@ import {
 } from '../behaviors/language-contract';
 import { studioScriptClosure } from '../behaviors/studio-scripts';
 import { StorageError } from '../model/errors';
+import type { StudioStageFieldIntent } from '../simulation/protocol';
 import { BoundedRing } from '../simulation/ring';
 import {
   compileStudioBehaviorHostChecks,
@@ -55,6 +58,8 @@ import {
   type StudioProjectV1,
   type StudioSceneBehaviorInstance,
 } from './document';
+import { studioFieldCutKeys, studioFieldInsertKeys } from './field-input';
+import { StudioFields, type StudioFieldSnapshot } from './field-runtime';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
@@ -410,6 +415,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   keyboard?: StudioKeyboardState;
+  fields?: StudioFieldState;
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
   timerOutcome?: 'inactive' | 'unhandled' | 'limit';
@@ -430,6 +436,7 @@ interface StudioSpriteMessage {
 interface EventDelivery {
   message?: StudioSpriteMessage;
   handled: boolean;
+  consumed?: boolean;
   propagation?: StudioMessagePropagation;
 }
 
@@ -474,6 +481,7 @@ export interface StudioBehaviorSnapshot {
   /** Exact focus targets. An empty ID enables the Stage itself. */
   keyTargets?: string[];
   keyboard?: StudioKeyboardState;
+  fields?: StudioFieldSnapshot;
   trace: StudioBehaviorTrace[];
 }
 
@@ -537,6 +545,7 @@ export class StudioBehaviorRuntime {
   private movieReader = false;
   private liveSceneId = '';
   private keyboard?: StudioKeyboardState;
+  readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
   private readonly movie: ActiveBinding[] = [];
   private readonly scenes = new Map<string, ActiveBinding[]>();
@@ -583,6 +592,7 @@ export class StudioBehaviorRuntime {
     ) => StudioSpriteLayout | undefined,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
+    this.fields = new StudioFields(project);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     for (const { id, content } of project.cast)
       if (content.kind === 'asset') this.bitmapCasts.add(id);
@@ -694,13 +704,14 @@ export class StudioBehaviorRuntime {
     if (this.primaryKeys.length || this.movieKeys.length || this.frameKeys.size)
       this.keyTargets.add('');
     if (
+      this.fields.size ||
       this.spriteKeys.size ||
       this.castKeys.size ||
       this.spriteReaders.size ||
       this.castReaders.size
     ) {
       for (const { id, castId } of project.sprites) {
-        const target = this.spriteKeys.has(id) || this.castKeys.has(castId);
+        const target = this.fields.has(id) || this.spriteKeys.has(id) || this.castKeys.has(castId);
         if (target) this.keyTargets.add(id);
         if (target || this.spriteReaders.has(id) || this.castReaders.has(castId))
           this.keyPlacements.push(id);
@@ -757,6 +768,7 @@ export class StudioBehaviorRuntime {
       : undefined;
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
+      ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
         keyboard: structuredClone(this.keyboard),
@@ -794,6 +806,7 @@ export class StudioBehaviorRuntime {
     this.activeKeyPlacements = undefined;
     this.absentBodies.add(bodyId);
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
+      if (this.fields.focus === spriteId) this.focusField('score');
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
       this.positions.delete(spriteId);
@@ -997,6 +1010,8 @@ export class StudioBehaviorRuntime {
       this.activeSpans.delete(span.spriteId);
     }
     for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
+    if (this.fields.has(this.fields.focus) && !this.fieldActive(this.fields.focus))
+      this.focusField('score');
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
     if (outgoing && this.frameExits.size) {
@@ -1153,6 +1168,7 @@ export class StudioBehaviorRuntime {
           continue;
         const castId = this.castBySprite.get(id)!;
         if (
+          this.fields.has(id) ||
           this.castKeys.has(castId) ||
           this.spriteKeys.get(id)?.some((entry) => matchesSpan(entry, spanId))
         )
@@ -1170,6 +1186,7 @@ export class StudioBehaviorRuntime {
 
   keyTargetActive(spriteId: string, opening?: StudioScoreSnapshot) {
     if (!this.keyboard) return false;
+    if (this.fields.focus === 'disabled' && this.fields.has(spriteId)) return false;
     if (spriteId) return this.keyFocus(opening).targets.has(spriteId);
     const sceneId = opening?.position.sceneId ?? this.liveSceneId;
     const frame = frameKey(sceneId, opening?.position.frame ?? this.liveFrame);
@@ -1187,7 +1204,21 @@ export class StudioBehaviorRuntime {
   private currentKeyTargets(opening?: StudioScoreSnapshot) {
     const ids = [...this.keyFocus(opening).targets];
     if (this.keyTargetActive('', opening)) ids.unshift('');
-    return ids;
+    return this.fields.focus === 'disabled' ? ids.filter((id) => !this.fields.has(id)) : ids;
+  }
+
+  private fieldActive(spriteId: string) {
+    return this.fields.has(spriteId) && this.keyFocus().targets.has(spriteId);
+  }
+
+  private focusField(id: string) {
+    if (this.fields.focus !== id && (this.fields.has(id) || this.fields.has(this.fields.focus)))
+      this.clearHeldKeys();
+    this.fields.setFocus(id);
+  }
+
+  keyHeld(code: string) {
+    return this.keyboard?.heldCodes.includes(code) ?? false;
   }
 
   clearHeldKeys() {
@@ -1212,15 +1243,63 @@ export class StudioBehaviorRuntime {
     };
   }
 
+  deliverField(
+    input: StudioStageFieldIntent,
+    tick: number,
+    score: StudioScoreSnapshot,
+    cutRevision?: number,
+  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+    const signals: StudioSpriteMessageSignal[] = [];
+    const focus = this.fields.focus;
+    // Admission may precede a script-driven change of focus, text or placement.
+    if (
+      focus === 'disabled' ||
+      !this.fieldActive(input.spriteId) ||
+      (input.action !== 'focus' && focus !== input.spriteId)
+    )
+      return { signals };
+    if (input.action !== 'insert' && input.action !== 'cut') {
+      if (!this.fields.select(input) && input.action !== 'select') {
+        // A handler replaced the text since admission. Retain its valid caret,
+        // but honor an admitted focus change and release the old target's keys.
+        this.focusField(input.action === 'blur' ? 'score' : input.spriteId);
+      }
+      if (this.fields.focus !== focus) this.clearHeldKeys();
+      return { signals };
+    }
+    if (input.action === 'cut') {
+      const field = this.fields.get(input.spriteId);
+      if (
+        !field ||
+        field.start !== input.start ||
+        field.end !== input.end ||
+        !this.fields.textUnchanged(input.spriteId, input.observedRevision) ||
+        this.fields.scriptRevision(input.spriteId) !== cutRevision
+      )
+        return { signals };
+    }
+    const keys = input.action === 'cut' ? studioFieldCutKeys(input) : studioFieldInsertKeys(input);
+    for (const key of keys) {
+      if (key.phase === 'down' && this.fields.focus !== focus) break;
+      const result = this.deliverKey(key, tick, score, input.action);
+      if (result.fault) return result;
+      signals.push(...result.signals);
+    }
+    return { signals };
+  }
+
   deliverKey(
     input: StudioKeyData & { spriteId: string },
     tick: number,
     score: StudioScoreSnapshot,
+    operation?: 'insert' | 'cut',
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
     const { spriteId, phase, key, code, repeat, shift, ctrl, alt, meta } = input;
     if (!this.keyboard || !this.canReceiveKey(spriteId, phase)) return { signals: [] };
     const active = this.keyTargetActive(spriteId);
-    if (!active && phase === 'down') return { signals: [] };
+    const field = this.fields.has(spriteId);
+    if (phase === 'down' && (!active || (field && this.fields.focus !== spriteId)))
+      return { signals: [] };
     // Replace instead of mutating the state held by earlier traces. A release must
     // still take effect if the focused sprite left the Stage before delivery.
     const held = new Set(this.keyboard.heldCodes);
@@ -1239,6 +1318,8 @@ export class StudioBehaviorRuntime {
     const { sceneId, frame, castId } = placement;
     this.startTick(tick);
     const signals: string[] = [];
+    const edit = field && phase === 'down' ? { allowed: true } : undefined;
+    const cut = operation === 'cut' ? this.fields.scriptRevision(spriteId) : undefined;
     const fault = this.dispatchChain(
       [
         [this.primaryKeys, { ...context, kind: 'primaryKey' }],
@@ -1250,7 +1331,18 @@ export class StudioBehaviorRuntime {
       score.activeSpanIds,
       signals,
       0,
+      undefined,
+      undefined,
+      edit,
     );
+    if (edit)
+      this.fields.key(
+        { ...input, kind: 'stage-key' },
+        edit.allowed &&
+          !fault &&
+          (cut === undefined || cut === this.fields.scriptRevision(spriteId)),
+        operation === 'insert',
+      );
     return fault
       ? { signals: [], fault }
       : { signals: signals.map((signal) => ({ signal, depth: 1 })) };
@@ -1378,6 +1470,7 @@ export class StudioBehaviorRuntime {
     depth: number,
     message?: StudioSpriteMessage,
     contactCause?: StudioPhysicsContactCause,
+    edit?: { allowed: boolean },
   ): StudioBehaviorFault | undefined {
     for (const [bindings, received] of chain) {
       if (!bindings?.length) continue;
@@ -1386,6 +1479,7 @@ export class StudioBehaviorRuntime {
         contactCause,
         delivery,
       });
+      if (edit && delivery.consumed) edit.allowed = false;
       if (fault || delivery.propagation === 'stopEvent') return fault;
       // Only a custom message continues automatically after sprite peers.
       // System events require pass to continue past any matching tier.
@@ -1504,6 +1598,11 @@ export class StudioBehaviorRuntime {
         entry.program.keyboardReaderEvents?.includes(event.kind) || isStudioKeyEvent(event.kind)
           ? this.keyboard
           : undefined;
+      const fieldState = entry.program.fieldReaderEvents?.includes(event.kind)
+        ? { focus: this.fields.focus, values: this.fields.state.values }
+        : undefined;
+      let fields: { focus: string; values: StudioFieldValue[] } | undefined;
+      const captureFields = () => (fields ??= { focus: this.fields.focus, values: [] });
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
@@ -1515,6 +1614,7 @@ export class StudioBehaviorRuntime {
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(spriteGeometry && { spriteGeometry }),
           ...(keyboard && { keyboard }),
+          ...(fields && { fields }),
           event,
           outcome,
           line,
@@ -1548,6 +1648,9 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         keyboard,
+        fields: fieldState,
+        onReadFieldFocus: captureFields,
+        onReadField: (id) => captureFields().values.push(this.fields.get(id)!),
         spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
         spriteGeometry: (spriteId) => {
           // Pure reads share the handler's entry state. Effects are applied below.
@@ -1566,6 +1669,17 @@ export class StudioBehaviorRuntime {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (effect.kind === 'setFieldFocus') {
+          const { targetId } = effect;
+          if (targetId !== 'score' && targetId !== 'disabled' && !this.fieldActive(targetId))
+            return fail(effect, 'Choose an active editable Stage field, score or disabled.');
+          this.focusField(targetId);
+          record('applied', effect, `Field focus: ${targetId}.`);
+        } else if (effect.kind === 'setFieldText') {
+          if (!this.fieldActive(effect.spriteId))
+            return fail(effect, 'This sprite is not an active editable Stage field.');
+          this.fields.setText(effect.spriteId, effect.text);
+          record('applied', effect, 'Updated Stage field text.');
         } else if (isStudioTimerAction(effect)) {
           try {
             const { line, column } = effect;
@@ -1731,6 +1845,7 @@ export class StudioBehaviorRuntime {
       // The handler row stays before its effects. Delivery succeeds once its host actions finish.
       if (delivery) {
         delivery.handled = true;
+        if (evaluation.propagation !== 'pass') delivery.consumed = true;
         if (delivery.message) evaluated.message = { ...delivery.message, outcome: 'handled' };
         if (evaluation.propagation) {
           evaluated.propagation = evaluation.propagation;

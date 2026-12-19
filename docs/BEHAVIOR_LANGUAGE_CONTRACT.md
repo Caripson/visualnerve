@@ -113,6 +113,21 @@ Read `event.phase` (`down` or `up`), `event.key` for the character or key name, 
 
 `keyPressed(code)` reads the held set after this event. `lastKey()` and `lastKeyCode()` return the last press including repeats. Releasing another key leaves those values intact. Before any press both are empty, and testing the empty result of `lastKeyCode()` returns false. Use recognized physical codes for literal arguments. These functions are also available to other Studio handlers and their helpers. [Two-key example](../hugo/content/help/visual-nerve-script.md#use-the-keyboard-on-stage) · [Admission, limits and replay](STUDIO_DEV_CONTRACT.md#stage-keyboard-input)
 
+### Editable text
+
+In Studio v4, a text Cast member with `editable: true` creates a separate field for each sprite. Text, focus and selection belong to the run. The same field retains its value across span changes. The worker starts with the authored text and a collapsed caret at offset zero. Inserting a printable character, Enter, Backspace or Delete follows `primaryKey`, `spriteKey`, `castKey`, `frameKey` and `movieKey` in order. With no handler, the default edit proceeds. An applicable handler consumes the event unless it executes `pass`. A fault or a focus change before insertion cancels that edit. Releasing the key observes the edited text.
+
+| VNS expression or command | Behavior |
+| --- | --- |
+| `fieldText(id)` | Read a field's text at handler entry. |
+| `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
+| `fieldFocus()` | Read the focused sprite ID, `"score"` or `"disabled"`. |
+| `set fieldFocus to target` | Choose an active editable sprite. `"score"` releases the field and allows future entry. `"disabled"` prevents field entry. |
+| `set fieldText of sprite to text` | Replace the event sprite's field during this run and collapse the selection at the end of the new text. |
+| `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
+
+Effects run in proposal order. Reads in the same handler use its entry state. A trial supplies `fields` with `focus` and an array of `values`. Each sample contains a unique `spriteId`, `text`, `start` and `end`. The trial rejects invalid selection offsets and reports a missing sample if the handler reads an unknown field. A captured trace stores the values actually read. [Digits-only filter](../hugo/content/help/visual-nerve-script.md#validate-an-editable-field) · [Control timing](STUDIO_DEV_CONTRACT.md#editable-stage-fields)
+
 ### Stage pointer handlers
 
 When creating a Behavior, choose the **Starter event** below the untouched code template or type the handler directly. In **Inspector**, attach this example to a text sprite. A press on a word sends its one-based word number to Score. Presses outside the text and other phases can continue to a Cast, frame or movie handler.

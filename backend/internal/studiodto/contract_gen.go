@@ -1156,6 +1156,7 @@ type StudioAuthoringCapabilities struct {
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
 	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
@@ -1322,6 +1323,7 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioBehaviorRunProjection struct {
+	Fields             *StudioFieldSnapshot                                `json:"fields,omitempty"`
 	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
 	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
@@ -1522,6 +1524,8 @@ type StudioBehaviorTrialEffectVariant interface{ isStudioBehaviorTrialEffectVari
 func (*StudioBehaviorTrialEffectSetSpritePosition) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectSetSpriteConstraint) isStudioBehaviorTrialEffectVariant() {}
 func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectSetFieldFocus) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectSetFieldText) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()      {}
 func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()     {}
 func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()             {}
@@ -1540,6 +1544,8 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpriteConstraint"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "percent"}, path: []string{"kind"}, values: []string{"setSpriteOpacity"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "targetId"}, path: []string{"kind"}, values: []string{"setFieldFocus"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "text"}, path: []string{"kind"}, values: []string{"setFieldText"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color"}, path: []string{"kind"}, values: []string{"setSpriteColor"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color", "durationTicks"}, path: []string{"kind"}, values: []string{"highlightSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "command"}, path: []string{"kind"}, values: []string{"physics"}},
@@ -1569,30 +1575,34 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 2:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteOpacity)
 	case 3:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
+		decoded = new(StudioBehaviorTrialEffectSetFieldFocus)
 	case 4:
-		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
+		decoded = new(StudioBehaviorTrialEffectSetFieldText)
 	case 5:
-		decoded = new(StudioBehaviorTrialEffectPhysics)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
 	case 6:
-		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
+		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
 	case 7:
-		decoded = new(StudioBehaviorTrialEffectSignalScore)
+		decoded = new(StudioBehaviorTrialEffectPhysics)
 	case 8:
-		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
 	case 9:
-		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+		decoded = new(StudioBehaviorTrialEffectSignalScore)
 	case 10:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 11:
-		decoded = new(StudioBehaviorTrialEffectStartTimer)
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 12:
-		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	case 13:
-		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
 	case 14:
-		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
 	case 15:
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+	case 16:
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+	case 17:
 		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1611,32 +1621,36 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 1
 	case *StudioBehaviorTrialEffectSetSpriteOpacity:
 		expected = 2
-	case *StudioBehaviorTrialEffectSetSpriteColor:
+	case *StudioBehaviorTrialEffectSetFieldFocus:
 		expected = 3
-	case *StudioBehaviorTrialEffectHighlightSprite:
+	case *StudioBehaviorTrialEffectSetFieldText:
 		expected = 4
-	case *StudioBehaviorTrialEffectPhysics:
+	case *StudioBehaviorTrialEffectSetSpriteColor:
 		expected = 5
-	case *StudioBehaviorTrialEffectSetExploreControl:
+	case *StudioBehaviorTrialEffectHighlightSprite:
 		expected = 6
-	case *StudioBehaviorTrialEffectSignalScore:
+	case *StudioBehaviorTrialEffectPhysics:
 		expected = 7
-	case *StudioBehaviorTrialEffectSpriteSend:
+	case *StudioBehaviorTrialEffectSetExploreControl:
 		expected = 8
-	case *StudioBehaviorTrialEffectSpriteBroadcast:
+	case *StudioBehaviorTrialEffectSignalScore:
 		expected = 9
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 10
-	case *StudioBehaviorTrialEffectStartTimer:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 11
-	case *StudioBehaviorTrialEffectSetTimerPeriod:
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 12
-	case *StudioBehaviorTrialEffectCancelTimer:
+	case *StudioBehaviorTrialEffectStartTimer:
 		expected = 13
-	case *StudioBehaviorTrialEffectSetTimeout:
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
 		expected = 14
-	case *StudioBehaviorTrialEffectCancelTimeout:
+	case *StudioBehaviorTrialEffectCancelTimer:
 		expected = 15
+	case *StudioBehaviorTrialEffectSetTimeout:
+		expected = 16
+	case *StudioBehaviorTrialEffectCancelTimeout:
+		expected = 17
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -1711,6 +1725,7 @@ type StudioBehaviorTrialFailure struct {
 // StudioBehaviorTrialInput. Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides.
 type StudioBehaviorTrialInput struct {
 	Event             *StudioBehaviorTrialEvent                           `json:"event,omitempty"`
+	Fields            *StudioFieldState                                   `json:"fields,omitempty"`
 	Keyboard          *StudioKeyboardState                                `json:"keyboard,omitempty"`
 	ListenerSpriteIDs *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
 	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
@@ -1806,6 +1821,7 @@ type StudioBehaviorTrialSavedSource struct {
 type StudioBehaviorTrialSuccess struct {
 	Effects           []StudioBehaviorTrialEffect                          `json:"effects"`
 	Event             StudioBehaviorTrialEvent                             `json:"event"`
+	Fields            *StudioFieldState                                    `json:"fields,omitempty"`
 	Globals           *StudioBehaviorProperties                            `json:"globals,omitempty"`
 	Handler           StudioBehaviorTrialLocation                          `json:"handler"`
 	InitialGlobals    *StudioBehaviorProperties                            `json:"initialGlobals,omitempty"`
@@ -2269,6 +2285,24 @@ func (value StudioExploreValue) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioExploreValue variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+type StudioFieldSnapshot struct {
+	Focus    string             `json:"focus"`
+	Revision int64              `json:"revision"`
+	Values   []StudioFieldValue `json:"values"`
+}
+
+type StudioFieldState struct {
+	Focus  string             `json:"focus"`
+	Values []StudioFieldValue `json:"values"`
+}
+
+type StudioFieldValue struct {
+	End      int64  `json:"end"`
+	SpriteID string `json:"spriteId"`
+	Start    int64  `json:"start"`
+	Text     string `json:"text"`
 }
 
 type StudioFrameBinding struct {
@@ -2968,6 +3002,7 @@ func (*StudioRunControlGoto) isStudioRunControlVariant()           {}
 func (*StudioRunControlSignal) isStudioRunControlVariant()         {}
 func (*StudioRunControlStagePointer) isStudioRunControlVariant()   {}
 func (*StudioRunControlStageKey) isStudioRunControlVariant()       {}
+func (*StudioRunControlStageField) isStudioRunControlVariant()     {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant() {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()  {}
 func (*StudioRunControlStageActivity) isStudioRunControlVariant()  {}
@@ -2982,6 +3017,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
@@ -3010,16 +3046,18 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 5:
 		decoded = new(StudioRunControlStageKey)
 	case 6:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStageField)
 	case 7:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 8:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 9:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 10:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 11:
+		decoded = new(StudioRunControlExploreSet)
+	case 12:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -3044,18 +3082,20 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 4
 	case *StudioRunControlStageKey:
 		expected = 5
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStageField:
 		expected = 6
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 7
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 8
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 9
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 10
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 11
+	case *StudioRunControlPhysicsCommand:
+		expected = 12
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -3267,6 +3307,7 @@ type StudioTempoPoint struct {
 }
 
 type StudioTextStyle struct {
+	Background *string  `json:"background,omitempty"`
 	Color      *string  `json:"color,omitempty"`
 	FontSizePx *float64 `json:"fontSizePx,omitempty"`
 	FontStyle  *string  `json:"fontStyle,omitempty"`
@@ -3849,6 +3890,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	DefinitionID      string                       `json:"definitionId"`
 	Detail            *string                      `json:"detail,omitempty"`
 	Event             StudioBehaviorEvent          `json:"event"`
+	Fields            *StudioFieldState            `json:"fields,omitempty"`
 	InstanceID        string                       `json:"instanceId"`
 	Keyboard          *StudioKeyboardState         `json:"keyboard,omitempty"`
 	Line              int64                        `json:"line"`
@@ -4028,6 +4070,21 @@ type StudioBehaviorTrialEffectSetSpriteOpacity struct {
 	Line     int64  `json:"line"`
 	Percent  int64  `json:"percent"`
 	SpriteID string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectSetFieldFocus struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	TargetID string `json:"targetId"`
+}
+
+type StudioBehaviorTrialEffectSetFieldText struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	Text     string `json:"text"`
 }
 
 type StudioBehaviorTrialEffectSetSpriteColor struct {
@@ -5207,6 +5264,18 @@ type StudioRunControlStageKey struct {
 	SpriteID string         `json:"spriteId"`
 }
 
+// StudioRunControlStageField. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+type StudioRunControlStageField struct {
+	Action           string  `json:"action"`
+	End              *int64  `json:"end,omitempty"`
+	Input            *string `json:"input,omitempty"`
+	Kind             string  `json:"kind"`
+	ObservedRevision *int64  `json:"observedRevision,omitempty"`
+	SpriteID         string  `json:"spriteId"`
+	Start            *int64  `json:"start,omitempty"`
+	Text             *string `json:"text,omitempty"`
+}
+
 type StudioRunControlSpriteActivate struct {
 	Kind     string `json:"kind"`
 	SpriteID string `json:"spriteId"`
@@ -5598,6 +5667,8 @@ type StudioCastMemberContentShape struct {
 }
 
 type StudioCastMemberContentText struct {
+	AutoTab       *bool                     `json:"autoTab,omitempty"`
+	Editable      *bool                     `json:"editable,omitempty"`
 	IntrinsicSize *StudioShapeIntrinsicSize `json:"intrinsicSize,omitempty"`
 	Kind          string                    `json:"kind"`
 	Style         *StudioTextStyle          `json:"style,omitempty"`
@@ -6010,6 +6081,7 @@ func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIn
 func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()      {}
 func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()           {}
+func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()         {}
 func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()     {}
 func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()         {}
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()     {}
@@ -6022,6 +6094,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "pointerType", "button", "x", "y", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-pointer"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -6049,10 +6122,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 6:
 		decoded = new(StudioRunStateInputsItemIntentStageKey)
 	case 7:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageField)
 	case 8:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 9:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 10:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -6079,12 +6154,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 5
 	case *StudioRunStateInputsItemIntentStageKey:
 		expected = 6
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageField:
 		expected = 7
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 8
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 9
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 10
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -6245,6 +6322,18 @@ type StudioRunStateInputsItemIntentStageKey struct {
 	Repeat   bool           `json:"repeat"`
 	Shift    bool           `json:"shift"`
 	SpriteID string         `json:"spriteId"`
+}
+
+// StudioRunStateInputsItemIntentStageField. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input.
+type StudioRunStateInputsItemIntentStageField struct {
+	Action           string  `json:"action"`
+	End              *int64  `json:"end,omitempty"`
+	Input            *string `json:"input,omitempty"`
+	Kind             string  `json:"kind"`
+	ObservedRevision *int64  `json:"observedRevision,omitempty"`
+	SpriteID         string  `json:"spriteId"`
+	Start            *int64  `json:"start,omitempty"`
+	Text             *string `json:"text,omitempty"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

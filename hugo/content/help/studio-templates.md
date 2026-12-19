@@ -222,6 +222,12 @@ Select **Handle**, review **Slide along the rail** and choose **Allow saved sour
 
 Pause and choose **Verify replay**. **Reset** returns the handle to the middle. To try a shorter journey, stop the run and resize **Rail** on Stage. The next run uses its new bounds. [See the two scripts and try a vertical slider](/help/visual-nerve-script/#move-a-sprite-along-a-rail)
 
+### Parcel label
+
+In Inspector, review **Digits only** on **Postal code** and choose **Allow saved source**. Select **Preview Stage → Play**. Type `12A3` in Postal code, press Tab or Enter and enter a city. Postal code keeps `123`. Shift+Tab goes back. Each field keeps its own value until Reset. Pause and choose **Verify replay** to check your edits.
+
+For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
+
 ### Network redundancy
 
 Choose **Explain → Preview saved step** to start with both routes open. Use the next-step arrow to switch to the reserve and try a full outage. **Experiment results** shows the latest route and delivery counts as you make changes. Choose **Restart Explain** to return to the first step with the original load and both routes open. Include the steps and their controls when you [review a Player package](/help/presentations/#share-a-studio-presentation-with-player).

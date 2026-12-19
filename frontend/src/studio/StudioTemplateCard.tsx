@@ -47,6 +47,19 @@ export function StudioTemplateCard({
             />
           </svg>
         )}
+        {template.key === 'studio-fields' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="3" width="118" height="60" rx="4" fill="#fffdf8" stroke="#92b6ac" />
+            <path stroke="#147665" strokeWidth="4" d="M5 5h114" />
+            <path stroke="#153c42" strokeWidth="3" d="M13 18h42m29 0h26" />
+            <rect x="13" y="29" width="36" height="23" rx="3" stroke="#147665" strokeWidth="2" />
+            <rect x="55" y="29" width="55" height="23" rx="3" stroke="#92b6ac" />
+            <text x="19" y="44" fontSize="11" fill="#153c42">
+              123
+            </text>
+            <path stroke="#147665" d="M42 34v13" />
+          </svg>
+        )}
         {template.key === 'studio-redundancy' && (
           <div className="studio-template-network">
             <div />

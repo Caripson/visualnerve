@@ -8,7 +8,8 @@ import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
 import { withStudioProject } from '../src/studio/authoring';
 import type { StudioBehaviorFault } from '../src/studio/behavior-runtime';
-import { emptyStudioProject } from '../src/studio/document';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { createStudioFieldExample } from '../src/studio/field-example';
 import { StudioBehaviorEditor } from '../src/studio/StudioBehaviorEditor';
 import { StudioBehaviorFaultNotice } from '../src/studio/StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from '../src/studio/StudioModelBehaviors';
@@ -127,6 +128,88 @@ it('selects and focuses the requested saved Behavior and allows later manual sel
   expect(savedBehavior).toHaveValue(second.id);
   expect(props.onSaveDefinition).not.toHaveBeenCalled();
   expect(props.onEditBinding).not.toHaveBeenCalled();
+});
+
+it('selects editable placements by name and focus modes in the postal code example', async () => {
+  const graph = createStudioFieldExample('Parcel');
+  const [binding] = getStudioProject(graph)!.behaviorInstances!;
+  const onEditBinding = vi.fn();
+  render(
+    <StudioBehaviorEditor
+      graph={graph}
+      scope="sprite"
+      targetLabel="Postal code"
+      bindings={[binding]}
+      onSaveDefinition={vi.fn()}
+      onEditBinding={onEditBinding}
+    />,
+  );
+  const picker = screen.getByRole('combobox', { name: 'Field focus · nextField' });
+  expect(picker).toHaveValue(String(binding.parameters.nextField));
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .map((item) => item.textContent),
+  ).toEqual(['Choose field focus', 'Score', 'Disabled', 'Postal code', 'City']);
+  fireEvent.change(picker, { target: { value: 'disabled' } });
+  await waitFor(() => expect(picker).toBeEnabled());
+  expect(onEditBinding).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: 'parameter', name: 'nextField', value: 'disabled' }),
+  );
+});
+
+it('uses a field default, restores it after an override and rejects stale or non-field choices', async () => {
+  const example = createStudioFieldExample('Postal');
+  const project = getStudioProject(example)!;
+  const [saved] = project.behaviorInstances!;
+  const first = saved.spriteId;
+  const second = String(saved.parameters.nextField);
+  const label = project.sprites.find(({ id }) => id !== first && id !== second)!;
+  project.sprites.find(({ id }) => id === first)!.name = 'City';
+  const definition = {
+    ...getBehaviorLibrary(example).definitions[0],
+    source: `parameter destination as text = "${first}"
+parameter caption as text
+on spriteEntered
+  local selected as text = destination
+  set fieldFocus to destination
+  set fieldText of sprite to concat(caption, fieldText(selected))
+end`,
+  };
+  const graph = setBehaviorLibrary(example, { definitions: [definition], bindings: [] });
+  const binding = { ...saved, enabled: false, parameters: { caption: 'Field' } };
+  const props = {
+    graph,
+    scope: 'sprite' as const,
+    targetLabel: 'Field',
+    onSaveDefinition: vi.fn(),
+    onEditBinding: vi.fn(),
+  };
+  const { rerender } = render(<StudioBehaviorEditor {...props} bindings={[binding]} />);
+  const picker = screen.getByRole('combobox', { name: 'Editable field · destination' });
+  expect(screen.getByRole('textbox', { name: 'caption' })).toHaveValue('Field');
+  expect(picker).toHaveValue(first);
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .map((item) => item.textContent),
+  ).toEqual(['Choose an editable field', `City · ${first} (default)`, `City · ${second}`]);
+  fireEvent.change(picker, { target: { value: second } });
+  await waitFor(() => expect(picker).toBeEnabled());
+  expect(props.onEditBinding).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: 'destination', value: second }),
+  );
+  const stale = { ...binding, parameters: { ...binding.parameters, destination: label.id } };
+  rerender(<StudioBehaviorEditor {...props} bindings={[stale]} />);
+  expect(picker).toHaveValue('');
+  expect(within(picker).getByRole('option', { name: 'Unavailable editable field' })).toBeDisabled();
+  fireEvent.change(picker, { target: { value: 'score' } });
+  expect(props.onEditBinding).toHaveBeenCalledTimes(1);
+  fireEvent.change(picker, { target: { value: 'default' } });
+  await waitFor(() => expect(picker).toBeEnabled());
+  expect(props.onEditBinding).toHaveBeenLastCalledWith(
+    expect.objectContaining({ original: stale, name: 'destination', value: undefined }),
+  );
 });
 
 it.each([

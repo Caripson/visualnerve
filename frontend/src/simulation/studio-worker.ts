@@ -1,4 +1,4 @@
-import { isStudioKeyData, isStudioPointerData } from '../behaviors/language';
+import { isStudioFieldOffset, isStudioKeyData, isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import {
@@ -11,6 +11,12 @@ import {
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
 import { liveSpriteProjection } from '../studio/live-sprite-projection';
+import {
+  isStudioStageFieldIntent,
+  studioFieldCutKeys,
+  studioFieldInsertKeys,
+} from '../studio/field-input';
+import { editStudioField } from '../studio/field-runtime';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
@@ -46,6 +52,7 @@ import {
   type StudioRunCapture,
   type StudioRunState,
   type StudioRuntimeIntent,
+  type StudioStageFieldIntent,
   type StudioStageKeyIntent,
 } from './protocol';
 import { studioKeyLimit, studioPointerLimit, studioRunInputLimit } from './studio-input-limits';
@@ -85,6 +92,8 @@ type QueuedInput = {
   contactDepth?: number;
   explainMarkerOrdinal?: number;
   pauseRelease?: true;
+  /** Private admission metadata. No clipboard contents enter the journal. */
+  cutRevision?: number;
 };
 
 interface Boundary {
@@ -251,6 +260,9 @@ export class StudioWorkerRun {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
       pending: this.pending,
+      ...(this.behaviors?.fields.size && {
+        fieldScriptRevisions: this.behaviors.fields.replayProjection(),
+      }),
       ...(this.projectedKeys.size > 0 && { projectedKeys: [...this.projectedKeys] }),
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
@@ -343,7 +355,7 @@ export class StudioWorkerRun {
         422,
         'This Chart node has no Score activation binding in the captured run.',
       );
-    if (intent.kind === 'stage-key') {
+    if (intent.kind === 'stage-key' || intent.kind === 'stage-field') {
       if (
         !this.running ||
         this.previewing ||
@@ -351,6 +363,36 @@ export class StudioWorkerRun {
         this.pauseAfterExplore !== undefined
       )
         throw new StorageError(409, 'Play the live Stage before sending keyboard input.');
+    }
+    if (intent.kind === 'stage-field') {
+      if (!isStudioStageFieldIntent(intent) || !this.behaviors?.fields.has(intent.spriteId))
+        throw new StorageError(422, 'Choose an editable Stage field and valid field input.');
+      if (
+        !this.behaviors.keyTargetActive(
+          intent.spriteId,
+          this.score.started ? undefined : this.score.snapshot(),
+        )
+      )
+        throw new StorageError(409, 'This Stage field is no longer active.');
+      if (intent.action !== 'focus' && this.projectedFieldFocus() !== intent.spriteId)
+        throw new StorageError(409, 'Focus this Stage field before editing it.');
+      if (
+        intent.action === 'cut' &&
+        !this.behaviors.fields.textUnchanged(intent.spriteId, intent.observedRevision)
+      )
+        throw new StorageError(409, 'Review the current Stage text before cutting the selection.');
+      if (intent.action !== 'insert') this.checkFieldRange(intent);
+      if (intent.action === 'insert' || intent.action === 'cut') {
+        const code =
+          intent.action === 'cut' ? 'Cut' : intent.input === 'paste' ? 'Paste' : 'Convert';
+        if (
+          this.projectedKeys.has(code) ||
+          this.projectedKeys.size >= BEHAVIOR_LIMITS.studioHeldKeys
+        )
+          throw new StorageError(409, 'Release held keys before editing text.');
+      }
+    }
+    if (intent.kind === 'stage-key') {
       if (
         typeof intent.spriteId !== 'string' ||
         !isStudioKeyData(intent) ||
@@ -367,6 +409,12 @@ export class StudioWorkerRun {
         )
       )
         throw new StorageError(409, 'This Stage keyboard target is no longer active.');
+      if (
+        intent.phase === 'down' &&
+        this.behaviors.fields.has(intent.spriteId) &&
+        this.projectedFieldFocus() !== intent.spriteId
+      )
+        throw new StorageError(409, 'Focus this Stage field before typing.');
     }
     if (intent.kind === 'stage-pointer') {
       if (!this.running || this.previewing || this.pauseAfterExplore !== undefined)
@@ -455,7 +503,9 @@ export class StudioWorkerRun {
     for (const queued of this.pending) {
       if (queued.intent.kind === 'physics-command') queued.tick += elapsed;
       else if (
-        (queued.intent.kind === 'stage-pointer' || queued.intent.kind === 'stage-key') &&
+        (queued.intent.kind === 'stage-pointer' ||
+          queued.intent.kind === 'stage-key' ||
+          queued.intent.kind === 'stage-field') &&
         !this.score.started
       )
         queued.tick = Math.max(queued.tick, through + 2);
@@ -524,7 +574,12 @@ export class StudioWorkerRun {
       tick = Math.max(tick, last, afterExperiment);
       if (intent.kind !== 'explore-set') tick = Math.max(tick, this.scoreResumeTick);
       // Stage callbacks run against the live frame, after its opening lifecycle.
-      if ((intent.kind === 'stage-pointer' || intent.kind === 'stage-key') && !this.score.started)
+      if (
+        (intent.kind === 'stage-pointer' ||
+          intent.kind === 'stage-key' ||
+          intent.kind === 'stage-field') &&
+        !this.score.started
+      )
         tick = Math.max(tick, this.scoreResumeTick + 1);
     }
     if (
@@ -554,12 +609,25 @@ export class StudioWorkerRun {
       ...(contactDepth === undefined ? {} : { contactDepth }),
       ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
     };
-    const keys = intent.kind === 'stage-key' ? this.projectKey(intent) : this.projectedKeys;
+    const changesFocus =
+      intent.kind === 'stage-field' &&
+      (intent.action === 'blur' ||
+        (intent.action === 'focus' && intent.spriteId !== this.projectedFieldFocus()));
+    const keys = changesFocus
+      ? new Map<string, string>()
+      : intent.kind === 'stage-key'
+        ? this.projectKey(intent)
+        : this.projectedKeys;
     const reserve = this.pendingForceReleases([...pending, entry]) + keys.size;
     if (pending.length + reserve >= limits.pendingInputs)
       throw new StorageError(409, 'Studio input queue is full.');
     const used = this.inputs.length + pending.filter(({ source }) => source === 'user').length;
-    if (intent.kind === 'stage-key' && used >= studioKeyLimit(intent))
+    if (
+      (intent.kind === 'stage-key' && used >= studioKeyLimit(intent)) ||
+      (intent.kind === 'stage-field' &&
+        intent.action !== 'blur' &&
+        used >= studioKeyLimit({ phase: 'down', repeat: false }))
+    )
       throw new StorageError(
         409,
         'Studio reserved the remaining input slots for other controls. Reset to resume keyboard input.',
@@ -575,9 +643,55 @@ export class StudioWorkerRun {
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
     this.projectedKeys = keys;
+    if (entry.intent.kind === 'stage-field' && entry.intent.action === 'cut')
+      entry.cutRevision = this.behaviors!.fields.scriptRevision(entry.intent.spriteId);
     pending.push(entry);
     this.pending = pending.sort((left, right) => left.tick - right.tick);
     return tick;
+  }
+
+  private projectedFieldFocus() {
+    let focus = this.behaviors!.fields.focus;
+    for (const { intent } of this.pending) {
+      if (intent.kind !== 'stage-field') continue;
+      if (intent.action === 'focus') focus = intent.spriteId;
+      if (intent.action === 'blur') focus = 'score';
+    }
+    return focus;
+  }
+
+  // The DOM may already have advanced the caret after keys queued for this tick.
+  // Model default editing only. Actual selection is checked again after handlers run.
+  private checkFieldRange(input: Exclude<StudioStageFieldIntent, { action: 'insert' }>) {
+    const fields = this.behaviors!.fields;
+    const { spriteId, start, end } = input;
+    let field = fields.get(spriteId)!;
+    const autoTab = fields.autoTab(spriteId);
+    for (const { intent } of this.pending) {
+      if (
+        (intent.kind !== 'stage-key' && intent.kind !== 'stage-field') ||
+        intent.spriteId !== spriteId
+      )
+        continue;
+      if (intent.kind === 'stage-key') field = editStudioField(field, intent, autoTab) ?? field;
+      else if (intent.action === 'cut') {
+        field = editStudioField(field, studioFieldCutKeys(intent)[0], autoTab) ?? field;
+      } else if (intent.action === 'insert') {
+        for (const key of studioFieldInsertKeys(intent))
+          field = editStudioField(field, key, false) ?? field;
+      } else if (
+        isStudioFieldOffset(field.text, intent.start) &&
+        isStudioFieldOffset(field.text, intent.end)
+      )
+        field = { ...field, start: intent.start, end: intent.end };
+    }
+    if (!isStudioFieldOffset(field.text, start) || !isStudioFieldOffset(field.text, end))
+      throw new StorageError(
+        422,
+        'Choose a selection inside the Stage text without splitting a Unicode character.',
+      );
+    if (input.action === 'cut' && (field.start !== start || field.end !== end))
+      throw new StorageError(409, 'Select this exact range before cutting Stage text.');
   }
 
   private projectKey({ phase, code, repeat, spriteId }: StudioStageKeyIntent) {
@@ -891,11 +1005,15 @@ export class StudioWorkerRun {
 
   private createBehaviors() {
     const { behaviorSources: sources, initialBodyIds, project } = this.capture;
-    if (!sources?.length) return;
+    if (
+      !sources?.length &&
+      !project.cast.some(({ content }) => content.kind === 'text' && content.editable)
+    )
+      return;
     const active = initialBodyIds === undefined ? undefined : new Set(initialBodyIds);
     return new StudioBehaviorRuntime(
       project,
-      sources,
+      sources ?? [],
       (controlId, value) => this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
       (command, contactDepth) =>
         this.queueInput({ kind: 'physics-command', command }, 'behavior', { contactDepth }),
@@ -1095,6 +1213,23 @@ export class StudioWorkerRun {
       this.finishScorePhase(boundary);
     }
 
+    // A script or a departing field can change focus without a DOM keyup.
+    // Keep only the keys still held or reserved by a later accepted press.
+    if (this.behaviors?.fields.size && this.projectedKeys.size) {
+      for (const code of this.projectedKeys.keys())
+        if (
+          !this.behaviors.keyHeld(code) &&
+          !this.pending.some(
+            ({ intent }) =>
+              intent.kind === 'stage-key' &&
+              intent.phase === 'down' &&
+              !intent.repeat &&
+              intent.code === code,
+          )
+        )
+          this.projectedKeys.delete(code);
+    }
+
     if (this.pendingPreview) this.preview = this.pendingPreview;
     this.pendingPreview = undefined;
     const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
@@ -1107,11 +1242,16 @@ export class StudioWorkerRun {
     this.pauseRequested = false;
   }
 
-  private takeScoreInputs(tick: number, exploreOnly = false): StudioScoreBoundaryIntent[] {
+  private takeScoreInputs(
+    tick: number,
+    exploreOnly = false,
+    stageInputs?: QueuedInput[],
+  ): StudioScoreBoundaryIntent[] {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
     const queued = this.pending.splice(0, inputCount);
-    return queued.flatMap(({ intent, source, explainMarkerOrdinal }) => {
+    return queued.flatMap((item) => {
+      const { intent, source, explainMarkerOrdinal } = item;
       if (source === 'behavior' || (exploreOnly && intent.kind !== 'explore-set')) return [];
       const entry = {
         tick,
@@ -1120,13 +1260,22 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
+      if (intent.kind === 'stage-field') {
+        stageInputs?.push(item);
+        if (intent.action === 'insert' || intent.action === 'cut')
+          this.behaviors?.timers.activity('keyboard', tick);
+        this.inputs.push(entry);
+        return [];
+      }
       if (intent.kind === 'stage-key') {
+        stageInputs?.push(item);
         if (intent.phase === 'down' && !intent.repeat)
           this.behaviors?.timers.activity('keyboard', tick);
         this.inputs.push(entry);
         return [];
       }
       if (intent.kind === 'stage-pointer') {
+        stageInputs?.push(item);
         if (intent.phase === 'down') this.behaviors?.timers.activity('pointer', tick);
         this.inputs.push(entry);
         return [];
@@ -1173,7 +1322,8 @@ export class StudioWorkerRun {
       pointer: this.behaviors?.timers.acceptsActivity('pointer') ?? false,
       keyboard: this.behaviors?.timers.acceptsActivity('keyboard') ?? false,
     };
-    const inputs = this.takeScoreInputs(tick);
+    const stageInputs: QueuedInput[] = [];
+    const inputs = this.takeScoreInputs(tick, false, stageInputs);
     const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
       const solverTick = tick - this.physicsDelayTicks;
@@ -1270,15 +1420,22 @@ export class StudioWorkerRun {
     // All targets use the live placement before this tick's Score transition.
     let stageScore: StudioScoreSnapshot | undefined;
     let processedStageInputs = 0;
-    for (let i = journalStart; i < this.inputs.length; i++) {
-      const { intent } = this.inputs[i];
-      if ((intent.kind !== 'stage-pointer' && intent.kind !== 'stage-key') || !behaviors) continue;
+    for (const { intent, cutRevision } of stageInputs) {
+      if (
+        (intent.kind !== 'stage-pointer' &&
+          intent.kind !== 'stage-key' &&
+          intent.kind !== 'stage-field') ||
+        !behaviors
+      )
+        continue;
       processedStageInputs++;
       stageScore ??= this.score.snapshot();
       const effects =
         intent.kind === 'stage-pointer'
           ? behaviors.deliverPointer(intent, tick, stageScore)
-          : behaviors.deliverKey(intent, tick, stageScore);
+          : intent.kind === 'stage-field'
+            ? behaviors.deliverField(intent, tick, stageScore, cutRevision)
+            : behaviors.deliverKey(intent, tick, stageScore);
       if (effects.fault) {
         this.keepAppliedInputs(journalStart, 0, tracksDowns, processedStageInputs);
         this.halt(effects.fault.message, effects.fault);
@@ -1342,6 +1499,11 @@ export class StudioWorkerRun {
           return (
             ++stageInputs <= processedStageInputs ||
             (tracksDowns.keyboard && intent.phase === 'down' && !intent.repeat)
+          );
+        if (intent.kind === 'stage-field')
+          return (
+            ++stageInputs <= processedStageInputs ||
+            (tracksDowns.keyboard && (intent.action === 'insert' || intent.action === 'cut'))
           );
         if (
           intent.kind === 'explore-set' ||

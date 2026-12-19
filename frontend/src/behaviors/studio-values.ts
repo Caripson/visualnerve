@@ -65,7 +65,7 @@ function signature(result: StudioValueType, ...args: StudioValueType[]) {
 }
 
 // Keep overloads shared by the compiler and interpreter. Empty collections have their declared type.
-const signatures = {
+const originalSignatures = {
   count: [
     signature('number', 'text'),
     ...collections.flatMap(({ list, map }) => [
@@ -89,6 +89,13 @@ const signatures = {
   abs: [signature('number', 'number'), signature('decimal', 'decimal')],
   round: [signature('number', 'decimal')],
   sample: [signature('number', 'number', 'number')],
+};
+
+// Keep later additions shadowable by existing VNS 4 functions and script aliases.
+export const studioReservedBuiltinNames: readonly string[] = Object.keys(originalSignatures);
+const signatures = {
+  ...originalSignatures,
+  contains: [signature('boolean', 'text', 'text')],
 };
 
 type BuiltinName = keyof typeof signatures;
@@ -177,6 +184,8 @@ function evaluate(
       return Object.keys(first).sort();
     case 'concat':
       return (first as string) + (second as string);
+    case 'contains':
+      return (first as string).includes(second as string);
     case 'lower':
       return (first as string).toLowerCase();
     case 'upper':

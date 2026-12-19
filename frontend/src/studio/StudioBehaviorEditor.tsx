@@ -36,7 +36,12 @@ import type {
 } from './behavior-authoring';
 import { studioScriptLabels } from './cast-behaviors';
 import { StudioScriptImports } from './StudioScriptImports';
-import { studioExploreParameters, studioSpriteTargetRoles } from './behavior-references';
+import { studioFieldParameterRoles } from './behavior-reference-remap';
+import {
+  studioEditableFieldIds,
+  studioExploreParameters,
+  studioSpriteTargetRoles,
+} from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './behavior-editor.css';
@@ -146,6 +151,59 @@ function ExploreControlPicker({
           <option value={id} key={id}>
             {label}
             {usesDefault && id === selected ? ' (default)' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function FieldTargetPicker({
+  name,
+  focus,
+  options,
+  value,
+  defaultValue,
+  onChange,
+}: {
+  name: string;
+  focus: boolean;
+  options: ReadonlyMap<string, string>;
+  value: BehaviorParameters[string] | undefined;
+  defaultValue: BehaviorParameters[string] | undefined;
+  onChange: (id: string | undefined) => void;
+}) {
+  const saved = value ?? defaultValue;
+  const selected = typeof saved === 'string' && options.has(saved) ? saved : '';
+  const fallback = typeof defaultValue === 'string' && options.get(defaultValue);
+  return (
+    <label>
+      {focus ? 'Field focus' : 'Editable field'} · {name}
+      <select
+        value={selected}
+        disabled={!options.size}
+        onChange={(event) => {
+          const id = event.currentTarget.value;
+          if (id === 'default' && fallback) onChange(undefined);
+          else if (options.has(id)) onChange(id);
+        }}
+      >
+        <option value="" disabled>
+          {saved !== undefined && !selected
+            ? 'Unavailable editable field'
+            : !options.size
+              ? 'No editable fields'
+              : focus
+                ? 'Choose field focus'
+                : 'Choose an editable field'}
+        </option>
+        {value !== undefined && fallback && (
+          <option value="default">Use default · {fallback}</option>
+        )}
+        {[...options].map(([id, label]) => (
+          <option value={id} key={id}>
+            {label}
+            {value === undefined && id === defaultValue ? ' (default)' : ''}
           </option>
         ))}
       </select>
@@ -339,6 +397,21 @@ export function StudioBehaviorEditor({
   const { definitions } = getBehaviorLibrary(graph);
   const project = useMemo(() => getStudioProject(graph), [graph]);
   const sprites = project?.sprites ?? [];
+  const fieldOptions = useMemo(() => {
+    const ids = project && studioEditableFieldIds(project);
+    const fields = project?.sprites.filter(({ id }) => ids?.has(id)) ?? [];
+    const names = new Set(['Score', 'Disabled']);
+    const repeated = new Set<string>();
+    for (const { name } of fields) {
+      if (names.has(name)) repeated.add(name);
+      names.add(name);
+    }
+    const read = new Map(
+      fields.map(({ name, id }) => [id, repeated.has(name) ? `${name} · ${id}` : name]),
+    );
+    const focus = new Map([['score', 'Score'], ['disabled', 'Disabled'], ...read]);
+    return { read, focus };
+  }, [project]);
   const exploreOptions = useMemo(() => {
     const controls = project?.exploreControls ?? [];
     const labels = new Map<string, number>();
@@ -380,6 +453,7 @@ export function StudioBehaviorEditor({
               return {
                 definition,
                 compiled,
+                fieldTargets: compiled.ok ? studioFieldParameterRoles(compiled.program) : undefined,
                 exploreTargets: compiled.ok
                   ? new Set(studioExploreParameters(compiled.program).map(({ name }) => name))
                   : undefined,
@@ -1065,6 +1139,17 @@ export function StudioBehaviorEditor({
         const spriteTargets = definition?.compiled.ok
           ? studioSpriteTargetRoles(definition.compiled.program)
           : undefined;
+        const fieldChoices = (name: string) =>
+          definition?.fieldTargets?.get(name) === 'focus' && !spriteTargets?.has(name)
+            ? fieldOptions.focus
+            : fieldOptions.read;
+        const missingField =
+          configured &&
+          configured.ok &&
+          [...(definition?.fieldTargets?.keys() ?? [])].some((name) => {
+            const value = configured.bindings[name];
+            return typeof value !== 'string' || !fieldChoices(name).has(value);
+          });
         const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
           saveBindingEdit({
@@ -1089,7 +1174,9 @@ export function StudioBehaviorEditor({
               <input
                 type="checkbox"
                 checked={binding.enabled}
-                disabled={!binding.enabled && (!configured || !configured.ok || !reviewed)}
+                disabled={
+                  !binding.enabled && (!configured || !configured.ok || !reviewed || missingField)
+                }
                 onChange={(event) =>
                   saveBindingEdit({
                     kind: 'enabled',
@@ -1107,6 +1194,22 @@ export function StudioBehaviorEditor({
             {definition?.compiled.ok &&
               definition.compiled.program.parameters.map((parameter) => {
                 const spriteRole = spriteTargets?.get(parameter.name);
+                const fieldRole = definition.fieldTargets?.get(parameter.name);
+                const hasValue = Object.hasOwn(binding.parameters, parameter.name);
+                if (fieldRole) {
+                  const options = fieldChoices(parameter.name);
+                  return (
+                    <FieldTargetPicker
+                      key={parameter.name}
+                      name={parameter.name}
+                      options={options}
+                      focus={options === fieldOptions.focus}
+                      value={hasValue ? binding.parameters[parameter.name] : undefined}
+                      defaultValue={parameter.defaultValue}
+                      onChange={(id) => changeParameter(parameter.name, id)}
+                    />
+                  );
+                }
                 if (spriteRole) {
                   const target = binding.parameters[parameter.name];
                   return (
@@ -1133,7 +1236,6 @@ export function StudioBehaviorEditor({
                     </label>
                   );
                 }
-                const hasValue = Object.hasOwn(binding.parameters, parameter.name);
                 const value = hasValue
                   ? binding.parameters[parameter.name]
                   : parameter.defaultValue;

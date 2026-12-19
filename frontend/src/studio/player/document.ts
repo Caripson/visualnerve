@@ -18,7 +18,9 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
+import { studioFieldDependencies } from '../behavior-reference-remap';
 import {
+  studioEditableFieldIds,
   studioMarkerParameters,
   studioSpriteTargetRoles,
   studioScopedPrograms,
@@ -348,6 +350,8 @@ function checkStudioSources(
   definitions: ReadonlyMap<string, BehaviorDefinition>,
 ) {
   const markers = index(project.markers);
+  const fieldIds = studioEditableFieldIds(project);
+  const fieldDependencies = new Map<string, ReturnType<typeof studioFieldDependencies>>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
   const bindings = studioBehaviorInstances(project);
@@ -366,6 +370,13 @@ function checkStudioSources(
     const { source, program, parameters } = entry;
     needsPhysics ||= entry.needsPhysics;
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
+    const resolveFields = fieldDependencies.get(source.id) ?? studioFieldDependencies(program);
+    fieldDependencies.set(source.id, resolveFields);
+    for (const id of resolveFields(parameters).ids)
+      requireValue(
+        fieldIds.has(id),
+        `${source.name} references a missing editable text field “${id}”.`,
+      );
     for (const name of studioMarkerParameters(program)) {
       const markerId = parameters[name];
       requireValue(
@@ -545,11 +556,14 @@ export function projectStudioPlayer(
   const markerParameters = new Map(
     [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
   );
-  // Explicit messages, timer targets and sprite geometry extend the scene selection. A broadcast discovers
+  // Explicit messages, timer targets, field references and sprite geometry extend the scene selection. A broadcast discovers
   // handlers on active spans and untimed sprites within the published project.
   const spriteTargets = new Map(
     [...spritePrograms, ...castPrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
-      ([id, program]) => [id, studioSpriteTargetRoles(program)],
+      ([id, program]) => [
+        id,
+        { roles: studioSpriteTargetRoles(program), fields: studioFieldDependencies(program) },
+      ],
     ),
   );
   const bindingByNode = new Map(
@@ -614,6 +628,8 @@ export function projectStudioPlayer(
   const includedEdges = new Set<string>();
   const includedSprites = new Set<string>();
   const includedCast = new Set<string>();
+  const fieldIds = studioEditableFieldIds(original);
+  let computedFieldTarget = false;
   const pending: { kind: 'scene' | 'node'; id: string }[] = [];
   const add = (kind: 'scene' | 'node', id: string) => {
     const current = kind === 'scene' ? includedScenes : includedNodes;
@@ -644,16 +660,25 @@ export function projectStudioPlayer(
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
-      for (const [name, role] of spriteTargets.get(definitionId) ?? []) {
+      const targets = spriteTargets.get(definitionId);
+      if (!targets) continue;
+      const fields = targets.fields(parameters);
+      computedFieldTarget ||= fields.computed;
+      const targetIds = fields.ids;
+      for (const id of targetIds)
+        requireValue(fieldIds.has(id), `Player references a missing editable text field “${id}”.`);
+      for (const [name, role] of targets.roles) {
         const spriteId = parameters[name];
         requireValue(
           typeof spriteId === 'string' && sprites.has(spriteId),
           `Choose a sprite in this project for the ${role} “${name}”.`,
         );
-        // Keep every placement of a timed target so it keeps the authored Score eligibility.
+        targetIds.add(spriteId);
+      }
+      // Keep every placement of a timed target so it keeps the authored Score eligibility.
+      for (const spriteId of targetIds)
         for (const { channelId } of spansBySprite.get(spriteId) ?? [])
           add('scene', channelScene.get(channelId)!);
-      }
     }
   };
   const addSprite = (id: string) => {
@@ -703,6 +728,14 @@ export function projectStudioPlayer(
       for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
     }
   }
+  // Never publish private scenes merely because a computed ID might select their fields.
+  if (computedFieldTarget)
+    for (const id of fieldIds)
+      for (const { channelId } of spansBySprite.get(id) ?? [])
+        requireValue(
+          includedScenes.has(channelScene.get(channelId)!),
+          'A Behavior computes an editable field target. Select every scene containing editable fields or use a direct field ID or text parameter.',
+        );
   if (nodes.size && !includedNodes.size) {
     const cameraStep = explainSteps.find(({ view }) => view !== undefined);
     if (cameraStep)

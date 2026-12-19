@@ -17,6 +17,7 @@ import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
 import { projectStudioStage } from '../stage-projection';
 import type { StagePointerRoute } from '../stage-pointer';
+import type { StageFields } from '../stage-fields';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
 import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
@@ -41,6 +42,7 @@ export function PlayerStage({
   spriteActivationIndex,
   pointers,
   keyTargets,
+  fields,
   onActivate,
   enabled,
 }: {
@@ -53,6 +55,7 @@ export function PlayerStage({
   spriteActivationIndex: StudioSpriteActivationIndex;
   pointers?: StagePointerRoute;
   keyTargets?: ReadonlySet<string>;
+  fields?: StageFields;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
 }) {
@@ -110,6 +113,7 @@ export function PlayerStage({
           spriteActivationIds={spriteActivationIds}
           pointerTargets={pointers?.targets}
           keyTargets={keyTargets}
+          fields={fields}
           onActivateSprite={onActivate}
           buttonAvailable={() => enabled}
           audienceFrame={project.stageFrame}

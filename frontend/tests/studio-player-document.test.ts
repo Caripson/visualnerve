@@ -12,6 +12,8 @@ import {
   type StudioEnvelope,
 } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
+import { removeStudioSprite } from '../src/studio/authoring';
+import { digitsOnlySource } from '../src/studio/field-example';
 import { getBehaviorLibrary } from '../src/behaviors/document';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import {
@@ -410,6 +412,106 @@ it.each([
       )?.parameters,
     ).toEqual({ track });
   }
+});
+
+function fieldFixture() {
+  const { graph, studio, opening, global, hidden, omitted } = projectedFixture();
+  for (const { id, castId } of studio.sprites) {
+    if (id !== global && id !== hidden) continue;
+    studio.cast.find((member) => member.id === castId)!.content = {
+      kind: 'text',
+      editable: true,
+      text: id === hidden ? 'Other field value' : '',
+    };
+  }
+  const attach = (source: string, parameters: Record<string, string> = {}) => {
+    const definition = { id: id(), name: 'Field script', version: 4, source };
+    return setStudioBehaviorBinding(
+      saveStudioBehaviorDefinition(graph, 'sprite', definition),
+      { spriteId: global },
+      { id: id(), definitionId: definition.id, enabled: true, parameters },
+    );
+  };
+  const selection = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
+  return { attach, selection, omitted, global, hidden };
+}
+
+it('retains the next editable field from the digits-only example when publishing and cloning', () => {
+  const { attach, selection, omitted, global, hidden } = fieldFixture();
+  const graph = attach(digitsOnlySource, { nextField: hidden });
+  expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.addedSceneIds).toContain(omitted.id);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+  const idMap = createStudioIdMap();
+  const copy = remapStudioGraph(content.graph, new Map(), { clone: true, idMap });
+  const next = getStudioProject(copy)!.behaviorInstances!.find(
+    ({ spriteId }) => spriteId === idMap.sprites.get(global),
+  )!.parameters.nextField;
+  expect(next).toBe(idMap.sprites.get(hidden));
+  expect(next).not.toBe(hidden);
+  const published = getStudioProject(content.graph)!;
+  const member = published.sprites.find(({ id }) => id === hidden)!.castId;
+  published.cast.find(({ id }) => id === member)!.content = { kind: 'text', text: 'Read only' };
+  expect(() => validateStudioPlayerContent(content)).toThrow('missing editable text field');
+  for (const nextField of [
+    id(),
+    published.sprites.find(({ id }) => id !== hidden && id !== global)!.id,
+  ])
+    expect(() =>
+      projectStudioPlayer(attach(digitsOnlySource, { nextField }), selection, defaultRun),
+    ).toThrow('missing editable text field');
+});
+
+it.each(['fieldText', 'fieldStart', 'fieldEnd'])(
+  'resolves %s through aliases and defaults',
+  (reader) => {
+    const { attach, selection, omitted, hidden } = fieldFixture();
+    const graph = attach(`parameter other as text = "${hidden}"
+on spriteEntered
+  local target as text = other
+  local result as ${reader === 'fieldText' ? 'text' : 'number'} = ${reader}(target)
+end`);
+    expect(() => removeStudioSprite(graph, hidden)).toThrow('editable field reference');
+    const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+    expect(dependencies.addedSceneIds).toContain(omitted.id);
+    expect(validateStudioPlayerContent(content)).toEqual(content);
+  },
+);
+
+it('keeps focus modes, current-sprite reads and unused functions local to the selected scenes', () => {
+  const { attach, selection, omitted, hidden } = fieldFixture();
+  const graph = attach(`parameter target as text = "disabled"
+function unused() as text
+  return fieldText("${hidden}")
+end function
+on spriteEntered
+  set fieldText of sprite to fieldText(event.spriteId)
+  local first as number = fieldStart(fieldFocus())
+  set fieldFocus to "score"
+  set fieldFocus to target
+end`);
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(dependencies.sceneIds).not.toContain(omitted.id);
+  expect(dependencies.spriteIds).not.toContain(hidden);
+  expect(JSON.stringify(validateStudioPlayerContent(content))).not.toContain('Other field value');
+});
+
+it('requires explicit selection for computed field targets without exporting private text by default', () => {
+  const { attach, selection, omitted, hidden } = fieldFixture();
+  const graph = attach(`on spriteEntered
+  set fieldFocus to concat("${hidden}", "")
+end`);
+  expect(() => projectStudioPlayer(graph, selection, defaultRun)).toThrow(
+    'Select every scene containing editable fields',
+  );
+  expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/computed ID/);
+  const { content } = projectStudioPlayer(
+    graph,
+    { ...selection, sceneIds: [...selection.sceneIds, omitted.id] },
+    defaultRun,
+  );
+  expect(validateStudioPlayerContent(content)).toEqual(content);
 });
 
 it('publishes the timing of direct message recipients from selected sprite and frame senders', () => {

@@ -252,6 +252,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
 | `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite fill or tint with a supported hex color. |
+| `set fieldFocus to target` | All Studio handlers | Focus an active editable sprite by ID. Use `"score"` to release it or `"disabled"` to suspend field entry. |
+| `set fieldText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the editable event sprite’s value for this run. Move the caret to the end. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
@@ -537,6 +539,45 @@ end
 **Leave Stage.** Tab moves focus and Escape remains available to the workspace. Losing focus with keys down releases the held set. A single `"cancel"` event goes to the Stage chain, with empty IDs and key values and all flags false. This does not synthesize individual `"up"` events. Effects already applied to sprites remain until you change or reset them. A paused film clears held keys. A waiting Score continues to process input.
 
 **Inspect and replay.** While an enabled keyboard script is listening, keys on the focused Stage are part of the run journal, including characters and modifiers. An authorized bridge reader can inspect them. Keep sensitive input out of the film. Typing in editor fields stays outside Stage handlers. Open **Window → Behavior diagnostics → Trace → Keyboard input** to see available targets and held codes. Choose **Use event in trial** to change the held set in isolation. Pause and choose **Verify replay** to check the original sequence.
+
+### Validate an editable field
+
+Choose **New diagram → Studio examples → Parcel label**. Review and allow **Digits only** on **Postal code**. Choose **Preview Stage → Play**. Type `12A3` in Postal code. The field keeps `123`. Press Tab or Enter and enter a city. Choose **Pause → Verify replay** to check both values, then **Reset** to restore the Cast text.
+
+<!-- vn-script: digits-only v4 -->
+```text
+parameter nextField as text
+property accepted as text = ""
+
+on spriteKey
+  if event.phase == "up" then
+    set accepted to fieldText(event.spriteId)
+    pass
+  end if
+  if event.key == "Enter" then
+    set fieldFocus to nextField
+    stopEvent
+  end if
+  if event.key == "Backspace" then
+    pass
+  end if
+  if event.key == "Delete" then
+    pass
+  end if
+  if contains("0123456789", event.key) then
+    pass
+  end if
+  stopEvent
+end
+```
+
+Select a text member in Cast, edit its content and turn on **Editable during playback**. Each sprite using it gets a separate value, even if two sprites share a Cast member. The movie can have up to 64 editable sprites. Values support up to 16,384 UTF-16 units with LF line breaks. Type, select with the pointer or keyboard, or paste up to 64 UTF-16 units at once. Cut copies the selection, then asks the field's Delete handler to allow removal. If the text changes before the cut runs, select it again and retry. Replay leaves your clipboard alone. Each character passes through the same handlers as typing. Avoid sensitive data. Scripts, replay, diagnostics and authorized run readers can see field input.
+
+**Control editing.** A key goes through the normal delivery chain. A handler that accepts the character must use `pass`. If a handler consumes the event, insertion stops. On release, `fieldText(event.spriteId)` reads the accepted value. The example stores that value in the instance property `accepted`. In Inspector, **Field focus · nextField** points to City. Choose another editable sprite, Score or Disabled to change what Enter does. `contains(text, part)` checks for an exact, case-sensitive substring.
+
+**Read and change a field.** `fieldStart(id)` and `fieldEnd(id)` return zero-based UTF-16 offsets. The end is exclusive and matching offsets describe a caret. These differ from one-based character hits on Stage. Reads use the values at handler entry. Use `set fieldText of sprite to ""` to clear the current editable sprite. A script can read `fieldFocus()` or choose a field with `set fieldFocus to nextField`. Set focus to `"disabled"` to prevent field typing. Set it to `"score"` to release focus and allow field entry again.
+
+**Navigate.** Tab and Shift+Tab move between active fields in Score channel order. Moving a sprite on Stage preserves that order. Turn off **Tab moves to the next field** to insert a tab instead. Escape leaves the field.
 
 ### Move a sprite along a rail
 

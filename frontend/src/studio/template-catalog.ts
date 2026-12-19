@@ -17,6 +17,7 @@ export type StudioTemplateKey =
   | 'studio-countdown'
   | 'studio-quiz'
   | 'studio-slider'
+  | 'studio-fields'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -106,6 +107,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The handle stops at either end. The sun turns orange as it sinks below the horizon.',
     edit: 'Change the width of Rail. The handle reads the new limits from the sprite.',
+  },
+  {
+    key: 'studio-fields',
+    name: 'Parcel label',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Filter keystrokes and move focus between two editable text sprites.',
+    assumptions: 'Each field has its own value during playback. Reset restores both empty fields.',
+    steps: [
+      'Review and allow Digits only on Postal code in Inspector.',
+      'Choose Preview Stage and Play. Type 12A3 in Postal code, then press Tab or Enter and enter a city.',
+    ],
+    result: 'Postal code reads 123. City accepts letters and spaces.',
+    edit: 'Edit Digits only to change the accepted characters. Use Edit content in Cast to change Tab behavior.',
   },
   {
     key: 'studio-redundancy',

@@ -22,6 +22,29 @@ func studioPointerControl() object {
 	return schema
 }
 
+func studioFieldOffset() object {
+	return object{"type": "integer", "minimum": 0, "maximum": 16384, "description": "Zero-based UTF-16 offset. Must not divide a surrogate pair."}
+}
+
+func studioFieldControl() object {
+	revision := behaviorInteger(0)
+	revision["description"] = "For cut only. Pass state.behaviors.fields.revision from the displayed selection. A future revision or an edit to this field since that revision returns 409. An edit after admission cancels removal."
+	control := studioShape("stage-field", []string{"spriteId", "action"}, object{
+		"spriteId": studioUUID(), "action": behaviorChoice("focus", "select", "blur", "cut", "insert"),
+		"start": studioFieldOffset(), "end": studioFieldOffset(), "observedRevision": revision,
+		"input": behaviorChoice("paste", "composition"),
+		"text":  object{"type": "string", "minLength": 1, "maxLength": 64, "description": "Printable text, LF or Tab, up to 64 UTF-16 units. Each character passes through the key handlers before insertion."},
+	})
+	control["maxProperties"] = 6
+	control["oneOf"] = []any{
+		object{"maxProperties": 5, "required": []string{"start", "end"}, "properties": object{"action": behaviorChoice("focus", "select", "blur", "cut")}},
+		object{"maxProperties": 5, "required": []string{"text", "input"}, "properties": object{"action": behaviorChoice("insert")}},
+		object{"required": []string{"start", "end", "observedRevision"}, "properties": object{"action": behaviorChoice("cut")}},
+	}
+	control["description"] = "Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input."
+	return control
+}
+
 func studioKeyFields() object {
 	flag := object{"type": "boolean"}
 	return object{
@@ -98,6 +121,17 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioTimerPeriod"] = object{"type": "integer", "minimum": 1, "maximum": 86400000, "description": "Milliseconds on the run clock. One millisecond is three Studio ticks."}
 	schemas["StudioTimeoutActivity"] = behaviorChoice("both", "keyboard", "pointer")
+	fieldText := object{"type": "string", "maxLength": 16384, "description": "Valid Unicode with LF line breaks, at most 16,384 UTF-16 units."}
+	schemas["StudioFieldValue"] = strictObject([]string{"spriteId", "text", "start", "end"}, object{
+		"spriteId": explicitID, "text": fieldText, "start": studioFieldOffset(), "end": studioFieldOffset(),
+	})
+	fieldState := object{"focus": object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "Sprite ID, score for normal Stage focus, or disabled to suspend field entry."},
+		"values": object{"type": "array", "maxItems": 64, "items": ref("StudioFieldValue"), "description": "One value per sprite, with ordered selection offsets and exclusive end. In trace rows only fields read by the handler are retained."},
+	}
+	schemas["StudioFieldState"] = strictObject([]string{"focus", "values"}, fieldState)
+	runtimeFields := clone(fieldState)
+	runtimeFields["revision"] = count
+	schemas["StudioFieldSnapshot"] = strictObject([]string{"focus", "values", "revision"}, runtimeFields)
 	schemas["StudioKeyPhase"] = behaviorChoice("down", "up", "cancel")
 	schemas["StudioKeyboardState"] = strictObject([]string{"heldCodes", "lastKey", "lastCode"}, object{
 		"heldCodes": object{"type": "array", "maxItems": 32, "uniqueItems": true, "items": object{"type": "string", "minLength": 1, "maxLength": 32}},
@@ -124,6 +158,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
+		"fields": ref("StudioFieldState"),
 		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
@@ -156,6 +191,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
+		effect("setFieldFocus", []string{"targetId"}, object{"targetId": explicitID}),
+		effect("setFieldText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText}),
 		effect("setSpriteColor", []string{"spriteId", "color"}, object{"spriteId": explicitID, "color": text}),
 		effect("highlightSprite", []string{"spriteId", "color", "durationTicks"}, object{"spriteId": explicitID, "color": text, "durationTicks": ordinal}),
 		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),
@@ -177,6 +214,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
+		"fields":            ref("StudioFieldState"),
 		"spriteGeometry":    ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
 		"propagation":    behaviorChoice("pass", "stopEvent"),
 		"initialGlobals": ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),

@@ -1284,6 +1284,32 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	}
 	state := properties(schemas["StudioRunState"].(map[string]any))
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
+	field := findActivation(controls, "stage-field")
+	fieldIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-field")
+	if !reflect.DeepEqual(field, fieldIntent) || field["additionalProperties"] != false || field["maxProperties"] != float64(6) || properties(field)["text"].(object)["maxLength"] != float64(64) ||
+		!reflect.DeepEqual(field["required"], []any{"kind", "spriteId", "action"}) {
+		t.Fatal("Text selection and insertion must use the same bounded variants in the journal and the controls", field)
+	}
+	revision := properties(field)["observedRevision"].(object)
+	if revision["type"] != "integer" || revision["minimum"] != float64(0) || revision["maximum"] != float64(9007199254740991) {
+		t.Fatal("Observed field revision must be a nonnegative safe integer", revision)
+	}
+	variants := field["oneOf"].([]any)
+	if len(variants) != 3 {
+		t.Fatal("Expected range, insertion and guarded cut variants", variants)
+	}
+	for i, want := range []struct{ actions, required []any }{
+		{[]any{"focus", "select", "blur", "cut"}, []any{"start", "end"}},
+		{[]any{"insert"}, []any{"text", "input"}},
+		{[]any{"cut"}, []any{"start", "end", "observedRevision"}},
+	} {
+		variant := variants[i].(object)
+		if !reflect.DeepEqual(properties(variant)["action"].(object)["enum"], want.actions) ||
+			!reflect.DeepEqual(variant["required"], want.required) ||
+			(len(want.required) == 2 && variant["maxProperties"] != float64(5)) {
+			t.Fatal("Only cut can include an observed field revision and it must exclude input and text", variant)
+		}
+	}
 	key := findActivation(controls, "stage-key")
 	keyIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-key")
 	if !reflect.DeepEqual(key, keyIntent) || key["additionalProperties"] != false ||

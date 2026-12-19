@@ -10,6 +10,7 @@ import {
   getStudioProject,
   studioAssetLimits,
   validateStudioGraph,
+  validateStudioCastContent,
   type StudioAssetV1,
   type StudioChartBinding,
   type StudioEnvelope,
@@ -72,6 +73,41 @@ function fixture() {
   }));
   return { graph: withStudio(graph, project), project, modelNode };
 }
+
+it('bounds playback fields separately from static text and counts every sprite sharing a member', () => {
+  const text = { kind: 'text' as const, text: 'Å\n🪐', editable: true };
+  for (const invalid of [
+    { ...text, editable: 1 },
+    { ...text, autoTab: 'yes' },
+    { ...text, editable: false, autoTab: true },
+    { ...text, text: '\r' },
+    { ...text, text: '\uDFFF' },
+    { ...text, text: 'x'.repeat(16385) },
+  ]) {
+    expect(() => validateStudioCastContent(invalid, 'sample')).toThrow();
+  }
+  expect(() =>
+    validateStudioCastContent({ ...text, text: 'x'.repeat(16384) }, 'sample'),
+  ).not.toThrow();
+  expect(() =>
+    validateStudioCastContent({ kind: 'text', text: 'x'.repeat(16385) }, 'sample'),
+  ).not.toThrow();
+  const { project, graph } = fixture();
+  project.cast[0].content = text;
+  const { castId, transform } = project.sprites[0];
+  project.spans = [];
+  project.sprites = Array.from({ length: 64 }, (_, i) => ({
+    id: id(),
+    name: 'Field ' + i,
+    opacity: 1,
+    castId,
+    transform,
+  }));
+  expect(getStudioProject(graph)?.sprites).toHaveLength(64);
+  project.sprites.push({ ...project.sprites[0], id: id() });
+  expect(() => validateStudioGraph(graph)).toThrow(/64 editable text sprites/);
+  expect(getStudioProject(graph)).toBeUndefined();
+});
 
 function image(overrides: Partial<StudioAssetV1> = {}): StudioAssetV1 {
   // Metadata/encoding-shaped bytes only. Media decode and digest verification come from CAR-313.

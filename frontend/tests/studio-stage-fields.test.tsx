@@ -1,0 +1,392 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import type { StudioRunState, StudioRuntimeIntent } from '../src/simulation/protocol';
+import { emptyStudioProject } from '../src/studio/document';
+import { studioFieldCutKeys, studioFieldInsertKeys } from '../src/studio/field-input';
+import { StudioFields, type StudioFieldSnapshot } from '../src/studio/field-runtime';
+import { projectStudioKeyframes } from '../src/studio/keyframes';
+import { useStageFields } from '../src/studio/stage-fields';
+import { useStageKeyboard } from '../src/studio/stage-keyboard';
+import { stagePointerHit } from '../src/studio/stage-pointer-hit';
+import { StudioStageSprites } from '../src/studio/StudioStageSprites';
+
+vi.mock('@xyflow/react', () => ({
+  ViewportPortal: ({ children }: { children: ReactNode }) => children,
+  useReactFlow: () => ({ screenToFlowPosition: vi.fn() }),
+}));
+
+const graph = blankGraph('Address');
+const project = emptyStudioProject();
+project.cast = [
+  { id: 'address', name: 'Address line', content: { kind: 'text', text: '', editable: true } },
+  {
+    id: 'notes',
+    name: 'Notes',
+    content: { kind: 'text', text: '✉', editable: true, autoTab: false },
+  },
+  { id: 'title', name: 'Title', content: { kind: 'text', text: 'Destination' } },
+];
+project.sprites = ['city', 'postal', 'notes', 'title'].map((id, i) => ({
+  id,
+  castId: i < 2 ? 'address' : id,
+  name: id,
+  opacity: 1,
+  transform: { xPx: 20, yPx: i * 50, widthPx: 200, heightPx: 42, rotationRad: 0 },
+}));
+project.scenes.push({ id: 'scene', name: 'Delivery', frameCount: 20 });
+for (const spriteId of ['postal', 'city', 'notes']) {
+  const channelId = 'channel-' + spriteId;
+  project.channels.push({ id: channelId, sceneId: 'scene', name: spriteId });
+  project.spans.push({ id: 'span-' + spriteId, channelId, spriteId, firstFrame: 0, endFrame: 20 });
+}
+const animation = projectStudioKeyframes(project, { sceneId: 'scene', frame: 0 }, true);
+const sent: StudioRuntimeIntent[] = [];
+const initial = new StudioFields(project).state;
+const send = (intent: StudioRuntimeIntent) => {
+  sent.push(intent);
+};
+beforeEach(() => {
+  sent.length = 0;
+});
+
+function Stage({
+  snapshot = initial,
+  accepted = 0,
+  paused = false,
+  trusted = true,
+  replay = false,
+  mounted = true,
+}: {
+  snapshot?: StudioFieldSnapshot;
+  accepted?: number;
+  paused?: boolean;
+  trusted?: boolean;
+  replay?: boolean;
+  mounted?: boolean;
+}) {
+  const state = trusted
+    ? ({
+        status: paused ? 'paused' : 'running',
+        preview: replay ? {} : undefined,
+        inputs: sent.slice(0, accepted).map((intent, sequence) => ({ intent, sequence, tick: 1 })),
+        behaviors: {
+          fields: snapshot,
+          keyTargets: snapshot.focus === 'disabled' ? [] : ['postal', 'city', 'notes'],
+          pointerTargets: [''],
+          inactivity: { activity: 'both' },
+        },
+      } as StudioRunState)
+    : undefined;
+  const fields = useStageFields(state, send, 1);
+  const keyboard = useStageKeyboard(state, send, 1, fields?.editor);
+  return (
+    <>
+      <input aria-label="Outside" />
+      <div {...keyboard.events}>
+        <div data-studio-stage-surface>
+          {mounted && (
+            <StudioStageSprites
+              graph={graph}
+              project={project}
+              animation={animation}
+              selection=""
+              choose={vi.fn()}
+              interactive={false}
+              onActivateSprite={vi.fn()}
+              spriteActivationIds={new Set(['postal'])}
+              pointerTargets={new Set([''])}
+              keyTargets={keyboard.targets}
+              fields={fields}
+            />
+          )}
+        </div>
+      </div>
+      {fields?.warning && <p role="status">{fields.warning}</p>}
+    </>
+  );
+}
+
+function field(name: string) {
+  return screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
+}
+
+function press(element: HTMLElement, key: string, code: string) {
+  const native = fireEvent.keyDown(element, { key, code });
+  fireEvent.keyUp(element, { key, code });
+  return native;
+}
+
+function deliver(worker: StudioFields, intent: StudioRuntimeIntent, inserting = false) {
+  if (intent.kind === 'stage-field') {
+    if (intent.action === 'cut' || intent.action === 'insert') {
+      const keys =
+        intent.action === 'cut' ? studioFieldCutKeys(intent) : studioFieldInsertKeys(intent);
+      for (const key of keys) deliver(worker, key, true);
+    } else worker.select(intent);
+  }
+  if (intent.kind === 'stage-key' && intent.phase === 'down')
+    worker.key(intent, intent.key !== 'x', inserting);
+}
+
+it('offers one accessible field per active placement, preserving visual layers and Score tab order', () => {
+  const { rerender } = render(<Stage />);
+  const first = field('postal');
+  const second = field('city');
+  expect(screen.getAllByRole('textbox').slice(1)).toEqual([first, second, field('notes')]);
+  expect(first.closest('[data-sprite-id]')).toHaveStyle({ zIndex: '1' });
+  expect(second.closest('[data-sprite-id]')).toHaveStyle({ zIndex: '0' });
+  expect(screen.queryByRole('button', { name: 'Activate postal' })).toBeNull();
+  expect(stagePointerHit(first)).toBeUndefined();
+  expect(fireEvent.pointerDown(first, { isPrimary: true, button: 0 })).toBe(true);
+  expect(sent).toEqual([]);
+  first.focus();
+  expect(fireEvent.keyDown(first, { key: 'Tab', code: 'Tab', shiftKey: true })).toBe(true);
+  expect(fireEvent.keyDown(first, { key: 'Tab', code: 'Tab' })).toBe(false);
+  expect(second).toHaveFocus();
+  expect(fireEvent.keyDown(second, { key: 'Tab', code: 'Tab', shiftKey: true })).toBe(false);
+  expect(first).toHaveFocus();
+  expect(
+    sent.map((intent) => intent.kind === 'stage-field' && [intent.spriteId, intent.action]),
+  ).toEqual([
+    ['postal', 'focus'],
+    ['postal', 'blur'],
+    ['city', 'focus'],
+    ['city', 'blur'],
+    ['postal', 'focus'],
+  ]);
+  for (const stage of [<Stage paused />, <Stage replay />, <Stage trusted={false} />]) {
+    rerender(stage);
+    expect(screen.queryByRole('textbox', { name: 'postal' })).toBeNull();
+  }
+});
+
+it('keeps script-rejected keys out of the DOM without losing the next queued edit', () => {
+  const { rerender } = render(<Stage />);
+  const postal = field('postal');
+  postal.focus();
+  expect(press(postal, 'x', 'KeyX')).toBe(false);
+  expect(postal).toHaveValue('');
+  expect(press(postal, '2', 'Digit2')).toBe(false);
+  expect(press(postal, '5', 'Digit5')).toBe(false);
+  expect(postal).toHaveValue('');
+  expect(field('city')).toHaveValue('');
+  expect(postal.selectionStart).toBe(0);
+  const worker = new StudioFields(project);
+  for (const [i, intent] of sent.entries()) {
+    deliver(worker, intent);
+    rerender(<Stage snapshot={worker.state} accepted={i + 1} />);
+    expect(postal).toHaveValue(i < 3 ? '' : i < 5 ? '2' : '25');
+    expect(postal).toHaveFocus();
+  }
+  expect(postal.selectionStart).toBe(2);
+  expect(sent).toHaveLength(7);
+  postal.setSelectionRange(0, 1);
+  fireEvent.select(postal);
+  expect(sent.at(-1)).toMatchObject({ action: 'select', start: 0, end: 1 });
+  press(postal, '6', 'Digit6');
+  expect(postal).toHaveValue('25');
+  sent.slice(-3).forEach((intent) => deliver(worker, intent));
+  rerender(<Stage snapshot={worker.state} accepted={sent.length} />);
+  expect(postal).toHaveValue('65');
+  expect(postal.selectionStart).toBe(1);
+  expect(sent.slice(-3)).toMatchObject([
+    { action: 'select', start: 0, end: 1 },
+    { phase: 'down', key: '6' },
+    { phase: 'up', key: '6' },
+  ]);
+  expect(project.cast[0].content).toMatchObject({ text: '' });
+});
+
+it('preserves a native Shift+Arrow selection across the preceding key acknowledgement', () => {
+  const worker = new StudioFields(project);
+  worker.setText('postal', '123');
+  worker.setFocus('postal');
+  const { rerender } = render(<Stage snapshot={worker.state} />);
+  const postal = field('postal');
+  const shift = { key: 'Shift', code: 'ShiftLeft', shiftKey: true };
+  const left = { key: 'ArrowLeft', code: 'ArrowLeft', shiftKey: true };
+  fireEvent.keyDown(postal, shift);
+  expect(fireEvent.keyDown(postal, left)).toBe(true);
+  postal.setSelectionRange(2, 3, 'backward');
+  // Firefox can deliver a snapshot between default movement and select/keyup.
+  deliver(worker, sent[0]);
+  rerender(<Stage snapshot={worker.state} accepted={1} />);
+  expect(postal.selectionStart).toBe(2);
+  expect(postal.selectionDirection).toBe('backward');
+  fireEvent.keyUp(postal, left);
+  fireEvent.keyUp(postal, { ...shift, shiftKey: false });
+  press(postal, '9', 'Digit9');
+  expect(sent.filter((intent) => intent.kind === 'stage-field')).toMatchObject([
+    { action: 'select', start: 2, end: 3 },
+  ]);
+  sent.slice(1).forEach((intent) => deliver(worker, intent));
+  rerender(<Stage snapshot={worker.state} accepted={sent.length} />);
+  expect(postal).toHaveValue('129');
+});
+
+it('honors script focus without echoing commands or redirecting an unrelated form', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'Malmö');
+  worker.setFocus('city');
+  const { rerender } = render(<Stage snapshot={worker.state} />);
+  expect(field('city')).toHaveFocus();
+  expect(field('city').selectionStart).toBe(5);
+  worker.setFocus('postal');
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('postal')).toHaveFocus();
+  expect(sent).toEqual([]);
+  worker.setFocus('score');
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('postal')).not.toHaveFocus();
+  field('Outside').focus();
+  worker.setFocus('city');
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('Outside')).toHaveFocus();
+  press(field('Outside'), 'a', 'KeyA');
+  expect(sent).toEqual([]);
+  worker.setFocus('disabled');
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('city')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Activate postal' })).toBeNull();
+});
+
+it('honors startup focus when the Stage portal mounts after the first snapshot', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'Malmö');
+  worker.setFocus('city');
+  const { rerender } = render(<Stage snapshot={worker.state} mounted={false} />);
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('city')).toHaveFocus();
+  expect(field('city').selectionStart).toBe(5);
+  expect(sent).toEqual([]);
+  field('Outside').focus();
+  rerender(<Stage snapshot={worker.state} />);
+  expect(field('Outside')).toHaveFocus();
+});
+
+it('normalizes bounded paste and commits composition once without sending partial IME values', () => {
+  const { rerender } = render(<Stage />);
+  const worker = new StudioFields(project);
+  const city = field('city');
+  city.focus();
+  const paste = (text: string) => fireEvent.paste(city, { clipboardData: { getData: () => text } });
+  expect(paste('Åx\r\n🌍')).toBe(false);
+  expect(city).toHaveValue('');
+  sent.forEach((intent) => deliver(worker, intent));
+  rerender(<Stage snapshot={worker.state} accepted={sent.length} />);
+  expect(city).toHaveValue('Å\n🌍');
+  expect(city.selectionStart).toBe(4);
+  fireEvent.compositionStart(city);
+  fireEvent.keyDown(city, { key: 'Process', code: 'KeyA', isComposing: true });
+  fireEvent.input(city, { target: { value: 'Å\n🌍a' } });
+  fireEvent.compositionEnd(city, { data: '愛' });
+  fireEvent.input(city, { target: { value: 'Å\n🌍愛愛' } });
+  expect(city).toHaveValue('Å\n🌍');
+  deliver(worker, sent.at(-1)!);
+  rerender(<Stage snapshot={worker.state} accepted={sent.length} />);
+  expect(city).toHaveValue('Å\n🌍愛');
+  expect(city.selectionStart).toBe(5);
+  for (const invalid of ['', 'a'.repeat(65), 'a\u0000b']) {
+    paste(invalid);
+    expect(screen.getByRole('status')).toHaveTextContent('1–64');
+  }
+  expect(sent).toMatchObject([
+    { action: 'focus' },
+    { action: 'insert', text: 'Åx\n🌍', input: 'paste' },
+    { action: 'insert', text: '愛', input: 'composition' },
+  ]);
+});
+
+it.each([true, false])(
+  'copies the exact selection before committing a cut (Delete allowed: %s)',
+  (allowed) => {
+    const worker = new StudioFields(project);
+    worker.setText('city', 'A🌍\nB');
+    worker.setFocus('city');
+    const { rerender } = render(<Stage snapshot={worker.state} />);
+    const city = field('city');
+    const setData = vi.fn();
+    city.setSelectionRange(1, 4, 'backward');
+    expect(fireEvent.cut(city, { clipboardData: { setData } })).toBe(false);
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', '🌍\n');
+    expect(sent).toEqual([
+      { kind: 'stage-field', spriteId: 'city', action: 'select', start: 1, end: 4 },
+      {
+        kind: 'stage-field',
+        spriteId: 'city',
+        action: 'cut',
+        start: 1,
+        end: 4,
+        observedRevision: worker.state.revision,
+      },
+    ]);
+    expect(city).toHaveValue('A🌍\nB');
+    deliver(worker, sent[0]);
+    const cut = sent[1];
+    if (cut.kind !== 'stage-field' || cut.action !== 'cut') throw new Error('Expected cut');
+    worker.key(studioFieldCutKeys(cut)[0], allowed, true);
+    rerender(<Stage snapshot={worker.state} accepted={2} />);
+    expect(city).toHaveValue(allowed ? 'AB' : 'A🌍\nB');
+    expect(city.selectionStart).toBe(1);
+    expect(city.selectionEnd).toBe(allowed ? 1 : 4);
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(2);
+  },
+);
+
+it('keeps the run intact for unavailable clipboards, invalid ranges, composition and disabled fields', () => {
+  const worker = new StudioFields(project);
+  worker.setText('city', 'A🌍B');
+  worker.setFocus('city');
+  const { rerender } = render(<Stage snapshot={worker.state} />);
+  const city = field('city');
+  const setData = vi.fn();
+  const cut = () => fireEvent.cut(city, { clipboardData: { setData } });
+  expect(cut()).toBe(false);
+  city.setSelectionRange(1, 2);
+  expect(cut()).toBe(false);
+  city.setSelectionRange(1, 3);
+  expect(fireEvent.cut(city)).toBe(false);
+  expect(screen.getByRole('status')).toHaveTextContent('Could not write to the clipboard');
+  const blocked = () => {
+    throw new Error('Clipboard blocked');
+  };
+  expect(fireEvent.cut(city, { clipboardData: { setData: blocked } })).toBe(false);
+  expect(sent).toEqual([]);
+  expect(city).toHaveValue('A🌍B');
+  fireEvent.compositionStart(city);
+  const count = sent.length;
+  expect(cut()).toBe(false);
+  fireEvent.compositionEnd(city, { data: '' });
+  worker.setFocus('disabled');
+  rerender(<Stage snapshot={worker.state} />);
+  expect(city).toBeDisabled();
+  cut();
+  expect(setData).not.toHaveBeenCalled();
+  expect(sent).toHaveLength(count);
+  expect(city).toHaveValue('A🌍B');
+});
+
+it('inserts Tab when requested, keeps native movement, and cancels held keys before blur on Escape', () => {
+  const { rerender } = render(<Stage />);
+  const worker = new StudioFields(project);
+  const notes = field('notes');
+  notes.focus();
+  expect(press(notes, 'ArrowRight', 'ArrowRight')).toBe(true);
+  notes.setSelectionRange(1, 1);
+  expect(press(notes, 'Tab', 'Tab')).toBe(false);
+  expect(notes).toHaveValue('✉');
+  sent.forEach((intent) => deliver(worker, intent));
+  rerender(<Stage snapshot={worker.state} accepted={sent.length} />);
+  expect(notes).toHaveValue('✉\t');
+  expect(notes).toHaveFocus();
+  fireEvent.keyDown(notes, { key: 'a', code: 'KeyA' });
+  fireEvent.keyDown(notes, { key: 'Escape', code: 'Escape' });
+  expect(notes).not.toHaveFocus();
+  expect(sent.slice(-2)).toMatchObject([
+    { kind: 'stage-key', phase: 'cancel' },
+    { kind: 'stage-field', action: 'blur', start: 2, end: 2 },
+  ]);
+});

@@ -11,7 +11,11 @@ import {
   validateBehaviorBindings,
   type BehaviorStudioScope,
 } from '../behaviors/language';
-import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import {
+  BEHAVIOR_LIMITS,
+  isStudioFieldText,
+  STUDIO_FIELD_LIMIT,
+} from '../behaviors/language-contract';
 import { studioScriptKind } from '../behaviors/studio-scripts';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -77,6 +81,7 @@ export interface StudioAssetV1 {
 
 export interface StudioTextStyle {
   color?: string;
+  background?: string;
   fontSizePx?: number;
   fontWeight?: 'normal' | 'bold';
   fontStyle?: 'normal' | 'italic';
@@ -109,7 +114,14 @@ export type CastContent =
       intrinsicSize?: StudioCastIntrinsicSize;
       style?: StudioShapeStyle;
     }
-  | { kind: 'text'; text: string; intrinsicSize?: StudioCastIntrinsicSize; style?: StudioTextStyle }
+  | {
+      kind: 'text';
+      text: string;
+      intrinsicSize?: StudioCastIntrinsicSize;
+      style?: StudioTextStyle;
+      editable?: boolean;
+      autoTab?: boolean;
+    }
   | {
       kind: 'button';
       text: string;
@@ -623,13 +635,19 @@ function textStyle(value: unknown, path: string, fields: FieldCheck) {
     value,
     path,
     [],
-    ['color', 'fontSizePx', 'fontWeight', 'fontStyle', 'textAlign'],
+    ['color', 'background', 'fontSizePx', 'fontWeight', 'fontStyle', 'textAlign'],
   );
   if (Object.hasOwn(style, 'color'))
     requireValue(
       isHexColor(style.color),
       `${path}.color`,
       'Use a six-digit hexadecimal text color.',
+    );
+  if (Object.hasOwn(style, 'background'))
+    requireValue(
+      style.background === 'transparent' || isHexColor(style.background),
+      `${path}.background`,
+      'Choose transparent or a six-digit hexadecimal text background.',
     );
   if (Object.hasOwn(style, 'fontSizePx')) {
     const { minFontSizePx, maxFontSizePx } = studioCastStyleLimits;
@@ -723,7 +741,25 @@ export function validateStudioCastContent(
       if (Object.hasOwn(content, 'style')) shapeStyle(content.style, `${path}.style`, fields);
       return;
     case 'text':
-      fields(content, path, ['kind', 'text'], ['intrinsicSize', 'style']);
+      fields(content, path, ['kind', 'text'], ['intrinsicSize', 'style', 'editable', 'autoTab']);
+      if (Object.hasOwn(content, 'editable'))
+        requireValue(
+          typeof content.editable === 'boolean',
+          `${path}.editable`,
+          'Choose whether this is an editable text field.',
+        );
+      if (Object.hasOwn(content, 'autoTab'))
+        requireValue(
+          content.editable === true && typeof content.autoTab === 'boolean',
+          `${path}.autoTab`,
+          'Set automatic Tab navigation only on editable text.',
+        );
+      if (content.editable)
+        requireValue(
+          isStudioFieldText(content.text),
+          `${path}.text`,
+          `Editable text requires valid Unicode, LF line breaks and at most ${BEHAVIOR_LIMITS.sourceLength} UTF-16 units.`,
+        );
       requireValue(typeof content.text === 'string', `${path}.text`, 'Expected text.');
       castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);
@@ -2022,6 +2058,15 @@ export function validateStudioProject(
     : undefined;
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
+  let editableSprites = 0;
+  for (const { castId } of sprites.values()) {
+    const content = cast.get(castId)?.content;
+    if (content?.kind === 'text' && content.editable && ++editableSprites > STUDIO_FIELD_LIMIT)
+      limit(
+        `${projectPath}.sprites`,
+        `Studio supports up to ${STUDIO_FIELD_LIMIT} editable text sprites.`,
+      );
+  }
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);

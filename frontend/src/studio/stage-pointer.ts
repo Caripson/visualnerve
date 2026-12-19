@@ -195,6 +195,7 @@ function observePointers(
   function down(event: PointerEvent) {
     if (!event.isPrimary || press || buttonOf(event) === 'none') return;
     suppressClick = undefined;
+    if (event.target instanceof HTMLTextAreaElement) return;
     const target = hit(event);
     if (!target) return;
     flush();

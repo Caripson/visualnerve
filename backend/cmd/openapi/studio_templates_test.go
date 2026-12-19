@@ -33,6 +33,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		"studio-blank":      "blank",
 		"studio-quiz":       "flowchart",
 		"studio-slider":     "freeform",
+		"studio-fields":     "freeform",
 		"studio-whiteboard": "flowchart", "studio-queue": "process-simulator", "studio-countdown": "freeform",
 		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank", "studio-mass-and-impulse": "blank",
 	}

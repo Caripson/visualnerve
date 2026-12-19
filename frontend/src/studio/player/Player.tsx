@@ -14,6 +14,7 @@ import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../Studio
 import { studioScoreTicksPerSecond } from '../score-runtime';
 import { studioKeyWarning, studioPointerWarning } from '../../simulation/studio-input-limits';
 import { useStageKeyboard } from '../stage-keyboard';
+import { useStageFields } from '../stage-fields';
 import { studioStagePointers } from '../stage-pointer';
 import { studioPlayerStartPosition } from './document';
 import type { OpenedStudioPlayerPackage } from './package';
@@ -369,10 +370,16 @@ function PlayerSession({
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
+  const stageFields = useStageFields(
+    canActivate ? live : undefined,
+    (intent) => void act(() => runtime.stageActivity(intent)),
+    state.exploreRevision,
+  );
   const stageKeyboard = useStageKeyboard(
     canActivate ? live : undefined,
     (intent) => void act(() => runtime.stageActivity(intent)),
     state.exploreRevision,
+    stageFields?.editor,
   );
   const stagePointers = studioStagePointers(
     canActivate ? live : undefined,
@@ -647,6 +654,7 @@ function PlayerSession({
       <div className="standalone-player-live" aria-label="Playback state">
         {pointerWarning && <span role="status">{pointerWarning}</span>}
         {keyWarning && <span role="status">{keyWarning}</span>}
+        {stageFields?.warning && <span role="status">{stageFields.warning}</span>}
         <output aria-label="Playback status">{replaying ? 'Verifying replay…' : status}</output>
         <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
         {graph.simulation && (
@@ -716,6 +724,7 @@ function PlayerSession({
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 pointers={stagePointers}
                 keyTargets={stageKeyboard.targets}
+                fields={stageFields}
                 enabled={canActivate}
                 onActivate={(id, input) =>
                   void act(() =>

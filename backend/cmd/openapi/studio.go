@@ -181,7 +181,7 @@ func addStudioSchemas(schemas object) {
 	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
 	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
 	schemas["StudioTextStyle"] = strictObject(nil, object{
-		"color": hexColor, "fontSizePx": studioNumber(6, 192),
+		"color": hexColor, "background": shapeColor, "fontSizePx": studioNumber(6, 192),
 		"fontWeight": behaviorChoice("normal", "bold"), "fontStyle": behaviorChoice("normal", "italic"),
 		"textAlign": behaviorChoice("left", "center", "right"),
 	})
@@ -202,7 +202,9 @@ func addStudioSchemas(schemas object) {
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("text", []string{"text"}, object{
-				"text": text, "style": ref("StudioTextStyle"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
+				"editable": object{"type": "boolean", "description": "Let each sprite edit its own copy during playback. Up to 64 editable sprites. Initial text must be valid Unicode with LF breaks and at most 16,384 UTF-16 units."},
+				"autoTab":  object{"type": "boolean", "description": "Only with editable true. Defaults to true for navigation by Score channel. False inserts Tab."},
+				"text":     text, "style": ref("StudioTextStyle"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("button", []string{"text"}, object{
 				"text":          object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
@@ -587,6 +589,7 @@ func addStudioSchemas(schemas object) {
 		"studioMessagePayloads":    object{"type": "boolean", "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces."},
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
 		"studioSpriteMotion":       object{"type": "boolean", "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials."},
+		"studioEditableFields":     object{"type": "boolean", "description": "Edit text per sprite during playback. Use stage-field to focus, select, blur, cut or insert. Observe state.behaviors.fields."},
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
@@ -776,6 +779,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"timers":           object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer."},
 		"inactivity":       ref("StudioInactivitySnapshot"),
 		"keyTargets":       object{"type": "array", "items": spriteReference, "description": "Explicit Stage keyboard targets. An empty string represents the Stage background."},
+		"fields":           ref("StudioFieldSnapshot"),
 		"keyboard":         ref("StudioKeyboardState"),
 		"pointerTargets":   object{"type": "array", "items": spriteReference, "description": "Captured sprite IDs with pointer handlers. An empty string includes every captured sprite and the Stage background."},
 		"pointerPhases":    behaviorArray(ref("StudioPointerPhase")),
@@ -786,7 +790,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
-			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"),
+			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"), "keyboard": ref("StudioKeyboardState"), "fields": ref("StudioFieldState"),
 			"propagation":  behaviorChoice("pass", "stopEvent"),
 			"timerOutcome": behaviorChoice("inactive", "unhandled", "limit"),
 		})),
@@ -828,7 +832,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		scoreSignal,
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
-		studioPointerControl(), studioKeyControl(),
+		studioPointerControl(), studioKeyControl(), studioFieldControl(),
 		studioShape("sprite-activate", []string{"spriteId", "input"}, object{"spriteId": id, "input": activationInput}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
@@ -928,7 +932,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		signalControl,
-		studioPointerControl(), studioKeyControl(),
+		studioPointerControl(), studioKeyControl(), studioFieldControl(),
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("stage-activity", []string{"input"}, object{"input": behaviorChoice("pointer", "keyboard")}),
@@ -983,7 +987,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	commands := studioPath + "/commands"
 	validation := commands + "/validate"
 	imageErrors := "Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
-	activationPolicy := "With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
+	activationPolicy := "With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and source paste or composition. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	chartActivationPolicy := "When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play."
 	explorePolicy := "When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409."
 	scorePolicy := "Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."

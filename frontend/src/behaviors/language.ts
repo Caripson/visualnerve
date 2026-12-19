@@ -3,11 +3,14 @@ import {
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
   STUDIO_FUNCTION_LIMITS,
+  STUDIO_FIELD_LIMIT,
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioGeometryReaders,
-  studioKeyboardReaders,
+  studioStateReaders,
+  studioFieldReaders,
+  isStudioFieldText,
   studioKeyPhases,
   isStudioKeyEvent,
   type StudioKeyEventKind,
@@ -35,7 +38,7 @@ import type { StudioScriptKind, StudioScriptSource } from './studio-scripts';
 import {
   isCollectionType,
   runStudioBuiltin,
-  studioBuiltinNames,
+  studioReservedBuiltinNames,
   studioBuiltinType,
   validCollection,
   type CollectionType,
@@ -50,6 +53,7 @@ export {
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
   BEHAVIOR_WORKFLOW_VERSION,
+  isStudioFieldText,
 } from './language-contract';
 export type { BehaviorContext, BehaviorParameterType } from './language-contract';
 export type BehaviorValue = string | number | boolean;
@@ -245,6 +249,78 @@ export interface StudioKeyboardState {
   lastCode: string;
 }
 
+export interface StudioFieldValue {
+  spriteId: string;
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface StudioFieldState {
+  focus: string;
+  values: readonly StudioFieldValue[];
+}
+
+/** The selection is half-open and uses UTF-16 offsets, as in a textarea. */
+export function isStudioFieldOffset(text: string, index: number): boolean {
+  return (
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    index <= text.length &&
+    (index === 0 || text.codePointAt(index - 1)! <= 0xffff)
+  );
+}
+
+function isFieldId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= BEHAVIOR_LIMITS.sourceLength &&
+    !!value.trim() &&
+    value !== 'score' &&
+    value !== 'disabled' &&
+    !/\p{Cc}/u.test(value)
+  );
+}
+
+function isFieldFocus(value: unknown): value is string {
+  return value === 'score' || value === 'disabled' || isFieldId(value);
+}
+
+export function isStudioFieldValue(value: unknown): value is StudioFieldValue {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const field = value as StudioFieldValue;
+  return (
+    Object.keys(field).length === 4 &&
+    ['spriteId', 'text', 'start', 'end'].every((key) => Object.hasOwn(field, key)) &&
+    isFieldId(field.spriteId) &&
+    isStudioFieldText(field.text) &&
+    isStudioFieldOffset(field.text, field.start) &&
+    isStudioFieldOffset(field.text, field.end) &&
+    field.start <= field.end
+  );
+}
+
+/** A captured trial may include only fields actually read, even when another has focus. */
+export function isStudioFieldState(value: unknown): value is StudioFieldState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const state = value as StudioFieldState;
+  if (
+    Object.keys(state).length !== 2 ||
+    !Object.hasOwn(state, 'focus') ||
+    !Object.hasOwn(state, 'values') ||
+    !isFieldFocus(state.focus) ||
+    !Array.isArray(state.values) ||
+    state.values.length > STUDIO_FIELD_LIMIT
+  )
+    return false;
+  const seen = new Set<string>();
+  for (const field of state.values) {
+    if (!isStudioFieldValue(field) || seen.has(field.spriteId)) return false;
+    seen.add(field.spriteId);
+  }
+  return true;
+}
+
 // key follows the layout, code identifies the physical location independently.
 const sharedKeyNames = new Set(
   `Enter Escape Tab Backspace CapsLock ContextMenu Delete Insert Home End PageUp PageDown
@@ -426,6 +502,8 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
+    | { kind: 'setFieldFocus'; targetId: string }
+    | { kind: 'setFieldText'; spriteId: string; text: string }
     | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
     | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
@@ -469,6 +547,9 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   spriteMessageListeners?: () => readonly string[];
   spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
   keyboard?: StudioKeyboardState;
+  fields?: StudioFieldState;
+  onReadField?: (spriteId: string) => void;
+  onReadFieldFocus?: () => void;
   allocateNodeId?: () => string;
 }
 
@@ -507,8 +588,10 @@ type Expression =
       type: StudioValueType;
       name: string;
       args: Expression[];
+      builtin?: true;
       spriteGeometry?: true;
       keyboard?: true;
+      field?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
 
@@ -523,8 +606,10 @@ interface StudioFunction {
   result: StudioValueType;
   body: readonly Statement[];
   usesKeyboard?: true;
+  usesFields?: true;
 }
-type KeyboardReader = StudioFunction | BehaviorEvent['kind'];
+type StateReader = StudioFunction | BehaviorEvent['kind'];
+type ReaderFlag = 'usesKeyboard' | 'usesFields';
 
 type Operator = BehaviorComparison;
 
@@ -602,6 +687,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpritePosition'; x?: Expression; y?: Expression }
     | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
+    | { kind: 'setFieldFocus'; target: Expression }
+    | { kind: 'setFieldText'; text: Expression }
     | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
     | {
         kind: 'physics';
@@ -672,10 +759,11 @@ function resolveMethod(target: StudioImport, name: string) {
 
 // A computed method name can reach any visible method with a matching signature.
 // As in invoke(), an override hides the inherited method unless using callAncestor.
-function invokesKeyboardReader(
+function invokesReader(
   target: StudioImport | undefined,
   method: Expression,
   args: Expression[],
+  flag: ReaderFlag,
 ) {
   const seen = new Set<string>();
   for (let owner = target; owner; owner = baseOf(owner.program)) {
@@ -683,7 +771,7 @@ function invokesKeyboardReader(
       if (seen.has(fn.name) || (method.kind === 'literal' && method.value !== fn.name)) continue;
       seen.add(fn.name);
       if (
-        fn.usesKeyboard &&
+        fn[flag] &&
         fn.args.length === args.length &&
         fn.args.every((parameter, index) => parameter.type === args[index].type)
       )
@@ -701,6 +789,8 @@ export interface BehaviorProgram {
   readonly spriteGeometryParameters?: readonly string[];
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
+  readonly usesFields?: true;
+  readonly fieldReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -895,6 +985,24 @@ function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
   return value.toLowerCase();
 }
 
+function fieldText(value: BehaviorValue, where: BehaviorLocation): string {
+  if (typeof value === 'string' && value.length > BEHAVIOR_LIMITS.sourceLength)
+    fail(
+      'limit',
+      where,
+      `Field text cannot exceed ${BEHAVIOR_LIMITS.sourceLength} UTF-16 code units.`,
+    );
+  if (!isStudioFieldText(value))
+    fail('type', where, 'Expected valid field text with LF line breaks.');
+  return value;
+}
+
+function fieldFocus(value: BehaviorValue, where: BehaviorLocation): string {
+  if (!isFieldFocus(value))
+    fail('binding', where, 'Choose an editable field sprite ID, "score" or "disabled".');
+  return value;
+}
+
 function spriteCoordinate(value: BehaviorValue, where: BehaviorLocation) {
   const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
   return integerInRange(value, limit, where, 'Stage sprite coordinate', -limit);
@@ -961,8 +1069,9 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
 class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
-  private readonly keyboardReaders = new Set<KeyboardReader>();
-  private readonly localCallers = new Map<string, Set<KeyboardReader>>();
+  private readonly keyboardReaders = new Set<StateReader>();
+  private readonly fieldReaders = new Set<StateReader>();
+  private readonly localCallers = new Map<string, Set<StateReader>>();
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
   private readonly globals = new Map<string, BehaviorProperty>();
@@ -991,24 +1100,22 @@ class Parser {
     return this.contract.version === BEHAVIOR_STUDIO_VERSION;
   }
 
-  private keyboardReaderEvents() {
+  private readerEvents(readers: Set<StateReader>, flag: ReaderFlag) {
     // Resolve local names after the last declaration, including overrides declared
     // below their caller. Imported functions already carry their own lexical reads.
     for (const [name, callers] of this.localCallers) {
-      if (this.functions.has(name) || !findMethod(this.base, name)?.definition.usesKeyboard)
-        continue;
-      for (const caller of callers) this.keyboardReaders.add(caller);
+      if (this.functions.has(name) || !findMethod(this.base, name)?.definition[flag]) continue;
+      for (const caller of callers) readers.add(caller);
     }
     // Set iteration visits new callers once, even through recursive functions.
-    for (const reader of this.keyboardReaders) {
+    for (const reader of readers) {
       if (typeof reader === 'string') continue;
-      reader.usesKeyboard = true;
-      for (const caller of this.localCallers.get(reader.name) ?? [])
-        this.keyboardReaders.add(caller);
+      reader[flag] = true;
+      for (const caller of this.localCallers.get(reader.name) ?? []) readers.add(caller);
     }
     return this.handlers
       .map(({ kind }) => kind)
-      .filter((kind): kind is BehaviorStudioEvent['kind'] => this.keyboardReaders.has(kind));
+      .filter((kind): kind is BehaviorStudioEvent['kind'] => readers.has(kind));
   }
 
   parse(): BehaviorProgram {
@@ -1083,7 +1190,8 @@ class Parser {
     const contexts = this.contract.contexts.filter((context) =>
       this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
-    const keyboardReaderEvents = this.keyboardReaderEvents();
+    const keyboardReaderEvents = this.readerEvents(this.keyboardReaders, 'usesKeyboard');
+    const fieldReaderEvents = this.readerEvents(this.fieldReaders, 'usesFields');
     return {
       version: this.contract.version,
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
@@ -1092,6 +1200,7 @@ class Parser {
         usesKeyboard: true as const,
         keyboardReaderEvents,
       }),
+      ...(fieldReaderEvents.length && { usesFields: true as const, fieldReaderEvents }),
       ...(this.spriteGeometryParameters.size && {
         spriteGeometryParameters: [...this.spriteGeometryParameters],
       }),
@@ -1131,7 +1240,7 @@ class Parser {
     const alias = parent ? first : second;
     const target = parent ? second : first;
     this.checkVariableName(alias, 'alias');
-    if (studioBuiltinNames.some((name) => name === alias.text))
+    if (studioReservedBuiltinNames.includes(alias.text))
       fail('syntax', alias, 'A script alias cannot hide a built-in function.');
     const { id, program } = this.resolveImport(target, parent);
     if (parent) {
@@ -1254,7 +1363,7 @@ class Parser {
     if (this.handlers.length) fail('syntax', start, 'Declare functions before the first handler.');
     const name = line.take();
     this.checkVariableName(name, 'function');
-    if (this.functions.has(name.text) || studioBuiltinNames.some((value) => value === name.text))
+    if (this.functions.has(name.text) || studioReservedBuiltinNames.includes(name.text))
       fail('syntax', name, `Function "${name.text}" is already declared.`);
     const args: StudioFunction['args'] = [];
     line.expect('(');
@@ -1454,10 +1563,11 @@ class Parser {
     const ancestor = start.text === 'callAncestor';
     for (const alias of receivers) {
       const receiver = this.imports.get(alias)!;
-      if (invokesKeyboardReader(ancestor ? baseOf(receiver.program) : receiver, method, args)) {
+      const owner = ancestor ? baseOf(receiver.program) : receiver;
+      if (!this.keyboardReaders.has(event) && invokesReader(owner, method, args, 'usesKeyboard'))
         this.keyboardReaders.add(event);
-        break;
-      }
+      if (!this.fieldReaders.has(event) && invokesReader(owner, method, args, 'usesFields'))
+        this.fieldReaders.add(event);
     }
     return {
       ...location(start),
@@ -1981,6 +2091,17 @@ class Parser {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'fieldText' && line.peek(1).text === 'of') {
+        const args = this.actionArguments('setFieldText', event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        line.expect('to');
+        const text = this.parseExpression(line, event, args.text);
+        if (text.kind === 'literal') fieldText(text.value, text);
+        line.finish();
+        return { ...location(start), kind: 'setFieldText', text };
+      }
       if (line.peek(1).text === 'of' && ['x', 'y', 'position', 'constraint'].includes(property)) {
         line.take();
         line.take();
@@ -2108,6 +2229,15 @@ class Parser {
     const property = this.readProperty(name, event);
     const global = this.globals.get(name.text);
     const mutable = variable ?? property ?? global;
+    // Keep assignments to existing variables named fieldFocus legal.
+    if (this.studio && name.text === 'fieldFocus' && !mutable) {
+      const args = this.actionArguments('setFieldFocus', event, start);
+      line.expect('to');
+      const target = this.parseExpression(line, event, args.target);
+      if (target.kind === 'literal') fieldFocus(target.value, target);
+      line.finish();
+      return { ...location(start), kind: 'setFieldFocus', target };
+    }
     if (!mutable && !timeout)
       fail(
         'syntax',
@@ -2332,27 +2462,37 @@ class Parser {
     if (definition) {
       if (imported) {
         if (definition.usesKeyboard) this.keyboardReaders.add(caller);
+        if (definition.usesFields) this.fieldReaders.add(caller);
       } else {
-        const callers = this.localCallers.get(token.text) ?? new Set<KeyboardReader>();
+        const callers = this.localCallers.get(token.text) ?? new Set<StateReader>();
         callers.add(caller);
         this.localCallers.set(token.text, callers);
       }
     }
-    if (!definition && Object.hasOwn(studioKeyboardReaders, token.text)) {
-      const name = token.text as keyof typeof studioKeyboardReaders;
-      const signature = studioKeyboardReaders[name];
+    if (!definition && Object.hasOwn(studioStateReaders, token.text)) {
+      const name = token.text as keyof typeof studioStateReaders;
+      const signature = studioStateReaders[name];
       if (
         args.length !== signature.args.length ||
         signature.args.some((type, i) => type !== args[i].type)
       )
         fail('type', token, `Expected ${name}(${signature.args.join(', ')}).`);
-      if (args[0]?.kind === 'literal' && !isStudioKeyCode(args[0].value))
-        fail('type', args[0], 'Expected a supported physical key code such as "Space" or "KeyA".');
-      this.keyboardReaders.add(caller);
+      const field = Object.hasOwn(studioFieldReaders, name);
+      if (args[0]?.kind === 'literal') {
+        if (field && !isFieldId(args[0].value))
+          fail('binding', args[0], 'Expected an editable field sprite ID.');
+        if (!field && !isStudioKeyCode(args[0].value))
+          fail(
+            'type',
+            args[0],
+            'Expected a supported physical key code such as "Space" or "KeyA".',
+          );
+      }
+      (field ? this.fieldReaders : this.keyboardReaders).add(caller);
       return {
         ...location(token),
         kind: 'call',
-        keyboard: true,
+        ...(field ? { field: true as const } : { keyboard: true as const }),
         type: signature.result,
         name,
         args,
@@ -2404,7 +2544,16 @@ class Parser {
       }
     }
     if (!type) fail('syntax', token, `Unknown function "${token.text}".`);
-    return { ...location(token), kind: 'call', type, name: token.text, args };
+    // A later user declaration may share a name with an added built-in. Keep
+    // the overload selected here when interpreting earlier helper bodies.
+    return {
+      ...location(token),
+      kind: 'call',
+      type,
+      name: token.text,
+      args,
+      ...(!definition && { builtin: true as const }),
+    };
   }
 
   private parseOperand(line: SourceLine, event: BehaviorEvent['kind']): Operand {
@@ -3079,8 +3228,52 @@ export function runBehavior(
     }
   }
 
+  // Reads see handler-entry values. Only report an ID after a successful read,
+  // never for focus alone or for other text present in the Stage snapshot.
+  let fieldSnapshot:
+    | {
+        focus: string;
+        values: Map<string, StudioFieldValue>;
+        read: Set<string>;
+        readFocus: boolean;
+      }
+    | undefined;
+  function fieldCall(expression: Extract<Expression, { kind: 'call' }>): string | number {
+    if (!fieldSnapshot) {
+      const fields = options.fields === undefined ? { focus: 'score', values: [] } : options.fields;
+      if (!isStudioFieldState(fields))
+        fail('type', expression, 'Invalid Stage field state or selection.');
+      fieldSnapshot = {
+        focus: fields.focus,
+        values: new Map(fields.values.map((entry) => [entry.spriteId, { ...entry }])),
+        read: new Set(),
+        readFocus: false,
+      };
+    }
+    if (expression.name === 'fieldFocus') {
+      if (!fieldSnapshot.readFocus) {
+        fieldSnapshot.readFocus = true;
+        options.onReadFieldFocus?.();
+      }
+      return fieldSnapshot.focus;
+    }
+    const target = expression.args[0];
+    const id = read(target);
+    const value = typeof id === 'string' ? fieldSnapshot.values.get(id) : undefined;
+    if (!value)
+      fail('binding', target, 'The editable field sprite is not available for this event.');
+    if (!fieldSnapshot.read.has(value.spriteId)) {
+      fieldSnapshot.read.add(value.spriteId);
+      options.onReadField?.(value.spriteId);
+    }
+    if (expression.name === 'fieldStart') return value.start;
+    if (expression.name === 'fieldEnd') return value.end;
+    return value.text;
+  }
+
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
       if (expression.name === 'lastKey') return options.keyboard?.lastKey ?? '';
       if (expression.name === 'lastKeyCode') return options.keyboard?.lastCode ?? '';
@@ -3102,9 +3295,11 @@ export function runBehavior(
       separator < 0
         ? undefined
         : activeProgram.imports?.find(({ alias }) => alias === expression.name.slice(0, separator));
-    const method = imported
-      ? resolveMethod(imported, expression.name.slice(separator + 1))
-      : findMethod({ program: activeProgram }, expression.name);
+    const method = expression.builtin
+      ? undefined
+      : imported
+        ? resolveMethod(imported, expression.name.slice(separator + 1))
+        : findMethod({ program: activeProgram }, expression.name);
     if (!method) {
       try {
         return runStudioBuiltin(expression.name, args, () => step(expression));
@@ -3435,6 +3630,23 @@ export function runBehavior(
           });
           break;
         }
+        case 'setFieldFocus':
+          actions.push({
+            ...where,
+            kind: 'setFieldFocus',
+            targetId: fieldFocus(read(statement.target), statement.target),
+          });
+          break;
+        case 'setFieldText':
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Field text requires a Stage sprite.');
+          actions.push({
+            ...where,
+            kind: 'setFieldText',
+            spriteId: event.spriteId,
+            text: fieldText(read(statement.text), statement.text),
+          });
+          break;
         case 'setSpriteColor':
           if (!('spriteId' in event))
             fail('context', where, 'Sprite color can only be changed during a sprite event.');

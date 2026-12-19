@@ -11,6 +11,7 @@ import {
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
   type StudioMessagePayload,
+  type StudioFieldState,
 } from '../behaviors/language';
 import {
   BEHAVIOR_LIMITS,
@@ -37,6 +38,7 @@ import type { StudioBehaviorTrace } from './behavior-runtime';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import {
   GeometryTraceDetails,
+  FieldTraceDetails,
   StageInputDetails,
   KeyboardTraceDetails,
 } from './StudioBehaviorTrace';
@@ -589,6 +591,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               listenerSpriteIds: result.listenerSpriteIds,
               spriteGeometry: result.spriteGeometry,
               keyboard: result.keyboard,
+              fields: result.fields,
             },
             null,
             2,
@@ -637,6 +640,7 @@ function HandlerTrial({
   const [parameterEdits, setParameterEdits] = useState<Record<string, string>>({});
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
+  const [fieldEdits, setFieldEdits] = useState<StudioFieldState>();
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
@@ -674,6 +678,22 @@ function HandlerTrial({
   const initialParameters = fromCapture?.parameters ?? {};
   const keyEvent = initialEvent && 'code' in initialEvent ? initialEvent : undefined;
   const keyboard = fromCapture?.event.kind === kind ? fromCapture?.keyboard : undefined;
+  const capturedFields = fromCapture?.event.kind === kind ? fromCapture?.fields : undefined;
+  const fields = useMemo((): StudioFieldState | undefined => {
+    if (fieldEdits || capturedFields) return fieldEdits ?? capturedFields;
+    if (!kind || !program?.fieldReaderEvents?.includes(kind)) return;
+    const cast = new Map(project?.cast.map(({ id, content }) => [id, content]));
+    return {
+      focus: 'score',
+      values:
+        project?.sprites.flatMap(({ id, castId }) => {
+          const content = cast.get(castId);
+          return content?.kind === 'text' && content.editable
+            ? [{ spriteId: id, text: content.text, start: 0, end: 0 }]
+            : [];
+        }) ?? [],
+    };
+  }, [capturedFields, fieldEdits, kind, program, project]);
   const phase = eventEdits.phase ?? keyEvent?.phase;
   const key = eventEdits.key ?? keyEvent?.key ?? '';
   const code = eventEdits.code ?? keyEvent?.code ?? '';
@@ -722,6 +742,7 @@ function HandlerTrial({
     setListenerEdits(undefined);
     setGeometryEdits({});
     setKeyboardEdits({});
+    setFieldEdits(undefined);
     setResult(undefined);
   };
   return (
@@ -763,6 +784,7 @@ function HandlerTrial({
               ...(args.length > 1 && { args }),
             },
             parameters,
+            fields,
             keyboard: keyboardFields && {
               ...keyboardFields,
               heldCodes: keyboardFields.heldCodes.split(/[\s,]+/).filter(Boolean),
@@ -852,6 +874,7 @@ function HandlerTrial({
             onChange={(event) => {
               setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
               setKeyboardEdits({});
+              setFieldEdits(undefined);
               setEventEdits({});
               setArgumentEdits(undefined);
               setResult(undefined);
@@ -931,6 +954,85 @@ function HandlerTrial({
               />
             ))}
           </div>
+        </fieldset>
+      )}
+      {fields && (
+        <fieldset>
+          <legend>Text fields at handler entry</legend>
+          <small>
+            Selection offsets start at zero and count UTF-16 units. The end is excluded.
+          </small>
+          <label>
+            Field focus
+            <select
+              value={fields.focus}
+              onChange={(event) => {
+                setFieldEdits({ ...fields, focus: event.currentTarget.value });
+                setResult(undefined);
+              }}
+            >
+              <option value="score">Score</option>
+              <option value="disabled">Input disabled</option>
+              {[...new Set([...fields.values.map((f) => f.spriteId), fields.focus])]
+                .filter((id) => id !== 'score' && id !== 'disabled')
+                .map((id) => (
+                  <option key={id} value={id}>
+                    {project?.sprites.find((sprite) => sprite.id === id)?.name ?? id}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {fields.values.map((field) => {
+            const name =
+              project?.sprites.find((sprite) => sprite.id === field.spriteId)?.name ??
+              field.spriteId;
+            const update = (patch: Partial<typeof field>) => {
+              setFieldEdits({
+                ...fields,
+                values: fields.values.map((value) =>
+                  value === field ? { ...value, ...patch } : value,
+                ),
+              });
+              setResult(undefined);
+            };
+            return (
+              <details key={field.spriteId}>
+                <summary>
+                  {name} · {field.start}–{field.end}
+                </summary>
+                <small>{field.spriteId}</small>
+                <label>
+                  Text in {name}
+                  <textarea
+                    rows={2}
+                    value={field.text}
+                    onChange={(event) => {
+                      const text = event.currentTarget.value;
+                      update({
+                        text,
+                        start: Math.min(text.length, field.start),
+                        end: Math.min(text.length, field.end),
+                      });
+                    }}
+                  />
+                </label>
+                <div className="studio-diagnostics-fields">
+                  {(['start', 'end'] as const).map((key) => (
+                    <label key={key}>
+                      Selection {key} in {name}
+                      <input
+                        type="number"
+                        min={0}
+                        max={field.text.length}
+                        value={field[key]}
+                        onChange={(event) => update({ [key]: Number(event.currentTarget.value) })}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </details>
+            );
+          })}
         </fieldset>
       )}
       {keyboardFields && (
@@ -1357,6 +1459,7 @@ export function StudioBehaviorDiagnostics({
                         <StageInputDetails event={event} target={entry.inputTarget} />
                       )}
                       {row.keyboard && <KeyboardTraceDetails keyboard={row.keyboard} />}
+                      {row.fields && <FieldTraceDetails fields={row.fields} />}
                       {'senderBindingId' in event && (
                         <small>Sender binding {event.senderBindingId}</small>
                       )}

@@ -355,7 +355,7 @@
   object-fit: fill;
 }
 
-.standalone-player .studio-stage-shape {
+.standalone-player .studio-stage-shape:not(.studio-stage-field) {
   display: grid;
   box-sizing: border-box;
   width: 100%;

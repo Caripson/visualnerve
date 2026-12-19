@@ -7,6 +7,35 @@
   pointer-events: auto;
 }
 
+.studio-stage-sprite > textarea.studio-stage-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  resize: none;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font: inherit;
+  line-height: 1.4;
+  background: var(--surface);
+  color: var(--text);
+  caret-color: currentColor;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+  cursor: text;
+}
+
+.studio-stage-sprite > textarea.studio-stage-field:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .studio-stage-sprite[data-stage-key-target]:focus,
 .studio-stage-sprite > button[data-stage-key-target]:focus {
   outline: 2px solid #172432;

@@ -13,7 +13,10 @@ export function stageSpritePaint(
   const shape = content.kind === 'shape' ? content.style : undefined;
   const authoredText = content.kind === 'text' ? content.style : undefined;
   const fill =
-    animatedFill ?? shape?.fill ?? (authoredText?.color ? topicInk(authoredText.color) : undefined);
+    animatedFill ??
+    shape?.fill ??
+    authoredText?.background ??
+    (authoredText?.color ? topicInk(authoredText.color) : undefined);
   const hasText =
     content.kind === 'text' || content.kind === 'button' || content.kind === 'chartNode';
   const textStyle =
@@ -25,7 +28,7 @@ export function stageSpritePaint(
     shape?.strokeWidthPx === undefined ? undefined : Math.min(shape.strokeWidthPx, maximumStroke);
   return {
     fill,
-    stroke: shape?.stroke,
+    stroke: authoredText?.background === 'transparent' ? 'transparent' : shape?.stroke,
     strokeWidthPx,
     paddingPx: strokeWidthPx === undefined ? undefined : Math.min(8, maximumStroke - strokeWidthPx),
     textStyle,

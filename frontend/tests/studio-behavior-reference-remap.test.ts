@@ -8,6 +8,7 @@ import {
   remapStudioBehaviorDefinitionReferences,
   StudioBehaviorReferenceRemapError,
   studioBehaviorParameterUses,
+  studioFieldDependencies,
   studioPhysicsIdentityFilter,
 } from '../src/studio/behavior-reference-remap';
 import {
@@ -94,6 +95,81 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('updates literal field IDs, focus comparisons and aliases without rewriting the field contents', () => {
+    const source = `property destination as text = "${original}"
+on spriteEntered
+  if fieldFocus() == "${original}" then
+    set fieldFocus to destination
+  end if
+  if fieldText(event.spriteId) == "${original}" then
+    set fieldText of sprite to fieldText("${original}")
+  end if
+end`;
+    const saved = definition(source);
+    const copy = remapStudioBehaviorDefinitionReferences(saved, { sprites: maps.sprites });
+    expect(copy.source).toContain(`if fieldFocus() == "${sprite}"`);
+    expect(copy.source).toContain(`set fieldFocus to "${sprite}"`);
+    expect(copy.source).toContain(`if fieldText(event.spriteId) == "${original}"`);
+    expect(copy.source).toContain(`set fieldText of sprite to fieldText("${sprite}")`);
+    const compiled = compileStudioBehavior(copy.source);
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(studioFieldDependencies(compiled.program)({})).toEqual({
+      ids: new Set([sprite]),
+      computed: false,
+    });
+  });
+
+  it('does not silently rewrite ordinary text when the field ID parameter has two uses', () => {
+    const graph = boundFrame(
+      `parameter next as text
+on frameEntered
+  set fieldFocus to next
+  signal score next
+end`,
+      { next: original },
+    );
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(/ordinary text/);
+  });
+
+  it('tracks field reads in inherited methods without widening the selection for overrides', () => {
+    const base = {
+      id: 'base',
+      version: 4,
+      name: 'Base',
+      source: `parent
+function label(id as text) as text
+  return fieldText(id)
+end function`,
+    };
+    const child = {
+      id: 'child',
+      version: 4,
+      source: `parent extends "base"
+function label(id as text) as text
+  return "hidden"
+end function`,
+    };
+    for (const command of ['call', 'callAncestor']) {
+      const compiled = compileStudioBehavior(
+        `instance box = new "child"
+on spriteEntered
+  set fieldText of sprite to fieldText(event.spriteId)
+  ${command} "label", box, "${original}"
+end`,
+        4,
+        'sprite',
+        [base, child],
+      );
+      if (!compiled.ok) throw new Error(compiled.error.message);
+      expect(studioFieldDependencies(compiled.program)({}).computed).toBe(
+        command === 'callAncestor',
+      );
+    }
+    expect(() => remapStudioBehaviorDefinitionReferences(base, { sprites: maps.sprites })).toThrow(
+      /computed ID/,
+    );
+  });
+
   it('protects computed body and control targets, without changing unrelated IDs', () => {
     const source = `parameter destination as text
 function selectId(value as text) as text

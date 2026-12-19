@@ -1,0 +1,389 @@
+import { expect, it, vi } from 'vitest';
+import {
+  BEHAVIOR_LIMITS,
+  compileBehavior,
+  compileStudioBehavior,
+  isStudioFieldOffset,
+  isStudioFieldState,
+  isStudioFieldText,
+  isStudioFieldValue,
+  runBehavior,
+  type StudioFieldState,
+} from '../src/behaviors/language';
+import {
+  STUDIO_FIELD_LIMIT,
+  studioBehaviorLanguageContract,
+} from '../src/behaviors/language-contract';
+import { behaviorCompletions, highlightBehaviorSource } from '../src/behaviors/source-tools';
+
+const spriteId = '006ab259-4ce3-4a0a-bf03-7c7c89384503';
+const second = '1c974563-95d8-468c-8922-6afc9df57df4';
+const position = { sceneId: 'intro', frame: 2, tick: 40, arrivalOrdinal: 1 };
+const step = { ...position, kind: 'spriteStep', spriteId, spanId: 'span' } as const;
+const value = { spriteId, text: 'Å😀\nx', start: 1, end: 3 };
+const fields: StudioFieldState = {
+  focus: spriteId,
+  values: [value, { spriteId: second, text: 'not read', start: 0, end: 0 }],
+};
+function compile(
+  source: string,
+  definitions: { id: string; version: number; source: string }[] = [],
+) {
+  const result = compileStudioBehavior(source, 4, undefined, definitions);
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.program;
+}
+const handler = (body: string) => `on spriteStep\n  ${body}\nend`;
+
+it('proposes ordered text and focus changes against the field snapshot at handler entry', () => {
+  const program = compile(`parameter next as text
+on spriteStep
+  set fieldFocus to next
+  set fieldText of sprite to "changed"
+  local selected as number = fieldEnd(fieldFocus()) - fieldStart(fieldFocus())
+  set fieldText of sprite to concat(fieldText(concat(event.spriteId, "")), asText(selected))
+  set fieldFocus to "disabled"
+  set fieldFocus to "score"
+end`);
+  expect(program.fieldReaderEvents).toEqual(['spriteStep']);
+  expect(program.usesFields).toBe(true);
+  expect(program.usesKeyboard).toBeUndefined();
+  expect(program.keyboardReaderEvents).toBeUndefined();
+  const onReadField = vi.fn();
+  const onReadFieldFocus = vi.fn();
+  expect(
+    runBehavior(program, { next: second }, step, { fields, onReadField, onReadFieldFocus }),
+  ).toEqual({
+    ok: true,
+    actions: [
+      { kind: 'setFieldFocus', targetId: second, line: 3, column: 3 },
+      { kind: 'setFieldText', spriteId, text: 'changed', line: 4, column: 3 },
+      { kind: 'setFieldText', spriteId, text: 'Å😀\nx2', line: 6, column: 3 },
+      { kind: 'setFieldFocus', targetId: 'disabled', line: 7, column: 3 },
+      { kind: 'setFieldFocus', targetId: 'score', line: 8, column: 3 },
+    ],
+  });
+  expect(onReadField).toHaveBeenCalledExactlyOnceWith(spriteId);
+  expect(onReadFieldFocus).toHaveBeenCalledTimes(1);
+  expect(fields.focus).toBe(spriteId);
+  expect(fields.values[0]).toEqual({ spriteId, text: 'Å😀\nx', start: 1, end: 3 });
+});
+
+it('does not disclose a field or focus from a skipped branch', () => {
+  const onReadField = vi.fn();
+  const onReadFieldFocus = vi.fn();
+  const program = compile(
+    handler(
+      'if event.frame == 5 then\n    set fieldText of sprite to fieldText(fieldFocus())\n  end if',
+    ),
+  );
+  expect(program.usesFields).toBe(true);
+  expect(runBehavior(program, {}, step, { fields, onReadField, onReadFieldFocus })).toEqual({
+    ok: true,
+    actions: [],
+  });
+  expect(onReadField).not.toHaveBeenCalled();
+  expect(onReadFieldFocus).not.toHaveBeenCalled();
+});
+it('keeps focus-only reads private, defaults to Score and supports empty fields', () => {
+  const onReadField = vi.fn();
+  const program = compile(handler('set fieldText of sprite to fieldFocus()'));
+  expect(runBehavior(program, {}, step, { onReadField })).toMatchObject({
+    ok: true,
+    actions: [{ text: 'score' }],
+  });
+  expect(runBehavior(program, {}, step, { fields, onReadField })).toMatchObject({
+    ok: true,
+    actions: [{ text: spriteId }],
+  });
+  expect(
+    runBehavior(program, {}, step, { fields: { focus: 'disabled', values: [] }, onReadField }),
+  ).toMatchObject({ ok: true, actions: [{ text: 'disabled' }] });
+  expect(onReadField).not.toHaveBeenCalled();
+  const empty = compile(handler('set fieldText of sprite to ""'));
+  expect(empty.usesFields).toBeUndefined();
+  expect(runBehavior(empty, {}, step)).toMatchObject({ ok: true, actions: [{ text: '' }] });
+});
+it('allows field reads and focus in every Studio event and restricts writes like sprite color', () => {
+  const contract = studioBehaviorLanguageContract();
+  const allowed: readonly string[] = contract.actions.setSpriteColor!.events;
+  for (const kind of Object.keys(contract.events)) {
+    const header = `parameter target as text\non ${kind}\n`;
+    const program = compile(
+      header +
+        `  set fieldFocus to target
+  local start as number = fieldStart(target)
+  local endPos as number = fieldEnd(target)
+  local label as text = fieldText(target)
+  set fieldFocus to fieldFocus()
+end`,
+    );
+    expect(program.fieldReaderEvents).toEqual([kind]);
+    expect(compileStudioBehavior(header + '  set fieldText of sprite to "x"\nend').ok).toBe(
+      allowed.includes(kind),
+    );
+  }
+  expect(compileBehavior('on run\n set fieldFocus to "disabled"\nend', 3).ok).toBe(false);
+  expect(compileBehavior('on queueChanged\n local item as text = fieldFocus()\nend', 2).ok).toBe(
+    false,
+  );
+  expect(
+    runBehavior(
+      compile(handler('set fieldText of sprite to "test"')),
+      {},
+      { ...step, spriteId: '' },
+    ),
+  ).toMatchObject({ ok: false, error: { code: 'context' } });
+});
+it('distinguishes keyboard and field readers through imported, local and inherited calls', () => {
+  const definitions = [
+    {
+      id: 'input',
+      version: 4,
+      source: `module
+function read(id as text) as text
+  return fieldText(id)
+end function
+function unused() as boolean
+  return keyPressed("Space")
+end function`,
+    },
+    {
+      id: 'base',
+      version: 4,
+      source: `parent
+use "input" as Input
+function getText() as text
+  return Input.read(fieldFocus())
+end function`,
+    },
+    {
+      id: 'child',
+      version: 4,
+      source: `parent extends "base"
+function getText() as text
+  return "hidden"
+end function`,
+    },
+  ];
+  const program = compile(
+    `use "input" as Input
+instance child = new "child"
+function wrapped(id as text) as text
+  return Input.read(id)
+end function
+on spriteEntered
+  call "getText", child
+end
+on spriteStep
+  set fieldText of sprite to wrapped(event.spriteId)
+end
+on spriteActivated
+  callAncestor "getText", child
+end
+on spriteExited
+  set fieldText of sprite to lastKey()
+end`,
+    definitions,
+  );
+  expect(program.fieldReaderEvents).toEqual(['spriteStep', 'spriteActivated']);
+  expect(program.keyboardReaderEvents).toEqual(['spriteExited']);
+  const onReadField = vi.fn();
+  expect(runBehavior(program, {}, step, { fields, onReadField })).toMatchObject({
+    ok: true,
+    actions: [{ text: value.text }],
+  });
+  expect(
+    runBehavior(
+      program,
+      {},
+      { ...step, kind: 'spriteActivated', input: 'api' },
+      { fields, onReadField },
+    ),
+  ).toMatchObject({ ok: true, actions: [] });
+  expect(onReadField.mock.calls).toEqual([[spriteId], [spriteId]]);
+});
+it('validates field rows, focus, text bounds and UTF-16 selections without splitting a pair', () => {
+  const full = '🟢'.repeat(BEHAVIOR_LIMITS.sourceLength / 2);
+  expect(isStudioFieldText(full)).toBe(true);
+  expect(isStudioFieldText(full + 'a')).toBe(false);
+  expect(isStudioFieldText('a\nb')).toBe(true);
+  expect(isStudioFieldText('a\r\nb')).toBe(false);
+  expect(isStudioFieldText('\ud800')).toBe(false);
+  expect(isStudioFieldText('\udc00')).toBe(false);
+  expect([0, 1, 2, 3, 4, 5].map((i) => isStudioFieldOffset(value.text, i))).toEqual([
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+  ]);
+  expect(isStudioFieldValue({ ...value, text: full, start: 0, end: full.length })).toBe(true);
+  expect(isStudioFieldValue({ ...value, text: '', start: 0, end: 0 })).toBe(true);
+  for (const row of [
+    { ...value, start: -1 },
+    { ...value, end: 6 },
+    { ...value, start: 2 },
+    { ...value, end: 2 },
+    { ...value, start: 4 },
+    { ...value, end: 3.5 },
+    { ...value, end: NaN },
+    { ...value, spriteId: '' },
+    { ...value, spriteId: 'score' },
+    { ...value, spriteId: 'disabled' },
+    { ...value, extra: true },
+  ])
+    expect(isStudioFieldValue(row)).toBe(false);
+  const rows = Array.from({ length: STUDIO_FIELD_LIMIT }, (_, i) => ({
+    ...value,
+    spriteId: 'trial-' + i,
+  }));
+  expect(isStudioFieldState({ focus: spriteId, values: rows })).toBe(true);
+  for (const state of [
+    null,
+    [],
+    { ...fields, values: [...rows, value] },
+    { ...fields, values: [value, value] },
+    { ...fields, values: new Array(1) },
+    { ...fields, focus: ' ' },
+    { ...fields, extra: true },
+  ])
+    expect(isStudioFieldState(state)).toBe(false);
+});
+it('rejects invalid readers, malformed fields and computed writes without returning partial effects', () => {
+  for (const statement of [
+    'set fieldFocus to 1',
+    'set fieldFocus to ""',
+    'set fieldText of sprite to false',
+    'set fieldText of sprite to "\\r"',
+    'set fieldText of sprite to fieldText()',
+    'set fieldText of sprite to fieldText(1)',
+    'set fieldText of sprite to fieldText("score")',
+    'set fieldText of sprite to fieldStart("test")',
+    'set fieldFocus to fieldFocus("test")',
+    'set fieldFocus to fieldEnd(true)',
+    'local ok as boolean = contains("abc",1)',
+  ])
+    expect(compileStudioBehavior(handler(statement)).ok, statement).toBe(false);
+  const program = compile(
+    handler('set fieldFocus to "disabled"\n  set fieldText of sprite to fieldText(event.spriteId)'),
+  );
+  const onReadField = vi.fn();
+  expect(runBehavior(program, {}, step, { onReadField })).toMatchObject({
+    ok: false,
+    error: { code: 'binding', line: 3 },
+  });
+  expect(
+    runBehavior(program, {}, step, {
+      onReadField,
+      fields: { focus: 'score', values: [{ ...value, start: 2 }] },
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'type' } });
+  expect(onReadField).not.toHaveBeenCalled();
+  const write = compile(
+    'parameter answer as text\n' + handler('set fieldText of sprite to answer'),
+  );
+  const max = 'x'.repeat(16384);
+  expect(runBehavior(write, { answer: max }, step)).toMatchObject({
+    ok: true,
+    actions: [{ text: max }],
+  });
+  expect(runBehavior(write, { answer: max + 'x' }, step).ok).toBe(false);
+  expect(runBehavior(write, { answer: 'x\r' }, step).ok).toBe(false);
+  const focus = compile('parameter answer as text\n' + handler('set fieldFocus to answer'));
+  expect(runBehavior(focus, { answer: '' }, step)).toMatchObject({
+    ok: false,
+    error: { code: 'binding' },
+  });
+});
+it('filters typed digits without subscribing to held keys and preserves existing names', () => {
+  const program = compile(`on spriteKey
+  if event.phase == "down" and contains("0123456789", event.key) then
+    pass
+  end if
+  stopEvent
+end`);
+  const event = {
+    ...step,
+    kind: 'spriteKey',
+    bodyId: '',
+    castId: 'title',
+    key: '3',
+    code: 'Digit3',
+    phase: 'down',
+    shift: false,
+    alt: false,
+    ctrl: false,
+    meta: false,
+    repeat: false,
+  } as const;
+  expect(program.usesKeyboard).toBeUndefined();
+  expect(program.usesFields).toBeUndefined();
+  expect(runBehavior(program, {}, event)).toMatchObject({ ok: true, propagation: 'pass' });
+  expect(runBehavior(program, {}, { ...event, key: 'å', code: 'BracketLeft' })).toMatchObject({
+    ok: true,
+    propagation: 'stopEvent',
+  });
+  const old = compile(`property fieldFocus as number = 1
+function fieldText(n as number) as number
+  return n
+end function
+function contains() as number
+  return fieldText(9)
+end function
+on spriteStep
+  set fieldFocus to contains()
+end`);
+  expect(old.usesFields).toBeUndefined();
+  expect(runBehavior(old, {}, step)).toMatchObject({
+    ok: true,
+    actions: [],
+    state: { fieldFocus: 9 },
+  });
+});
+
+it('retains the checked built-in when a later helper declares the same name', () => {
+  const program = compile(`function hasDigit(label as text) as boolean
+  return contains(label, "5")
+end function
+function contains() as text
+  return lastKey()
+end function
+on spriteStep
+  if hasDigit("12345") then
+    set fieldText of sprite to "digit"
+  end if
+end`);
+  expect(program.usesKeyboard).toBeUndefined();
+  expect(runBehavior(program, {}, step)).toMatchObject({ ok: true, actions: [{ text: 'digit' }] });
+});
+
+it('offers scoped actions, text and numeric readers, typed arguments and focus modes', () => {
+  function options(body: string, scope: 'sprite' | 'movie' = 'sprite') {
+    const source = `parameter recipient as text\non ${scope === 'movie' ? 'movieStarted' : 'spriteStep'}\n  ${body}`;
+    return behaviorCompletions(source, 4, source.length, scope).map(({ label }) => label);
+  }
+  expect(options('')).toEqual(
+    expect.arrayContaining(['set fieldFocus to', 'set fieldText of sprite to']),
+  );
+  expect(options('', 'movie')).toContain('set fieldFocus to');
+  expect(options('', 'movie')).not.toContain('set fieldText of sprite to');
+  expect(options('set fieldFocus to ')).toEqual(
+    expect.arrayContaining(['"score"', '"disabled"', 'fieldFocus()', 'recipient']),
+  );
+  expect(options('if fieldFocus() == ')).toContain('"score"');
+  expect(options('set fieldText of sprite to field')).toEqual(['fieldText()', 'fieldFocus()']);
+  expect(options('local index as number = field')).toEqual(['fieldStart()', 'fieldEnd()']);
+  expect(options('if cont')).toContain('contains()');
+  expect(options('if contains("abc", fieldText(')).toEqual(
+    expect.arrayContaining(['event.spriteId', 'recipient', 'fieldFocus()']),
+  );
+  expect(options('if fieldStart(')).not.toContain('event.tick');
+  const lines = highlightBehaviorSource(
+    handler('set fieldText of sprite to fieldText(event.spriteId)'),
+    4,
+  );
+  expect(lines[1]).toContainEqual({ kind: 'keyword', text: 'fieldText' });
+  expect(lines[1]).toContainEqual({ kind: 'function', text: 'fieldText' });
+});

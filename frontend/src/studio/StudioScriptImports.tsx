@@ -14,7 +14,7 @@ import {
   studioScriptReferences,
   type StudioScriptKind,
 } from '../behaviors/studio-scripts';
-import { studioBuiltinNames } from '../behaviors/studio-values';
+import { studioReservedBuiltinNames } from '../behaviors/studio-values';
 import type { StudioScriptScope } from './behavior-authoring';
 import { studioScriptLabels } from './cast-behaviors';
 
@@ -164,7 +164,7 @@ function ScriptPicker({ definitions, scope, draft, disabled, onInsert }: Imports
     !used.has(alias) &&
     !contract.keywords.has(alias) &&
     !contract.parameterTypes.some((type) => type !== 'decimal' && type === alias) &&
-    !studioBuiltinNames.some((name) => name === alias);
+    !studioReservedBuiltinNames.some((name) => name === alias);
   const reference =
     selected &&
     (selected.kind === 'module'

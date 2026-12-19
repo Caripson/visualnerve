@@ -11,6 +11,8 @@ import {
   isStudioMessagePayload,
   isStudioKeyData,
   isStudioKeyboardState,
+  isStudioFieldState,
+  type StudioFieldState,
   type StudioKeyboardState,
   isStudioPointerData,
   isStudioSpriteGeometry,
@@ -54,6 +56,7 @@ export interface StudioBehaviorTrialInput {
   listenerSpriteIds?: unknown;
   spriteGeometry?: unknown;
   keyboard?: unknown;
+  fields?: unknown;
 }
 
 export interface StudioBehaviorTrialSeed {
@@ -66,6 +69,7 @@ export interface StudioBehaviorTrialSeed {
   listenerSpriteIds?: readonly string[];
   spriteGeometry?: readonly TrialSpriteGeometry[];
   keyboard?: StudioKeyboardState;
+  fields?: StudioFieldState;
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
@@ -93,6 +97,7 @@ export function studioBehaviorTraceTrialSeed(
     ...(row.listenerSpriteIds && { listenerSpriteIds: row.listenerSpriteIds }),
     ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
     ...(row.keyboard && { keyboard: row.keyboard }),
+    ...(row.fields && { fields: row.fields }),
   };
 }
 
@@ -104,6 +109,7 @@ export type StudioBehaviorTrialResult =
       listenerSpriteIds?: readonly string[];
       spriteGeometry?: readonly TrialSpriteGeometry[];
       keyboard?: StudioKeyboardState;
+      fields?: StudioFieldState;
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
@@ -706,10 +712,21 @@ export function evaluateStudioBehaviorTrial(
   let listeners: string[];
   let geometry: Map<string, TrialSpriteGeometry>;
   let keyboard: StudioKeyboardState | undefined;
+  let fields: StudioFieldState | undefined;
   try {
     parameters = readParameters(input.parameters);
     listeners = listenerList(input.listenerSpriteIds);
     geometry = readSpriteGeometry(input.spriteGeometry);
+    if (input.fields !== undefined) {
+      if (!isStudioFieldState(input.fields))
+        throw new TrialInputError(
+          'fields',
+          'Use a field focus and unique field values with valid text and zero-based UTF-16 selection offsets.',
+        );
+      fields = input.fields;
+    } else if (program.fieldReaderEvents?.includes(event.kind)) {
+      fields = { focus: 'score', values: [] };
+    }
     keyboard = trialKeyboard(
       input.keyboard,
       event,
@@ -733,6 +750,7 @@ export function evaluateStudioBehaviorTrial(
     globalDeclarations: program.globals,
     spriteMessageListeners: () => listeners,
     keyboard,
+    fields,
     spriteGeometry: (spriteId) => {
       const entry = geometry.get(spriteId);
       if (entry) observedGeometry.set(spriteId, entry);
@@ -747,6 +765,7 @@ export function evaluateStudioBehaviorTrial(
     parameters: resolved.bindings,
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
     ...(keyboard && { keyboard }),
+    ...(fields && { fields }),
     ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(result.propagation && { propagation: result.propagation }),
     initialProperties,

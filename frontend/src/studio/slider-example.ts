@@ -1,6 +1,5 @@
-import { blankGraph } from '../model/types';
+import { interactiveExample } from './interactive-example';
 import { withStudioProject } from './authoring';
-import { emptyStudioProject, type CastContent } from './document';
 
 const uuid = () => crypto.randomUUID();
 
@@ -71,48 +70,13 @@ end`;
 
 /** Every part of the example remains editable as ordinary Cast artwork and Score spans. */
 export function createStudioSliderExample(name: string) {
-  const graph = blankGraph(name, 'freeform');
-  const studio = emptyStudioProject();
-  const sceneId = uuid();
-  const frameCount = 1800;
+  const { graph, studio, add, block } = interactiveExample(name, 'Daylight', {
+    widthPx: 500,
+    heightPx: 320,
+    background: '#143e49',
+  });
   graph.diagram.description =
     'Drag the handle along the rail. A message moves the sun and changes its color near the horizon.';
-  studio.stageFrame = { widthPx: 500, heightPx: 320, background: '#143e49' };
-  studio.scenes.push({ id: sceneId, name: 'Daylight', frameCount });
-  studio.cues = [{ id: uuid(), sceneId, frame: 0, action: { kind: 'wait', signal: 'finish' } }];
-  function add(
-    name: string,
-    content: CastContent,
-    xPx: number,
-    yPx: number,
-    widthPx: number,
-    heightPx: number,
-  ) {
-    const id = uuid(),
-      castId = uuid(),
-      channelId = uuid();
-    studio.cast.push({ id: castId, name, content });
-    studio.sprites.push({
-      id,
-      castId,
-      name,
-      opacity: 1,
-      transform: { xPx, yPx, widthPx, heightPx, rotationRad: 0 },
-    });
-    studio.channels.push({ id: channelId, name, sceneId });
-    studio.spans.push({ id: uuid(), channelId, spriteId: id, firstFrame: 0, endFrame: frameCount });
-    return id;
-  }
-  function block(name: string, fill: string, x: number, y: number, width: number, height: number) {
-    return add(
-      name,
-      { kind: 'shape', shape: 'rectangle', style: { fill, stroke: fill, strokeWidthPx: 0 } },
-      x,
-      y,
-      width,
-      height,
-    );
-  }
   function label(text: string, x: number, y: number, width: number, fontSizePx: number) {
     add(
       text,
