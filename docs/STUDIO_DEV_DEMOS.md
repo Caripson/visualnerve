@@ -168,6 +168,37 @@ GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid 
 5. Dubbelklicka på **Wing** i Cast. Ändra spetsen och spara med Cmd eller Ctrl + S. Båda vingarna ändras. Öppna sedan en av dem via **Inspector → Edit vector shape in Cast** och välj **Save as separate copy**. Ändra färg på kopian och spara. Den andra vingen ska behålla sin färg.
 6. Ångra, gör om och öppna projektet igen. Jämför Stage med exporterad SVG, PNG och fristående Player. Prova även att lägga ut det sparade originalet från ett Movie-skript med `place sprite 1 from member "Wing" at 100, 100 size 160, 120` i `on startMovie`.
 
+### Ge den sparade kopian ett eget skript
+
+Prova även ett projekt där bara höger vinge har ett kopplat skript. Spara två vektorer i Cast med **Save as separate copy**. Döp dem till **Left** och **Right**. Flytta en punkt på **Right**. Låt ett Movie-skript placera dem.
+
+```text
+on startMovie
+  place sprite 1 from member "Left" at 40, 40 size 160, 120
+  place sprite 2 from member "Right" at 230, 40 size 160, 120
+end
+```
+
+Markera **Right** i Cast och välj **Open Cast scripts**. Koppla följande skript enbart till den medlemmen. Granska och tillåt båda skripten.
+
+```text
+on castPointer
+  if event.phase == "down" then
+    remove sprite spriteChannel(event.spriteId)
+  end if
+end
+```
+
+Klick på vänster vinge ska lämna båda kvar. Höger vinge ska försvinna vid första klicket och inte ge fler händelser när du klickar där den låg. Välj **Reset** och starta om. Båda originalen finns kvar. Skriptet följer **Right** om du skapar fler placeringar av den medlemmen. I nästa prov väljs en enskild placering med kanalnumret i ett globalt filmskript.
+
+## Rita en fjäril från ett filmskript
+
+1. Välj **New diagram → Studio examples → Vector wings**. Öppna **Window → Layout sets**, välj **Movie scripting** och klicka på **Apply layout**. Välj **Movie** och **Butterfly wings** i Code. Granska och tillåt skriptet.
+2. Läs `on startMovie`. En kontur och tre öppna banor bildar **Wing**. Filmen placerar samma teckning på kanal 1 och 2. Den vänstra vingen roteras 180 grader. **Thorax** och **Gold dust** är sparade vektororiginal i Cast.
+3. Välj **Preview Stage → Play**. Kontrollera att timern flyttar två punkter på båda vingarna. Klicka på höger vinge. `on moviePointer` kontrollerar kanalen, kopierar **Wing** till **Solo**, läser en punkt och ett handtag, flyttar spetsarna och ändrar fyllningen till en blå radiell gradient. Vänster vinge fortsätter röra sig.
+4. Klicka på den blå vingen så att båda följer **Wing** igen. Klicka på **Remove right wing** och sedan där vingen låg. Ingen ny kopia ska dyka upp förrän du väljer **Add right wing**.
+5. Klicka på höger vinge igen, pausa och välj **Verify replay**. Kontrollera spetsarna och färgerna i SVG och PNG. Prova samma klick i fristående Player. **Reset** tar bort körningens vingar. Trädgården finns kvar på Score.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

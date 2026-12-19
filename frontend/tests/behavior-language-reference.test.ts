@@ -22,6 +22,7 @@ import {
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
 import { RuntimeBitmaps } from '../src/studio/runtime-bitmaps';
+import { RuntimeVectors } from '../src/studio/runtime-vectors';
 import { headlineSource } from '../src/studio/headline-example';
 import { proofSource } from '../src/studio/proof-example';
 import { digitsOnlySource } from '../src/studio/field-example';
@@ -43,6 +44,7 @@ const examples = Array.from(
 const exampleVersions = {
   'draw-on-start': 4,
   'shared-beacon': 4,
+  'draw-wing': 4,
   'place-badge': 4,
   'turn-badge': 4,
   'signal-hinge': 4,
@@ -105,6 +107,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
               id === 'movie-clocks' ||
               id === 'draw-on-start' ||
               id === 'shared-beacon' ||
+              id === 'draw-wing' ||
               id === 'release-card' ||
               id === 'place-badge' ||
               id === 'signal-hinge'
@@ -165,6 +168,60 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('draws two wings and detaches the clicked wing while retaining the original curves', () => {
+    const bank = new RuntimeVectors();
+    const start = bank.begin(0);
+    const result = execute('draw-wing', {}, defaultStudioBehaviorTrialEvent('movieStarted'), {
+      vector: start.apply,
+    });
+    expect(result.actions.filter((a) => a.kind === 'placeVector')).toMatchObject([
+      { channel: 1, vector: 'Wing' },
+      { channel: 2, vector: 'Wing' },
+    ]);
+    start.commit();
+    const event = defaultStudioBehaviorTrialEvent('moviePointer');
+    if (event.kind !== 'moviePointer') throw Error('Missing Stage event.');
+    const click = bank.begin(1);
+    const press = (channel: number) =>
+      execute(
+        'draw-wing',
+        {},
+        {
+          ...event,
+          spriteId: '00000000-0000-4000-8000-000000000002',
+          phase: 'down',
+        },
+        {
+          vector: click.apply,
+          spriteGeometry: () => ({
+            channel,
+            x: 310,
+            y: 100,
+            left: 220,
+            right: 400,
+            top: 40,
+            bottom: 160,
+          }),
+        },
+      ).actions;
+    expect(press(1)).toEqual([]);
+    expect(press(2)).toMatchObject([
+      { kind: 'copyVector', vector: 'Solo', source: 'Wing' },
+      { kind: 'setVectorPoint', index: 2, value: { x: 128, y: 30 } },
+      { kind: 'setVectorFill', fill: { kind: 'solid', color: '#39c6ce' } },
+      { kind: 'placeVector', channel: 2, vector: 'Solo' },
+    ]);
+    const target = { vector: 'Wing', path: 1, index: 2 };
+    expect(click.apply({ kind: 'vectorPathCount', vector: 'Wing' })).toBe(2);
+    expect(click.apply({ kind: 'vectorPointCount', vector: 'Wing', path: 1 })).toBe(3);
+    expect(click.apply({ kind: 'vectorClosed', vector: 'Wing', path: 2 })).toBe(false);
+    expect(click.apply({ kind: 'vectorPoint', ...target })).toEqual({ x: 153, y: 12 });
+    expect(click.apply({ kind: 'vectorInHandle', ...target })).toEqual({ x: -70, y: 0 });
+    expect(click.apply({ kind: 'vectorOutHandle', ...target, vector: 'Solo' })).toEqual({
+      x: 34,
+      y: 0,
+    });
+  });
   it('switches both shared lamps from a single pixel reading in the movie script', () => {
     const originals = new RuntimeBitmaps();
     const start = originals.begin(0);

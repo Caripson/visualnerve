@@ -704,6 +704,7 @@ func addStudioSchemas(schemas object) {
 		"studioLifecycle":          object{"type": "boolean", "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival."},
 		"studioDrawings":           object{"type": "boolean", "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted."},
 		"studioRuntimeSprites":     object{"type": "boolean", "description": "Studio v4 handlers can place Cast shapes, vectors, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry."},
+		"studioRuntimeVectors":     object{"type": "boolean", "description": "Studio v4 handlers can create, edit, copy and place temporary named vector artwork with Bézier paths. Path and vertex indices start at one. Isolated trials start with no vectors."},
 		"studioRuntimeBitmaps":     object{"type": "boolean", "description": "Studio v4 handlers can create named RGBA bitmaps, draw or fill shapes, set and read pixels with getPixel, copy pixels with an optional alpha mask and share the image across runtime sprites. A trial starts with an empty collection."},
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
 		"studioSpriteRegistration": object{"type": "boolean", "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
@@ -855,7 +856,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	png := clone(schemas["StudioImageData"].(object))
 	png["description"] = "Current RGBA bitmap encoded as PNG in standard padded base64, without a data URL prefix."
 	schemas["StudioRuntimeBitmap"] = strictObject([]string{"castId", "name", "width", "height", "pngBase64"}, object{
-		"castId": id, "name": studioBitmapName(), "width": studioBitmapSize(), "height": studioBitmapSize(), "pngBase64": png,
+		"castId": id, "name": studioRuntimeArtworkName("RGBA bitmap"), "width": studioBitmapSize(), "height": studioBitmapSize(), "pngBase64": png,
 	})
 	schemas["StudioRuntimeBitmap"].(object)["description"] = "A temporary image shared across handlers. Match castId against runtimeSprites to find its placements. Images can also exist without a placement."
 	spriteReference := object{"oneOf": []any{id, object{"type": "string", "maxLength": 0}}}
@@ -939,6 +940,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"spriteHighlights": behaviorArray(ref("StudioSpriteHighlight")),
 		"drawings":         object{"type": "array", "minItems": 1, "maxItems": 256, "items": ref("StudioDrawing"), "description": "Active drawings above Stage sprites in paint order. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings."},
 		"runtimeSprites":   object{"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioRuntimeSprite"), "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above authored sprites and below script drawings, including in SVG and PNG exports of this run."},
+		"runtimeVectors":   object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeVector"), "description": "Temporary named vectors, omitted when empty. Up to 256 points per vector and 1,024 points in total. The run allows 65,536 units of vector work per tick. Reset clears the vectors and replay rebuilds them."},
 		"runtimeBitmaps":   object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeBitmap"), "description": "Temporary named RGBA bitmaps, omitted when empty. The run allows 65,536 pixels in total and 262,144 pixel operations per tick. Reset clears them. Replay rebuilds them from source and inputs."},
 		"timers":           object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer."},
 		"inactivity":       ref("StudioInactivitySnapshot"),

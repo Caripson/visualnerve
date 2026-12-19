@@ -467,6 +467,17 @@ Try a movie with two robots drawn by a script. They have no saved sprite spans. 
 
 To change the eye color, edit the two small rectangles on **Visor**. Save, review the changed source and play it again. The script reads the eye pixel with `getPixel` and uses the alpha of **Mask** to copy just the face onto **Scout**. [Draw a smaller example from scratch](/help/visual-nerve-script/#draw-one-bitmap-and-place-it-twice).
 
+### Vector wings
+
+Open **Window → Layout sets**, choose **Movie scripting** and click **Apply layout**. In the **Code** panel, choose **Movie** and **Butterfly wings**. Review the saved source and allow it. Look for `on startMovie`, which draws one wing and places it on two channels. The left wing is turned 180°.
+
+1. Choose **Preview Stage → Play**. The orange wings move together. The timer changes two points in the same vector every 70 milliseconds.
+2. Click the right wing. The script copies the drawing to **Solo**, moves its tips and handles, then changes its gradient to blue. The orange wing keeps moving. Click the blue one to reconnect it.
+3. Choose **Remove right wing**, then click the empty space. The removed wing no longer responds. Choose **Add right wing**. Pause and check **Score → Script channels**. The two sprites share **Wing** again.
+4. Choose **Verify replay** and then **Reset**. The garden remains on Score. The movie creates fresh wings on the next play.
+
+To change the background, double-click **Fireflies** in Cast and move a star with V. To change the wings, edit **Butterfly wings** in Code. [Draw a smaller wing from a movie script](/help/visual-nerve-script/#draw-a-vector-in-a-movie-script).
+
 ### Scripted sunrise
 
 Choose **Window → Code** and set **Code scope** to **Movie**. Under **Saved Behavior**, choose **First light**. Review the source and choose **Allow saved source**. Select **Preview Stage → Play**. The movie draws the whole scene on an empty Stage. Click the sky or drag the sun. Its reflection follows along the water. Pause and choose **Export Stage** to save the current frame as SVG or PNG.

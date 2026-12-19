@@ -7,6 +7,16 @@ export async function offlinePlayback(
   browser: Browser,
   check: (view: Locator) => Promise<void>,
 ) {
+  await offlinePackage(page, browser, async (player) => {
+    await button(player, 'Play').click();
+    await check(player.getByRole('region', { name: 'Stage', exact: true }));
+  });
+}
+export async function offlinePackage(
+  page: Page,
+  browser: Browser,
+  check: (player: Locator) => Promise<void>,
+) {
   const publish = await openExport(page);
   await expect(button(publish, 'Review package')).toBeVisible();
   await review(publish);
@@ -32,8 +42,7 @@ export async function offlinePlayback(
       buffer,
     });
     const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
-    await button(player, 'Play').click();
-    await check(player.getByRole('region', { name: 'Stage', exact: true }));
+    await check(player);
     expect(requests).toEqual([]);
   } finally {
     await viewer.close();

@@ -244,7 +244,7 @@ it('completes and highlights bitmap syntax without reserving variables such as p
     const source = header + text;
     return behaviorCompletions(source, 4, source.length, 'movie').map((item) => item.label);
   };
-  expect(choices('create ')).toEqual(['bitmap']);
+  expect(choices('create ')).toEqual(['bitmap', 'vector']);
   expect(choices('create bitmap ')).toEqual(['"name"']);
   expect(choices('place sprite 1 from bitmap ')).toEqual(['"name"']);
   expect(choices('draw rectangle on ')).toContain('bitmap');

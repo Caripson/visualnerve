@@ -80,6 +80,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
 | `studio-pixel-arcade` | [Try Pixel arcade](#try-pixel-arcade). Click Stage to repaint the eyes of both robots in one shared bitmap. |
+| `studio-vector-wings` | [Try Vector wings](#try-vector-wings). Draw two butterfly wings from one script and reshape only the right wing. |
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
@@ -245,6 +246,37 @@ end
 ```
 
 After Play, channel 1 shows **Hi** at 45 degrees on layer 2. [Send a pointer down](#inspect-a-stage-pointer-event) to that `spriteId` at (70, 80). Check that `visible` becomes false while the same ID stays in the list. Pause and [try the captured handler](#try-a-studio-behavior-handler). The `moviePointer` row records `channel: 1` in `spriteGeometry` and the trial proposes `setSpriteVisible`. An authored sprite and the Stage background both return channel zero, also the default when a sample omits it. The stop handler frees channel 1. [Channel limits and placement rules](STUDIO_DEV_CONTRACT.md#runtime-sprite-channels)
+
+### Try Vector wings
+
+Create a freeform copy with `POST /diagrams` and `{"name":"Butterfly","template":"studio-vector-wings"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeVectors`. Choose **Window → Code**, select **Movie**, review **Butterfly wings**, allow the saved source and [start playback](#start-a-studio-run).
+
+1. Read `state.behaviors.runtimeVectors` from the run. The temporary **Wing** has four paths. The wing sprites on channels 1 and 2 in `state.behaviors.runtimeSprites` share its `castId`. The timer moves two vertices on the first path.
+2. Click the right wing or [send a primary pointer down](#inspect-a-stage-pointer-event) to the sprite ID on channel 2. That channel now uses **Solo**. The blue wing holds its new outline while the orange wing keeps moving. [Export the current frame](#export-a-stage-frame) with the latest run snapshot to inspect both paths in SVG.
+3. Click the blue wing to reconnect it. When using the API, read channel 2 again for the current `spriteId`. A change of source creates a new placement identity. The unplaced **Solo** remains in the run until Reset.
+4. Pause and [try the captured handler](#try-a-studio-behavior-handler) for `movieStarted`. The trial proposes the initial drawing commands. Trying the first click alone reports a missing vector because the trial starts without the earlier drawing.
+
+To try a smaller example, attach this VNS 4 script at [movie scope](#attach-a-movie-or-scene-script) in a separate project.
+
+```text
+on startMovie
+  create vector "Wing" size 60, 50
+  add path to vector "Wing" from point(5,25) to point(45,8)
+  add point to path 1 of vector "Wing" at point(38,42)
+  set outHandle 1 of path 1 of vector "Wing" to point(6,-12)
+  set inHandle 2 of path 1 of vector "Wing" to point(-8,0)
+  set closed of path 1 of vector "Wing" to true
+  set stroke of vector "Wing" to "#5522aA" width 2
+  set fill of vector "Wing" to linear "#Ee2211", "#FFBB44", 30
+  copy vector "Wing" to "Right"
+  set point 2 of path 1 of vector "Right" to point(33,16)
+  set fill of vector "Right" to radial "#27ccee", "#009977", 0
+  place sprite 1 from vector "Wing" at 120, 100 size 60, 50
+  place sprite 2 from vector "Right" at 210, 100 size 60, 50
+end
+```
+
+In the handler, `vectorPoint("Wing", 1, 2)` returns `point(45,8)` and `vectorPoint("Right", 1, 2)` returns `point(33,16)`. Both keep the incoming handle relative to their own vertex. To link both sprites again, place channel 2 from `"Wing"` instead. [Runtime vector effects and limits](STUDIO_DEV_CONTRACT.md#runtime-vectors)
 
 ### Try Pixel arcade
 

@@ -90,11 +90,11 @@ func withStudioMessageData(schema object) object {
 	return schema
 }
 
-func studioBitmapName() object {
+func studioRuntimeArtworkName(artwork string) object {
 	return object{
 		"type": "string", "minLength": 1, "maxLength": 80, "pattern": `^\S(?:[\s\S]*\S)?$`,
 		"not":         object{"pattern": `[\x00-\x1f\x7f-\x9f]`},
-		"description": "Trimmed case-sensitive name of a temporary RGBA bitmap. Up to 80 UTF-16 units without C0 or C1 controls.",
+		"description": "Trimmed case-sensitive name of a temporary " + artwork + ". Up to 80 UTF-16 units without C0 or C1 controls.",
 	}
 }
 
@@ -262,12 +262,12 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"spriteId": id, "castId": id, "channel": channel, "x": runtimeOffset, "y": runtimeOffset, "width": studioLiveDimension(), "height": studioLiveDimension(),
 		"angle": angle, "visible": boolean, "layer": channel, "text": fieldText,
 	})
-	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
+	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
 	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
 	placeSprite := effect("placeSprite", []string{"channel", "member", "x", "y", "width", "height"}, object{
 		"channel": channel, "member": member, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension,
 	})
-	bitmapName, bitmapSize := studioBitmapName(), studioBitmapSize()
+	bitmapName, bitmapSize := studioRuntimeArtworkName("RGBA bitmap"), studioBitmapSize()
 	bitmapColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`, "description": "RGB or RGBA hex. Omitted alpha means opaque. The effect retains the supplied case."}
 	offset := object{"type": "integer", "minimum": -256, "maximum": 256}
 	pixel := object{"type": "integer", "minimum": 0, "maximum": 255, "description": "Zero-based coordinate inside the named bitmap."}
@@ -296,7 +296,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	puppetSprite["description"] = "Pin an occupied Score channel or release it. An omitted scoreChannel targets the event sprite's saved placement. Releasing an existing empty channel has no effect."
 	setSpriteMoveable := effect("setSpriteMoveable", []string{"enabled"}, object{"scoreChannel": studioScoreChannelNumber(), "enabled": boolean})
 	setSpriteMoveable["description"] = "Allow or disable direct dragging for the active placement on a saved Score channel. Omit scoreChannel for the event sprite."
-	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
+	effects := []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
 		effect("setFieldFocus", []string{"targetId"}, object{"targetId": explicitID}),
@@ -324,7 +324,9 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setSpriteLayer", []string{"channel", "layer"}, object{"channel": channel, "layer": channel}),
 		effect("setSpriteText", []string{"channel", "text"}, object{"channel": channel, "text": fieldText}),
 		puppetSprite, setSpriteMoveable, resize,
-	}}
+	}
+	vectors := studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)
+	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": append(effects, vectors...)}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),
 		"message": text, "line": ordinal, "column": ordinal,

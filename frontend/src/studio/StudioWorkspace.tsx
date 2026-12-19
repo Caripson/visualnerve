@@ -1655,9 +1655,11 @@ function StudioWorkspaceView({
   } = stageEffects;
   const livePlacements = stageBehavior?.runtimeSprites;
   const liveBitmaps = stageBehavior?.runtimeBitmaps;
+  const liveVectors = stageBehavior?.runtimeVectors;
   const stageProject = useMemo(
-    () => authoredStage && withRuntimeSprites(authoredStage, livePlacements, liveBitmaps),
-    [authoredStage, livePlacements, liveBitmaps],
+    () =>
+      authoredStage && withRuntimeSprites(authoredStage, livePlacements, liveBitmaps, liveVectors),
+    [authoredStage, livePlacements, liveBitmaps, liveVectors],
   );
   const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
   const arrangementFrame = stageEditPosition?.frame ?? 0;

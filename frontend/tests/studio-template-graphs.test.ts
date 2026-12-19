@@ -24,6 +24,7 @@ const keys = [
   'studio-sunrise',
   'studio-pinwheels',
   'studio-pixel-arcade',
+  'studio-vector-wings',
   'studio-handoff',
   'studio-moveable',
   'studio-minimap',

@@ -72,3 +72,69 @@ func TestStudioVectorContract(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioRuntimeVectorContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioRuntimeVectors"].(object)["type"] != "boolean" {
+		t.Fatal("Missing runtime vector capability")
+	}
+	vectors := properties("StudioBehaviorRunProjection")["runtimeVectors"].(object)
+	if vectors["maxItems"] != float64(8) || vectors["minItems"] != float64(1) ||
+		!reflect.DeepEqual(vectors["items"], ref("StudioRuntimeVector")) ||
+		slices.Contains(schemas["StudioBehaviorRunProjection"].(object)["required"].([]any), any("runtimeVectors")) {
+		t.Fatal("Expected an optional collection of up to eight temporary vectors", vectors)
+	}
+	entry := properties("StudioRuntimeVector")
+	if entry["castId"].(object)["format"] != "uuid" || entry["name"].(object)["maxLength"] != float64(80) ||
+		!reflect.DeepEqual(entry["content"], ref("StudioRuntimeVectorContent")) {
+		t.Fatal("Invalid temporary vector identity or source", entry)
+	}
+	paths := properties("StudioRuntimeVectorContent")["paths"].(object)
+	if paths["minItems"] != float64(0) || paths["maxItems"] != float64(64) ||
+		properties("StudioRuntimeVectorPath")["vertices"].(object)["maxItems"] != float64(256) {
+		t.Fatal("Runtime artwork may start empty and is capped at 64 paths and 256 points", paths)
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for kind, args := range map[string][]string{
+		"createVector":      {"width", "height"},
+		"copyVector":        {"source"},
+		"addVectorPath":     {"start", "end"},
+		"addVectorPoint":    {"path", "value"},
+		"deleteVectorPoint": {"path", "index"},
+		"setVectorPoint":    {"path", "index", "value"},
+		"setVectorHandle":   {"path", "index", "side", "value"},
+		"setVectorClosed":   {"path", "closed"},
+		"setVectorStroke":   {"color", "width"},
+		"setVectorFill":     {"fill"},
+		"placeVector":       {"channel", "x", "y", "width", "height"},
+	} {
+		effect := effects[kind]
+		required := append([]string{"kind", "line", "column", "vector"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) ||
+			len(effect["properties"].(object)) != len(required) || !reflect.DeepEqual(effect["properties"].(object)["vector"], entry["name"]) {
+			t.Errorf("Unexpected %s effect: %v", kind, effect)
+		}
+	}
+	fields := func(kind string) object { return effects[kind]["properties"].(object) }
+	for _, name := range []string{"channel", "x", "y", "width", "height"} {
+		if !reflect.DeepEqual(fields("placeVector")[name], fields("placeSprite")[name]) {
+			t.Errorf("Vector placements need the same %s range as other runtime sprites", name)
+		}
+	}
+	for _, kind := range []string{"StudioVectorEffectFill", "StudioRuntimeVectorFill"} {
+		variants := schemas[kind].(object)["oneOf"].([]any)
+		if len(variants) != 4 {
+			t.Fatalf("Expected four fill types for %s", kind)
+		}
+		for _, raw := range variants {
+			props := raw.(object)["properties"].(object)
+			if props["angle"] == nil {
+				continue
+			}
+			if props["angle"].(object)["type"] != "integer" || (props["cycles"] != nil) != (kind == "StudioRuntimeVectorFill") {
+				t.Fatalf("Expected compact gradient effects and expanded snapshot gradients: %v", props)
+			}
+		}
+	}
+}

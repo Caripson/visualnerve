@@ -258,6 +258,21 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set pixel of bitmap "name" at x, y to color` | All Studio handlers | Replace one pixel including its alpha. |
 | `copy pixels from bitmap "source" to bitmap "destination" at x, y [mask "mask name"]` | All Studio handlers | Copy the source image, optionally through an alpha mask. |
 | `place sprite channel from bitmap "name" at x, y size width, height` | All Studio handlers | Show a shared runtime bitmap in a script channel. |
+| `create vector "name" size width, height` | All Studio handlers | Start or reset a vector for this run. |
+| `copy vector "source" to "destination"` | All Studio handlers | Make an independent copy of the current artwork. |
+| `add path to vector "name" from p to q` | All Studio handlers | Start an open path with two points. |
+| `add point to path pathIndex of vector "name" at p` | All Studio handlers | Append a point to the path. |
+| `delete point index of path pathIndex of vector "name"` | All Studio handlers | Remove a point. Open paths need at least two points and closed paths need three. |
+| `set point index of path pathIndex of vector "name" to p` | All Studio handlers | Move a point and keep its handle offsets. |
+| `set inHandle index of path pathIndex of vector "name" to p` | All Studio handlers | Set the incoming curve offset. Use `point(0, 0)` to clear it. |
+| `set outHandle index of path pathIndex of vector "name" to p` | All Studio handlers | Set the outgoing curve offset. Use `point(0, 0)` to clear it. |
+| `set closed of path pathIndex of vector "name" to enabled` | All Studio handlers | Close or reopen a path. |
+| `set stroke of vector "name" to color width thickness` | All Studio handlers | Set a six-digit hex stroke and its width in pixels. |
+| `set fill of vector "name" to color` | All Studio handlers | Fill closed paths with a six-digit hex color. |
+| `set fill of vector "name" to none` | All Studio handlers | Remove the fill. |
+| `set fill of vector "name" to linear startColor, endColor, angle` | All Studio handlers | Fill closed paths with a linear gradient. |
+| `set fill of vector "name" to radial startColor, endColor, angle` | All Studio handlers | Fill closed paths with a centered radial gradient. |
+| `place sprite channel from vector "name" at x, y size width, height` | All Studio handlers | Share a runtime vector across one or more channels. |
 | `place sprite channel from member "member name" at x, y size width, height` | All Studio handlers | Place a Cast member on a numbered runtime channel. |
 | `remove sprite channel` | All Studio handlers | Clear one runtime channel. |
 | `set angle of sprite channel to angle` | All Studio handlers | Turn the sprite clockwise in degrees around the image registration point or the center of a shape or text box. |
@@ -365,6 +380,47 @@ end
 **Share a name.** Use a quoted, case-sensitive name of 1–80 UTF-16 units without surrounding whitespace or control characters. Bitmap names are shared across scripts in the movie and separate from saved Cast names. Recreating the same name clears the image for every placement. Removing a sprite leaves the image available. Reset clears all runtime images and replay rebuilds them. The saved movie contains the script. Use **Window → Paint** for a persistent Cast image. A single-handler trial starts with an empty set of images, so test the full interaction in Preview.
 
 **Stay within the drawing limits.** A movie can hold eight runtime bitmaps with up to 65,536 pixels in total. Image and shape sizes range from 1 to 256 pixels per side. Local coordinates range from −256 to 256. In one tick all handlers together can process 262,144 pixels. Count the requested rectangle for a shape, the full image for creation or copying and one pixel for each read or write. Placements follow the Stage rules below.
+
+### Draw a vector in a movie script
+
+In **Blank Studio**, choose **Cast → New movie script**. Paste this script, save it and attach it to the movie. Review and allow the source. Choose **Preview Stage → Play**. Both sprites use the same drawing. Click the right one to change its outline and color.
+
+<!-- vn-script: draw-wing v4 -->
+```text
+on startMovie
+  create vector "Wing" size 180, 120
+  add path to vector "Wing" from point(8, 100) to point(153, 12)
+  add point to path 1 of vector "Wing" at point(124, 84)
+  set closed of path 1 of vector "Wing" to true
+  set inHandle 2 of path 1 of vector "Wing" to point(-70, 0)
+  set outHandle 2 of path 1 of vector "Wing" to point(34, 0)
+  add path to vector "Wing" from point(24, 94) to point(122, 42)
+  set fill of vector "Wing" to linear "#ffdc76", "#fa6a43", 0
+  set stroke of vector "Wing" to "#183552" width 2
+  place sprite 1 from vector "Wing" at 20, 40 size 180, 120
+  place sprite 2 from vector "Wing" at 220, 40 size 180, 120
+end
+
+on moviePointer
+  if event.phase == "down" and spriteChannel(event.spriteId) == 2 then
+    copy vector "Wing" to "Solo"
+    local tip as point = vectorPoint("Solo", 1, 2)
+    set point 2 of path 1 of vector "Solo" to point(locH(tip) - 25, 30)
+    set fill of vector "Solo" to "#39c6ce"
+    place sprite 2 from vector "Solo" at 220, 40 size 180, 120
+  end if
+end
+```
+
+**Read the drawing.** Count paths and points from 1. `vectorPathCount("Wing")` returns 2, `vectorPointCount("Wing", 1)` returns 3 and `vectorClosed("Wing", 2)` returns false. Read the second point of the first path with `vectorPoint("Wing", 1, 2)`. Its two Bézier handles are offsets from the point. `vectorInHandle("Wing", 1, 2)` returns `point(-70, 0)`. `vectorOutHandle("Wing", 1, 2)` returns `point(34, 0)`. Moving a point keeps its offsets. Set a handle to `point(0, 0)` to clear it.
+
+**Share a drawing.** Changes to Wing appear on every channel that uses it. Copy Wing to Solo and place Solo on channel 2 to edit that copy independently. Recreating a named vector clears it for all its sprites. Start a path with two points before placing the vector. Close a path with at least three points for a fill. A second closed path inside the first cuts a hole. Stroke and fill colors use `#RRGGBB`.
+
+**Choose which sprite reacts.** The handler above checks `spriteChannel(event.spriteId)` in a movie script. To attach a separate script to a saved vector, select its original in Cast and choose **Open Cast scripts**. A Cast handler runs for every placement of that original. Make a separate copy first if only one wing should share that handler.
+
+**Save your work.** A movie keeps the script. Reset clears the drawings and replay creates them again. A single-handler trial starts with an empty set of vectors. Use Preview to try both handlers together. Choose [Window → Vector Shape](/help/studio-templates/#draw-a-shared-vector-shape) to draw a persistent Cast original. To animate the control points of a drawing, try [Vector wings](/help/studio-templates/#vector-wings).
+
+**Limits.** Use up to eight named vectors with 1,024 points in total. Each allows 64 paths and 256 points. Canvas sides range from 1 to 4,096 pixels. Use whole coordinates and offsets from −32,768 to 32,768. Stroke width ranges from 0 to 64 and gradient angles from −360° to 360°.
 
 ### Place a Cast member from a script
 

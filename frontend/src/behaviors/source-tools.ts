@@ -4,6 +4,7 @@ import {
   studioBehaviorLanguageContract,
   isStartMovieAlias,
   studioBitmapReaders,
+  studioVectorReaders,
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
@@ -255,11 +256,14 @@ export function highlightBehaviorSource(source: string, version: number) {
         const parts =
           command === contract.actions.copyPixels && withOptional ? withOptional : required;
         const prefix = actionPrefix(parts, command.arguments);
+        const vector = Object.hasOwn(command.arguments, 'vectorName');
+        if (vector && head?.text === 'set' && content[2]?.text === 'to') continue;
         if (prefix.every((part, index) => content[index]?.text === part)) {
           if (
             studio &&
             (head?.text === 'draw' ||
               head?.text === 'place' ||
+              vector ||
               Object.hasOwn(command.arguments, 'bitmapName'))
           )
             highlightStageAction(content, parts, command.arguments, commandWords);
@@ -581,6 +585,10 @@ function signatures(scope: Scope, name: string) {
     const signature = studioBitmapReaders.getPixel;
     return [{ args: [...signature.args], result: signature.result }];
   }
+  if (scope.event && Object.hasOwn(studioVectorReaders, name)) {
+    const signature = studioVectorReaders[name as keyof typeof studioVectorReaders];
+    return [{ args: [...signature.args], result: signature.result }];
+  }
   if (isStudioMessageEvent(scope.event) && Object.hasOwn(studioMessageReaders, name))
     return [
       {
@@ -642,13 +650,16 @@ function argumentTypes(
     return {
       types,
       builtin,
-      oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
+      oneBased:
+        builtin &&
+        (Object.hasOwn(studioMessageReaders, name) || Object.hasOwn(studioVectorReaders, name)),
       spriteTarget:
         builtin &&
         Object.hasOwn(studioGeometryReaders, name) &&
         (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
       keyCode: builtin && !previous.length && name === 'keyPressed',
       bitmapName: builtin && !previous.length && name === 'getPixel',
+      vectorName: builtin && !previous.length && Object.hasOwn(studioVectorReaders, name),
       selectionAttribute: builtin && previous.length === 1 && name === 'selectionStyle',
       fieldId:
         builtin &&
@@ -732,12 +743,12 @@ function completePattern(
       if (index < 0) return [];
       while (
         extended &&
-        part.type === 'number' &&
+        (part.type === 'number' || part.type === 'point') &&
         tokens[index]?.kind === 'symbol' &&
         arithmeticOperators.includes(tokens[index].text)
       ) {
         index += 1;
-        if (!tokens[index]) return operands('number');
+        if (!tokens[index]) return operands(part.type);
         index = afterTerm(tokens, index);
         if (index < 0) return [];
       }
@@ -983,7 +994,11 @@ function candidateList(
     studio &&
     (tokens.some(
       ({ text }) =>
-        isGeometryType(text) || text === 'loc' || text === 'spriteLoc' || text === 'spriteRect',
+        isGeometryType(text) ||
+        text === 'loc' ||
+        text === 'spriteLoc' ||
+        text === 'spriteRect' ||
+        text === 'vector',
     ) ||
       [...variables.values()].some(isGeometryType));
   if (studio && (studioScope || prefix || scope.functions.size || hasGeometry))
@@ -991,6 +1006,8 @@ function candidateList(
   if (studio && (studioScope || prefix || scope.functions.size || isStudioKeyEvent(event)))
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
   if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
+  if (studio && currentEvent && (studioScope || prefix || hasGeometry))
+    calls.push(...Object.keys(studioVectorReaders).filter((name) => !scope.functions.has(name)));
   if (
     studio &&
     currentEvent &&
@@ -1071,8 +1088,12 @@ function candidateList(
     const suggestions = dispatchChoices(tokens, scope, operands);
     if (suggestions) return suggestions;
   }
-  if (studio && (last === '(' || last === ',')) {
-    const args = argumentTypes(tokens, scope, operandType);
+  const argumentStart = studio && (last === '(' || last === ',');
+  const args = argumentStart ? argumentTypes(tokens, scope, operandType) : undefined;
+  // Gradient stops mix text and numbers. Let the command pattern below
+  // supply the next value after a comma outside any nested call.
+  const gradient = first === 'set' && second === 'fill' && third === 'of';
+  if (argumentStart && (args || !gradient)) {
     if (!args && first === 'puppetSprite' && last === ',') return operands('boolean');
     if (!args)
       return operands(
@@ -1094,9 +1115,11 @@ function candidateList(
           : []),
         ...scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
       ];
-    if (args.bitmapName)
+    if (args.bitmapName || args.vectorName)
       return operands('text').map((item) =>
-        item.label === '""' ? { label: '"name"', detail: 'Bitmap name', cursor: 1 } : item,
+        item.label === '""'
+          ? { label: '"name"', detail: args.bitmapName ? 'Bitmap name' : 'Vector name', cursor: 1 }
+          : item,
       );
     if (args.fieldId)
       return [
@@ -1145,6 +1168,8 @@ function candidateList(
     const { required, withOptional } = actionParts(entry.syntax);
     if (required[0] !== first) return [];
     const bitmap = Object.hasOwn(entry.arguments, 'bitmapName');
+    const vector = Object.hasOwn(entry.arguments, 'vectorName');
+    if (vector && first === 'set' && third === 'to') return [];
     const arguments_ = { ...entry.arguments, ...entry.optionalArguments } as Record<
       string,
       SourceType
@@ -1165,8 +1190,8 @@ function candidateList(
             quoted:
               entry === contract.actions.placeSprite
                 ? { label: part, detail: 'Exact Cast member name', cursor: 1 }
-                : bitmap
-                  ? { label: part, detail: 'Bitmap name', cursor: 1 }
+                : bitmap || vector
+                  ? { label: part, detail: bitmap ? 'Bitmap name' : 'Vector name', cursor: 1 }
                   : messageChoice,
           };
         if (part === entry.result?.name && index === parts.length - 1) {
@@ -1230,7 +1255,17 @@ function candidateList(
         return options.map((item) =>
           item.label === '""' ? choice('"#21765fff"', 'Hex color with alpha') : item,
         );
-      if ((entry === contract.actions.placeSprite || bitmap) && last === 'size')
+      if (
+        vector &&
+        last &&
+        (last === 'path' || (first !== 'add' && ['point', 'inHandle', 'outHandle'].includes(last)))
+      )
+        return options.map((item) => (item.label === '0' ? choice('1', 'One-based index') : item));
+      if (vector && first === 'set' && (second === 'fill' || second === 'stroke'))
+        return options.map((item) =>
+          item.label === '""' ? choice('"#21765f"', 'Hex color') : item,
+        );
+      if ((entry === contract.actions.placeSprite || bitmap || vector) && last === 'size')
         return options.map((item) =>
           item.label === '0' ? choice('100', 'Positive integer') : item,
         );

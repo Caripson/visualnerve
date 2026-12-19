@@ -2522,6 +2522,254 @@ end`;
   }
 });
 
+test('REST and MCP inspect runtime vector paths, try Bézier edits and replay a detached wing', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.name = 'Twin wings';
+  fixture.definition.source = `property tip as point = point(0,0)
+property incoming as point = point(0,0)
+property outgoing as point = point(0,0)
+property contours as number = 0
+property corners as number = 0
+property sealed as boolean = false
+on startMovie
+  create vector "Blank" size 16, 16
+  create vector "Wing" size 60, 50
+  add path to vector "Wing" from point(5,25) to point(44,8)
+  add point to path 1 of vector "Wing" at point(38,42)
+  add point to path 1 of vector "Wing" at point(20,30)
+  delete point 4 of path 1 of vector "Wing"
+  set outHandle 1 of path 1 of vector "Wing" to point(6,-12)
+  set inHandle 2 of path 1 of vector "Wing" to point(-8,0)
+  set point 2 of path 1 of vector "Wing" to point(45,8)
+  set closed of path 1 of vector "Wing" to true
+  set stroke of vector "Wing" to "#5522aA" width 2
+  set fill of vector "Wing" to linear "#Ee2211", "#FFBB44", 30
+  copy vector "Wing" to "Right"
+  place sprite 1 from vector "Wing" at 120, 100 size 60, 50
+  place sprite 2 from vector "Wing" at 210, 100 size 60, 50
+  set tip to vectorPoint("Right",1,2)
+  set incoming to vectorInHandle("Right",1,2)
+  set outgoing to vectorOutHandle("Right",1,1)
+  set contours to vectorPathCount("Right")
+  set corners to vectorPointCount("Right",1)
+  set sealed to vectorClosed("Right",1)
+end
+on moviePointer
+  if event.phase == "down" then
+    set point 2 of path 1 of vector "Right" to point(33,16)
+    set outHandle 1 of path 1 of vector "Right" to point(0,0)
+    set fill of vector "Right" to radial "#27ccee", "#009977", 0
+    place sprite 2 from vector "Right" at 210, 100 size 60, 50
+    set tip to vectorPoint("Right",1,2)
+    set outgoing to vectorOutHandle("Right",1,1)
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: fixture.definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioRuntimeVectors).toBe(true);
+    expect((await rest<StudioDocument>(path)).capabilities.studioRuntimeVectors).toBe(true);
+    await approveMovieSource(page, fixture.definition.id);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const read = async () => (await rest<Run>(run)).state?.behaviors;
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read())?.runtimeVectors).toHaveLength(3);
+    const before = (await read())!;
+    const wing = before.runtimeVectors!.find((item) => item.name === 'Wing')!;
+    const right = before.runtimeVectors!.find((item) => item.name === 'Right')!;
+    expect(before.runtimeVectors!.find((item) => item.name === 'Blank')!.content).toMatchObject({
+      paths: [],
+      fill: { kind: 'none' },
+      stroke: '#000000',
+      strokeWidthPx: 1,
+    });
+    const fill = { kind: 'linear', start: '#Ee2211', end: '#FFBB44', angle: 30 };
+    const outgoing = { x: 6, y: -12 };
+    const incoming = { x: -8, y: 0 };
+    const values = {
+      tip: { x: 45, y: 8 },
+      incoming,
+      outgoing,
+      contours: 1,
+      corners: 3,
+      sealed: true,
+    };
+    expect(before.instanceProperties[0].values).toEqual(values);
+    expect(wing.content).toEqual({
+      kind: 'vector',
+      intrinsicSize: { widthPx: 60, heightPx: 50 },
+      paths: [
+        {
+          closed: true,
+          vertices: [
+            { x: 5, y: 25, out: outgoing },
+            { x: 45, y: 8, in: incoming },
+            { x: 38, y: 42 },
+          ],
+        },
+      ],
+      stroke: '#5522aA',
+      strokeWidthPx: 2,
+      fill: { ...fill, cycles: 1, spread: 100, offsetX: 0, offsetY: 0 },
+    });
+    expect(right.castId).not.toBe(wing.castId);
+    expect(right.content).toEqual(wing.content);
+    expect(before.runtimeSprites).toMatchObject([
+      { channel: 1, castId: wing.castId },
+      { channel: 2, castId: wing.castId },
+    ]);
+    const art = page.locator('.studio-stage-viewport [data-studio-vector]');
+    await expect(art.locator('linearGradient')).toHaveCount(2);
+    await rest(controls, 'POST', {
+      kind: 'stage-pointer',
+      spriteId: before.runtimeSprites![1].spriteId,
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 235,
+      y: 125,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await expect
+      .poll(async () => (await read())?.instanceProperties[0].values)
+      .toEqual({
+        ...values,
+        tip: { x: 33, y: 16 },
+        outgoing: { x: 0, y: 0 },
+      });
+    await mcp(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const after = paused.state!.behaviors!;
+    expect(after.runtimeVectors!.find((item) => item.name === 'Wing')).toEqual(wing);
+    const changed = after.runtimeVectors!.find((item) => item.name === 'Right')!;
+    expect(changed.castId).toBe(right.castId);
+    expect(changed.content.paths[0].vertices).toEqual([
+      { x: 5, y: 25 },
+      { x: 33, y: 16, in: incoming },
+      { x: 38, y: 42 },
+    ]);
+    expect(after.runtimeSprites).toMatchObject([
+      { channel: 1, castId: wing.castId },
+      { channel: 2, castId: right.castId },
+    ]);
+    await expect(art.locator('linearGradient')).toHaveCount(1);
+    await expect(art.locator('radialGradient')).toHaveCount(1);
+
+    const exports = path + '/frame-exports';
+    const source = {
+      kind: 'run',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      baseVersion: initial.baseVersion,
+    };
+    const { jobId } = await rest<StageFrameExportJobStatus>(
+      exports,
+      'POST',
+      { format: 'svg', source },
+      201,
+    );
+    const job = exports + '/' + jobId;
+    await expect
+      .poll(async () => (await mcp<StageFrameExportJobStatus>(job)).state)
+      .toBe('succeeded');
+    const result = await mcp<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+      job + '/result',
+    );
+    const svg = Buffer.from(result.data, 'base64').toString('utf8');
+    expect(svg).toContain('M5 25 C11 13 37 8 45 8 L38 42 Z');
+    expect(svg).toContain('M5 25 C5 25 25 16 33 16 L38 42 Z');
+
+    const trials = path + '/behavior-trials';
+    const captured = (kind: string) => ({
+      source: {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex: after.trace.findIndex(
+          (row) => row.outcome === 'handled' && row.event.kind === kind,
+        ),
+      },
+    });
+    const opening = captured('movieStarted');
+    const trial = await rest(trials, 'POST', opening);
+    expect(await mcp(trials, 'POST', opening)).toEqual(trial);
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        properties: values,
+        effects: [
+          { kind: 'createVector', vector: 'Blank', line: 8, column: 3 },
+          { kind: 'createVector', vector: 'Wing', width: 60, height: 50 },
+          { kind: 'addVectorPath', start: { x: 5, y: 25 }, end: { x: 44, y: 8 } },
+          { kind: 'addVectorPoint', path: 1, value: { x: 38, y: 42 } },
+          { kind: 'addVectorPoint', path: 1, value: { x: 20, y: 30 } },
+          { kind: 'deleteVectorPoint', path: 1, index: 4 },
+          { kind: 'setVectorHandle', side: 'out', index: 1, value: outgoing },
+          { kind: 'setVectorHandle', side: 'in', index: 2, value: incoming },
+          { kind: 'setVectorPoint', index: 2, value: values.tip },
+          { kind: 'setVectorClosed', path: 1, closed: true },
+          { kind: 'setVectorStroke', color: '#5522aA', width: 2 },
+          { kind: 'setVectorFill', fill },
+          { kind: 'copyVector', vector: 'Right', source: 'Wing' },
+          {
+            kind: 'placeVector',
+            channel: 1,
+            vector: 'Wing',
+            x: 120,
+            y: 100,
+            width: 60,
+            height: 50,
+          },
+          { kind: 'placeVector', channel: 2, vector: 'Wing', x: 210 },
+        ],
+      },
+    });
+    // A standalone trial starts without any vectors created by earlier handlers.
+    expect(await mcp(trials, 'POST', captured('moviePointer'))).toMatchObject({
+      result: { ok: false, stage: 'evaluate', diagnostic: { code: 'binding', line: 32 } },
+    });
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: paused.state!.tick, inputCount: 1 });
+    expect(replay.state?.behaviors?.runtimeVectors).toEqual(after.runtimeVectors);
+    expect(replay.state?.behaviors?.runtimeSprites).toEqual(after.runtimeSprites);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    const reset = await read();
+    expect(reset?.runtimeVectors).toBeUndefined();
+    expect(reset?.runtimeSprites).toBeUndefined();
+    expect((await rest<StudioDocument>(path)).project).toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP target runtime sprite channels and replay captured placement effects', async ({
   page,
   playwright,
@@ -17287,6 +17535,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-semaphore',
       'studio-slider',
       'studio-sunrise',
+      'studio-vector-wings',
       'studio-whiteboard',
     ]);
     expect(templates.some(({ id }) => id === 'ibm-flowcharting')).toBe(true);
@@ -17366,6 +17615,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-pixel-arcade', 'freeform'],
+      ['studio-vector-wings', 'freeform'],
       ['studio-handoff', 'freeform'],
       ['studio-moveable', 'freeform'],
       ['studio-minimap', 'freeform'],

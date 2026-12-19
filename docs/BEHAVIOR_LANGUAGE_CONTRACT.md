@@ -119,20 +119,59 @@ The host stages actions and reads in source order using `BehaviorRunOptions.bitm
 
 Studio supports eight runtime images with at most 65,536 pixels in total. The per-tick budget is 262,144 pixels. A creation or shape charges the requested area, a copy charges the source area, and a single-pixel read or write charges one pixel.
 
-### Runtime sprite channels
+### Runtime vectors
 
-Every Studio event can place a Cast member or runtime bitmap on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
+Studio v4 event handlers can build named vectors for the current movie run. The names live in a separate collection from runtime bitmaps and saved Cast members. A trial or new run starts empty. Place one vector on multiple channels to show the same edits on all of them. Copy it under another name for independent changes.
 
 | VNS command | Effect and arguments |
 | --- | --- |
-| `place sprite channel from member "member name" at x, y size width, height` | `placeSprite` sets the top-left coordinates of the placement box. An image pins its Cast registration point to the center of this box. Coordinates and dimensions have the same limits as drawing a rectangle. The rotated bounds must stay within ±1,000,000 Stage pixels. |
+| `create vector "name" size width, height` | `createVector` starts with no paths, no fill and a one-pixel black stroke. |
+| `copy vector "source" to "destination"` | `copyVector` writes an independent copy to the destination `vector` and carries the name `source`. |
+| `add path to vector "name" from p to q` | `addVectorPath` starts an open path with points `start` and `end`. |
+| `add point to path pathIndex of vector "name" at p` | `addVectorPoint` appends `value` to `path`. |
+| `delete point index of path pathIndex of vector "name"` | `deleteVectorPoint` removes `index` from `path`. |
+| `set point index of path pathIndex of vector "name" to p` | `setVectorPoint` moves `index` on `path` to `value`, retaining both relative handles. |
+| `set inHandle index of path pathIndex of vector "name" to p` | `setVectorHandle` sets `side` to `in` and carries `index`, `path` and offset `value`. |
+| `set outHandle index of path pathIndex of vector "name" to p` | `setVectorHandle` sets `side` to `out` with the same arguments. |
+| `set closed of path pathIndex of vector "name" to enabled` | `setVectorClosed` sets the boolean `closed` on `path`. |
+| `set stroke of vector "name" to color width thickness` | `setVectorStroke` sets `color` and `width` (0–64 pixels). |
+| `set fill of vector "name" to color` | `setVectorFill` carries a `fill` of kind `solid` with `color`. |
+| `set fill of vector "name" to none` | `setVectorFill` carries a `fill` of kind `none`. |
+| `set fill of vector "name" to linear startColor, endColor, angle` | `setVectorFill` carries a `fill` of kind `linear` with `start`, `end` and `angle`. |
+| `set fill of vector "name" to radial startColor, endColor, angle` | `setVectorFill` carries a `fill` of kind `radial` with the same arguments. |
+| `place sprite channel from vector "name" at x, y size width, height` | `placeVector` uses the ordinary runtime channel and Stage placement limits. Add at least one path first. |
+
+Use the bitmap naming rules for vectors. Actions require quoted literal names. Other arguments can be typed expressions. Width and height at creation are integers from 1 to 4,096. Points and handle offsets use integer coordinates from −32,768 to 32,768 in the vector's own coordinate system. A zero offset clears that handle. Paths and points are numbered from 1 in insertion order. Removing a point renumbers later points. An open path needs at least two points and a closed path needs three.
+
+Colors use `#RRGGBB` with the supplied case preserved. Fill applies to closed paths only. Gradients use one cycle, 100% spread, zero offsets and an integer angle from −360 to 360 degrees. A centered radial gradient looks the same at every angle. Change a vector's fill or stroke directly. A sprite tint cannot recolor it.
+
+| Expression | Result |
+| --- | --- |
+| `vectorPathCount(name)` | Number of paths, including zero on a new vector. |
+| `vectorPointCount(name, path)` | Number of points on the path. |
+| `vectorClosed(name, path)` | Boolean indicating whether the path closes back to its first point. |
+| `vectorPoint(name, path, index)` | Position of a point. |
+| `vectorInHandle(name, path, index)` | Incoming handle offset or `point(0, 0)` if absent. |
+| `vectorOutHandle(name, path, index)` | Outgoing handle offset or `point(0, 0)` if absent. |
+
+The readers take a text expression for the name and consume the function-call budget. The host processes `BehaviorRunOptions.vector` operations in source order. A read carries its function name as `kind`, the target `vector` and applicable `path` and `index`. It sees earlier writes in the same handler. Writes and placements carry `vector`, `line` and `column`. Missing or invalid host results and host errors fail at the operation's source location. The host stages writes until successful evaluation. Recreating or copying over an existing name retains its identity across placements. An empty vector draws nothing until a path is added.
+
+A movie supports eight runtime vectors with up to 64 paths and 256 points per vector, and 1,024 points in total. The work budget is 65,536 units per tick. Reads, creation and placement cost one unit each. Other writes cost one plus the current point count of the affected vector, using the source for a copy.
+
+### Runtime sprite channels
+
+Every Studio event can place a Cast member, runtime vector or runtime bitmap on a runtime channel, change the sprite on that channel or remove it. Channels and layers are independent integers from 1 through 128. Runtime sprites appear above authored sprites and below script drawings. Higher layers appear in front, with the higher channel in front on a tie. These channels belong to the run and leave the saved Score untouched. [Place and turn a sprite](../hugo/content/help/visual-nerve-script.md#place-a-cast-member-from-a-script)
+
+| VNS command | Effect and arguments |
+| --- | --- |
+| `place sprite channel from member "member name" at x, y size width, height` | `placeSprite` sets the top-left coordinates of the placement box. A vector or bitmap image pins its Cast registration point to the center of this box. Coordinates and dimensions have the same limits as drawing a rectangle. The rotated bounds must stay within ±1,000,000 Stage pixels. |
 | `remove sprite channel` | `removeSprite` clears the channel. Removing an empty channel has no effect. |
-| `set angle of sprite channel to angle` | `setSpriteAngle` turns the runtime sprite clockwise around its Cast registration point for images or its center for shapes and text. Use whole degrees from −360 to 360. |
+| `set angle of sprite channel to angle` | `setSpriteAngle` turns the runtime sprite clockwise around its Cast registration point for vectors and images or its center for shapes and text. Use whole degrees from −360 to 360. |
 | `set visible of sprite channel to visible` | `setSpriteVisible` takes a boolean. Hidden sprites still receive broadcasts but cannot be input targets. |
 | `set layer of sprite channel to layer` | `setSpriteLayer` changes the stacking order and keeps the channel number. |
 | `set text of sprite channel to text` | `setSpriteText` replaces a text sprite’s value for this run and clears its inline styles. The text follows the same LF and length limits as `set fieldText`. |
 
-Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, bitmap image or text member by name. Other arguments can be typed expressions.
+Each proposal carries `channel`, `line` and `column` plus the arguments shown. The compiler stores the quoted member name as the plain string `member` so Player can include the required Cast content. Choose a nonblank literal matching exactly one shape, vector, bitmap image or text member by name. Other arguments can be typed expressions.
 
 Placing the same member again sets a new position and size, clearing any previous position override while preserving identity, rotation, visibility, layer and text. A different member, or a new placement after removal, creates a new sprite with the channel as its layer, zero rotation and visibility on. The four setters require an occupied channel. Text changes require a text member.
 
@@ -253,7 +292,7 @@ Open **Behavior diagnostics → Trace → Pointer input** to inspect the capture
 
 Version 4 supports `set position of sprite to x, y`, `set x of sprite to x` and `set y of sprite to y` on the same events as sprite opacity. Only the event sprite moves. Each coordinate is an integer Stage pixel within ±1,000,000. Use `round` on fractional input. A single-axis move preserves the other axis unless the current constraint limits it.
 
-Use `event.spriteId` to read the current sprite or bind a required text parameter without a default to a saved sprite UUID. `spriteX(track)` and `spriteY(track)` return its registration point. `spriteLeft(track)`, `spriteRight(track)`, `spriteTop(track)` and `spriteBottom(track)` return its axis-aligned bounds after scale and rotation. A bitmap anchors its chosen Cast pixel to the center of the saved box. Its default pixel is the image center. A sprite pivot overrides the shared point for that placement. Other members register at their transformed local top left by default. An explicit pivot on these members fixes the corresponding point on the unrotated box and makes it the script registration point. See [Cast registration and sprite pivots](STUDIO_DEV_CONTRACT.md#cast-registration-and-sprite-pivots). Reads round to integer pixels and use the handler’s entry state, including effects applied by previous handlers. An inactive target, a removed physics body or out-of-range geometry fails a position or bounds read.
+Use `event.spriteId` to read the current sprite or bind a required text parameter without a default to a saved sprite UUID. `spriteX(track)` and `spriteY(track)` return its registration point. `spriteLeft(track)`, `spriteRight(track)`, `spriteTop(track)` and `spriteBottom(track)` return its axis-aligned bounds after scale and rotation. A bitmap or vector anchors its chosen registration point to the center of the saved box. The default point is the center of the artwork. A sprite pivot overrides the shared point for that placement. Other members register at their transformed local top left by default. An explicit pivot on these members fixes the corresponding point on the unrotated box and makes it the script registration point. See [Cast registration and sprite pivots](STUDIO_DEV_CONTRACT.md#cast-registration-and-sprite-pivots). Reads round to integer pixels and use the handler’s entry state, including effects applied by previous handlers. An inactive target, a removed physics body or out-of-range geometry fails a position or bounds read.
 
 `constrainH(track, x)` and `constrainV(track, y)` clamp a coordinate to the corresponding inclusive bounds without moving anything. `set constraint of sprite to track` limits both axes immediately and on each subsequent move. A target moving independently does not cause a move. Self-references and cycles fail. `clear constraint of sprite` releases the limit while preserving the position, even after the target disappears. [Two working scripts](../hugo/content/help/visual-nerve-script.md#move-a-sprite-along-a-rail) · [Position ownership](STUDIO_DEV_CONTRACT.md#scripted-stage-positions)
 

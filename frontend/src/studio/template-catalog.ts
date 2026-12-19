@@ -23,6 +23,7 @@ export type StudioTemplateKey =
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-pixel-arcade'
+  | 'studio-vector-wings'
   | 'studio-handoff'
   | 'studio-moveable'
   | 'studio-minimap'
@@ -204,6 +205,22 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Both robots change expression together at different sizes and angles.',
     edit: 'In Pulse twins, change both eye colors on Visor. The script reads the new color from Scout with getPixel.',
+  },
+  {
+    key: 'studio-vector-wings',
+    name: 'Vector wings',
+    type: 'freeform',
+    nodes: 0,
+    summary:
+      'Draw two butterfly wings with one script. Click the right wing to change just that copy.',
+    assumptions:
+      'The movie draws the wings on Play. The garden and butterfly body are editable Cast originals.',
+    steps: [
+      'Choose Window → Layout sets → Movie scripting → Apply layout. Review and allow Butterfly wings in Code.',
+      'Choose Preview Stage and Play. Click the right wing to reshape it. Click it again to reconnect it.',
+    ],
+    result: 'The blue wing holds its new shape while the orange wing keeps moving.',
+    edit: 'In Butterfly wings, change the control points in on startMovie. Double-click Fireflies in Cast to edit the stars.',
   },
   {
     key: 'studio-handoff',

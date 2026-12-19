@@ -234,6 +234,35 @@ func TestStudioScorePuppetsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"puppetChannels":[`+pin+`]}`), &StudioBehaviorRunProjection{})
 }
 
+func TestStudioRuntimeVectorsRoundTrip(t *testing.T) {
+	for _, effect := range []string{
+		`"kind":"createVector","width":4096,"height":120`,
+		`"kind":"addVectorPath","start":{"x":0,"y":0},"end":{"x":99,"y":50}`,
+		`"kind":"addVectorPoint","path":1,"value":{"x":80,"y":20}`,
+		`"kind":"setVectorPoint","path":1,"index":2,"value":{"x":10,"y":2}`,
+		`"kind":"setVectorHandle","path":1,"index":2,"side":"in","value":{"x":-32768,"y":32768}`,
+		`"kind":"deleteVectorPoint","path":1,"index":3`,
+		`"kind":"setVectorClosed","path":1,"closed":false`,
+		`"kind":"setVectorStroke","color":"#bAA110","width":0`,
+		`"kind":"setVectorFill","fill":{"kind":"none"}`,
+		`"kind":"setVectorFill","fill":{"kind":"solid","color":"#AAfF00"}`,
+		`"kind":"setVectorFill","fill":{"kind":"linear","start":"#112233","end":"#FF9900","angle":360}`,
+		`"kind":"setVectorFill","fill":{"kind":"radial","start":"#11AA33","end":"#EE0012","angle":-360}`,
+		`"kind":"copyVector","source":"Left"`,
+		`"kind":"placeVector","channel":2,"x":10,"y":-5,"width":200,"height":300`,
+	} {
+		roundTrip(t, []byte(`{"line":2,"column":3,"vector":"Wing",`+effect+`}`), &StudioBehaviorTrialEffect{})
+	}
+	const snapshot = `{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"runtimeVectors":[
+		{"castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","name":"Blank","content":{"kind":"vector","intrinsicSize":{"widthPx":100,"heightPx":50},
+			"paths":[],"fill":{"kind":"none"},"stroke":"#000000","strokeWidthPx":1}},
+		{"castId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Wing","content":{"kind":"vector","intrinsicSize":{"widthPx":50,"heightPx":100},
+			"paths":[{"closed":true,"vertices":[{"x":5,"y":6,"out":{"x":1,"y":-3}},{"x":15,"y":20},{"x":4,"y":17}]}],
+			"fill":{"kind":"linear","start":"#112233","end":"#DDff00","angle":60,"cycles":1,"spread":100,"offsetX":0,"offsetY":0},"stroke":"#FF22AA","strokeWidthPx":2}}
+	]}`
+	roundTrip(t, []byte(snapshot), &StudioBehaviorRunProjection{})
+}
+
 func TestStudioRuntimeBitmapsRoundTrip(t *testing.T) {
 	for _, action := range []string{
 		`{"kind":"createBitmap","bitmap":"Lamp","width":256,"height":1,"line":2,"column":3}`,

@@ -1,40 +1,47 @@
 package main
 
-func studioVectorContent(schemas, color object) object {
-	coordinate := studioNumber(-32768, 32768)
+// Saved artwork permits fractional coordinates. Script-created vectors use
+// integer positions and a smaller point budget, with the same path topology.
+func studioVectorGeometry(schemas object, prefix string, coordinate object, maxVertices int) {
 	point := strictObject([]string{"x", "y"}, object{"x": coordinate, "y": coordinate})
-	point["description"] = "Incoming or outgoing Bézier control handle in pixels relative to its vertex. An omitted handle has zero offset."
-	schemas["StudioVectorPoint"] = point
+	point["description"] = "A pair of artwork pixel coordinates. Incoming and outgoing Bézier handles are relative to their vertex. An omitted handle has zero offset."
+	schemas[prefix+"Point"] = point
 	vertex := strictObject([]string{"x", "y"}, object{
-		"x": coordinate, "y": coordinate, "in": ref("StudioVectorPoint"), "out": ref("StudioVectorPoint"),
+		"x": coordinate, "y": coordinate, "in": ref(prefix + "Point"), "out": ref(prefix + "Point"),
 	})
 	vertex["description"] = "Position in the original artwork's pixel coordinates, measured from the top left. A segment uses the first vertex's out handle and the next vertex's in handle."
-	schemas["StudioVectorVertex"] = vertex
+	schemas[prefix+"Vertex"] = vertex
 	path := strictObject([]string{"closed", "vertices"}, object{
 		"closed":   object{"type": "boolean"},
-		"vertices": object{"type": "array", "minItems": 2, "maxItems": 1024, "items": ref("StudioVectorVertex")},
+		"vertices": object{"type": "array", "minItems": 2, "maxItems": maxVertices, "items": ref(prefix + "Vertex")},
 	})
 	path["not"] = object{"properties": object{
 		"closed": object{"type": "boolean", "enum": []bool{true}}, "vertices": object{"type": "array", "maxItems": 2},
 	}}
 	path["description"] = "Use at least two vertices on an open path or three on a closed path. Only closed paths receive the shared even-odd fill."
-	schemas["StudioVectorPath"] = path
+	schemas[prefix+"Path"] = path
+}
 
-	gradient := func(kind string) object {
-		return studioShape(kind, []string{"start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, object{
-			"start": color, "end": color, "angle": studioNumber(-360, 360),
-			"cycles": object{"type": "integer", "minimum": 1, "maximum": 16},
-			"spread": studioNumber(1, 100), "offsetX": studioNumber(-100, 100), "offsetY": studioNumber(-100, 100),
-		})
-	}
-	schemas["StudioVectorFill"] = object{
-		"description": "Gradient angles are clockwise degrees from left to right. A radial gradient ignores the angle. Spread is a percentage of the full gradient. Offsets shift its center by percentages of the artwork width and height. Cycles repeat the start-to-end colors within the spread.",
-		"oneOf": []any{
-			studioShape("none", nil, object{}),
-			studioShape("solid", []string{"color"}, object{"color": color}),
-			gradient("linear"), gradient("radial"),
-		},
-	}
+// The wire format of a trial gradient contains fewer fields than a full
+// snapshot. Reuse the same four discriminators and color rules in both.
+func studioVectorFill(color, gradient object, required []string) object {
+	return object{"oneOf": []any{
+		studioShape("none", nil, object{}),
+		studioShape("solid", []string{"color"}, object{"color": color}),
+		studioShape("linear", required, clone(gradient)),
+		studioShape("radial", required, clone(gradient)),
+	}}
+}
+
+func studioVectorContent(schemas, color object) object {
+	studioVectorGeometry(schemas, "StudioVector", studioNumber(-32768, 32768), 1024)
+	fill := studioVectorFill(color, object{
+		"start": color, "end": color, "angle": studioNumber(-360, 360),
+		"cycles": object{"type": "integer", "minimum": 1, "maximum": 16},
+		"spread": studioNumber(1, 100), "offsetX": studioNumber(-100, 100), "offsetY": studioNumber(-100, 100),
+	}, []string{"start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"})
+	fill["description"] = "Gradient angles are clockwise degrees from left to right. A radial gradient ignores the angle. Spread is a percentage of the full gradient. Offsets shift its center by percentages of the artwork width and height. Cycles repeat the start-to-end colors within the spread."
+	schemas["StudioVectorFill"] = fill
 	content := studioShape("vector", []string{"intrinsicSize", "paths", "fill", "stroke", "strokeWidthPx"}, object{
 		"intrinsicSize": ref("StudioShapeIntrinsicSize"), "regPoint": ref("StudioRegistrationPoint"),
 		"paths": object{"type": "array", "minItems": 1, "maxItems": 64, "items": ref("StudioVectorPath")},

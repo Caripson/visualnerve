@@ -1,9 +1,16 @@
 import type { StudioPlacementAction } from '../behaviors/language';
 import type { RuntimeBitmap } from './runtime-bitmaps';
+import type { RuntimeVector } from './runtime-vectors';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { measureStudioSprite } from './behavior-sprite-geometry';
 import { StorageError } from '../model/errors';
-import type { CastContent, CastMember, SpriteInstance, StudioProjectV1 } from './document';
+import type {
+  CastContent,
+  CastMember,
+  SpriteInstance,
+  StudioProjectV1,
+  StudioRegistrationPoint,
+} from './document';
 
 export interface RuntimeSprite {
   spriteId: string;
@@ -66,12 +73,14 @@ export class RuntimeSprites {
   private readonly textMembers = new Set<string>();
   private reserved?: Set<string>;
   private sequence = 0;
-  readonly registeredCasts: Map<string, Extract<CastContent, { kind: 'asset' | 'vector' }>>;
-  constructor(private readonly project: StudioProjectV1) {
-    const images = new Map<string, Extract<CastContent, { kind: 'asset' | 'vector' }>>();
+  readonly registeredCasts = new Map<string, { regPoint?: StudioRegistrationPoint }>();
+  constructor(
+    private readonly project: StudioProjectV1,
+    private readonly emptyVectors?: ReadonlySet<string>,
+  ) {
     for (const { id, content } of project.cast)
-      if (content.kind === 'asset' || content.kind === 'vector') images.set(id, content);
-    this.registeredCasts = images;
+      if (content.kind === 'asset' || content.kind === 'vector')
+        this.registeredCasts.set(id, content);
   }
   issued(id: string) {
     if (!this.sequence || !id.startsWith(prefix) || id.length !== 36 || this.reserved?.has(id))
@@ -85,8 +94,12 @@ export class RuntimeSprites {
   get size() {
     return this.byChannel.size;
   }
-  get(id: string) {
-    return this.byId.get(id);
+  get(id: string, includeEmpty = false) {
+    const sprite = this.byId.get(id);
+    // Keep the channel's own visibility for when the original has paths again.
+    return !includeEmpty && sprite && this.emptyVectors?.has(sprite.castId)
+      ? { ...sprite, visible: false }
+      : sprite;
   }
   private allocate() {
     this.reserved ??= new Set(this.project.sprites.map(({ id }) => id.toLowerCase()));
@@ -100,21 +113,25 @@ export class RuntimeSprites {
     return [...this.byChannel.values()].sort((a, b) => a.channel - b.channel);
   }
   snapshot() {
-    return Array.from(this.byChannel.values(), (sprite) => ({ ...sprite })).sort(
-      (a, b) => a.layer - b.layer || a.channel - b.channel,
-    );
+    return Array.from(this.byChannel.values(), (sprite) => ({
+      ...this.get(sprite.spriteId)!,
+    })).sort((a, b) => a.layer - b.layer || a.channel - b.channel);
   }
-  apply(action: StudioPlacementAction, bitmapId?: string) {
+  apply(action: StudioPlacementAction, originalId?: string) {
     const { channel } = action;
     const before = this.byChannel.get(channel);
     let after: RuntimeSprite | undefined;
-    if (action.kind === 'placeSprite' || action.kind === 'placeBitmap') {
+    if (
+      action.kind === 'placeSprite' ||
+      action.kind === 'placeBitmap' ||
+      action.kind === 'placeVector'
+    ) {
       const { x, y, width, height } = action;
       let castId: string;
-      if (action.kind === 'placeBitmap') {
-        if (!bitmapId) throw new Error('Runtime bitmaps need a Studio movie.');
-        castId = bitmapId;
-        this.registeredCasts.set(castId, { kind: 'asset', assetId: castId });
+      if (action.kind !== 'placeSprite') {
+        if (!originalId) throw new Error('Runtime artwork needs a Studio movie.');
+        castId = originalId;
+        this.registeredCasts.set(castId, {});
       } else {
         const member =
           this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
@@ -160,6 +177,7 @@ export class RuntimeSprites {
       after &&
       (action.kind === 'placeSprite' ||
         action.kind === 'placeBitmap' ||
+        action.kind === 'placeVector' ||
         action.kind === 'setSpriteAngle') &&
       !measureStudioSprite(
         {
@@ -188,13 +206,17 @@ export function withRuntimeSprites(
   project: StudioProjectV1,
   live?: readonly RuntimeSprite[],
   bitmaps?: readonly RuntimeBitmap[],
+  vectors?: readonly RuntimeVector[],
 ): StudioProjectV1 {
   if (!live?.length) return project;
-  const cast = bitmaps?.length ? [...project.cast] : project.cast;
+  const cast = bitmaps?.length || vectors?.length ? [...project.cast] : project.cast;
   const pixels = new Map<string, string>();
   for (const { castId, name, pngBase64 } of bitmaps ?? []) {
     cast.push({ id: castId, name, content: { kind: 'asset', assetId: castId } });
     pixels.set(castId, pngBase64);
+  }
+  for (const { castId, name, content } of vectors ?? []) {
+    if (content.paths.length) cast.push({ id: castId, name, content });
   }
   const members = new Map(cast.map((member) => [member.id, member]));
   const sprites = [...project.sprites];

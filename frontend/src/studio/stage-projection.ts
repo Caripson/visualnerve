@@ -231,6 +231,7 @@ export function captureStudioStageFrameExport(
       projectStudioStage(project, animation, undefined, layerPosition),
       effects.behavior?.runtimeSprites,
       effects.behavior?.runtimeBitmaps,
+      effects.behavior?.runtimeVectors,
     ),
     animation,
     boundProperties: effects.boundProperties,

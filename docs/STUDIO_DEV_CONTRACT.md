@@ -642,6 +642,32 @@ The playhead can cross gaps and later spans while the pinned placement stays act
 
 Release restores the current Score frame, including its active placement, keyframe values and default field editability. Text edits survive the release. Switching scenes or resetting the run clears its pins. Returning to the scene starts with the authored placements. A completed run retains its final pose for export and replay.
 
+### Runtime vectors
+
+With `capabilities.studioRuntimeVectors`, any Studio v4 handler can create and edit temporary vector artwork. Handlers in one run share these originals. Their names are independent of saved Cast members and runtime bitmaps. Use quoted literals for names in commands and text expressions in readers. Names are case-sensitive and use 1–80 UTF-16 units without leading or trailing whitespace or C0/C1 controls. The normal saved-source review applies. [Try Vector wings](STUDIO_DEV_MCP.md#try-vector-wings)
+
+Every proposed write in a trial includes `kind`, `line`, `column` and `vector`. For copies, `vector` names the destination. All numeric arguments are integers. Paths and vertices are numbered from one. Points and relative Bézier handles use `{x,y}` coordinates in the range −32,768 to 32,768. Colors use `#RRGGBB` and retain the supplied case.
+
+| Effect | Additional fields | Result |
+| --- | --- | --- |
+| `createVector` | `width`, `height` | Create or clear artwork with dimensions 1–4,096 pixels, no paths, no fill and a one-pixel black stroke. |
+| `copyVector` | `source` | Copy the current geometry and appearance. Later edits to either original leave the other unchanged. |
+| `addVectorPath` | `start`, `end` | Add an open path with these two points. |
+| `addVectorPoint` | `path`, `value` | Append a vertex to this path. |
+| `deleteVectorPoint` | `path`, `index` | Remove a vertex. Keep at least two on an open path and three on a closed path. |
+| `setVectorPoint` | `path`, `index`, `value` | Move a vertex with its handles. |
+| `setVectorHandle` | `path`, `index`, `side`, `value` | Use `in` or `out` for the side. An offset of `point(0,0)` clears the handle. |
+| `setVectorClosed` | `path`, `closed` | Close or reopen a path. Only closed paths receive the shared even-odd fill. |
+| `setVectorStroke` | `color`, `width` | Set the shared outline width from 0 to 64 pixels. Zero hides it. |
+| `setVectorFill` | `fill` | Use `kind: "none"`, `kind: "solid"` with `color`, or `linear` or `radial` with `start`, `end` and `angle` from −360 to 360 degrees. |
+| `placeVector` | `channel`, `x`, `y`, `width`, `height` | Place artwork with at least one path using [runtime sprite](#runtime-sprite-channels) limits. Every sprite with this source follows further edits. |
+
+Use `vectorPathCount(name)`, `vectorPointCount(name, path)` and `vectorClosed(name, path)` to inspect the structure. Read a vertex or one of its handles with `vectorPoint(name, path, index)`, `vectorInHandle(name, path, index)` and `vectorOutHandle(name, path, index)`. Missing handles return `point(0,0)`. Readers see earlier edits in the handler and produce no trial effects. Each isolated trial starts empty, including trials of captured events.
+
+A run supports eight vectors with up to 64 paths and 256 points each. All vectors combined can contain 1,024 points. Each tick allows 65,536 units of work across all handlers. Each operation costs one unit. An edit also costs one unit per existing point in the affected vector. A copy adds the source point count.
+
+`state.behaviors.runtimeVectors` lists each temporary `castId` UUID, `name` and `content`, including unplaced artwork. Match the ID to `runtimeSprites`. The content follows the [vector artwork format](#vector-artwork) with integer coordinates and dimensions. Gradient snapshots add `cycles: 1`, `spread: 100` and zero offsets. Runtime vectors can have an empty `paths` array. Recreating or copying to an existing name preserves its ID. Empty artwork stays invisible until a path is added. The collection is omitted when empty. Reset clears it and replay rebuilds it from the script and inputs. The saved Cast stays unchanged.
+
 ### Runtime bitmaps
 
 With `capabilities.studioRuntimeBitmaps`, every Studio v4 event handler can create and edit temporary RGBA images. Handlers in the same run see each other's edits. The usual saved-source review applies. These images never enter the saved Cast or the project's asset list. [Try Pixel arcade](STUDIO_DEV_MCP.md#try-pixel-arcade)
@@ -672,15 +698,16 @@ Every proposed effect contains `kind`, `channel`, `line` and `column`. Channels 
 | --- | --- | --- |
 | `placeSprite` | `member`, `x`, `y`, `width`, `height` | Place or resize the member. Use whole Stage pixels from −1,000,000 to 1,000,000 for coordinates and 1–100,000 for dimensions. |
 | `placeBitmap` | `bitmap`, `x`, `y`, `width`, `height` | Place or resize a [temporary bitmap](#runtime-bitmaps) in the same Stage pixel ranges. |
+| `placeVector` | `vector`, `x`, `y`, `width`, `height` | Place or resize a [temporary vector](#runtime-vectors) in the same Stage pixel ranges. |
 | `removeSprite` | None | Free the channel. Removing an empty channel has no effect. |
 | `setSpriteAngle` | `angle` | Set rotation in whole degrees from −360 to 360. |
 | `setSpriteVisible` | `visible` | Show or hide the sprite with a boolean. Hiding keeps the channel occupied. |
 | `setSpriteLayer` | `layer` | Change paint order while retaining the channel number. |
 | `setSpriteText` | `text` | Override one text sprite with valid Unicode, LF line breaks and at most 16,384 UTF-16 units. An empty string clears its displayed text. |
 
-Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the saved member's or temporary bitmap's `castId` UUID, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
+Place a sprite before setting its properties. A new occupant starts with a fresh `spriteId` UUID, the `castId` UUID of its saved Cast member, temporary bitmap or temporary vector, angle zero, visibility on and layer equal to its channel. Placing the same member again replaces any earlier position override with the explicit box and preserves the ID, angle, visibility, layer and text. Replacing the member or placing it after removal starts a new occupant. Saved Cast content, sprites and Score channels stay unchanged.
 
-`place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or bitmap registration can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
+`place sprite` requires integer coordinates. After `set position of sprite`, the published `x` and `y` describe the unrotated top-left transform. Rotation or a custom registration point can make these offsets fractional even when the registration point is at a whole pixel. The offsets and all edges of the rotated bounds must stay within ±1,000,000 Stage pixels. After [resizing](#points-and-rectangles), the published `width` and `height` can be fractional. Each must be positive and at most 2,000,000 pixels.
 
 `state.behaviors.runtimeSprites` lists occupied channels by ascending layer, breaking ties by ascending channel. It omits the array when empty. Visible placements appear above authored sprites and below script drawings, including in [run SVG and PNG exports](STUDIO_DEV_MCP.md#export-a-stage-frame). Reset clears the channels. The optional `channel` on each `spriteGeometry` sample supplies the result of `spriteChannel(id)` at handler entry. An omitted channel defaults to zero. Authored sprites and the Stage background both return zero. A background hit needs no geometry sample for `spriteChannel(event.spriteId)`.
 

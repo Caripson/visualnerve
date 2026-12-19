@@ -39,6 +39,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		"studio-sunrise":      "freeform",
 		"studio-pinwheels":    "freeform",
 		"studio-pixel-arcade": "freeform",
+		"studio-vector-wings": "freeform",
 		"studio-handoff":      "freeform",
 		"studio-moveable":     "freeform",
 		"studio-minimap":      "freeform",

@@ -122,6 +122,25 @@ export function StudioTemplateCard({
             />
           </svg>
         )}
+        {template.key === 'studio-vector-wings' && (
+          <svg width="124" height="67" viewBox="0 0 124 67" aria-hidden="true">
+            <rect x="3" y="3" width="118" height="61" rx="4" fill="#0c2942" />
+            <circle cx="62" cy="33" r="28" fill="#154859" stroke="#34717b" />
+            <path d="M17 9v8m-4-4h8m84 32v8m-4-4h8M23 51h2m77-34h2" stroke="#ffdc90" />
+            {['#ff9b4e', '#51dfdb'].map((fill, i) => (
+              <g key={fill} transform={`translate(62 33) scale(${i ? 1 : -1} 1)`}>
+                <path
+                  d="M0 0Q20-26 32-23Q42-22 25 0Q42 22 32 23Q20 26 0 0Z"
+                  fill={fill}
+                  stroke="#122d42"
+                />
+                <path d="M24-14Q17-5 0 0Q17 5 24 14M0 0H26" fill="none" stroke="#122d42" />
+              </g>
+            ))}
+            <path d="M62 23Q60 14 54 14M62 23Q64 14 70 14" stroke="#fddc98" fill="none" />
+            <ellipse cx="62" cy="34" rx="3" ry="13" fill="#152744" stroke="#ffdc90" />
+          </svg>
+        )}
         {template.key === 'studio-handoff' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#182b50" />

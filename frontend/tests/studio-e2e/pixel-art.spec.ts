@@ -1,9 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { unzipSync } from 'fflate';
-import { authored, exportFrame, exportStudio, openWorkspace } from './fixtures';
-import { button, openExport, review, servePackage } from './player-preview-fixtures';
-
+import { authored, exportFrame } from './fixtures';
+import { button } from './player-preview-fixtures';
+import { openMovieExample } from './movie-example';
 test.use({ actionTimeout: 12000 });
 
 async function eyePixels(twins: Locator) {
@@ -86,88 +84,18 @@ test('updates shared runtime pixels in Studio, frame exports, replay and the off
   browser,
 }) => {
   test.setTimeout(110_000);
-  await openWorkspace(page);
-  await page
-    .getByRole('button', { name: /^(New diagram\b|Create a diagram$)/ })
-    .first()
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-  await dialog.getByLabel('Template collection', { exact: true }).selectOption('studio');
-  await dialog.getByRole('button', { name: /^Pixel arcade\b/ }).click();
-  await dialog.getByLabel('New diagram name', { exact: true }).fill('Night shift');
-  await button(dialog, 'Create diagram').click();
-  await expect(
-    page.getByRole('heading', { name: 'Night shift', level: 1, exact: true }),
-  ).toBeVisible();
-  const envelope = await exportStudio(page);
-  const definitions = envelope.graph.diagram.settings.behaviors!.definitions;
-  expect(authored(envelope).sprites).toHaveLength(0);
-  await page.getByRole('button', { name: 'Window', exact: true }).click();
-  await page.getByText('Layout sets', { exact: true }).click();
-  await page
-    .getByRole('combobox', { name: 'Layout', exact: true })
-    .selectOption({ label: 'Movie scripting' });
-  await page.getByRole('button', { name: 'Apply layout', exact: true }).click();
-  const code = page.getByRole('region', { name: 'Code panel', exact: true });
-  const movie = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
-  await expect(code.getByRole('combobox', { name: 'Code scope', exact: true })).toHaveValue(
-    'movie',
+  const { envelope, playOffline } = await openMovieExample(
+    page,
+    'Pixel arcade',
+    'Night shift',
+    'Pulse twins',
   );
-  await expect(
-    movie.getByRole('combobox', { name: 'Saved Behavior', exact: true }).locator('option:checked'),
-  ).toHaveText('Pulse twins');
-  await button(movie, 'Review saved source').click();
-  await button(
-    movie.getByRole('group', { name: 'Review Pulse twins', exact: true }),
-    'Allow saved source',
-  ).click();
-  await expect(code).toBeVisible();
-
+  expect(authored(envelope).sprites).toHaveLength(0);
   const stage = page.locator('.studio-dock-stage');
   const controls = page.getByRole('region', { name: 'Score controls', exact: true });
   await button(stage, 'Preview Stage').click();
   await playArcade(page, stage, controls, true);
   await button(controls, 'Stop run').click();
 
-  const publish = await openExport(page);
-  await expect(button(publish, 'Review package')).toBeVisible();
-  await review(publish);
-  const download = page.waitForEvent('download');
-  await button(publish, 'Download Player package').click();
-  const archive = await download;
-  const buffer = await readFile(await archive.path());
-  const hosting = await servePackage(unzipSync(buffer), false);
-  const viewer = await browser.newContext({ serviceWorkers: 'block' });
-  try {
-    const offline = await viewer.newPage();
-    await offline.goto(hosting.url);
-    const open = offline.getByLabel('Open Player package', { exact: true });
-    await expect(open).toBeEnabled();
-    const requests: string[] = [];
-    await viewer.route(/^https?:/, (route) => {
-      requests.push(route.request().url());
-      return route.abort();
-    });
-    await open.setInputFiles({
-      name: archive.suggestedFilename(),
-      mimeType: 'application/zip',
-      buffer,
-    });
-    const player = offline.getByRole('region', { name: 'Studio Player', exact: true });
-    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
-    for (const { name, version, source } of definitions) {
-      await expect(button(player, 'Play')).toBeDisabled();
-      await sources.getByText(`${name} · v${version}`, { exact: true }).click();
-      await expect(sources.getByLabel(`Source for ${name}`, { exact: true })).toHaveJSProperty(
-        'textContent',
-        source,
-      );
-      await button(sources, `Allow ${name}`).click();
-    }
-    await playArcade(offline, player.getByRole('region', { name: 'Stage', exact: true }), player);
-    expect(requests).toEqual([]);
-  } finally {
-    await viewer.close();
-    await hosting.close();
-  }
+  await playOffline(browser, async (player, view) => playArcade(player.page(), view, player));
 });

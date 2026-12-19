@@ -1217,6 +1217,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioRuntimeBitmaps            *bool    `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
+	StudioRuntimeVectors            *bool    `json:"studioRuntimeVectors,omitempty"`
 	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
@@ -1391,6 +1392,7 @@ type StudioBehaviorRunProjection struct {
 	PuppetChannels     *[]StudioPuppetChannel                              `json:"puppetChannels,omitempty"`
 	RuntimeBitmaps     *[]StudioRuntimeBitmap                              `json:"runtimeBitmaps,omitempty"`
 	RuntimeSprites     *[]StudioRuntimeSprite                              `json:"runtimeSprites,omitempty"`
+	RuntimeVectors     *[]StudioRuntimeVector                              `json:"runtimeVectors,omitempty"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
@@ -1621,6 +1623,17 @@ func (*StudioBehaviorTrialEffectSetSpriteText) isStudioBehaviorTrialEffectVarian
 func (*StudioBehaviorTrialEffectPuppetSprite) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectSetSpriteMoveable) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectSetSpriteRect) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectCreateVector) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectCopyVector) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectAddVectorPath) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectAddVectorPoint) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectDeleteVectorPoint) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSetVectorPoint) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectSetVectorHandle) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectSetVectorClosed) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectSetVectorStroke) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectSetVectorFill) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectPlaceVector) isStudioBehaviorTrialEffectVariant()         {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1663,6 +1676,17 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"puppetSprite"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "enabled"}, path: []string{"kind"}, values: []string{"setSpriteMoveable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "left", "top", "right", "bottom"}, path: []string{"kind"}, values: []string{"setSpriteRect"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "width", "height"}, path: []string{"kind"}, values: []string{"createVector"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "source"}, path: []string{"kind"}, values: []string{"copyVector"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "start", "end"}, path: []string{"kind"}, values: []string{"addVectorPath"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "path", "value"}, path: []string{"kind"}, values: []string{"addVectorPoint"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "path", "index"}, path: []string{"kind"}, values: []string{"deleteVectorPoint"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "path", "index", "value"}, path: []string{"kind"}, values: []string{"setVectorPoint"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "path", "index", "side", "value"}, path: []string{"kind"}, values: []string{"setVectorHandle"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "path", "closed"}, path: []string{"kind"}, values: []string{"setVectorClosed"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "color", "width"}, path: []string{"kind"}, values: []string{"setVectorStroke"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "fill"}, path: []string{"kind"}, values: []string{"setVectorFill"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "vector", "channel", "x", "y", "width", "height"}, path: []string{"kind"}, values: []string{"placeVector"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1752,6 +1776,28 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetSpriteMoveable)
 	case 39:
 		decoded = new(StudioBehaviorTrialEffectSetSpriteRect)
+	case 40:
+		decoded = new(StudioBehaviorTrialEffectCreateVector)
+	case 41:
+		decoded = new(StudioBehaviorTrialEffectCopyVector)
+	case 42:
+		decoded = new(StudioBehaviorTrialEffectAddVectorPath)
+	case 43:
+		decoded = new(StudioBehaviorTrialEffectAddVectorPoint)
+	case 44:
+		decoded = new(StudioBehaviorTrialEffectDeleteVectorPoint)
+	case 45:
+		decoded = new(StudioBehaviorTrialEffectSetVectorPoint)
+	case 46:
+		decoded = new(StudioBehaviorTrialEffectSetVectorHandle)
+	case 47:
+		decoded = new(StudioBehaviorTrialEffectSetVectorClosed)
+	case 48:
+		decoded = new(StudioBehaviorTrialEffectSetVectorStroke)
+	case 49:
+		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
+	case 50:
+		decoded = new(StudioBehaviorTrialEffectPlaceVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1843,6 +1889,28 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 38
 	case *StudioBehaviorTrialEffectSetSpriteRect:
 		expected = 39
+	case *StudioBehaviorTrialEffectCreateVector:
+		expected = 40
+	case *StudioBehaviorTrialEffectCopyVector:
+		expected = 41
+	case *StudioBehaviorTrialEffectAddVectorPath:
+		expected = 42
+	case *StudioBehaviorTrialEffectAddVectorPoint:
+		expected = 43
+	case *StudioBehaviorTrialEffectDeleteVectorPoint:
+		expected = 44
+	case *StudioBehaviorTrialEffectSetVectorPoint:
+		expected = 45
+	case *StudioBehaviorTrialEffectSetVectorHandle:
+		expected = 46
+	case *StudioBehaviorTrialEffectSetVectorClosed:
+		expected = 47
+	case *StudioBehaviorTrialEffectSetVectorStroke:
+		expected = 48
+	case *StudioBehaviorTrialEffectSetVectorFill:
+		expected = 49
+	case *StudioBehaviorTrialEffectPlaceVector:
+		expected = 50
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -3526,7 +3594,7 @@ type StudioRuntimeBitmap struct {
 	Width     int64  `json:"width"`
 }
 
-// StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
+// StudioRuntimeSprite. A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel.
 type StudioRuntimeSprite struct {
 	Angle    int64   `json:"angle"`
 	CastID   string  `json:"castId"`
@@ -3539,6 +3607,111 @@ type StudioRuntimeSprite struct {
 	Width    float64 `json:"width"`
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
+}
+
+// StudioRuntimeVector. One temporary vector. Match castId against runtimeSprites to find its placements. The name is independent of Cast and bitmap names. A new vector starts with empty paths, no fill and a one-pixel black stroke.
+type StudioRuntimeVector struct {
+	CastID  string                     `json:"castId"`
+	Content StudioRuntimeVectorContent `json:"content"`
+	Name    string                     `json:"name"`
+}
+
+type StudioRuntimeVectorContent struct {
+	Fill          StudioRuntimeVectorFill                 `json:"fill"`
+	IntrinsicSize StudioRuntimeVectorContentIntrinsicSize `json:"intrinsicSize"`
+	Kind          string                                  `json:"kind"`
+	Paths         []StudioRuntimeVectorPath               `json:"paths"`
+	Stroke        string                                  `json:"stroke"`
+	StrokeWidthPx int64                                   `json:"strokeWidthPx"`
+}
+
+type StudioRuntimeVectorFill struct {
+	Value StudioRuntimeVectorFillVariant
+}
+
+type StudioRuntimeVectorFillVariant interface{ isStudioRuntimeVectorFillVariant() }
+
+func (*StudioRuntimeVectorFillNone) isStudioRuntimeVectorFillVariant()   {}
+func (*StudioRuntimeVectorFillSolid) isStudioRuntimeVectorFillVariant()  {}
+func (*StudioRuntimeVectorFillLinear) isStudioRuntimeVectorFillVariant() {}
+func (*StudioRuntimeVectorFillRadial) isStudioRuntimeVectorFillVariant() {}
+
+var rulesForStudioRuntimeVectorFill = []variantRule{
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"linear"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"radial"}},
+}
+
+func (value *StudioRuntimeVectorFill) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioRuntimeVectorFill)
+	if err != nil {
+		return fmt.Errorf("StudioRuntimeVectorFill: %w", err)
+	}
+	var decoded StudioRuntimeVectorFillVariant
+	switch index {
+	case 0:
+		decoded = new(StudioRuntimeVectorFillNone)
+	case 1:
+		decoded = new(StudioRuntimeVectorFillSolid)
+	case 2:
+		decoded = new(StudioRuntimeVectorFillLinear)
+	case 3:
+		decoded = new(StudioRuntimeVectorFillRadial)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioRuntimeVectorFill: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioRuntimeVectorFill) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioRuntimeVectorFillNone:
+		expected = 0
+	case *StudioRuntimeVectorFillSolid:
+		expected = 1
+	case *StudioRuntimeVectorFillLinear:
+		expected = 2
+	case *StudioRuntimeVectorFillRadial:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioRuntimeVectorFill needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioRuntimeVectorFill)
+	if err != nil {
+		return nil, fmt.Errorf("StudioRuntimeVectorFill: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioRuntimeVectorFill variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+// StudioRuntimeVectorPath. Use at least two vertices on an open path or three on a closed path. Only closed paths receive the shared even-odd fill.
+type StudioRuntimeVectorPath struct {
+	Closed   bool                        `json:"closed"`
+	Vertices []StudioRuntimeVectorVertex `json:"vertices"`
+}
+
+// StudioRuntimeVectorPoint. A pair of artwork pixel coordinates. Incoming and outgoing Bézier handles are relative to their vertex. An omitted handle has zero offset.
+type StudioRuntimeVectorPoint struct {
+	X int64 `json:"x"`
+	Y int64 `json:"y"`
+}
+
+// StudioRuntimeVectorVertex. Position in the original artwork's pixel coordinates, measured from the top left. A segment uses the first vertex's out handle and the next vertex's in handle.
+type StudioRuntimeVectorVertex struct {
+	In  *StudioRuntimeVectorPoint `json:"in,omitempty"`
+	Out *StudioRuntimeVectorPoint `json:"out,omitempty"`
+	X   int64                     `json:"x"`
+	Y   int64                     `json:"y"`
 }
 
 type StudioScene struct {
@@ -3792,6 +3965,73 @@ type StudioTransitionPoint struct {
 	SceneID        string `json:"sceneId"`
 }
 
+type StudioVectorEffectFill struct{ Value StudioVectorEffectFillVariant }
+
+type StudioVectorEffectFillVariant interface{ isStudioVectorEffectFillVariant() }
+
+func (*StudioVectorEffectFillNone) isStudioVectorEffectFillVariant()   {}
+func (*StudioVectorEffectFillSolid) isStudioVectorEffectFillVariant()  {}
+func (*StudioVectorEffectFillLinear) isStudioVectorEffectFillVariant() {}
+func (*StudioVectorEffectFillRadial) isStudioVectorEffectFillVariant() {}
+
+var rulesForStudioVectorEffectFill = []variantRule{
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle"}, path: []string{"kind"}, values: []string{"linear"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle"}, path: []string{"kind"}, values: []string{"radial"}},
+}
+
+func (value *StudioVectorEffectFill) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioVectorEffectFill)
+	if err != nil {
+		return fmt.Errorf("StudioVectorEffectFill: %w", err)
+	}
+	var decoded StudioVectorEffectFillVariant
+	switch index {
+	case 0:
+		decoded = new(StudioVectorEffectFillNone)
+	case 1:
+		decoded = new(StudioVectorEffectFillSolid)
+	case 2:
+		decoded = new(StudioVectorEffectFillLinear)
+	case 3:
+		decoded = new(StudioVectorEffectFillRadial)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioVectorEffectFill: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioVectorEffectFill) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioVectorEffectFillNone:
+		expected = 0
+	case *StudioVectorEffectFillSolid:
+		expected = 1
+	case *StudioVectorEffectFillLinear:
+		expected = 2
+	case *StudioVectorEffectFillRadial:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioVectorEffectFill needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioVectorEffectFill)
+	if err != nil {
+		return nil, fmt.Errorf("StudioVectorEffectFill: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioVectorEffectFill variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
 // StudioVectorFill. Gradient angles are clockwise degrees from left to right. A radial gradient ignores the angle. Spread is a percentage of the full gradient. Offsets shift its center by percentages of the artwork width and height. Cycles repeat the start-to-end colors within the spread.
 type StudioVectorFill struct{ Value StudioVectorFillVariant }
 
@@ -3866,7 +4106,7 @@ type StudioVectorPath struct {
 	Vertices []StudioVectorVertex `json:"vertices"`
 }
 
-// StudioVectorPoint. Incoming or outgoing Bézier control handle in pixels relative to its vertex. An omitted handle has zero offset.
+// StudioVectorPoint. A pair of artwork pixel coordinates. Incoming and outgoing Bézier handles are relative to their vertex. An omitted handle has zero offset.
 type StudioVectorPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
@@ -4990,6 +5230,113 @@ type StudioBehaviorTrialEffectSetSpriteRect struct {
 	Right    int64  `json:"right"`
 	SpriteID string `json:"spriteId"`
 	Top      int64  `json:"top"`
+}
+
+// StudioBehaviorTrialEffectCreateVector. Create or reset the named vector. Replacing an existing entry retains its castId.
+type StudioBehaviorTrialEffectCreateVector struct {
+	Column int64  `json:"column"`
+	Height int64  `json:"height"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Vector string `json:"vector"`
+	Width  int64  `json:"width"`
+}
+
+// StudioBehaviorTrialEffectCopyVector. Copy the source to the destination named by vector. The copy can be edited independently.
+type StudioBehaviorTrialEffectCopyVector struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Source string `json:"source"`
+	Vector string `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectAddVectorPath struct {
+	Column int64                    `json:"column"`
+	End    StudioRuntimeVectorPoint `json:"end"`
+	Kind   string                   `json:"kind"`
+	Line   int64                    `json:"line"`
+	Start  StudioRuntimeVectorPoint `json:"start"`
+	Vector string                   `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectAddVectorPoint struct {
+	Column int64                    `json:"column"`
+	Kind   string                   `json:"kind"`
+	Line   int64                    `json:"line"`
+	Path   int64                    `json:"path"`
+	Value  StudioRuntimeVectorPoint `json:"value"`
+	Vector string                   `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectDeleteVectorPoint struct {
+	Column int64  `json:"column"`
+	Index  int64  `json:"index"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Path   int64  `json:"path"`
+	Vector string `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectSetVectorPoint struct {
+	Column int64                    `json:"column"`
+	Index  int64                    `json:"index"`
+	Kind   string                   `json:"kind"`
+	Line   int64                    `json:"line"`
+	Path   int64                    `json:"path"`
+	Value  StudioRuntimeVectorPoint `json:"value"`
+	Vector string                   `json:"vector"`
+}
+
+// StudioBehaviorTrialEffectSetVectorHandle. Set the incoming or outgoing handle relative to this vertex. A zero offset clears the handle.
+type StudioBehaviorTrialEffectSetVectorHandle struct {
+	Column int64                    `json:"column"`
+	Index  int64                    `json:"index"`
+	Kind   string                   `json:"kind"`
+	Line   int64                    `json:"line"`
+	Path   int64                    `json:"path"`
+	Side   string                   `json:"side"`
+	Value  StudioRuntimeVectorPoint `json:"value"`
+	Vector string                   `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectSetVectorClosed struct {
+	Closed bool   `json:"closed"`
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Path   int64  `json:"path"`
+	Vector string `json:"vector"`
+}
+
+type StudioBehaviorTrialEffectSetVectorStroke struct {
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Vector string `json:"vector"`
+	Width  int64  `json:"width"`
+}
+
+type StudioBehaviorTrialEffectSetVectorFill struct {
+	Column int64                  `json:"column"`
+	Fill   StudioVectorEffectFill `json:"fill"`
+	Kind   string                 `json:"kind"`
+	Line   int64                  `json:"line"`
+	Vector string                 `json:"vector"`
+}
+
+// StudioBehaviorTrialEffectPlaceVector. Place a vector with at least one path on a runtime sprite channel. Later edits update all placements of that vector.
+type StudioBehaviorTrialEffectPlaceVector struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Height  int64  `json:"height"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Vector  string `json:"vector"`
+	Width   int64  `json:"width"`
+	X       int64  `json:"x"`
+	Y       int64  `json:"y"`
 }
 
 type StudioBehaviorTrialInputParametersValue struct {
@@ -6206,6 +6553,42 @@ type StudioRunStateInputsItem struct {
 	Tick                 int64                                    `json:"tick"`
 }
 
+type StudioRuntimeVectorContentIntrinsicSize struct {
+	HeightPx int64 `json:"heightPx"`
+	WidthPx  int64 `json:"widthPx"`
+}
+
+type StudioRuntimeVectorFillNone struct {
+	Kind string `json:"kind"`
+}
+
+type StudioRuntimeVectorFillSolid struct {
+	Color string `json:"color"`
+	Kind  string `json:"kind"`
+}
+
+type StudioRuntimeVectorFillLinear struct {
+	Angle   int64  `json:"angle"`
+	Cycles  int64  `json:"cycles"`
+	End     string `json:"end"`
+	Kind    string `json:"kind"`
+	OffsetX int64  `json:"offsetX"`
+	OffsetY int64  `json:"offsetY"`
+	Spread  int64  `json:"spread"`
+	Start   string `json:"start"`
+}
+
+type StudioRuntimeVectorFillRadial struct {
+	Angle   int64  `json:"angle"`
+	Cycles  int64  `json:"cycles"`
+	End     string `json:"end"`
+	Kind    string `json:"kind"`
+	OffsetX int64  `json:"offsetX"`
+	OffsetY int64  `json:"offsetY"`
+	Spread  int64  `json:"spread"`
+	Start   string `json:"start"`
+}
+
 type StudioSceneBindingParametersValue struct {
 	Value StudioSceneBindingParametersValueVariant
 }
@@ -6364,6 +6747,29 @@ type StudioSpriteChangesTransform struct {
 	WidthPx     *float64 `json:"widthPx,omitempty"`
 	XPx         *float64 `json:"xPx,omitempty"`
 	YPx         *float64 `json:"yPx,omitempty"`
+}
+
+type StudioVectorEffectFillNone struct {
+	Kind string `json:"kind"`
+}
+
+type StudioVectorEffectFillSolid struct {
+	Color string `json:"color"`
+	Kind  string `json:"kind"`
+}
+
+type StudioVectorEffectFillLinear struct {
+	Angle int64  `json:"angle"`
+	End   string `json:"end"`
+	Kind  string `json:"kind"`
+	Start string `json:"start"`
+}
+
+type StudioVectorEffectFillRadial struct {
+	Angle int64  `json:"angle"`
+	End   string `json:"end"`
+	Kind  string `json:"kind"`
+	Start string `json:"start"`
 }
 
 type StudioVectorFillNone struct {

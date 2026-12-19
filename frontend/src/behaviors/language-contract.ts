@@ -39,6 +39,15 @@ export const studioStateReaders = { ...studioKeyboardReaders, ...studioFieldRead
 export const studioBitmapReaders = {
   getPixel: { args: ['text', 'number', 'number'], result: 'text' },
 } as const;
+const vectorPointReader = { args: ['text', 'number', 'number'], result: 'point' } as const;
+export const studioVectorReaders = {
+  vectorPathCount: { args: ['text'], result: 'number' },
+  vectorPointCount: { args: ['text', 'number'], result: 'number' },
+  vectorClosed: { args: ['text', 'number'], result: 'boolean' },
+  vectorPoint: vectorPointReader,
+  vectorInHandle: vectorPointReader,
+  vectorOutHandle: vectorPointReader,
+} as const;
 const spriteNumber = { args: ['text'], result: 'number' } as const;
 const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
 const spriteHit = { args: ['text', 'text'], result: 'boolean' } as const;
@@ -231,6 +240,7 @@ export type BehaviorActionKind =
   | 'setPixel'
   | 'copyPixels'
   | 'placeBitmap'
+  | keyof typeof vectorActions
   | 'placeSprite'
   | 'removeSprite'
   | 'setSpriteAngle'
@@ -282,16 +292,18 @@ interface EventContract {
 interface ActionContract<Kind extends BehaviorActionKind, Event extends BehaviorLanguageEventKind> {
   readonly syntax: string;
   readonly events: readonly Event[];
-  readonly arguments: Readonly<
-    Record<
-      ActionArguments[Kind],
-      Kind extends 'setSpriteLoc'
-        ? 'point'
-        : Kind extends 'setSpriteRect'
-          ? 'rect'
-          : BehaviorParameterType
-    >
-  >;
+  readonly arguments: [Kind] extends [keyof typeof vectorActions]
+    ? (typeof vectorActions)[Kind]['arguments']
+    : Readonly<
+        Record<
+          ActionArguments[Kind & keyof ActionArguments],
+          Kind extends 'setSpriteLoc'
+            ? 'point'
+            : Kind extends 'setSpriteRect'
+              ? 'rect'
+              : BehaviorParameterType
+        >
+      >;
   readonly optionalArguments?: Readonly<Record<string, BehaviorParameterType>>;
   readonly decimalArguments?: readonly string[];
   readonly result?: { readonly name: string; readonly type: BehaviorParameterType };
@@ -681,6 +693,66 @@ const placementUnavailable = 'Runtime sprites are only available during a Studio
 const bitmapUnavailable = 'Runtime bitmaps are only available during a Studio event.';
 const bitmapSizeArguments = { bitmapName: 'text', width: 'number', height: 'number' } as const;
 const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } as const;
+function vectorAction<const A extends Record<string, BehaviorParameterType | 'point'>>(
+  syntax: string,
+  args: A,
+) {
+  return {
+    syntax,
+    events: studioEvents,
+    arguments: { vectorName: 'text', ...args },
+    unavailable: 'Runtime vectors are only available during a Studio event.',
+  } as const;
+}
+const pathIndex = { pathIndex: 'number' } as const;
+const pointIndex = { index: 'number', ...pathIndex } as const;
+const pointChange = { ...pointIndex, p: 'point' } as const;
+const vectorSize = { width: 'number', height: 'number' } as const;
+const vectorRamp = { startColor: 'text', endColor: 'text', angle: 'number' } as const;
+const fillSyntax = 'set fill of vector "name" to ';
+const vectorActions = {
+  createVector: vectorAction('create vector "name" size width, height', vectorSize),
+  copyVector: vectorAction('copy vector "source" to "destination"', { sourceName: 'text' }),
+  addVectorPath: vectorAction('add path to vector "name" from p to q', { p: 'point', q: 'point' }),
+  addVectorPoint: vectorAction('add point to path pathIndex of vector "name" at p', {
+    ...pathIndex,
+    p: 'point',
+  }),
+  deleteVectorPoint: vectorAction(
+    'delete point index of path pathIndex of vector "name"',
+    pointIndex,
+  ),
+  setVectorPoint: vectorAction(
+    'set point index of path pathIndex of vector "name" to p',
+    pointChange,
+  ),
+  setVectorInHandle: vectorAction(
+    'set inHandle index of path pathIndex of vector "name" to p',
+    pointChange,
+  ),
+  setVectorOutHandle: vectorAction(
+    'set outHandle index of path pathIndex of vector "name" to p',
+    pointChange,
+  ),
+  setVectorClosed: vectorAction('set closed of path pathIndex of vector "name" to enabled', {
+    ...pathIndex,
+    enabled: 'boolean',
+  }),
+  setVectorStroke: vectorAction('set stroke of vector "name" to color width thickness', {
+    color: 'text',
+    thickness: 'number',
+  }),
+  setVectorFill: vectorAction(fillSyntax + 'color', { color: 'text' }),
+  clearVectorFill: vectorAction(fillSyntax + 'none', {}),
+  setVectorLinearFill: vectorAction(fillSyntax + 'linear startColor, endColor, angle', vectorRamp),
+  setVectorRadialFill: vectorAction(fillSyntax + 'radial startColor, endColor, angle', vectorRamp),
+  placeVector: vectorAction('place sprite channel from vector "name" at x, y size width, height', {
+    channel: 'number',
+    x: 'number',
+    y: 'number',
+    ...vectorSize,
+  }),
+};
 function bitmapShape(command: string) {
   return {
     syntax: command + ' on bitmap "name" at x, y size width, height color color',
@@ -903,6 +975,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       arguments: { channel: 'number', ...bitmapBoxArguments },
       unavailable: bitmapUnavailable,
     },
+    ...vectorActions,
     placeSprite: {
       syntax: 'place sprite channel from member "member name" at x, y size width, height',
       events: studioEvents,

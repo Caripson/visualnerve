@@ -45,6 +45,7 @@ import {
   isStudioPointerEvent,
 } from '../behaviors/language-contract';
 import { RuntimeBitmaps } from './runtime-bitmaps';
+import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
@@ -795,6 +796,7 @@ export function evaluateStudioBehaviorTrial(
   const observedHits: StudioSpriteHit[] = [];
   const result = runBehavior(program, resolved.bindings, event, {
     bitmap: program.usesBitmaps ? new RuntimeBitmaps().begin(event.tick).apply : undefined,
+    vector: program.usesVectors ? new RuntimeVectors().begin(event.tick).apply : undefined,
     state: initialProperties,
     globals: initialGlobals,
     globalDeclarations: program.globals,

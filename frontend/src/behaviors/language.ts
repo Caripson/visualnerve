@@ -11,6 +11,7 @@ import {
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   studioBitmapReaders,
+  studioVectorReaders,
   studioGeometryReaders,
   isStudioSpriteHitReader,
   studioStateReaders,
@@ -585,9 +586,31 @@ type BitmapWrite<N, T> = { bitmap: string } & (
   | { kind: 'copyPixels'; source: string; x: N; y: N; mask?: string }
 );
 export type StudioBitmapAction = BehaviorLocation & BitmapWrite<number, string>;
+type VectorWrite<N, P, B, T> = { vector: string } & (
+  | { kind: 'createVector'; width: N; height: N }
+  | { kind: 'copyVector'; source: string }
+  | { kind: 'addVectorPath'; start: P; end: P }
+  | { kind: 'addVectorPoint'; path: N; value: P }
+  | { kind: 'deleteVectorPoint'; path: N; index: N }
+  | { kind: 'setVectorPoint'; path: N; index: N; value: P }
+  | { kind: 'setVectorHandle'; path: N; index: N; side: 'in' | 'out'; value: P }
+  | { kind: 'setVectorClosed'; path: N; closed: B }
+  | { kind: 'setVectorStroke'; color: T; width: N }
+  | {
+      kind: 'setVectorFill';
+      fill:
+        | { kind: 'none' }
+        | { kind: 'solid'; color: T }
+        | { kind: 'linear' | 'radial'; start: T; end: T; angle: N };
+    }
+);
+export type StudioVectorAction = BehaviorLocation &
+  VectorWrite<number, StudioPoint, boolean, string>;
+type VectorStatement = VectorWrite<Expression, Expression, Expression, Expression>;
 type StudioPlacement<N, B, T> = { channel: N } & (
   | { kind: 'placeSprite'; member: string; x: N; y: N; width: N; height: N }
   | { kind: 'placeBitmap'; bitmap: string; x: N; y: N; width: N; height: N }
+  | { kind: 'placeVector'; vector: string; x: N; y: N; width: N; height: N }
   | { kind: 'removeSprite' }
   | { kind: 'setSpriteAngle'; angle: N }
   | { kind: 'setSpriteVisible'; visible: B }
@@ -599,12 +622,24 @@ export type StudioBitmapOperation =
   | StudioBitmapAction
   | Extract<StudioPlacementAction, { kind: 'placeBitmap' }>
   | { kind: 'getPixel'; bitmap: string; x: number; y: number };
+export type StudioVectorOperation =
+  | StudioVectorAction
+  | Extract<StudioPlacementAction, { kind: 'placeVector' }>
+  | { kind: 'vectorPathCount'; vector: string }
+  | { kind: 'vectorPointCount' | 'vectorClosed'; vector: string; path: number }
+  | {
+      kind: 'vectorPoint' | 'vectorInHandle' | 'vectorOutHandle';
+      vector: string;
+      path: number;
+      index: number;
+    };
 
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | StudioDrawingAction
     | StudioBitmapAction
+    | StudioVectorAction
     | StudioPlacementAction
     | { kind: 'puppetSprite'; scoreChannel?: number; enabled: boolean }
     | { kind: 'setSpriteMoveable'; scoreChannel?: number; enabled: boolean }
@@ -670,6 +705,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
   spriteHit?: (firstId: string, secondId: string) => StudioSpriteHit | undefined;
   bitmap?: (operation: StudioBitmapOperation) => string | void;
+  vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
   fields?: StudioFieldState;
   onReadField?: (spriteId: string) => void;
@@ -715,6 +751,7 @@ type Expression =
       builtin?: true;
       spriteGeometry?: true;
       bitmap?: true;
+      vector?: keyof typeof studioVectorReaders;
       keyboard?: true;
       field?: true;
     });
@@ -809,6 +846,7 @@ type Statement = BehaviorLocation &
       }
     | StudioPlacement<Expression, Expression, Expression>
     | BitmapWrite<Expression, Expression>
+    | VectorStatement
     | { kind: 'puppetSprite' | 'setSpriteMoveable'; scoreChannel?: Expression; enabled: Expression }
     | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
     | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
@@ -928,6 +966,7 @@ export interface BehaviorProgram {
   readonly usesSpriteConstraint?: true;
   readonly usesSpriteHits?: true;
   readonly usesBitmaps?: true;
+  readonly usesVectors?: true;
   readonly usesKeyboard?: true;
   readonly keyboardReaderEvents?: readonly BehaviorStudioEvent['kind'][];
   readonly usesFields?: true;
@@ -1120,10 +1159,14 @@ function signalName(name: BehaviorValue, where: BehaviorLocation, label: string)
   return name;
 }
 
-function stageColor(value: BehaviorValue, where: BehaviorLocation): string {
+function hexColor(value: BehaviorValue, where: BehaviorLocation): string {
   if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
     fail('type', where, 'Use a six-digit hex color such as "#197150".');
-  return value.toLowerCase();
+  return value;
+}
+
+function stageColor(value: BehaviorValue, where: BehaviorLocation): string {
+  return hexColor(value, where).toLowerCase();
 }
 
 function fieldText(value: BehaviorValue, where: BehaviorLocation): string {
@@ -1168,11 +1211,38 @@ function drawingSize(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, 100_000, where, 'Stage size', 1);
 }
 
-function bitmapName(value: BehaviorValue, where: BehaviorLocation) {
-  const name = signalName(value, where, 'A bitmap name');
+function artworkName(value: BehaviorValue, where: BehaviorLocation, kind: 'vector' | 'bitmap') {
+  const name = signalName(value, where, 'A ' + kind + ' name');
   if (name.trim() !== name)
-    fail('type', where, 'Remove leading and trailing spaces from the bitmap name.');
+    fail('type', where, 'Remove leading and trailing spaces from the ' + kind + ' name.');
   return name;
+}
+
+function bitmapName(value: BehaviorValue, where: BehaviorLocation) {
+  return artworkName(value, where, 'bitmap');
+}
+
+function vectorName(value: BehaviorValue, where: BehaviorLocation) {
+  return artworkName(value, where, 'vector');
+}
+
+function vectorLiteral(token: Token) {
+  return vectorName(stringValue(token), token);
+}
+
+function vectorNumber(max: number, label: string, min = 1) {
+  return (value: BehaviorValue, where: BehaviorLocation) =>
+    integerInRange(value, max, where, label, min);
+}
+
+const vectorPath = vectorNumber(64, 'Path index');
+const vectorIndex = vectorNumber(256, 'Point index');
+const vectorSize = vectorNumber(4096, 'Vector size');
+const strokeWidth = vectorNumber(64, 'Stroke width', 0);
+const gradientAngle = vectorNumber(360, 'Gradient angle', -360);
+
+function vectorPosition(value: unknown): value is StudioPoint {
+  return validGeometry('point', value) && Math.abs(value.x) <= 32768 && Math.abs(value.y) <= 32768;
 }
 
 function bitmapLiteral(token: Token) {
@@ -1320,6 +1390,7 @@ class Parser {
   private usesSpriteConstraint = false;
   private usesSpriteHits = false;
   private usesBitmaps = false;
+  private usesVectors = false;
   private readonly keyboardReaders = new Set<StateReader>();
   private readonly fieldReaders = new Set<StateReader>();
   private readonly localCallers = new Map<string, Set<StateReader>>();
@@ -1464,6 +1535,7 @@ class Parser {
       ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
       ...(this.usesSpriteHits && { usesSpriteHits: true as const }),
       ...(this.usesBitmaps && { usesBitmaps: true as const }),
+      ...(this.usesVectors && { usesVectors: true as const }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -1920,6 +1992,23 @@ class Parser {
           'A function can only compute a result from its arguments and locals.',
         );
     }
+    if (this.studio) {
+      const verb = start.text,
+        noun = line.peek().text;
+      if (
+        ((verb === 'create' || verb === 'copy') && noun === 'vector') ||
+        (verb === 'add' && (noun === 'path' || noun === 'point')) ||
+        (verb === 'delete' && noun === 'point') ||
+        (verb === 'set' &&
+          line.peek(1).text !== 'to' &&
+          ['closed', 'point', 'inHandle', 'outHandle', 'stroke', 'fill'].includes(noun))
+      ) {
+        this.usesVectors = true;
+        const action = this.parseVectorWrite(line, event, start);
+        line.finish();
+        return { ...where, ...action };
+      }
+    }
     switch (start.text) {
       case 'if': {
         if (depth >= this.contract.limits.nestingDepth)
@@ -2194,7 +2283,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2233,6 +2322,17 @@ class Parser {
     line.expect('sprite');
     const channel = this.stageArgument(line, event, args.channel, spriteChannel);
     line.expect('from');
+    if (line.accept('vector')) {
+      this.usesVectors = true;
+      const vector = vectorLiteral(line.take());
+      const box = this.parseStageBox(
+        line,
+        event,
+        this.actionArguments('placeVector', event, start),
+      );
+      line.finish();
+      return { ...location(start), kind: 'placeVector', channel, vector, ...box };
+    }
     if (line.accept('bitmap')) {
       this.usesBitmaps = true;
       const bitmap = bitmapLiteral(line.take());
@@ -2252,6 +2352,106 @@ class Parser {
     const box = this.parseStageBox(line, event, args);
     line.finish();
     return { ...location(start), kind: 'placeSprite', channel, member, ...box };
+  }
+
+  private parseVectorWrite(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+  ): VectorStatement {
+    const verb = start.text;
+    const arg = (check: typeof vectorSize) => this.stageArgument(line, event, 'number', check);
+    const color = () => this.stageArgument(line, event, 'text', hexColor);
+    const point = () => {
+      const p = this.parseExpression(line, event, 'point');
+      if (p.kind === 'call' && p.builtin && p.name === 'point')
+        for (const n of p.args)
+          if (n.kind === 'literal') integerInRange(n.value, 32768, n, 'Vector coordinate', -32768);
+      return p;
+    };
+    const target = () => {
+      line.expect('vector');
+      return vectorLiteral(line.take());
+    };
+    if (verb === 'create') {
+      const vector = target();
+      line.expect('size');
+      const width = arg(vectorSize);
+      line.expect(',');
+      return { kind: 'createVector', vector, width, height: arg(vectorSize) };
+    }
+    if (verb === 'copy') {
+      const source = target();
+      line.expect('to');
+      return { kind: 'copyVector', vector: vectorLiteral(line.take()), source };
+    }
+    const noun = line.take().text;
+    if (noun === 'path') {
+      line.expect('to');
+      const vector = target();
+      line.expect('from');
+      const start = point();
+      line.expect('to');
+      return { kind: 'addVectorPath', vector, start, end: point() };
+    }
+    if (noun === 'fill' || noun === 'stroke') {
+      line.expect('of');
+      const vector = target();
+      line.expect('to');
+      if (noun === 'stroke') {
+        const ink = color();
+        line.expect('width');
+        return { kind: 'setVectorStroke', vector, color: ink, width: arg(strokeWidth) };
+      }
+      const kind = line.peek().text;
+      if (kind === 'none' && line.peek(1).kind === 'end') {
+        line.take();
+        return { kind: 'setVectorFill', vector, fill: { kind } };
+      }
+      if (
+        (kind === 'linear' || kind === 'radial') &&
+        line.peek(1).kind !== 'end' &&
+        (line.peek(1).text !== '(' || line.peek(1).column > line.peek().column + kind.length)
+      ) {
+        line.take();
+        const start = color();
+        line.expect(',');
+        const end = color();
+        line.expect(',');
+        return {
+          kind: 'setVectorFill',
+          vector,
+          fill: { kind, start, end, angle: arg(gradientAngle) },
+        };
+      }
+      return { kind: 'setVectorFill', vector, fill: { kind: 'solid', color: color() } };
+    }
+    const index = verb === 'add' || noun === 'closed' ? undefined : arg(vectorIndex);
+    line.expect(verb === 'add' ? 'to' : 'of');
+    line.expect('path');
+    const path = arg(vectorPath);
+    line.expect('of');
+    const vector = target();
+    if (verb === 'delete') return { kind: 'deleteVectorPoint', vector, path, index: index! };
+    line.expect(verb === 'add' ? 'at' : 'to');
+    if (noun === 'closed')
+      return {
+        kind: 'setVectorClosed',
+        vector,
+        path,
+        closed: this.parseExpression(line, event, 'boolean'),
+      };
+    const value = point();
+    if (!index) return { kind: 'addVectorPoint', vector, path, value };
+    if (noun === 'point') return { kind: 'setVectorPoint', vector, path, index, value };
+    return {
+      kind: 'setVectorHandle',
+      vector,
+      path,
+      index,
+      value,
+      side: noun === 'inHandle' ? 'in' : 'out',
+    };
   }
 
   private parseBitmapWrite(
@@ -3117,6 +3317,19 @@ class Parser {
         name,
         args,
       };
+    }
+    if (!definition && Object.hasOwn(studioVectorReaders, token.text)) {
+      if (this.currentFunction)
+        fail('context', token, 'Read runtime vectors only in a Studio event handler.');
+      const name = token.text as keyof typeof studioVectorReaders;
+      const { args: signature, result } = studioVectorReaders[name];
+      if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
+        fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
+      args.forEach((arg, i) => {
+        if (arg.kind === 'literal') [vectorName, vectorPath, vectorIndex][i](arg.value, arg);
+      });
+      this.usesVectors = true;
+      return { ...location(token), kind: 'call', name, args, type: result, vector: name };
     }
     if (!definition && token.text === 'getPixel') {
       if (this.currentFunction)
@@ -4012,23 +4225,145 @@ export function runBehavior(
     return value.text;
   }
 
-  // The host stages bitmap operations in source order. A later getPixel in
-  // this handler sees earlier writes, including writes inside a repeat block.
-  function bitmapOperation(operation: StudioBitmapOperation, where: BehaviorLocation) {
-    if (!options.bitmap) fail('binding', where, 'Runtime bitmaps are unavailable in this host.');
+  // Reads see earlier writes within the same handler. The host publishes
+  // the staged revisions only when evaluation has succeeded.
+  function artworkOperation(
+    op: StudioBitmapOperation | StudioVectorOperation,
+    where: BehaviorLocation,
+  ) {
+    const kind = 'bitmap' in op ? 'bitmap' : 'vector';
     try {
-      return options.bitmap(operation);
+      if ('bitmap' in op) {
+        if (options.bitmap) return options.bitmap(op);
+      } else if (options.vector) return options.vector(op);
     } catch (error) {
       fail(
         'binding',
         where,
-        (error instanceof Error && error.message) || 'The bitmap operation failed.',
+        (error instanceof Error && error.message) || `The ${kind} operation failed.`,
       );
     }
+    fail('binding', where, `Runtime ${kind}s are unavailable in this host.`);
   }
-  function bitmapEffect(action: Exclude<StudioBitmapOperation, { kind: 'getPixel' }>) {
-    bitmapOperation(action, action);
+
+  function artworkEffect(
+    action: Extract<StudioBitmapOperation | StudioVectorOperation, BehaviorLocation>,
+  ) {
+    artworkOperation(action, action);
     actions.push(action);
+  }
+
+  function vectorRead(
+    kind: keyof typeof studioVectorReaders,
+    args: Expression[],
+    where: BehaviorLocation,
+  ) {
+    const [name, p, i] = args;
+    const vector = vectorName(read(name), name);
+    let op: StudioVectorOperation;
+    if (kind === 'vectorPathCount') op = { kind, vector };
+    else {
+      const path = vectorPath(read(p), p);
+      op =
+        kind === 'vectorClosed' || kind === 'vectorPointCount'
+          ? { kind, vector, path }
+          : { kind, vector, path, index: vectorIndex(read(i), i) };
+    }
+    const result = artworkOperation(op, where);
+    if (kind === 'vectorClosed') {
+      if (typeof result === 'boolean') return result;
+    } else if (kind === 'vectorPathCount' || kind === 'vectorPointCount') {
+      const paths = kind === 'vectorPathCount';
+      if (
+        typeof result === 'number' &&
+        Number.isSafeInteger(result) &&
+        result >= (paths ? 0 : 2) &&
+        result <= (paths ? 64 : 256)
+      )
+        return result;
+    } else if (vectorPosition(result)) return { x: result.x, y: result.y };
+    fail('binding', where, `Invalid result from ${kind}.`);
+  }
+
+  function vectorWrite(statement: VectorStatement, where: BehaviorLocation): StudioVectorAction {
+    const { vector } = statement;
+    const base = { ...where, vector };
+    const num = (n: Expression, check: typeof vectorSize) => check(read(n), n);
+    const color = (e: Expression) => hexColor(read(e), e);
+    const point = (e: Expression) => {
+      const value = evaluate(e);
+      if (!vectorPosition(value))
+        fail('limit', e, 'Vector coordinates must be integers from -32768 through 32768.');
+      return value;
+    };
+    switch (statement.kind) {
+      case 'createVector':
+        return {
+          ...base,
+          kind: statement.kind,
+          width: num(statement.width, vectorSize),
+          height: num(statement.height, vectorSize),
+        };
+      case 'copyVector':
+        return { ...base, kind: statement.kind, source: statement.source };
+      case 'addVectorPath':
+        return {
+          ...base,
+          kind: statement.kind,
+          start: point(statement.start),
+          end: point(statement.end),
+        };
+      case 'setVectorStroke':
+        return {
+          ...base,
+          kind: statement.kind,
+          color: color(statement.color),
+          width: num(statement.width, strokeWidth),
+        };
+      case 'setVectorFill': {
+        const fill = statement.fill;
+        return {
+          ...base,
+          kind: statement.kind,
+          fill:
+            fill.kind === 'none'
+              ? { kind: fill.kind }
+              : fill.kind === 'solid'
+                ? { kind: fill.kind, color: color(fill.color) }
+                : {
+                    kind: fill.kind,
+                    start: color(fill.start),
+                    end: color(fill.end),
+                    angle: num(fill.angle, gradientAngle),
+                  },
+        };
+      }
+      case 'addVectorPoint':
+        return {
+          ...base,
+          kind: statement.kind,
+          path: num(statement.path, vectorPath),
+          value: point(statement.value),
+        };
+      case 'setVectorClosed':
+        return {
+          ...base,
+          kind: statement.kind,
+          path: num(statement.path, vectorPath),
+          closed: read(statement.closed) as boolean,
+        };
+      default: {
+        // Evaluate expressions in source order, including nested reads.
+        const index = num(statement.index, vectorIndex),
+          path = num(statement.path, vectorPath);
+        if (statement.kind === 'deleteVectorPoint')
+          return { ...base, kind: statement.kind, path, index };
+        const value = point(statement.value);
+        return statement.kind === 'setVectorHandle'
+          ? { ...base, kind: statement.kind, index, path, value, side: statement.side }
+          : { ...base, kind: statement.kind, index, path, value };
+      }
+    }
   }
 
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
@@ -4049,12 +4384,13 @@ export function runBehavior(
       return options.keyboard?.heldCodes.includes(code) ?? false;
     }
     if (expression.spriteGeometry) return geometryCall(expression);
+    if (expression.vector) return vectorRead(expression.vector, expression.args, expression);
     if (expression.bitmap) {
       const [name, horizontal, vertical] = expression.args;
       const bitmap = bitmapName(read(name), name);
       const x = bitmapCoordinate(read(horizontal), horizontal);
       const y = bitmapCoordinate(read(vertical), vertical);
-      const result = bitmapOperation({ kind: 'getPixel', bitmap, x, y }, expression);
+      const result = artworkOperation({ kind: 'getPixel', bitmap, x, y }, expression);
       if (typeof result !== 'string' || !/^#[\da-f]{8}$/i.test(result))
         fail('binding', expression, 'Expected a pixel in #RRGGBBAA format.');
       return result.toLowerCase();
@@ -4280,6 +4616,10 @@ export function runBehavior(
       const where = location(statement);
       if (actions.length >= limits.actionsPerHandler)
         fail('limit', where, 'Too many actions in one handler.');
+      if ('vector' in statement && statement.kind !== 'placeVector') {
+        artworkEffect(vectorWrite(statement, where));
+        continue;
+      }
       switch (statement.kind) {
         case 'rename':
           actions.push({
@@ -4372,7 +4712,13 @@ export function runBehavior(
         case 'createBitmap': {
           const width = bitmapSize(read(statement.width), statement.width);
           const height = bitmapSize(read(statement.height), statement.height);
-          bitmapEffect({ ...where, kind: statement.kind, bitmap: statement.bitmap, width, height });
+          artworkEffect({
+            ...where,
+            kind: statement.kind,
+            bitmap: statement.bitmap,
+            width,
+            height,
+          });
           break;
         }
         case 'copyPixels':
@@ -4383,19 +4729,20 @@ export function runBehavior(
           const base = { ...where, bitmap: statement.bitmap, x, y };
           if (statement.kind === 'copyPixels') {
             const { source, mask } = statement;
-            bitmapEffect({ ...base, kind: statement.kind, source, ...(mask && { mask }) });
+            artworkEffect({ ...base, kind: statement.kind, source, ...(mask && { mask }) });
           } else if (statement.kind === 'setPixel') {
             const color = bitmapColor(read(statement.color), statement.color);
-            bitmapEffect({ ...base, kind: statement.kind, color });
+            artworkEffect({ ...base, kind: statement.kind, color });
           } else {
             const width = bitmapSize(read(statement.width), statement.width);
             const height = bitmapSize(read(statement.height), statement.height);
             const color = bitmapColor(read(statement.color), statement.color);
             const { shape, filled } = statement;
-            bitmapEffect({ ...base, kind: statement.kind, shape, filled, width, height, color });
+            artworkEffect({ ...base, kind: statement.kind, shape, filled, width, height, color });
           }
           break;
         }
+        case 'placeVector':
         case 'placeBitmap':
         case 'placeSprite': {
           const channel = spriteChannel(read(statement.channel), statement.channel);
@@ -4404,8 +4751,10 @@ export function runBehavior(
           const width = drawingSize(read(statement.width), statement.width);
           const height = drawingSize(read(statement.height), statement.height);
           const box = { ...where, channel, x, y, width, height };
-          if (statement.kind === 'placeBitmap')
-            bitmapEffect({ ...box, kind: statement.kind, bitmap: statement.bitmap });
+          if (statement.kind === 'placeVector')
+            artworkEffect({ ...box, kind: statement.kind, vector: statement.vector });
+          else if (statement.kind === 'placeBitmap')
+            artworkEffect({ ...box, kind: statement.kind, bitmap: statement.bitmap });
           else actions.push({ ...box, kind: statement.kind, member: statement.member });
           break;
         }
