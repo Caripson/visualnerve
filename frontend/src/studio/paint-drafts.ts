@@ -9,8 +9,8 @@ export interface PaintDraftSnapshot {
 
 /** One unfinished image per diagram in the unlocked tab. A stroke clones its
  * bitmap before writing, so this retains no extra copy or undo history. */
-export class StudioPaintDrafts {
-  private drafts = new Map<string, PaintDraftSnapshot>();
+export class StudioArtworkDrafts<T> {
+  private drafts = new Map<string, T>();
   private readonly warnBeforeUnload = (event: BeforeUnloadEvent) => {
     event.preventDefault();
     event.returnValue = true;
@@ -20,7 +20,7 @@ export class StudioPaintDrafts {
     return this.drafts.get(id);
   }
 
-  update(id: string, snapshot?: PaintDraftSnapshot) {
+  update(id: string, snapshot?: T) {
     if (snapshot) {
       if (!this.drafts.size) window.addEventListener('beforeunload', this.warnBeforeUnload);
       this.drafts.set(id, snapshot);
@@ -41,3 +41,5 @@ export class StudioPaintDrafts {
     window.removeEventListener('beforeunload', this.warnBeforeUnload);
   }
 }
+
+export class StudioPaintDrafts extends StudioArtworkDrafts<PaintDraftSnapshot> {}

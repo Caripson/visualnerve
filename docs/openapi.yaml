@@ -38902,7 +38902,7 @@
         "oneOf": [
           {
             "additionalProperties": false,
-            "description": "Create or replace shared Cast content by member UUID. For an image, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
+            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
             "properties": {
               "member": {
                 "$ref": "#/components/schemas/StudioCastMember"
@@ -41270,7 +41270,7 @@
             "type": "boolean"
           },
           "studioRuntimeSprites": {
-            "description": "Studio v4 handlers can place Cast shapes, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry.",
+            "description": "Studio v4 handlers can place Cast shapes, vectors, images and text on numbered runtime channels, set angle, visibility, layer and text, or remove a placement. Read spriteChannel(event.spriteId) from sampled sprite geometry.",
             "type": "boolean"
           },
           "studioScorePuppets": {
@@ -41298,7 +41298,7 @@
             "type": "boolean"
           },
           "studioSpriteRegistration": {
-            "description": "Image Cast members can define content.regPoint. Any visual sprite can set pivot. For images spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point.",
+            "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point.",
             "type": "boolean"
           },
           "studioTextRuns": {
@@ -41307,6 +41307,10 @@
           },
           "studioTimers": {
             "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity.",
+            "type": "boolean"
+          },
+          "studioVectorShapes": {
+            "description": "Use cast.upsert with kind vector for reusable open and closed Bézier paths, a shared stroke and solid or gradient fills.",
             "type": "boolean"
           },
           "validateBatch": {
@@ -43790,7 +43794,7 @@
                 "type": "integer"
               },
               "member": {
-                "description": "A literal quoted name matching exactly one Cast shape, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units.",
+                "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units.",
                 "maxLength": 16384,
                 "minLength": 1,
                 "pattern": "\\S",
@@ -45192,7 +45196,9 @@
               "shape",
               "text",
               "button",
-              "chartNode"
+              "chartNode",
+              "filmLoop",
+              "vector"
             ],
             "type": "string"
           },
@@ -45596,6 +45602,53 @@
                   "loop",
                   "audio",
                   "framing"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A shared Cast vector with at most 2,048 vertices across all paths. A zero stroke width hides the stroke. Placement uses the intrinsic dimensions and shared registration point unless overridden. Film Loops can include vectors. Matte, Cast frame switches and sprite colors are unsupported.",
+                "properties": {
+                  "fill": {
+                    "$ref": "#/components/schemas/StudioVectorFill"
+                  },
+                  "intrinsicSize": {
+                    "$ref": "#/components/schemas/StudioShapeIntrinsicSize"
+                  },
+                  "kind": {
+                    "enum": [
+                      "vector"
+                    ],
+                    "type": "string"
+                  },
+                  "paths": {
+                    "items": {
+                      "$ref": "#/components/schemas/StudioVectorPath"
+                    },
+                    "maxItems": 64,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "regPoint": {
+                    "$ref": "#/components/schemas/StudioRegistrationPoint"
+                  },
+                  "stroke": {
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "type": "string"
+                  },
+                  "strokeWidthPx": {
+                    "maximum": 64,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "intrinsicSize",
+                  "paths",
+                  "fill",
+                  "stroke",
+                  "strokeWidthPx"
                 ],
                 "type": "object"
               }
@@ -47022,7 +47075,7 @@
       },
       "StudioFilmLoopSource": {
         "additionalProperties": false,
-        "description": "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.",
+        "description": "A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.",
         "properties": {
           "audioClips": {
             "items": {
@@ -49757,7 +49810,7 @@
       },
       "StudioRegistrationPoint": {
         "additionalProperties": false,
-        "description": "Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement.",
+        "description": "Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image or vector member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement.",
         "properties": {
           "x": {
             "maximum": 9,
@@ -51654,7 +51707,7 @@
       },
       "StudioShapeIntrinsicSize": {
         "additionalProperties": false,
-        "description": "Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.",
+        "description": "Original dimensions of a reusable Cast shape, vector, text or button. Required for vectors. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,
@@ -52568,6 +52621,240 @@
           "frame",
           "durationFrames",
           "kind"
+        ],
+        "type": "object"
+      },
+      "StudioVectorFill": {
+        "description": "Gradient angles are clockwise degrees from left to right. A radial gradient ignores the angle. Spread is a percentage of the full gradient. Offsets shift its center by percentages of the artwork width and height. Cycles repeat the start-to-end colors within the spread.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "none"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "color": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "solid"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "color"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "angle": {
+                "maximum": 360,
+                "minimum": -360,
+                "type": "number"
+              },
+              "cycles": {
+                "maximum": 16,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "end": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "linear"
+                ],
+                "type": "string"
+              },
+              "offsetX": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "offsetY": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "spread": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "number"
+              },
+              "start": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "start",
+              "end",
+              "angle",
+              "cycles",
+              "spread",
+              "offsetX",
+              "offsetY"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "angle": {
+                "maximum": 360,
+                "minimum": -360,
+                "type": "number"
+              },
+              "cycles": {
+                "maximum": 16,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "end": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "radial"
+                ],
+                "type": "string"
+              },
+              "offsetX": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "offsetY": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "spread": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "number"
+              },
+              "start": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "start",
+              "end",
+              "angle",
+              "cycles",
+              "spread",
+              "offsetX",
+              "offsetY"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioVectorPath": {
+        "additionalProperties": false,
+        "description": "Use at least two vertices on an open path or three on a closed path. Only closed paths receive the shared even-odd fill.",
+        "not": {
+          "properties": {
+            "closed": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "vertices": {
+              "maxItems": 2,
+              "type": "array"
+            }
+          }
+        },
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          },
+          "vertices": {
+            "items": {
+              "$ref": "#/components/schemas/StudioVectorVertex"
+            },
+            "maxItems": 1024,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "closed",
+          "vertices"
+        ],
+        "type": "object"
+      },
+      "StudioVectorPoint": {
+        "additionalProperties": false,
+        "description": "Incoming or outgoing Bézier control handle in pixels relative to its vertex. An omitted handle has zero offset.",
+        "properties": {
+          "x": {
+            "maximum": 32768,
+            "minimum": -32768,
+            "type": "number"
+          },
+          "y": {
+            "maximum": 32768,
+            "minimum": -32768,
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "StudioVectorVertex": {
+        "additionalProperties": false,
+        "description": "Position in the original artwork's pixel coordinates, measured from the top left. A segment uses the first vertex's out handle and the next vertex's in handle.",
+        "properties": {
+          "in": {
+            "$ref": "#/components/schemas/StudioVectorPoint"
+          },
+          "out": {
+            "$ref": "#/components/schemas/StudioVectorPoint"
+          },
+          "x": {
+            "maximum": 32768,
+            "minimum": -32768,
+            "type": "number"
+          },
+          "y": {
+            "maximum": 32768,
+            "minimum": -32768,
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
         ],
         "type": "object"
       },

@@ -30,6 +30,7 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   space-to-time.spec.ts \
   motion-recording.spec.ts \
   /film-loop.spec.ts \
+  /vector-shape.spec.ts \
   /shared-scripts.spec.ts \
   /lifecycle.spec.ts \
   media-score.spec.ts \

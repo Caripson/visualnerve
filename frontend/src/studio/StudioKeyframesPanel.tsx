@@ -341,7 +341,9 @@ export function StudioKeyframesPanel({
           </label>
           {physical && (
             <p className="studio-keyframe-note">
-              Sprites linked to a physics body can animate color and opacity.
+              {allowed.length === 1
+                ? `This sprite is linked to a physics body. Only ${studioKeyframePropertyLabels[property].toLowerCase()} can be animated.`
+                : 'Sprites linked to a physics body can animate color and opacity.'}
             </p>
           )}
           {(keyframes.length > 0 || selected) && (

@@ -1226,6 +1226,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
+	StudioVectorShapes              *bool    `json:"studioVectorShapes,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
 
@@ -2633,7 +2634,7 @@ type StudioFilmLoopChanges struct {
 	Source  *StudioFilmLoopSource `json:"source,omitempty"`
 }
 
-// StudioFilmLoopSource. A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.
+// StudioFilmLoopSource. A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.
 type StudioFilmLoopSource struct {
 	AudioClips      []StudioAudioClip         `json:"audioClips"`
 	Channels        []StudioChannel           `json:"channels"`
@@ -3331,7 +3332,7 @@ type StudioReadyReplacement struct {
 	SnapshotID    int64  `json:"snapshotId"`
 }
 
-// StudioRegistrationPoint. Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement.
+// StudioRegistrationPoint. Fractions of width and height from the top left. (0,0) is top left, (0.5,0.5) is center, (1,1) is bottom right. Each coordinate accepts finite values from -8 through 9, including points outside the artwork. An image or vector member's content.regPoint defaults to center. A sprite pivot overrides the member's point for one placement.
 type StudioRegistrationPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
@@ -3604,7 +3605,7 @@ type StudioScoreTraceRow struct {
 	Via             *string                             `json:"via,omitempty"`
 }
 
-// StudioShapeIntrinsicSize. Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.
+// StudioShapeIntrinsicSize. Original dimensions of a reusable Cast shape, vector, text or button. Required for vectors. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.
 type StudioShapeIntrinsicSize struct {
 	HeightPx float64 `json:"heightPx"`
 	WidthPx  float64 `json:"widthPx"`
@@ -3791,6 +3792,94 @@ type StudioTransitionPoint struct {
 	SceneID        string `json:"sceneId"`
 }
 
+// StudioVectorFill. Gradient angles are clockwise degrees from left to right. A radial gradient ignores the angle. Spread is a percentage of the full gradient. Offsets shift its center by percentages of the artwork width and height. Cycles repeat the start-to-end colors within the spread.
+type StudioVectorFill struct{ Value StudioVectorFillVariant }
+
+type StudioVectorFillVariant interface{ isStudioVectorFillVariant() }
+
+func (*StudioVectorFillNone) isStudioVectorFillVariant()   {}
+func (*StudioVectorFillSolid) isStudioVectorFillVariant()  {}
+func (*StudioVectorFillLinear) isStudioVectorFillVariant() {}
+func (*StudioVectorFillRadial) isStudioVectorFillVariant() {}
+
+var rulesForStudioVectorFill = []variantRule{
+	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"none"}},
+	{token: objectToken, required: []string{"kind", "color"}, path: []string{"kind"}, values: []string{"solid"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"linear"}},
+	{token: objectToken, required: []string{"kind", "start", "end", "angle", "cycles", "spread", "offsetX", "offsetY"}, path: []string{"kind"}, values: []string{"radial"}},
+}
+
+func (value *StudioVectorFill) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioVectorFill)
+	if err != nil {
+		return fmt.Errorf("StudioVectorFill: %w", err)
+	}
+	var decoded StudioVectorFillVariant
+	switch index {
+	case 0:
+		decoded = new(StudioVectorFillNone)
+	case 1:
+		decoded = new(StudioVectorFillSolid)
+	case 2:
+		decoded = new(StudioVectorFillLinear)
+	case 3:
+		decoded = new(StudioVectorFillRadial)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioVectorFill: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioVectorFill) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioVectorFillNone:
+		expected = 0
+	case *StudioVectorFillSolid:
+		expected = 1
+	case *StudioVectorFillLinear:
+		expected = 2
+	case *StudioVectorFillRadial:
+		expected = 3
+	default:
+		return nil, fmt.Errorf("StudioVectorFill needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioVectorFill)
+	if err != nil {
+		return nil, fmt.Errorf("StudioVectorFill: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioVectorFill variant does not match its JSON discriminator")
+	}
+	return data, nil
+}
+
+// StudioVectorPath. Use at least two vertices on an open path or three on a closed path. Only closed paths receive the shared even-odd fill.
+type StudioVectorPath struct {
+	Closed   bool                 `json:"closed"`
+	Vertices []StudioVectorVertex `json:"vertices"`
+}
+
+// StudioVectorPoint. Incoming or outgoing Bézier control handle in pixels relative to its vertex. An omitted handle has zero offset.
+type StudioVectorPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// StudioVectorVertex. Position in the original artwork's pixel coordinates, measured from the top left. A segment uses the first vertex's out handle and the next vertex's in handle.
+type StudioVectorVertex struct {
+	In  *StudioVectorPoint `json:"in,omitempty"`
+	Out *StudioVectorPoint `json:"out,omitempty"`
+	X   float64            `json:"x"`
+	Y   float64            `json:"y"`
+}
+
 type WorkspaceLockedError struct {
 	Code  string `json:"code"`
 	Error string `json:"error"`
@@ -3892,7 +3981,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
-// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
+// StudioActionCastUpsert. Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`
@@ -5251,6 +5340,7 @@ func (*StudioCastMemberContentText) isStudioCastMemberContentVariant()      {}
 func (*StudioCastMemberContentButton) isStudioCastMemberContentVariant()    {}
 func (*StudioCastMemberContentChartNode) isStudioCastMemberContentVariant() {}
 func (*StudioCastMemberContentFilmLoop) isStudioCastMemberContentVariant()  {}
+func (*StudioCastMemberContentVector) isStudioCastMemberContentVariant()    {}
 
 var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "assetId"}, path: []string{"kind"}, values: []string{"asset"}},
@@ -5260,6 +5350,7 @@ var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"button"}},
 	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"chartNode"}},
 	{token: objectToken, required: []string{"kind", "source", "bounds", "loop", "audio", "framing"}, path: []string{"kind"}, values: []string{"filmLoop"}},
+	{token: objectToken, required: []string{"kind", "intrinsicSize", "paths", "fill", "stroke", "strokeWidthPx"}, path: []string{"kind"}, values: []string{"vector"}},
 }
 
 func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
@@ -5283,6 +5374,8 @@ func (value *StudioCastMemberContent) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioCastMemberContentChartNode)
 	case 6:
 		decoded = new(StudioCastMemberContentFilmLoop)
+	case 7:
+		decoded = new(StudioCastMemberContentVector)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioCastMemberContent: %w", err)
@@ -5308,6 +5401,8 @@ func (value StudioCastMemberContent) MarshalJSON() ([]byte, error) {
 		expected = 5
 	case *StudioCastMemberContentFilmLoop:
 		expected = 6
+	case *StudioCastMemberContentVector:
+		expected = 7
 	default:
 		return nil, fmt.Errorf("StudioCastMemberContent needs a variant")
 	}
@@ -6271,6 +6366,37 @@ type StudioSpriteChangesTransform struct {
 	YPx         *float64 `json:"yPx,omitempty"`
 }
 
+type StudioVectorFillNone struct {
+	Kind string `json:"kind"`
+}
+
+type StudioVectorFillSolid struct {
+	Color string `json:"color"`
+	Kind  string `json:"kind"`
+}
+
+type StudioVectorFillLinear struct {
+	Angle   float64 `json:"angle"`
+	Cycles  int64   `json:"cycles"`
+	End     string  `json:"end"`
+	Kind    string  `json:"kind"`
+	OffsetX float64 `json:"offsetX"`
+	OffsetY float64 `json:"offsetY"`
+	Spread  float64 `json:"spread"`
+	Start   string  `json:"start"`
+}
+
+type StudioVectorFillRadial struct {
+	Angle   float64 `json:"angle"`
+	Cycles  int64   `json:"cycles"`
+	End     string  `json:"end"`
+	Kind    string  `json:"kind"`
+	OffsetX float64 `json:"offsetX"`
+	OffsetY float64 `json:"offsetY"`
+	Spread  float64 `json:"spread"`
+	Start   string  `json:"start"`
+}
+
 type StoryboardViewValue2dViewport struct {
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
@@ -6447,6 +6573,17 @@ type StudioCastMemberContentFilmLoop struct {
 	Kind    string               `json:"kind"`
 	Loop    bool                 `json:"loop"`
 	Source  StudioFilmLoopSource `json:"source"`
+}
+
+// StudioCastMemberContentVector. A shared Cast vector with at most 2,048 vertices across all paths. A zero stroke width hides the stroke. Placement uses the intrinsic dimensions and shared registration point unless overridden. Film Loops can include vectors. Matte, Cast frame switches and sprite colors are unsupported.
+type StudioCastMemberContentVector struct {
+	Fill          StudioVectorFill         `json:"fill"`
+	IntrinsicSize StudioShapeIntrinsicSize `json:"intrinsicSize"`
+	Kind          string                   `json:"kind"`
+	Paths         []StudioVectorPath       `json:"paths"`
+	RegPoint      *StudioRegistrationPoint `json:"regPoint,omitempty"`
+	Stroke        string                   `json:"stroke"`
+	StrokeWidthPx float64                  `json:"strokeWidthPx"`
 }
 
 type StudioExploreControlEdgeEnabledInput struct {

@@ -187,10 +187,50 @@ type CastContent =
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; assetId: UUID }
   | StudioFilmLoop
+  | StudioVector
   | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
   | { kind: 'button'; text: string; action?: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
+
+interface StudioVectorPoint {
+  x: number;
+  y: number;
+}
+
+interface StudioVectorVertex extends StudioVectorPoint {
+  in?: StudioVectorPoint;
+  out?: StudioVectorPoint;
+}
+
+interface StudioVectorPath {
+  closed: boolean;
+  vertices: StudioVectorVertex[];
+}
+
+type StudioVectorFill =
+  | { kind: 'none' }
+  | { kind: 'solid'; color: string }
+  | {
+      kind: 'linear' | 'radial';
+      start: string;
+      end: string;
+      angle: number;
+      cycles: number;
+      spread: number;
+      offsetX: number;
+      offsetY: number;
+    };
+
+interface StudioVector {
+  kind: 'vector';
+  intrinsicSize: { widthPx: number; heightPx: number };
+  regPoint?: StudioRegistrationPoint;
+  paths: StudioVectorPath[];
+  fill: StudioVectorFill;
+  stroke: string;
+  strokeWidthPx: number;
+}
 
 interface StudioFilmLoop {
   kind: 'filmLoop';
@@ -467,7 +507,7 @@ A v4 evaluation fault, rejected host action or exhausted handler budget pauses S
 
 ### Property ownership
 
-For each projected property, the authoring value supplies the static fallback. For color, the saved sprite fill or tint takes precedence over the shared Cast fill or original media colors. The document permits one presentation binding per sprite property and rejects a binding that conflicts with any animation track on that property or targets geometry owned by physics. An authored animation track reserves its property against Behavior effects for the life of its span. A presentation binding reserves its property across the sprite's spans, including when its source is unavailable. The worker traces attempted Behavior color or opacity writes to either reserved property as conflicts. A sampled keyframe displays **Animation**. When animation returns to the authored color, the value again comes from the sprite, Cast or original artwork. A Behavior effect supplies **Behavior** when it belongs to the displayed span or to the unscheduled sprite.
+For each projected property, the authoring value supplies the static fallback. For color, the saved sprite fill or tint takes precedence over the shared Cast fill or original media colors. The document permits one presentation binding per sprite property and rejects a binding that conflicts with any animation track on that property or targets geometry owned by physics. An authored animation track reserves its property against Behavior effects for the life of its span. A presentation binding reserves its property across the sprite's spans, including when its source is unavailable. The worker traces attempted Behavior color or opacity writes to either reserved property as conflicts. A `set color of sprite` on a vector or Film Loop also records a conflict and execution continues. A sampled keyframe displays **Animation**. When animation returns to the authored color, the value again comes from the sprite, Cast or original artwork. A Behavior effect supplies **Behavior** when it belongs to the displayed span or to the unscheduled sprite.
 
 The sprite Inspector shows **Rendered properties** for position, rotation, scale, fill or tint, and opacity. It reads the same projection as Stage, Stage frame export and Player. A live linked body supplies **Physics** for geometry. The **Source** column identifies the winning track, Behavior instance, body or presentation binding. Color keys, bindings and Behavior effects control fill on shapes and cards and tint on images and videos. Text foreground color remains a Cast text style. Selection, hover and scene-wide fades use their own rendering layers.
 
@@ -624,7 +664,7 @@ Bitmap and shape dimensions are integers from 1 to 256. Local coordinates are ze
 
 ### Runtime sprite channels
 
-With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. The `from member` form uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)
+With `capabilities.studioRuntimeSprites`, all Studio v4 event handlers in a run share 128 numbered channels. The `from member` form uses a quoted, nonblank literal matching exactly one Cast name, including case. Choose a shape, vector, bitmap image or text member. The entire source, including the name, must fit in 16,384 UTF-16 units. The literal lets Player packaging identify the required artwork. [Try Pinwheels](STUDIO_DEV_MCP.md#try-runtime-sprite-channels)
 
 Every proposed effect contains `kind`, `channel`, `line` and `column`. Channels and layers are integers from 1 to 128.
 
@@ -649,7 +689,7 @@ Place a sprite before setting its properties. A new occupant starts with a fresh
 A `filmLoop` Cast member stores one editable local Score beginning at frame zero. Its IDs are local to the source except for Cast references. Artwork, Cast changes on spans and audio clips use originals in the parent project. The source keeps its own layer order. Cast collections include these dependencies and remap their references on import. Player includes the artwork and sound needed by a used loop.
 
 - Choose 1–256 distinct visual spans and up to 256 distinct WAV clips in the same scene. Every selection must overlap the capture interval. The local Score has 1–3,600 frames, 1–256 sprites and 1–256 channels. Each sprite and channel must occur in a span. The sum of the captured span lengths cannot exceed 20,000 frames.
-- Use shapes, images and static text. Exclude editable or read-only fields, buttons, video, chart links, physics bodies, moveable spans and nested Film Loops. Capture rejects model bindings and scripts on the selected sprites, spans or referenced Cast members. Apply color to artwork inside the Film Loop. The outer sprite accepts no color override, color track or color binding.
+- Use shapes, vectors, images and static text. Exclude editable or read-only fields, buttons, video, chart links, physics bodies, moveable spans and nested Film Loops. Capture rejects model bindings and scripts on the selected sprites, spans or referenced Cast members. Apply color to artwork inside the Film Loop. The outer sprite accepts no color override, color track or color binding.
 - Across all Film Loop sprites, the expanded sources may contain up to 4,096 sprites and clips combined, including at most 256 clips. Each sprite using the same loop counts its source again.
 
 `filmLoop.capture` keeps the original scene and saves the interval from `firstFrame` inclusive to `endFrame` exclusive. Omit `audioClipIds` for visuals only. Trimming a clip adds the skipped frames to its existing `offsetFrames`. Trimming a span keeps its active Cast frame at the cut. Tracks retain their curves when all keys fit. Where the cut excludes keys, Studio samples the retained motion at integer Score frames. The calculated bounds enclose the visible poses. A capture requires visible artwork. [Capture and place a Film Loop](STUDIO_DEV_MCP.md#capture-and-place-a-film-loop)
@@ -698,11 +738,31 @@ Each entry starts with the base sprite dimensions regardless of the native image
 
 [Try a sequence through REST or MCP](STUDIO_DEV_MCP.md#switch-cast-images-on-score)
 
+### Vector artwork
+
+With `capabilities.studioVectorShapes`, use `cast.upsert` to store the complete `vector` member. The member owns the paths, stroke, fill and original dimensions. All sprites using its ID share those edits. Each placement inherits any omitted width or height from `intrinsicSize`. Both intrinsic dimensions must be finite and positive. Resizing a sprite preserves the original coordinates. [Create a vector in Cast](STUDIO_DEV_MCP.md#create-a-vector-in-cast)
+
+- Use 1–64 paths and at most 2,048 vertices in total. Each open path takes 2–1,024 vertices and each closed path takes 3–1,024. Positions are in pixels from the top left of the original artwork. Every coordinate and handle component is a finite number from −32,768 to 32,768.
+- A cubic Bézier segment uses the first vertex's relative `out` handle and the next vertex's relative `in` handle. Missing handles have zero offset. A segment with neither handle is a straight line. The final segment of a closed path returns to the first vertex.
+- Use `#RRGGBB` colors. The shared stroke runs along every path with round caps and joins. `strokeWidthPx` ranges from 0 to 64 and zero hides the stroke. Fill is required even for all-open artwork. Only closed paths receive the fill. The even-odd rule leaves holes where an even number of paths cover a point.
+
+For `fill.kind` use `none`, `solid` with `color`, or a `linear` or `radial` gradient. Supply all gradient fields when choosing a gradient.
+
+| Field | Values and effect |
+| --- | --- |
+| `start`, `end` | Six-digit hex colors at the two ends of each cycle. |
+| `angle` | −360 to 360 degrees. A linear gradient runs left to right at 0 and top to bottom at 90. A radial gradient ignores the angle. |
+| `cycles` | Whole number from 1 to 16. Each repetition restarts at the first color. |
+| `spread` | 1–100 percent. At 100 a centered gradient covers the artwork to its edges, or to the corners for a radial gradient. The first and last colors extend beyond the gradient. |
+| `offsetX`, `offsetY` | −100 to 100 percent of the original width and height, measured from the artwork center. |
+
+Use vectors in [Film Loops](#film-loops) and on runtime sprite channels. Vector sprites use box hit tests. Keep Matte, `span.castFrames`, sprite color overrides, color tracks and color bindings off vector placements. Update the shared stroke and fill in Cast.
+
 ### Cast registration and sprite pivots
 
-With `capabilities.studioSpriteRegistration`, an image in Cast can set `content.regPoint`. A visual sprite can set its own `pivot` to override the Cast setting. Both store fractions of local width and height from −8 to 9, inclusive. The top left is `{x:0,y:0}` and the center is `{x:0.5,y:0.5}`. Values outside the image allow rotation around an external point. Cast displays native image pixels and Sprite Inspector displays percentages. [Edit a shared point via REST or MCP](STUDIO_DEV_MCP.md#set-a-registration-point).
+With `capabilities.studioSpriteRegistration`, an image or vector in Cast can set `content.regPoint`. A visual sprite can set its own `pivot` to override the Cast setting. Both store fractions of local width and height from −8 to 9, inclusive. The top left is `{x:0,y:0}` and the center is `{x:0.5,y:0.5}`. Values outside the artwork allow rotation around an external point. The Cast image editor displays native pixels. Vector Shape and Sprite Inspector display percentages. [Edit a shared point via REST or MCP](STUDIO_DEV_MCP.md#set-a-registration-point).
 
-- **Bitmap.** The chosen pixel maps to the center of the placement box. Changing the shared point moves the image and its Matte mask together while preserving the saved transform, position keys and `spriteLoc`. Replacing the original retains the fractions. Omit `regPoint` on a full Cast replacement for the image center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images placed with `from member` use the shared point. An image placed with `from bitmap` uses its center.
+- **Bitmaps and vectors.** The chosen point maps to the center of the placement box. Changing the shared point moves the artwork while preserving the saved transform, position keys and `spriteLoc`. An image’s Matte mask moves with it. Replacing image bytes retains the fractions. Omit `regPoint` on a full Cast replacement for the artwork center. Use `changes.pivot: null` on a sprite to inherit the current Cast setting. Runtime images and vectors placed with `from member` use the shared point. An image placed with `from bitmap` uses its center.
 - **Other artwork.** A custom pivot fixes that point on the unrotated box through scaling and rotation. It also becomes the location read and written by scripts. With no override, rotation and scaling use the center and scripts retain the transformed top-left reference.
 - **Geometry.** Position bindings and keyframes supply the unrotated placement box. The visible center is the fixed Stage point plus the rotated, scaled vector from the selected local point to the image center. Inspector’s rendered position gives the translated box before the centered rotation and scale. Alignment uses the displayed centers. Stage resize handles keep the opposite edge fixed. A dedicated physics body follows edits to its sprite. A body shared by multiple sprites keeps its own pose.
 

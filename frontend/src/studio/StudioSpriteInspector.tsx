@@ -785,9 +785,15 @@ export function StudioSpriteInspector({
         {geometry.map(({ field }) => propertySaveError(field))}
         <StudioPointEditor
           key={`${sprite.id}:${member.id}`}
-          bitmapId={member.content.kind === 'asset' ? member.content.assetId : undefined}
+          bitmapId={
+            member.content.kind === 'asset'
+              ? member.content.assetId
+              : member.content.kind === 'vector'
+                ? member.id
+                : undefined
+          }
           value={sprite.pivot}
-          inherited={member.content.kind === 'asset' ? member.content.regPoint : undefined}
+          inherited={'regPoint' in member.content ? member.content.regPoint : undefined}
           disabled={disabled || locked || isSaving('castId') || isSaving('locked')}
           onSave={(point) => onUpdate('pivot', point, sprite.pivot ?? null)}
         />

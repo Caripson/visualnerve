@@ -395,7 +395,7 @@ on castPointer
 end
 ```
 
-**Choose a member.** Put the exact Cast name in double quotes, including any spaces. Choose a shape, bitmap image or text member. Studio needs a literal name so it can include that member in Player. Use variables or expressions for the channel, position and size. The top-left coordinates and dimensions use the same Stage pixels as a rectangle. Keep the whole box within ±1,000,000 pixels, including its rotated corners. To see the current positions and angles during playback, open **Score → Script channels** in the [Pinwheels example](/help/studio-templates/#pinwheels).
+**Choose a member.** Put the exact Cast name in double quotes, including any spaces. Choose a shape, [vector drawing](/help/studio-templates/#draw-a-shared-vector-shape), bitmap image or text member. To rotate a wing around its base, set its registration point in Vector Shape before playback. Studio needs a literal name so it can include that member in Player. Use variables or expressions for the channel, position and size. The top-left coordinates and dimensions use the same Stage pixels as a rectangle. Keep the whole box within ±1,000,000 pixels, including its rotated corners. To see the current positions and angles during playback, open **Score → Script channels** in the [Pinwheels example](/help/studio-templates/#pinwheels).
 
 **Reuse a channel.** Choose a number from 1 to 128. Place the same member on that channel again to move or resize it while keeping its angle, visibility, layer and text. Change the member to get a new, visible sprite with zero rotation. Use `remove sprite 1` to clear the channel. Removing an empty channel is harmless. Place a sprite before editing it. Only text members accept `set text`.
 

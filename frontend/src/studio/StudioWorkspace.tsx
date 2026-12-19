@@ -18,6 +18,7 @@ import {
   Minimize,
   Pause,
   Pencil,
+  PenTool,
   Play,
   RotateCcw,
   ScanLine,
@@ -95,6 +96,7 @@ import {
   studioCastOriginalChangedMessage,
   studioCastOriginalKey,
   studioTrackProperties,
+  supportsStudioColorAnimation,
   type CastMember,
   type SpriteInstance,
   type StudioProjectV1,
@@ -104,6 +106,7 @@ import {
 import { studioFieldOverrides } from './field-placements';
 import { prepareStudioImage, type PreparedStudioImage, type StudioImagePosition } from './images';
 import type { StudioBitmap } from './bitmap';
+import type { StudioVectorRequest, VectorDraft, VectorSave } from './vector-authoring';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -420,6 +423,7 @@ const StudioMotionRecorder = lazy(() => import('./StudioMotionRecorder'));
 const StudioPositionTweenDialog = lazy(() => import('./StudioPositionTweenDialog'));
 const StudioSpaceToTime = lazy(() => import('./StudioSpaceToTime'));
 const StudioImageSequence = lazy(() => import('./StudioImageSequence'));
+const StudioVectorPanel = lazy(() => import('./StudioVectorPanel'));
 const StudioPaintPanel = lazy(() =>
   import('./StudioPaintPanel').then(({ StudioPaintPanel }) => ({ default: StudioPaintPanel })),
 );
@@ -878,6 +882,16 @@ function StudioWorkspaceView({
   const [paintDirty, setPaintDirty] = useState(() => !!workspace.studioPaintDrafts.get(diagramId));
   // Keep the draft and history mounted after first use, including while hidden.
   const [paintSession, setPaintSession] = useState<number>();
+  const [vectorRequest, setVectorRequest] = useState<
+    StudioVectorRequest & { documentSession: number }
+  >();
+  const [vectorSession, setVectorSession] = useState<number>();
+  const [vectorDirty, setVectorDirty] = useState(
+    () => !!workspace.studioVectorDrafts.get(diagramId),
+  );
+  useEffect(() => {
+    if (layout.panels.vector.open) setVectorSession(documentSession);
+  }, [documentSession, layout.panels.vector.open]);
   useEffect(() => {
     if (layout.panels.paint.open) setPaintSession(documentSession);
   }, [documentSession, layout.panels.paint.open]);
@@ -921,7 +935,7 @@ function StudioWorkspaceView({
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     | {
-        id: 'inspector' | 'score' | 'code' | 'paint' | 'cast';
+        id: 'inspector' | 'score' | 'code' | 'paint' | 'vector' | 'cast';
         focus?: 'cast-usage';
         scoreUsage?: StudioScoreUsageRequest;
       }
@@ -997,6 +1011,8 @@ function StudioWorkspaceView({
   useLayoutEffect(() => {
     setCastAssetDraft(undefined);
     setPaintRequest(undefined);
+    setVectorRequest(undefined);
+    setVectorDirty(!!workspace.studioVectorDrafts.get(diagramId));
     setPaintDirty(!!workspace.studioPaintDrafts.get(diagramId));
     setCastPlacementDraft(undefined);
     setSpriteScheduleDraft(undefined);
@@ -1836,7 +1852,11 @@ function StudioWorkspaceView({
   );
   const allowedBindingTargets = studioTrackProperties.filter(
     (property) =>
-      !animatedProperties.has(property) && (!selectedBody || !studioBodyOwnsTrack(property)),
+      (property !== 'color' ||
+        !selectedMember ||
+        supportsStudioColorAnimation(selectedMember.content)) &&
+      !animatedProperties.has(property) &&
+      (!selectedBody || !studioBodyOwnsTrack(property)),
   );
   const capturedBindings =
     capture?.propertyBindings?.filter(({ spriteId }) => spriteId === selected?.id) ?? [];
@@ -2101,6 +2121,51 @@ function StudioWorkspaceView({
 
   function reportStageDropError(message: string) {
     setStageDropError(message ? { documentSession, message } : undefined);
+  }
+
+  function editVector(castId?: string, spriteId?: string) {
+    setVectorRequest({ castId, spriteId, documentSession });
+    revealPanel('vector');
+  }
+  async function saveVector(draft: VectorDraft, mode: VectorSave) {
+    if (!editable || run || busy)
+      throw new Error('Stop playback and finish other changes before saving.');
+    const frame = project?.stageFrame;
+    const target = { ...stageScoreTarget(), visibility: stagePlacementVisibility(scene?.id) };
+    const result = await workspace.saveStudioVector(
+      { diagramId, documentSession },
+      {
+        draft,
+        mode,
+        ...(mode === 'place' && {
+          placement: {
+            center: frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition(),
+            target,
+          },
+        }),
+      },
+    );
+    const current = useEditor.getState();
+    if (current.documentSession === documentSession && current.graph?.diagram.id === diagramId) {
+      const { original, spriteId, sceneId, spanId, channelId } = result;
+      setCastId(original.id);
+      if (spriteId && spanId && sceneId) {
+        revealStagePlacement(
+          { castId: original.id, spanId, channelId },
+          sceneId,
+          target.visibility?.soloChannelId,
+        );
+        applyStudioEditSelection({
+          castId: original.id,
+          spriteId,
+          spanId,
+          openStage: true,
+          behaviorScope: 'sprite',
+        });
+        changeEditorPreview({ sceneId, frame: target.frame });
+      }
+    }
+    return result;
   }
 
   async function savePaint(
@@ -2843,7 +2908,9 @@ function StudioWorkspaceView({
         matte: sprite.matte,
         assetId: selectedAssetId,
         regPoint:
-          selectedMember?.content.kind === 'asset' ? selectedMember.content.regPoint : undefined,
+          selectedMember && 'regPoint' in selectedMember.content
+            ? selectedMember.content.regPoint
+            : undefined,
       },
     );
     await (property === 'nodeId' ||
@@ -3339,7 +3406,7 @@ function StudioWorkspaceView({
   }
 
   function revealPanel(
-    id: 'inspector' | 'score' | 'code' | 'paint' | 'cast',
+    id: 'inspector' | 'score' | 'code' | 'paint' | 'vector' | 'cast',
     scoreUsage?: StudioScoreUsageRequest,
   ) {
     const saved = currentLayout.current;
@@ -4802,6 +4869,7 @@ function StudioWorkspaceView({
         newStagePlacement?.documentSession === documentSession ? newStagePlacement : undefined
       }
       onSelect={setCastId}
+      onVector={editable && !run ? editVector : undefined}
       onEditFilmLoop={editable && !run && !filmEditPending ? editFilm : undefined}
       onDropFilmLoop={canEditMotion && !filmEditPending ? captureFilm : undefined}
       onRevealUsage={revealCastUsage}
@@ -4912,6 +4980,21 @@ function StudioWorkspaceView({
       />
     ) : selected && selectedMember && inspectedMember && project ? (
       <>
+        {inspectedMember.content.kind === 'vector' && (
+          <div className="studio-edit-cast-actions">
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit vector shape in Cast"
+              title="Edit vector shape in Cast"
+              disabled={!editable || !!run || busy}
+              onClick={() => editVector(inspectedMember.id, selected.id)}
+            >
+              <PenTool size={16} aria-hidden="true" />
+            </button>
+            <span>Vector shape · {inspectedMember.name}</span>
+          </div>
+        )}
         {inspectedMember.content.kind === 'filmLoop' && (
           <div className="studio-edit-cast-actions">
             <button
@@ -6195,6 +6278,11 @@ function StudioWorkspaceView({
       >
         <Maximize size={16} aria-hidden="true" />
       </button>
+      {vectorDirty && !layout.panels.vector.open && (
+        <button type="button" onClick={() => revealPanel('vector')}>
+          Unsaved vector draft
+        </button>
+      )}
       {paintDirty && !layout.panels.paint.open && (
         <button type="button" onClick={() => revealPanel('paint')}>
           Unsaved Paint draft
@@ -7236,6 +7324,23 @@ function StudioWorkspaceView({
         }
         panels={{
           cast: castPanel,
+          vector: (layout.panels.vector.open || vectorSession === documentSession) && (
+            <Suspense fallback={<p role="status">Loading Vector Shape…</p>}>
+              <StudioVectorPanel
+                key={documentSession}
+                project={project}
+                request={
+                  vectorRequest?.documentSession === documentSession ? vectorRequest : undefined
+                }
+                disabled={!editable || !!run || busy || !!activeCastAsset}
+                cache={workspace.studioVectorDrafts}
+                diagramId={diagramId}
+                onDirty={setVectorDirty}
+                onSave={saveVector}
+                frame={scorePlacementFrame}
+              />
+            </Suspense>
+          ),
           paint: (layout.panels.paint.open || paintSession === documentSession) && (
             <Suspense fallback={<p role="status">Loading Paint…</p>}>
               <StudioPaintPanel

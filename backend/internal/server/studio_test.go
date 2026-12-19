@@ -269,6 +269,17 @@ func TestStudioCastFramesMCPGuide(t *testing.T) {
 	}
 }
 
+func TestStudioVectorMCPGuide(t *testing.T) {
+	for _, phrase := range []string{
+		"capabilities.studioVectorShapes", "member.content.kind=\"vector\"", "intrinsicSize",
+		"relative in and out handles", "strokeWidthPx", "even-odd", "linear or radial", "offsetX and offsetY",
+	} {
+		if !strings.Contains(mcpAPIGuide, phrase) {
+			t.Errorf("Missing vector Cast guidance for %q", phrase)
+		}
+	}
+}
+
 func TestStudioSpriteRegistrationMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioSpriteRegistration", "studio-semaphore (Signal yard)", "Signal arm", "content.regPoint", "changes.pivot", "sprite.placeAtPlayhead",

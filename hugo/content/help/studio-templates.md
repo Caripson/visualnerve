@@ -234,6 +234,24 @@ Select one span with position keys and choose **Edit Score → Tweening…**. Yo
 
 **Reset tweening** clears the path settings and segment overrides in the preview. Choose **Apply tweening** to keep the reset. The position keys and their easing stay intact.
 
+## Draw a shared Vector Shape
+
+Open **Window → Vector Shape** or choose the pen icon **New vector shape** in Cast. Name the artwork **Wing**. Draw it once, then use the same wing at different sizes and angles on Stage.
+
+1. Choose **Pen** (P). Click for corners and drag for curves. Hold Shift to draw in 45° steps. Click the first point to close the wing. For an open line, press Enter after the last point. Draw another path inside the wing to add a vein or close the inner path to cut a hole.
+2. Choose **Select points** (V). Drag a point, Shift-click several points or draw a selection box on the active path. Move them with the arrow keys or hold Shift to move ten pixels at a time. Backspace or Delete removes the selection.
+3. Drag a handle to reshape a curve. Hold Ctrl or Cmd to move one handle independently. Alt-drag or Option-drag a corner to make it smooth. Alt-click or Option-click a point to remove its handles.
+4. To insert a point with **Pen**, click a closed outline or Alt-click or Option-click an open line. To extend an open path, select either endpoint with V and continue with P.
+5. Set the stroke color and width. A closed path can have no fill, a solid color or a linear or radial gradient. Try two colors and adjust the spread, cycles and offsets. Set the angle for a linear gradient. Use **Preview artwork** to hide the controls on the canvas.
+6. Press R and click the base of the wing. This sets the registration point. Rotating a sprite now keeps the base in place. A sprite with its own pivot keeps that override.
+7. Click **Save and place on Score**. Select **Wing** in Cast and choose **Place at Score frame** to add another sprite. Give the two sprites different angles.
+
+Double-click **Wing** in Cast or select a sprite on Stage and choose **Edit vector shape in Cast** in Inspector. Move the tip and choose **Save to Cast** (Ctrl or Cmd + S). Both wings change. Open the editor from one unlocked sprite and choose **Save as separate copy** to change just that sprite. From Cast, the same command creates a new original and leaves existing sprites alone.
+
+**Canvas shortcuts.** H or a held Space pans the view. Use Ctrl or Cmd with + or − to zoom and with 0 to fit. Ctrl or Cmd + Z undoes a drawing edit. Add Shift to redo. Save before closing the workspace. Closing the panel keeps its draft while the document stays open.
+
+**Use code.** A movie script can [place a saved vector by name](/help/visual-nerve-script/#place-a-cast-member-from-a-script). Use Vector Shape to edit the original paths, stroke and fill. The sprite's physics collider is a rectangle around its canvas.
+
 ## Reuse an animation with a Film Loop
 
 A Film Loop keeps several layers of animation and sound together in one Cast member. The main Score controls when its sprite appears and where it moves on Stage. The Film Loop has its own Score for the movement inside that sprite. For example, animate a bird's wings once, then place two birds on different flight paths.
@@ -266,7 +284,7 @@ Player includes the artwork and sounds used by the loop. Saving a Film Loop in a
 
 ### What fits in a Film Loop?
 
-Use shapes, images, static text and WAV audio. Keep scripts, model bindings, physics, draggable layers, text fields, buttons, linked Chart nodes, video and other Film Loops outside the captured layers. Change colors inside the Film Loop.
+Use shapes, vector artwork, images, static text and WAV audio. Keep scripts, model bindings, physics, draggable layers, text fields, buttons, linked Chart nodes, video and other Film Loops outside the captured layers. Change colors inside the Film Loop.
 
 Capture up to 256 spans, 256 sounds and 3,600 frames. The lengths of all captured spans together can total 20,000 frames. For example, two layers visible for 100 frames each count as 200. Across all Film Loop sprites, the project can play up to 4,096 internal sprites and sounds combined, including at most 256 sounds. Each copy counts separately.
 

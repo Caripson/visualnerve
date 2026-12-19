@@ -570,6 +570,28 @@ func TestSpriteColorRoundTrip(t *testing.T) {
 	}
 }
 
+func TestVectorCastRoundTrip(t *testing.T) {
+	const gradient = `"start":"#112233","end":"#EEDDCC","angle":12.5,"cycles":4,"spread":85.5,"offsetX":-15.5,"offsetY":50`
+	for _, fill := range []string{
+		`{"kind":"none"}`,
+		`{"kind":"solid","color":"#09A3b4"}`,
+		`{"kind":"linear",` + gradient + `}`,
+		`{"kind":"radial",` + gradient + `}`,
+	} {
+		var action StudioAction
+		input := `{"type":"cast.upsert","member":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Leaf","content":{
+			"kind":"vector","intrinsicSize":{"widthPx":100,"heightPx":50},"regPoint":{"x":0.1,"y":0.5},
+			"paths":[{"closed":true,"vertices":[{"x":4,"y":4,"out":{"x":15.5,"y":-2}},{"x":80,"y":5,"in":{"x":-6,"y":10}},{"x":10,"y":40}]},
+				{"closed":false,"vertices":[{"x":6,"y":7},{"x":20,"y":11}]}],
+			"stroke":"#215C24","strokeWidthPx":1.5,"fill":` + fill + `}}}`
+		roundTrip(t, []byte(input), &action)
+		content := action.Value.(*StudioActionCastUpsert).Member.Content.Value.(*StudioCastMemberContentVector)
+		if content.Paths[0].Vertices[0].Out.X != 15.5 || content.Paths[0].Vertices[1].In.X != -6 || content.Paths[1].Closed {
+			t.Fatal("Unexpected vector geometry", content.Paths)
+		}
+	}
+}
+
 func TestCastIntrinsicSizeRoundTrip(t *testing.T) {
 	const size = `"intrinsicSize":{"widthPx":42.5,"heightPx":20}`
 	tests := []struct {

@@ -36,7 +36,7 @@ export const StudioDockPanelVisibility = createContext(true);
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 // Append new panels so older saved orders can retain every existing slot.
-const optionalPanelIds = ['code', 'diagnostics', 'paint'] as const;
+const optionalPanelIds = ['code', 'diagnostics', 'paint', 'vector'] as const;
 const panelIds = [...basePanelIds, ...optionalPanelIds] as const;
 const sidePlacements = ['left', 'right'] as const;
 const surfacePlacements = [...sidePlacements, 'top', 'bottom'] as const;
@@ -55,6 +55,7 @@ const panelNames: Record<StudioPanelId, string> = {
   code: 'Code',
   diagnostics: 'Behavior diagnostics',
   paint: 'Paint',
+  vector: 'Vector Shape',
 };
 const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 
@@ -151,6 +152,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         placement: 'bottom',
         size: 272,
         floating: { x: 120, y: 64, width: 580, height: 380 },
+      },
+      vector: {
+        open: false,
+        placement: 'floating',
+        size: 400,
+        floating: { x: 0, y: 0, width: 820, height: 560, centered: true },
       },
       paint: {
         open: false,
@@ -259,7 +266,7 @@ function panelWithGeometry(
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score, code, diagnostics, paint } = value.panels;
+  const { cast, inspector, score, code, diagnostics, paint, vector } = value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
   const rawOrder = value.order;
@@ -279,6 +286,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
     code: validPanel(code) ? code : defaults.code,
     diagnostics: validPanel(diagnostics) ? diagnostics : defaults.diagnostics,
     paint: validPanel(paint) ? paint : defaults.paint,
+    vector: validPanel(vector) ? vector : defaults.vector,
   };
   const tabGroups = parseTabGroups(value.tabGroups);
   const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);

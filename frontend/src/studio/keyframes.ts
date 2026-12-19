@@ -1,5 +1,6 @@
 import {
   studioBodyOwnsTrack,
+  supportsStudioColorAnimation,
   type SpriteInstance,
   type ScoreSpan,
   type StudioCastFrame,
@@ -19,6 +20,10 @@ export function canAnimateStudioProperty(
   sprite: SpriteInstance,
   property: StudioTrack['property'],
 ): boolean {
+  if (property === 'color') {
+    const member = project.cast.find(({ id }) => id === sprite.castId);
+    if (!member || !supportsStudioColorAnimation(member.content)) return false;
+  }
   return (
     !(sprite.bodyId !== undefined && studioBodyOwnsTrack(property)) &&
     !project.propertyBindings?.some(

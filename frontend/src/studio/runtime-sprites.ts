@@ -33,10 +33,14 @@ export function resolveRuntimeMember(
   const [member] = members;
   if (
     member.content.kind !== 'shape' &&
+    member.content.kind !== 'vector' &&
     member.content.kind !== 'asset' &&
     member.content.kind !== 'text'
   )
-    throw new StorageError(422, `Choose a shape, image or text member instead of “${name}”.`);
+    throw new StorageError(
+      422,
+      `Choose a vector, shape, image or text member instead of “${name}”.`,
+    );
   return member;
 }
 
@@ -62,12 +66,12 @@ export class RuntimeSprites {
   private readonly textMembers = new Set<string>();
   private reserved?: Set<string>;
   private sequence = 0;
-  readonly bitmapCasts: Map<string, Extract<CastContent, { kind: 'asset' }>>;
+  readonly registeredCasts: Map<string, Extract<CastContent, { kind: 'asset' | 'vector' }>>;
   constructor(private readonly project: StudioProjectV1) {
-    const images = new Map<string, Extract<CastContent, { kind: 'asset' }>>();
+    const images = new Map<string, Extract<CastContent, { kind: 'asset' | 'vector' }>>();
     for (const { id, content } of project.cast)
-      if (content.kind === 'asset') images.set(id, content);
-    this.bitmapCasts = images;
+      if (content.kind === 'asset' || content.kind === 'vector') images.set(id, content);
+    this.registeredCasts = images;
   }
   issued(id: string) {
     if (!this.sequence || !id.startsWith(prefix) || id.length !== 36 || this.reserved?.has(id))
@@ -110,7 +114,7 @@ export class RuntimeSprites {
       if (action.kind === 'placeBitmap') {
         if (!bitmapId) throw new Error('Runtime bitmaps need a Studio movie.');
         castId = bitmapId;
-        this.bitmapCasts.set(castId, { kind: 'asset', assetId: castId });
+        this.registeredCasts.set(castId, { kind: 'asset', assetId: castId });
       } else {
         const member =
           this.resolved.get(action.member) ?? resolveRuntimeMember(this.project, action.member);
@@ -151,7 +155,7 @@ export class RuntimeSprites {
     }
     // The chosen pixel can be outside the artwork, so verify both the
     // registration coordinates and the translated bounds before publishing.
-    const bitmap = after && this.bitmapCasts.get(after.castId);
+    const bitmap = after && this.registeredCasts.get(after.castId);
     if (
       after &&
       (action.kind === 'placeSprite' ||

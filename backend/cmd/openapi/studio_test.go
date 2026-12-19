@@ -807,22 +807,22 @@ func TestStudioSpriteRegistrationContract(t *testing.T) {
 		!reflect.DeepEqual(update["required"], point["required"]) || !reflect.DeepEqual(update["properties"], fields) {
 		t.Fatal("Only a sprite update can clear the pivot with null", update)
 	}
-	assetFound := false
+	registered := map[string]bool{}
 	for _, raw := range properties("StudioCastMember")["content"].(object)["oneOf"].([]any) {
 		schema := raw.(object)
 		props := schema["properties"].(object)
 		kind := props["kind"].(object)["enum"].([]any)[0].(string)
-		if kind == "asset" {
-			assetFound = true
+		if kind == "asset" || kind == "vector" {
+			registered[kind] = true
 			if !reflect.DeepEqual(props["regPoint"], reference) || slices.Contains(schema["required"].([]any), any("regPoint")) {
-				t.Error("Image members must support an optional shared registration point")
+				t.Errorf("%s members must support an optional shared registration point", kind)
 			}
 		} else if props["regPoint"] != nil {
 			t.Errorf("Unexpected regPoint on %s", kind)
 		}
 	}
-	if !assetFound {
-		t.Error("Missing image Cast member")
+	if !registered["asset"] || !registered["vector"] {
+		t.Error("Missing image or vector Cast member")
 	}
 }
 

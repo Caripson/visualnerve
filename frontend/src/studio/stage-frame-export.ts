@@ -12,6 +12,7 @@ import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { studioMattePath } from './sprite-matte';
 import { studioDrawingShape } from './stage-drawing';
 import { projectStudioFilmLoop } from './film-loop-projection';
+import { studioVectorDrawing } from './vector-artwork';
 import {
   studioStageFrameMaxPixels,
   type CastContent,
@@ -21,6 +22,7 @@ import {
   type StudioProjectV1,
   type StudioStageFrame,
   type StudioTextStyle,
+  type StudioVector,
 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { studioMediaBlob, studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
@@ -220,6 +222,7 @@ export function studioStageFrameSVG(
   const { nodeTitles } = chart;
   const embedded = new Map<string, string>();
   const mattes = new Map<string, string>();
+  const vectors = new Map<string, { id: string; viewBox: string }>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
   const art = new SvgWriter();
@@ -251,6 +254,37 @@ export function studioStageFrameSVG(
       `<feFlood ${attrs({ 'flood-color': color, result: 'tint' })}/><feComposite in="tint" in2="SourceAlpha" operator="in" result="masked"/><feBlend in="masked" in2="SourceGraphic" mode="multiply"/></filter>`,
     );
     return id;
+  };
+
+  // Reuse the same source geometry at every placement size, including Film
+  // Loop layers. IDs are local to this SVG, not authored Cast identifiers.
+  const vectorReference = (castId: string, content: StudioVector) => {
+    const saved = vectors.get(castId);
+    if (saved) return saved;
+    const id = `vector-${vectors.size}`;
+    const { viewBox, gradient, stroke, strokeWidth, paths } = studioVectorDrawing(
+      content,
+      id + '-paint',
+    );
+    if (gradient) {
+      defs.add(
+        `<${gradient.tag} ${attrs({ id: gradient.id, gradientUnits: 'userSpaceOnUse', ...gradient.coords })}>`,
+      );
+      for (const { offset, color } of gradient.stops)
+        defs.add(`<stop ${attrs({ offset, 'stop-color': svgPaint(color, 'none') })}/>`);
+      defs.add(`</${gradient.tag}>`);
+    }
+    defs.add(
+      `<g ${attrs({ id, stroke: svgPaint(stroke, 'none'), 'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })}>`,
+    );
+    for (const { d, fill, fillRule } of paths)
+      defs.add(
+        `<path ${attrs({ d, fill: gradient && fillRule ? fill : svgPaint(fill, 'none'), 'fill-rule': fillRule })}/>`,
+      );
+    defs.add('</g>');
+    const vector = { id, viewBox };
+    vectors.set(castId, vector);
+    return vector;
   };
 
   const drawText = (
@@ -385,10 +419,13 @@ export function studioStageFrameSVG(
       raster = assetReference(png, () => png);
     }
 
+    const vector = content.kind === 'vector' ? vectorReference(sprite.castId, content) : undefined;
     art.add(
-      `<g ${attrs({ transform, opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
+      `<g ${attrs({ transform, opacity, 'clip-path': matte && `url(#${matte})` })}><svg ${attrs({ width: w, height: h, overflow: 'hidden', viewBox: vector?.viewBox, preserveAspectRatio: vector && 'none' })}>`,
     );
-    if (raster) {
+    if (vector) {
+      art.add(`<use href="#${vector.id}"/>`);
+    } else if (raster) {
       const filter = color ? `url(#${tintReference(color)})` : undefined;
       art.add(
         `<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter, 'image-rendering': (matte || png) && 'pixelated' })}/>`,

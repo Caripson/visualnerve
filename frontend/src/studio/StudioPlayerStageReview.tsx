@@ -317,6 +317,10 @@ function SavedTextStyle({ content }: { content: Extract<CastContent, { kind: 'te
 
 function artworkKind(content: ArtworkMember['content']) {
   switch (content.kind) {
+    case 'vector':
+      return 'Vector shape';
+    case 'filmLoop':
+      return 'Film Loop';
     case 'shape':
       return content.shape === 'rectangle' ? 'Rectangle' : 'Ellipse';
     case 'asset':

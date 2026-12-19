@@ -263,7 +263,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"angle": angle, "visible": boolean, "layer": channel, "text": fieldText,
 	})
 	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or a temporary image in runtimeBitmaps. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
-	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
+	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
 	placeSprite := effect("placeSprite", []string{"channel", "member", "x", "y", "width", "height"}, object{
 		"channel": channel, "member": member, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension,
 	})

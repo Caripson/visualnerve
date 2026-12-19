@@ -86,7 +86,8 @@ import {
 import { studioEnabled } from '../studio/feature';
 import { studioFieldOverrides } from '../studio/field-placements';
 import type { PreparedStudioImage, StudioImagePosition } from '../studio/images';
-import { StudioPaintDrafts } from '../studio/paint-drafts';
+import { StudioPaintDrafts, StudioArtworkDrafts } from '../studio/paint-drafts';
+import type { StudioVectorEdit, VectorDraft } from '../studio/vector-authoring';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
 import type { PreparedStudioMedia } from '../studio/media-assets';
@@ -418,6 +419,11 @@ export const studioLayoutSetsPreference = 'studio-panel-layout-sets';
 /** Optimistic editor state backed exclusively by committed IndexedDB transactions. */
 export class Workspace {
   readonly studioPaintDrafts = new StudioPaintDrafts();
+  readonly studioVectorDrafts = new StudioArtworkDrafts<VectorDraft>();
+  private clearArtworkDrafts() {
+    this.studioPaintDrafts.clear();
+    this.studioVectorDrafts.clear();
+  }
   private voiceSelection?: string;
   private queue: Promise<void> = Promise.resolve();
   private unsubscribe?: () => void;
@@ -481,7 +487,7 @@ export class Workspace {
     }
   }
   async start() {
-    this.studioPaintDrafts.clear();
+    this.clearArtworkDrafts();
     resetBehaviorTrust();
     this.incarnation = undefined;
     this.lifecycle++;
@@ -601,7 +607,7 @@ export class Workspace {
     });
   }
   stop() {
-    this.studioPaintDrafts.clear();
+    this.clearArtworkDrafts();
     resetBehaviorTrust();
     this.incarnation = undefined;
     clearAnalyticsIfLoaded();
@@ -983,8 +989,11 @@ export class Workspace {
     this.incarnation ??= incarnation;
     const originalIncarnation = this.incarnation;
     const replaced = originalIncarnation !== incarnation;
-    if (replaced || preferences.get('storage-consent') !== true) this.studioPaintDrafts.clear();
-    else this.studioPaintDrafts.keepOnly(diagrams);
+    if (replaced || preferences.get('storage-consent') !== true) this.clearArtworkDrafts();
+    else {
+      this.studioPaintDrafts.keepOnly(diagrams);
+      this.studioVectorDrafts.keepOnly(diagrams);
+    }
     if (replaced) {
       this.versions.clear();
       resetBehaviorTrust();
@@ -1696,6 +1705,26 @@ export class Workspace {
       },
     );
   }
+  async saveStudioVector(destination: StudioEditDestination, edit: StudioVectorEdit) {
+    const workspaceIdentity = this.incarnation;
+    const { applyStudioVectorEdit } = await import('../studio/vector-authoring');
+    return this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      {
+        label:
+          edit.mode === 'place'
+            ? 'Place vector shape'
+            : edit.mode === 'copy'
+              ? 'Copy vector shape'
+              : 'Save vector shape',
+        action: 'saving vector artwork',
+        recovery: 'Reopen the vector shape.',
+        conflict: 'The project changed. Check the original before saving again.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => applyStudioVectorEdit(graph, edit),
+    );
+  }
   async saveStudioFilmLoopEdit(
     destination: StudioEditDestination,
     version: number,
@@ -2077,7 +2106,7 @@ export class Workspace {
             (content?.kind === 'asset' ? content.assetId : undefined) !==
               expectedEditing.assetId) ||
           (property === 'pivot' &&
-            stableJson(content?.kind === 'asset' ? content.regPoint : undefined) !==
+            stableJson(content && 'regPoint' in content ? content.regPoint : undefined) !==
               stableJson(expectedEditing.regPoint)) ||
           (property === 'editable' &&
             (content?.kind !== 'text' || content.editable !== expectedEditing.member))
@@ -3314,7 +3343,7 @@ export class Workspace {
       });
       await job.check();
       resetBehaviorTrust();
-      if (mode === 'replace') this.studioPaintDrafts.clear();
+      if (mode === 'replace') this.clearArtworkDrafts();
       this.versions.clear();
       if (navigation === this.navigation) useEditor.getState().setGraph(null);
       bridgeSessionToken().clear();
@@ -3329,7 +3358,7 @@ export class Workspace {
       await job.check();
       await job.repo.clearAll();
       await job.check();
-      this.studioPaintDrafts.clear();
+      this.clearArtworkDrafts();
       resetBehaviorTrust();
       this.pending.clear();
       this.versions.clear();

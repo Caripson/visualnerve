@@ -15,7 +15,7 @@ export function spriteRegistration(
   sprite: Pick<SpriteInstance, 'pivot'>,
   content?: CastContent,
 ): SpriteRegistration | undefined {
-  const bitmap = content?.kind === 'asset';
+  const bitmap = content?.kind === 'asset' || content?.kind === 'vector';
   const point = sprite.pivot ?? (bitmap ? content.regPoint : undefined);
   return point && { point, bitmap };
 }
@@ -42,7 +42,7 @@ export function spriteRotation(angle: number) {
 }
 
 /** Keep the saved transform, position keys and VNS write offsets in a common space.
- * A bitmap pins the chosen source pixel to the saved box center. Other artwork
+ * A bitmap or vector pins the chosen source point to the saved box center. Other artwork
  * pins its pivot to the same point on the unrotated box. The renderer still
  * rotates and scales around its own center, so translate that center first. */
 export function registrationShift(

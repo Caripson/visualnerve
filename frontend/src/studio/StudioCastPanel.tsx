@@ -17,6 +17,7 @@ import {
   MousePointerClick,
   Music2,
   Pencil,
+  PenTool,
   Plus,
   Replace,
   Square,
@@ -74,6 +75,7 @@ import { isEditableStudioCastContent } from './StudioCastContentEditor';
 import { StudioDockPanelVisibility } from './StudioDock';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
 import { useStudioDraftSave } from './useStudioDraftSave';
+import { StudioVectorArtwork } from './StudioVectorArtwork';
 import './cast-panel.css';
 
 export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
@@ -93,6 +95,7 @@ type CastFileRequest = { documentSession: number; castId?: string; originalKey?:
 const appearances = {
   asset: { icon: Image, type: 'Image' },
   filmLoop: { icon: Film, type: 'Film Loop' },
+  vector: { icon: PenTool, type: 'Vector shape' },
   media: { icon: Video, type: 'Media' },
   ellipse: { icon: Circle, type: 'Ellipse' },
   rectangle: { icon: Square, type: 'Rectangle' },
@@ -115,6 +118,7 @@ const castTypes = {
   asset: 'Images',
   media: 'Audio and video',
   filmLoop: 'Film Loops',
+  vector: 'Vector shapes',
   shape: 'Shapes',
   text: 'Text',
   button: 'Buttons',
@@ -208,6 +212,7 @@ interface StudioCastPanelProps {
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
   onEditFilmLoop?: (id: string) => void;
+  onVector?: (id?: string) => void;
   onDropFilmLoop?: (ids: readonly string[]) => void;
   onPaint?: (id?: string) => void;
   onOpenMemberScripts?: (id: string) => void;
@@ -285,6 +290,7 @@ export function StudioCastPanel({
   onRename,
   onEditContent,
   onEditFilmLoop,
+  onVector,
   onDropFilmLoop,
   onPaint,
   onOpenMemberScripts,
@@ -656,6 +662,18 @@ export function StudioCastPanel({
               <Brush size={16} aria-hidden="true" />
             </button>
           )}
+          {onVector && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="New vector shape"
+              title="New vector shape"
+              disabled={fileControlsDisabled}
+              onClick={() => onVector()}
+            >
+              <PenTool size={16} aria-hidden="true" />
+            </button>
+          )}
           {onNewMovieScript && (
             <button
               type="button"
@@ -827,18 +845,22 @@ export function StudioCastPanel({
                   disabled={busy}
                   draggable={draggable}
                   title={
-                    content.kind === 'filmLoop' && onEditFilmLoop
-                      ? 'Double-click to edit Film Loop'
-                      : asset && onPaint
-                        ? 'Double-click to edit in Paint'
-                        : undefined
+                    content.kind === 'vector' && onVector
+                      ? 'Double-click to edit vector shape'
+                      : content.kind === 'filmLoop' && onEditFilmLoop
+                        ? 'Double-click to edit Film Loop'
+                        : asset && onPaint
+                          ? 'Double-click to edit in Paint'
+                          : undefined
                   }
                   onDoubleClick={
-                    content.kind === 'filmLoop' && onEditFilmLoop
-                      ? () => onEditFilmLoop(member.id)
-                      : asset && onPaint && !fileControlsDisabled
-                        ? () => onPaint(member.id)
-                        : undefined
+                    content.kind === 'vector' && onVector
+                      ? () => onVector(member.id)
+                      : content.kind === 'filmLoop' && onEditFilmLoop
+                        ? () => onEditFilmLoop(member.id)
+                        : asset && onPaint && !fileControlsDisabled
+                          ? () => onPaint(member.id)
+                          : undefined
                   }
                   onClick={() => {
                     setRename(undefined);
@@ -851,7 +873,18 @@ export function StudioCastPanel({
                 >
                   {!compactRows && (
                     <span className="studio-cast-thumbnail">
-                      {asset ? (
+                      {content.kind === 'vector' ? (
+                        <span
+                          className="cast-vector-preview"
+                          style={{
+                            aspectRatio:
+                              content.intrinsicSize.widthPx / content.intrinsicSize.heightPx,
+                          }}
+                          aria-hidden="true"
+                        >
+                          <StudioVectorArtwork content={content} />
+                        </span>
+                      ) : asset ? (
                         <img
                           alt=""
                           className="studio-cast-image"
@@ -1167,6 +1200,18 @@ export function StudioCastPanel({
                 <CodeXml size={16} aria-hidden="true" />
               </button>
             )}
+          {onVector && selected?.content.kind === 'vector' && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Edit vector shape"
+              title="Edit vector shape"
+              disabled={busy}
+              onClick={() => onVector(selected.id)}
+            >
+              <PenTool size={16} aria-hidden="true" />
+            </button>
+          )}
           {onEditFilmLoop && selected?.content.kind === 'filmLoop' && (
             <button
               type="button"

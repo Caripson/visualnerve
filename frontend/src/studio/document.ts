@@ -117,6 +117,54 @@ export interface StudioRegistrationPoint {
 
 export const studioRegistrationLimits = { min: -8, max: 9 } as const;
 
+export interface StudioVectorPoint {
+  x: number;
+  y: number;
+}
+
+/** Coordinates use the intrinsic artwork size. Handles are relative to the vertex. */
+export interface StudioVectorVertex extends StudioVectorPoint {
+  in?: StudioVectorPoint;
+  out?: StudioVectorPoint;
+}
+
+export interface StudioVectorPath {
+  closed: boolean;
+  vertices: StudioVectorVertex[];
+}
+
+export type StudioVectorFill =
+  | { kind: 'none' }
+  | { kind: 'solid'; color: string }
+  | {
+      kind: 'linear' | 'radial';
+      start: string;
+      end: string;
+      angle: number;
+      cycles: number;
+      spread: number;
+      offsetX: number;
+      offsetY: number;
+    };
+
+export interface StudioVector {
+  kind: 'vector';
+  intrinsicSize: StudioCastIntrinsicSize;
+  regPoint?: StudioRegistrationPoint;
+  paths: StudioVectorPath[];
+  fill: StudioVectorFill;
+  stroke: string;
+  strokeWidthPx: number;
+}
+
+export const studioVectorLimits = {
+  paths: 64,
+  verticesPerPath: 1024,
+  vertices: 2048,
+  coordinate: 32768,
+  cycles: 16,
+} as const;
+
 /** A self-contained, frame-zero Score. Only Cast IDs refer to the parent project. */
 export interface StudioFilmLoopSource {
   scene: Scene;
@@ -154,6 +202,7 @@ export function studioFilmLoopCastIds(source: StudioFilmLoopSource): Set<string>
 
 export type CastContent =
   | StudioFilmLoop
+  | StudioVector
   | { kind: 'asset'; assetId: UUID; regPoint?: StudioRegistrationPoint }
   | { kind: 'media'; assetId: UUID }
   | {
@@ -188,6 +237,10 @@ export function isStudioCastFrameContent(
 export function isStudioSpriteColorEditable(content: CastContent): boolean {
   // Only video media can be placed as a Stage sprite.
   return isStudioCastFrameContent(content) || content.kind === 'media';
+}
+
+export function supportsStudioColorAnimation(content: CastContent): boolean {
+  return content.kind !== 'filmLoop' && content.kind !== 'vector';
 }
 
 export function supportsStudioMatte(content: CastContent, asset?: Pick<StudioAssetV1, 'mime'>) {
@@ -1008,6 +1061,92 @@ export function validateStudioFilmLoopSource(
   }
 }
 
+function vectorPoint(value: unknown, path: string, fields: FieldCheck, vertex = false) {
+  const point = fields(value, path, ['x', 'y'], vertex ? ['in', 'out'] : []);
+  const { coordinate } = studioVectorLimits;
+  for (const axis of ['x', 'y'] as const)
+    physicalValue(point[axis], path + '.' + axis, [-coordinate, coordinate]);
+  if (vertex)
+    for (const key of ['in', 'out'] as const)
+      if (Object.hasOwn(point, key)) vectorPoint(point[key], path + '.' + key, fields);
+}
+
+function vectorFill(value: unknown, path: string, fields: FieldCheck) {
+  requireValue(record(value), path, 'Choose a vector fill.');
+  if (value.kind === 'none') {
+    fields(value, path, ['kind']);
+    return;
+  }
+  if (value.kind === 'solid') {
+    fields(value, path, ['kind', 'color']);
+    requireValue(isHexColor(value.color), path + '.color', 'Use a six-digit hexadecimal color.');
+    return;
+  }
+  requireValue(
+    value.kind === 'linear' || value.kind === 'radial',
+    path + '.kind',
+    'Choose none, solid, linear or radial.',
+  );
+  fields(value, path, ['kind', 'start', 'end', 'angle', 'cycles', 'spread', 'offsetX', 'offsetY']);
+  for (const key of ['start', 'end'] as const)
+    requireValue(isHexColor(value[key]), path + '.' + key, 'Use a six-digit hexadecimal color.');
+  physicalValue(value.angle, path + '.angle', [-360, 360]);
+  integer(value.cycles, 1, path + '.cycles');
+  requireValue(
+    value.cycles <= studioVectorLimits.cycles,
+    path + '.cycles',
+    'Use 1–16 gradient cycles.',
+  );
+  physicalValue(value.spread, path + '.spread', [1, 100]);
+  for (const key of ['offsetX', 'offsetY'] as const)
+    physicalValue(value[key], path + '.' + key, [-100, 100]);
+}
+
+function vectorContent(content: Record<string, unknown>, path: string, fields: FieldCheck) {
+  fields(
+    content,
+    path,
+    ['kind', 'intrinsicSize', 'paths', 'fill', 'stroke', 'strokeWidthPx'],
+    ['regPoint'],
+  );
+  castIntrinsicSize(content, path, fields);
+  if (Object.hasOwn(content, 'regPoint'))
+    validateStudioRegistrationPoint(content.regPoint, path + '.regPoint', fields);
+  vectorFill(content.fill, path + '.fill', fields);
+  requireValue(isHexColor(content.stroke), path + '.stroke', 'Use a six-digit hexadecimal color.');
+  physicalValue(content.strokeWidthPx, path + '.strokeWidthPx', [
+    0,
+    studioCastStyleLimits.maxStrokeWidthPx,
+  ]);
+  const items = content.paths;
+  requireValue(
+    Array.isArray(items) && items.length > 0,
+    path + '.paths',
+    'Provide at least one vector path.',
+  );
+  if (items.length > studioVectorLimits.paths) limit(path + '.paths', 'Use up to 64 vector paths.');
+  let total = 0;
+  for (const [index, item] of items.entries()) {
+    const at = path + '.paths.' + index;
+    const { closed, vertices } = fields(item, at, ['closed', 'vertices']);
+    requireValue(typeof closed === 'boolean', at + '.closed', 'Choose an open or closed path.');
+    requireValue(
+      Array.isArray(vertices) && vertices.length >= (closed ? 3 : 2),
+      at + '.vertices',
+      closed
+        ? 'A closed path needs at least three vertices.'
+        : 'An open path needs at least two vertices.',
+    );
+    if (vertices.length > studioVectorLimits.verticesPerPath)
+      limit(at + '.vertices', 'Use up to 1024 vertices per path.');
+    total += vertices.length;
+    if (total > studioVectorLimits.vertices)
+      limit(at + '.vertices', 'Use up to 2048 vertices per vector.');
+    for (const [i, vertex] of vertices.entries())
+      vectorPoint(vertex, at + '.vertices.' + i, fields, true);
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -1015,11 +1154,14 @@ export function validateStudioCastContent(
 ): asserts content is CastContent {
   requireValue(record(content), path, 'Choose a Cast content type.');
   requireValue(
-    content.kind === 'asset' || !Object.hasOwn(content, 'regPoint'),
+    content.kind === 'asset' || content.kind === 'vector' || !Object.hasOwn(content, 'regPoint'),
     `${path}.regPoint`,
-    'Only Cast images can define a registration point.',
+    'Only Cast images and vectors can define a registration point.',
   );
   switch (content.kind) {
+    case 'vector':
+      vectorContent(content, path, fields);
+      return;
     case 'filmLoop':
       fields(content, path, ['kind', 'source', 'bounds', 'loop', 'audio', 'framing']);
       validateStudioFilmLoopSource(content.source, path + '.source', fields);
@@ -2471,9 +2613,11 @@ function validateFilmLoopReferences(
       local.mediaAssets.set(original.id, original);
     } else {
       requireValue(
-        content.kind === 'shape' || (content.kind === 'text' && content.editable === undefined),
+        content.kind === 'shape' ||
+          content.kind === 'vector' ||
+          (content.kind === 'text' && content.editable === undefined),
         path,
-        'Choose shapes, images or static text. Film Loops cannot contain fields, buttons, Charts or other Film Loops.',
+        'Choose shapes, vectors, images or static text. Film Loops cannot contain fields, buttons, Charts or other Film Loops.',
       );
     }
     local.cast.set(member.id, member);
@@ -2692,7 +2836,7 @@ function readStudioProject(
       'An audio clip must fit within its scene.',
     );
   }
-  const filmSprites = new Set<UUID>();
+  const colorRestrictions = new Map<UUID, string>();
   let totalLoopItems = 0,
     totalLoopAudio = 0;
   for (const [index, item] of [...sprites.values()].entries()) {
@@ -2711,9 +2855,16 @@ function readStudioProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    if (!supportsStudioColorAnimation(member.content)) {
+      const message =
+        member.content.kind === 'vector'
+          ? 'Change color on the vector Cast member.'
+          : 'Change color on the artwork inside the Film Loop.';
+      colorRestrictions.set(item.id, message);
+      requireValue(item.color === undefined, path + '.color', message);
+    }
     if (member.content.kind === 'filmLoop') {
       const { source } = member.content;
-      filmSprites.add(item.id);
       totalLoopItems += source.sprites.length + source.audioClips.length;
       totalLoopAudio += source.audioClips.length;
       if (totalLoopItems > studioFilmLoopLimits.placements)
@@ -2730,11 +2881,6 @@ function readStudioProject(
             studioFilmLoopLimits.audioClips +
             ' inner audio clips in total.',
         );
-      requireValue(
-        item.color === undefined,
-        path + '.color',
-        'Change color on the artwork inside the Film Loop.',
-      );
       requireValue(
         (item.filmLoop?.startFrame ?? 0) < source.scene.frameCount,
         path + '.filmLoop.startFrame',
@@ -2883,21 +3029,21 @@ function readStudioProject(
       spans,
       tracks,
     );
-  if (filmSprites.size) {
-    const tintError = 'Change color on the artwork inside the Film Loop.';
+  if (colorRestrictions.size) {
+    function checkColor(spriteId: UUID, path: string) {
+      const message = colorRestrictions.get(spriteId);
+      if (message) requireValue(false, path, message);
+    }
     for (const [index, item] of [...(tracks?.values() ?? [])].entries())
-      requireValue(
-        item.property !== 'color' || !filmSprites.has(spans.get(item.spanId)!.spriteId),
-        projectPath + '.tracks.' + index + '.property',
-        tintError,
-      );
+      if (item.property === 'color')
+        checkColor(
+          spans.get(item.spanId)!.spriteId,
+          projectPath + '.tracks.' + index + '.property',
+        );
     const bindings = (project as unknown as StudioProjectV1).propertyBindings;
     for (const [index, binding] of (bindings ?? []).entries())
-      requireValue(
-        binding.target.kind !== 'color' || !filmSprites.has(binding.spriteId),
-        projectPath + '.propertyBindings.' + index + '.target',
-        tintError,
-      );
+      if (binding.target.kind === 'color')
+        checkColor(binding.spriteId, projectPath + '.propertyBindings.' + index + '.target');
   }
   return recognized ? (project as unknown as StudioProjectV1) : undefined;
 }

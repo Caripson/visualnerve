@@ -159,6 +159,15 @@ GIF-bilderna blir egna PNG-original. För att upprepa dem, lägg en markör vid 
 6. Dubbelklicka på **Wingbeat** i Cast. Markera vingspannet i dess egen Score och välj **Exchange Cast Member**. Byt bilden på en enda ruta. Spara med **Save Film Loop** och spela upp båda fåglarna. Exportera och öppna i fristående Player.
 7. Öppna **Wingbeat** igen och välj **Restore to Score…**. Återställ från ruta 0. De återställda spannen går att redigera separat på nya kanaler. Kontrollera att de två placeringarna också finns kvar. För att låta ändringar i de återställda spannen slå igenom i båda väljer du spannen, öppnar **Film Loop…** och anger **Wingbeat** i **Save to**.
 
+## Rita en vinge och dela den mellan sprites
+
+1. Öppna **Window → Vector Shape**. Döp originalet till **Wing**. Välj pennan med P. Klicka vid vingroten, dra vid överkanten och spetsen, dra vid underkanten och klicka på första punkten för att sluta formen.
+2. Rita en nerv inuti vingen. Avsluta den öppna linjen med Enter. Välj linjär fyllning, ändra båda färgerna och växla till radiell. Prova konturens bredd och förhandsgranska med ögat.
+3. Tryck V. Flytta spetsen. Håll Cmd eller Ctrl och dra i ett handtag. Markera flera punkter med Shift eller en ruta. Tryck R och klicka vid vingroten. Välj **Save and place on Score**.
+4. Markera **Wing** i Cast och välj **Place at Score frame**. Flytta isär vingarna på Stage. Ge dem olika storlek och vinkel. Båda ska vridas runt vingroten.
+5. Dubbelklicka på **Wing** i Cast. Ändra spetsen och spara med Cmd eller Ctrl + S. Båda vingarna ändras. Öppna sedan en av dem via **Inspector → Edit vector shape in Cast** och välj **Save as separate copy**. Ändra färg på kopian och spara. Den andra vingen ska behålla sin färg.
+6. Ångra, gör om och öppna projektet igen. Jämför Stage med exporterad SVG, PNG och fristående Player. Prova även att lägga ut det sparade originalet från ett Movie-skript med `place sprite 1 from member "Wing" at 100, 100 size 160, 120` i `on startMovie`.
+
 ## Guidad förklaring med Explain
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.

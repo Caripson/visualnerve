@@ -157,6 +157,172 @@ it('uses saved Cast shape dimensions for untimed and timed bridge placement', ()
   });
 });
 
+function vectorFixture() {
+  const { graph } = fixture();
+  const scene = { id: id(), name: 'Race', frameCount: 30 };
+  const paths = [
+    {
+      closed: true,
+      vertices: [
+        { x: 8, y: 8, out: { x: 10, y: -8 } },
+        { x: 68, y: 16, in: { x: -16, y: 6 } },
+        { x: 8, y: 42 },
+      ],
+    },
+    {
+      closed: false,
+      vertices: [
+        { x: 8, y: 4 },
+        { x: 8, y: 56 },
+      ],
+    },
+  ];
+  const fill = {
+    kind: 'linear',
+    start: '#0A79B3',
+    end: '#ffffff',
+    angle: 22.5,
+    cycles: 2,
+    spread: 90.5,
+    offsetX: 5,
+    offsetY: -10,
+  };
+  const content = {
+    kind: 'vector',
+    intrinsicSize: { widthPx: 80, heightPx: 60 },
+    regPoint: { x: 0.1, y: 0.5 },
+    paths,
+    fill,
+    stroke: '#1e3344',
+    strokeWidthPx: 1.5,
+  };
+  const member = { id: id(), name: 'Pennant', content };
+  const place = {
+    type: 'sprite.placeAtPlayhead',
+    sceneId: scene.id,
+    spriteId: id(),
+    spanId: id(),
+    castId: member.id,
+    frame: 0,
+    position: { xPx: 0, yPx: 5 },
+  };
+  const save = (changes: object) => ({
+    type: 'cast.upsert',
+    member: { ...member, content: { ...content, ...changes } },
+  });
+  const send = (source: Graph, ...actions: unknown[]) =>
+    applyStudioBridgeCommands(source, { baseVersion: 9, actions }).graph;
+  const saved = send(graph, { type: 'scene.upsert', scene }, save({}), place);
+  return { saved, member, content, place, save, send };
+}
+
+it('round-trips an editable vector through the bridge and keeps placements linked in a Film Loop', () => {
+  const { saved, member, content, place, save, send } = vectorFixture();
+  const { capabilities, project } = readStudioBridgeProjection(saved);
+  expect(capabilities.studioVectorShapes).toBe(true);
+  expect(project?.cast).toEqual([member]);
+  expect(project?.sprites[0].transform).toMatchObject(content.intrinsicSize);
+  const copy = {
+    type: 'sprite.place',
+    spriteId: id(),
+    castId: member.id,
+    position: { xPx: 130, yPx: 40, widthPx: 50 },
+    pivot: { x: 1, y: 0 },
+  };
+  const work = send(saved, copy, {
+    type: 'filmLoop.capture',
+    name: 'Finish line',
+    sceneId: place.sceneId,
+    spanIds: [place.spanId],
+    firstFrame: 0,
+    endFrame: 10,
+  });
+  const before = getStudioProject(work)!;
+  const loop = before.cast[1].content;
+  if (loop.kind !== 'filmLoop') throw new Error('Expected a Film Loop');
+  expect(loop.source.sprites[0].castId).toBe(member.id);
+  expect(before.sprites[1]).toMatchObject({
+    pivot: copy.pivot,
+    transform: { ...copy.position, heightPx: 60 },
+  });
+  for (const fill of [
+    { kind: 'none' },
+    { kind: 'solid', color: '#AB0000' },
+    { ...content.fill, kind: 'radial' },
+  ]) {
+    const changed = getStudioProject(send(work, save({ fill })))!;
+    expect(changed.cast[0].content).toEqual({ ...content, fill });
+    expect(changed.sprites).toEqual(before.sprites);
+    expect(changed.cast[1].content).toEqual(loop);
+  }
+});
+
+it('rejects invalid vector geometry, artwork and sprite overrides atomically', () => {
+  const { saved, content, place, save, send } = vectorFixture();
+  const before = structuredClone(saved);
+  const { paths, fill } = content;
+  const update = (changes: object) => ({
+    type: 'sprite.update',
+    spriteId: place.spriteId,
+    changes,
+  });
+  const dense = { closed: false, vertices: Array(1024).fill({ x: 0, y: 0 }) };
+  const span = getStudioProject(saved)!.spans[0];
+  expect(() => send(saved, save({ paths: [dense, dense, paths[1]] }))).toThrow(
+    expect.objectContaining({ status: 413, code: 'STUDIO_LIMIT' }),
+  );
+  for (const invalid of [
+    save({ intrinsicSize: { widthPx: 0, heightPx: 10 } }),
+    save({ regPoint: { x: 1, y: 10 } }),
+    save({ paths: [] }),
+    save({ paths: [{ ...paths[1], closed: true }] }),
+    save({
+      paths: [
+        {
+          closed: false,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 1, y: 1, out: { x: 0, y: 0, xPx: 5 } },
+          ],
+        },
+      ],
+    }),
+    save({
+      paths: [
+        {
+          closed: false,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 1, y: 1, in: { x: -32769, y: 0 } },
+          ],
+        },
+      ],
+    }),
+    save({ fill: { ...fill, cycles: 2.5 } }),
+    save({ fill: { ...fill, spread: 0 } }),
+    save({ fill: { kind: 'none', color: '#000000' } }),
+    save({ stroke: 'transparent' }),
+    save({ strokeWidthPx: 65 }),
+    update({ color: '#ff5500' }),
+    update({ matte: true }),
+    {
+      type: 'span.upsert',
+      span: { ...span, castFrames: [{ frame: 1, castId: place.castId }] },
+    },
+    {
+      type: 'keyframe.upsert',
+      spanId: span.id,
+      property: 'color',
+      keyframe: { id: id(), frame: 0, value: '#ff5500' },
+    },
+  ]) {
+    expect(() => send(saved, update({ opacity: 0.2 }), invalid), JSON.stringify(invalid)).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+  }
+  expect(saved).toEqual(before);
+});
+
 it('plans a timed Stage placement with fresh IDs and rejects invalid Score coordinates', () => {
   const { graph, actions, member } = fixture();
   const saved = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
@@ -1367,6 +1533,7 @@ describe('Studio bridge edits', () => {
       studioGeometryValues: true,
       studioSpriteHits: true,
       studioSpriteRegistration: true,
+      studioVectorShapes: true,
       studioCastFrames: true,
       studioPointerEvents: true,
       studioKeyboardEvents: true,
@@ -1660,6 +1827,7 @@ describe('Studio bridge edits', () => {
         studioGeometryValues: true,
         studioSpriteHits: true,
         studioSpriteRegistration: true,
+        studioVectorShapes: true,
         studioCastFrames: true,
         studioPointerEvents: true,
         studioKeyboardEvents: true,

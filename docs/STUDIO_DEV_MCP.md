@@ -221,7 +221,7 @@ In playback, the first press removes the ray. Repeated presses leave the other d
 
 Create a freeform **Pinwheels** copy with `POST /diagrams` and `{"name":"Wind","template":"studio-pinwheels"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioRuntimeSprites`. Review the scripts in Studio and allow execution. During playback read `state.behaviors.runtimeSprites`. Match each `castId` to `project.cast` and use the runtime `spriteId` for pointer events.
 
-For a small example, create a text Cast member named **Badge** in a separate project. Save this VNS 4 script with [movie scope](#attach-a-movie-or-scene-script). The member name must be a quoted literal and match exactly one text, bitmap image or shape member. Only text members accept `set text`.
+For a small example, create a text Cast member named **Badge** in a separate project. Save this VNS 4 script with [movie scope](#attach-a-movie-or-scene-script). The member name must be a quoted literal and match exactly one text, bitmap image, vector or shape member. Only text members accept `set text`.
 
 ```text
 on startMovie
@@ -440,11 +440,72 @@ Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or 
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
 
+### Create a vector in Cast
+
+Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioVectorShapes`. With **Read + write**, send this batch to `POST /diagrams/{diagramId}/studio/commands/validate`, then `POST /diagrams/{diagramId}/studio/commands`. Use the latest `baseVersion` and fresh UUIDs. The same paths and batch work over REST and MCP.
+
+```json
+{
+  "baseVersion": 7,
+  "actions": [
+    {
+      "type": "cast.upsert",
+      "member": {
+        "id": "00000000-0000-4000-8000-000000000101",
+        "name": "Pennant",
+        "content": {
+          "kind": "vector",
+          "intrinsicSize": { "widthPx": 80, "heightPx": 60 },
+          "regPoint": { "x": 0.1, "y": 0.5 },
+          "paths": [
+            {
+              "closed": true,
+              "vertices": [
+                { "x": 8, "y": 8, "out": { "x": 10, "y": -8 } },
+                { "x": 68, "y": 16, "in": { "x": -16, "y": 6 } },
+                { "x": 8, "y": 42 }
+              ]
+            },
+            {
+              "closed": false,
+              "vertices": [{ "x": 8, "y": 4 }, { "x": 8, "y": 56 }]
+            }
+          ],
+          "fill": {
+            "kind": "linear", "start": "#0A79B3", "end": "#ffffff",
+            "angle": 22.5, "cycles": 2, "spread": 90.5, "offsetX": 5, "offsetY": -10
+          },
+          "stroke": "#1e3344",
+          "strokeWidthPx": 1.5
+        }
+      }
+    },
+    {
+      "type": "sprite.place",
+      "spriteId": "00000000-0000-4000-8000-000000000102",
+      "castId": "00000000-0000-4000-8000-000000000101",
+      "position": { "xPx": 10, "yPx": 60 }
+    },
+    {
+      "type": "sprite.place",
+      "spriteId": "00000000-0000-4000-8000-000000000103",
+      "castId": "00000000-0000-4000-8000-000000000101",
+      "position": { "xPx": 170, "yPx": 60, "widthPx": 40, "heightPx": 30 },
+      "pivot": { "x": 0.5, "y": 0.5 }
+    }
+  ]
+}
+```
+
+The closed path draws the flag. Its first segment has control points (18, 0) and (52, 22) because the handles are relative to the vertices. The open path draws the pole with a stroke only. The first sprite inherits the 80 × 60 size and turns around the pole. The second is half size and turns around its center. For a timed placement, use [`sprite.placeAtPlayhead`](#place-artwork-at-the-score-playhead) with the scene, frame and a fresh span ID.
+
+To change both sprites, read the saved member, set `fill.kind` to `"radial"` and send a new `cast.upsert` with that complete member and its original ID. To edit only one sprite's artwork, save a copy under a new ID and point that sprite's `changes.castId` to the copy in the same batch. Read back `project.cast` for the editable paths and [export a Stage frame](#export-a-stage-frame) to check the result. In a Studio v4 movie handler, `place sprite 1 from member "Pennant" at 95, 10 size 80, 60` places a third copy when the member name is unique. [Vector path and gradient limits](STUDIO_DEV_CONTRACT.md#vector-artwork)
+
 ### Set a registration point
 
 Check `capabilities.studioSpriteRegistration` in `GET /diagrams/{diagramId}/studio`. Each point has two finite numbers, `x` and `y`, measured as fractions of the original width and height. The top left is `{"x":0,"y":0}`, the center is `{"x":0.5,"y":0.5}` and the bottom right is `{"x":1,"y":1}`. Values from −8 through 9 inclusive allow rotation around a point outside the artwork.
 
-For an image, copy the saved Cast member whose `content.kind` is `"asset"` and set `content.regPoint`. To place two copies with different fixed points, send these actions to `POST /diagrams/{diagramId}/studio/commands` with the current `baseVersion`. Use the saved image member for `member` and fresh sprite UUIDs for `first` and `second`.
+For an image or vector, copy the saved Cast member whose `content.kind` is `"asset"` or `"vector"` and set `content.regPoint`. To place two copies with different fixed points, send these actions to `POST /diagrams/{diagramId}/studio/commands` with the current `baseVersion`. Use the saved Cast member for `member` and fresh sprite UUIDs for `first` and `second`.
 
 ```js
 const actions = [
@@ -867,7 +928,7 @@ Create an Explore run with the saved `baseVersion` at `POST /diagrams/{diagramId
 
 Use `cast.upsert` with the member UUID to edit shared content. Text content can include `style` with `color`, `fontSizePx`, `fontWeight`, `fontStyle` and `textAlign`. Shape content can include `style` with `fill`, `stroke` and `strokeWidthPx`. To create a button before wiring it, use `{"kind":"button","text":"Open details"}` as the member's `content`. Add `"action":{"kind":"goto","markerId":"<marker UUID>"}` to give its sprites a Score action. Save the target marker earlier in the batch or use a marker from `GET /studio`. Marker or scene removal reports any Cast buttons that still target its markers. Use `sprite.place` with this Cast UUID to add a first instance or reuse that content on Stage.
 
-Shape, text and button content can carry `intrinsicSize` with positive `widthPx` and `heightPx`. `sprite.place` and `sprite.placeAtPlayhead` use the saved Cast width or height for any dimension omitted from `position`. Updating a sprite's transform or removing all its placements leaves its Cast member's size intact. To retain the size when replacing Cast content with `cast.upsert`, include it in the replacement content. Older members without a saved size use the dimensions of an existing placement or the default size when there is no placement.
+Shape, text and button content can carry `intrinsicSize` with positive `widthPx` and `heightPx`. [Vector content](#create-a-vector-in-cast) requires both dimensions. `sprite.place` and `sprite.placeAtPlayhead` use the saved Cast width or height for any dimension omitted from `position`. Updating a sprite's transform or removing all its placements leaves its Cast member's size intact. To retain the size when replacing Cast content with `cast.upsert`, include it in the replacement content. Older members without a saved size use the dimensions of an existing placement or the default size when there is no placement.
 
 If `cast.upsert` changes which image or media original a Cast member references, the batch releases the superseded original from the saved revision when the final Cast has no remaining reference. To save an original under another Cast member while replacing or removing its earlier member, supply the existing `assetId` from `baseVersion` in a later `cast.upsert`. The original keeps its ID and bytes. Use `content: {kind: "asset", assetId}` for images and `content: {kind: "media", assetId}` for audio and video. Each action still checks the project size limits. To make room at the project limit, commit the edit releasing the old reference before importing a new file.
 

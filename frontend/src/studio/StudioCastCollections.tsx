@@ -50,6 +50,7 @@ const memberKinds: Record<CastMember['content']['kind'], string> = {
   asset: 'Image',
   media: 'Audio or video',
   filmLoop: 'Film Loop',
+  vector: 'Vector shape',
   shape: 'Shape',
   text: 'Text',
   button: 'Button',

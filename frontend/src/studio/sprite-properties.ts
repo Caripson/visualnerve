@@ -180,7 +180,10 @@ export function resolveStudioSpriteProperties(
       animation?.color ??
       (isStudioSpriteColorEditable(content) ? sprite.color : undefined) ??
       (content.kind === 'shape' ? content.style?.fill : undefined),
-    colorFallback: content.kind === 'asset' || content.kind === 'media' ? 'original' : 'theme',
+    colorFallback:
+      content.kind === 'asset' || content.kind === 'media' || content.kind === 'vector'
+        ? 'original'
+        : 'theme',
     opacity:
       binding?.opacity?.value ??
       (opacityEffect ? opacityEffect.percent / 100 : (animation?.opacity ?? sprite.opacity)),

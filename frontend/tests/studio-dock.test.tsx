@@ -84,7 +84,7 @@ it('round trips known preferences and falls back from unknown or invalid layouts
 it('round trips Top and custom panel order alongside older layout preferences', () => {
   const layout = defaultStudioPanelLayout();
   layout.panels.code.placement = 'top';
-  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector'];
+  layout.order = ['code', 'paint', 'score', 'diagnostics', 'cast', 'inspector', 'vector'];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
   expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
@@ -224,17 +224,26 @@ it('preserves panel order and grouping from before Behavior diagnostics was adde
     order: ['code', 'score', 'cast', 'inspector'],
     tabGroups,
   });
-  expect(remembered.order).toEqual(['code', 'score', 'cast', 'inspector', 'diagnostics', 'paint']);
+  expect(remembered.order).toEqual([
+    'code',
+    'score',
+    'cast',
+    'inspector',
+    'diagnostics',
+    'paint',
+    'vector',
+  ]);
   expect(remembered.tabGroups).toEqual(tabGroups);
   expect(remembered.panels.diagnostics.open).toBe(false);
   expect(remembered.panels.paint.open).toBe(false);
+  expect(remembered.panels.vector.open).toBe(false);
   expect(
     parseStudioPanelLayout({
       schemaVersion: 1,
       panels: { cast, inspector, score },
       order: ['score', 'cast', 'inspector'],
     }).order,
-  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint']);
+  ).toEqual(['score', 'cast', 'inspector', 'code', 'diagnostics', 'paint', 'vector']);
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {

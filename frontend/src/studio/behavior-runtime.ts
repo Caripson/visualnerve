@@ -59,6 +59,7 @@ import {
 import {
   studioBehaviorInstances,
   studioTrackProperties,
+  supportsStudioColorAnimation,
   type StudioTrackProperty,
   type ScoreSpan,
   type StudioBehaviorInstance,
@@ -583,6 +584,7 @@ export class StudioBehaviorRuntime {
   private keyboard?: StudioKeyboardState;
   readonly fields: StudioFields;
   private readonly textCasts = new Set<string>();
+  private readonly fixedColorCasts = new Set<string>();
   private readonly movie: ActiveBinding[] = [];
   private readonly scenes = new Map<string, ActiveBinding[]>();
   private readonly framePreparations = new Map<string, ActiveBinding[]>();
@@ -806,7 +808,10 @@ export class StudioBehaviorRuntime {
         )
           this.pointerTargets.add(id);
     }
-    for (const { id, content } of project.cast) if (content.kind === 'text') this.textCasts.add(id);
+    for (const { id, content } of project.cast) {
+      if (content.kind === 'text') this.textCasts.add(id);
+      if (!supportsStudioColorAnimation(content)) this.fixedColorCasts.add(id);
+    }
     if (this.steps.size || this.listeners.size || this.castListeners.size) {
       for (const { id, castId } of project.sprites) {
         if (this.scheduledSprites.has(id)) continue;
@@ -1049,7 +1054,7 @@ export class StudioBehaviorRuntime {
           )
         : { transform: studioCastFrameTransform(saved, change), scale: 1 };
     if (!layout) return;
-    const image = this.runtimeSprites.bitmapCasts.get(castId);
+    const image = this.runtimeSprites.registeredCasts.get(castId);
     const bitmap = !!image;
     const pivot = this.spritePivots.get(spriteId) ?? image?.regPoint;
     if (pivot) layout = { ...layout, pivot };
@@ -2400,10 +2405,13 @@ export class StudioBehaviorRuntime {
           const animated = affected.find((key) =>
             this.keyframedProperties.get(key)?.has(event.spanId),
           );
+          const castId = this.castBySprite.get(effect.spriteId);
           if (leftSpan()) {
             record('conflict', effect, 'The sprite has left the span.');
-          } else if (!this.castBySprite.has(effect.spriteId)) {
+          } else if (!castId) {
             record('conflict', effect, 'The script removed this sprite.');
+          } else if (property === 'color' && this.fixedColorCasts.has(castId)) {
+            record('conflict', effect, 'The Cast artwork controls color on this sprite.');
           } else if (property === 'position' && this.bodyBySprite.has(effect.spriteId)) {
             record('conflict', effect, 'Physics controls position on this sprite.');
           } else if (bound) {

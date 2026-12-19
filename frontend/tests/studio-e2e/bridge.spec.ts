@@ -7442,6 +7442,212 @@ test('authors and starts saved physics variants over REST and MCP without changi
   }
 });
 
+test('REST and MCP share editable Bézier paths and export a vector gradient on two sprites', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { sceneId } = fixture;
+  const project = getStudioProject(graph)!;
+  delete graph.diagram.settings.behaviors;
+  delete project.behaviorInstances;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = path + '/commands';
+    const validate = commands + '/validate';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioVectorShapes).toBe(true);
+    const castId = randomUUID();
+    const content = {
+      kind: 'vector',
+      intrinsicSize: { widthPx: 80, heightPx: 60 },
+      regPoint: { x: 0.1, y: 0.5 },
+      paths: [
+        {
+          closed: true,
+          vertices: [
+            { x: 8, y: 8, out: { x: 10, y: -8 } },
+            { x: 68, y: 16, in: { x: -16, y: 6 } },
+            { x: 8, y: 42 },
+          ],
+        },
+        {
+          closed: false,
+          vertices: [
+            { x: 8, y: 4 },
+            { x: 8, y: 56 },
+          ],
+        },
+      ],
+      fill: {
+        kind: 'linear',
+        start: '#0A79B3',
+        end: '#ffffff',
+        angle: 22.5,
+        cycles: 2,
+        spread: 90.5,
+        offsetX: 5,
+        offsetY: -10,
+      },
+      stroke: '#1e3344',
+      strokeWidthPx: 1.5,
+    };
+    const member = { id: castId, name: 'Pennant', content };
+    const first = {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: randomUUID(),
+      castId,
+      sceneId,
+      frame: 0,
+      spanId: randomUUID(),
+      position: { xPx: 10, yPx: 60 },
+    };
+    const second = {
+      type: 'sprite.place',
+      spriteId: randomUUID(),
+      castId,
+      pivot: { x: 0.5, y: 0.5 },
+      position: { xPx: 170, yPx: 60, widthPx: 40, heightPx: 30 },
+    };
+    const batch = {
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'cast.upsert', member }, first, second],
+    };
+    await mcp(validate, 'POST', batch);
+    expect(await rest<StudioDocument>(path)).toEqual(initial);
+    const saved = await rest<AuthoringResult>(commands, 'POST', batch);
+    expect(saved.results.map(({ id }) => id)).toEqual([castId, first.spriteId, second.spriteId]);
+    const read = await mcp<StudioDocument>(path);
+    expect(read.capabilities.studioVectorShapes).toBe(true);
+    expect(read.project!.cast.find((m) => m.id === castId)).toEqual(member);
+    expect(read.project!.sprites.find((s) => s.id === first.spriteId)?.transform).toMatchObject(
+      content.intrinsicSize,
+    );
+    expect(read.project!.sprites.find((s) => s.id === second.spriteId)).toMatchObject({
+      pivot: second.pivot,
+      transform: second.position,
+    });
+    const art = page.locator('.studio-stage-viewport [data-studio-vector]');
+    await expect(art).toHaveCount(2);
+    for (const svg of await art.all()) {
+      await expect(svg).toHaveAttribute('viewBox', '0 0 80 60');
+      await expect(svg.locator('linearGradient stop')).toHaveCount(4);
+      await expect(svg.locator('path[fill-rule="evenodd"]')).toHaveAttribute(
+        'd',
+        'M8 8 C18 0 52 22 68 16 L8 42 Z',
+      );
+      await expect(svg.locator('path[fill="none"]')).toHaveAttribute('d', 'M8 4 L8 56');
+    }
+    const update = (cycles: number) => ({
+      baseVersion: saved.baseVersion,
+      actions: [
+        { type: 'sprite.update', spriteId: first.spriteId, changes: { opacity: 0.75 } },
+        {
+          type: 'cast.upsert',
+          member: {
+            ...member,
+            content: { ...content, fill: { ...content.fill, kind: 'radial', cycles } },
+          },
+        },
+      ],
+    });
+    const invalid = update(17);
+    const failure = await rest(validate, 'POST', invalid, 422);
+    expect(failure).toMatchObject({ issues: [{ path: 'actions.1.member.content.fill.cycles' }] });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(failure);
+    expect(await rest<StudioDocument>(path)).toEqual(read);
+
+    const change = update(1);
+    const changed = await mcp<AuthoringResult>(commands, 'POST', change);
+    const current = (await rest<StudioDocument>(path)).project!;
+    expect(current.cast.find((m) => m.id === castId)).toEqual(change.actions[1].member);
+    expect(current.sprites.find((s) => s.id === first.spriteId)?.opacity).toBe(0.75);
+    await expect(art.locator('radialGradient')).toHaveCount(2);
+    await expect(art.locator('linearGradient')).toHaveCount(0);
+
+    const exports = path + '/frame-exports';
+    const { jobId } = await mcp<StageFrameExportJobStatus>(
+      exports,
+      'POST',
+      {
+        format: 'svg',
+        source: {
+          kind: 'saved',
+          baseVersion: changed.baseVersion,
+          position: { sceneId, frame: 0 },
+        },
+      },
+      201,
+    );
+    const job = exports + '/' + jobId;
+    await expect
+      .poll(async () => (await rest<StageFrameExportJobStatus>(job)).state)
+      .toBe('succeeded');
+    const result = await rest<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+      job + '/result',
+    );
+    const svg = Buffer.from(result.data, 'base64').toString('utf8');
+    expect(svg).toContain('<radialGradient');
+    expect(svg).toContain('M8 8 C18 0 52 22 68 16 L8 42 Z');
+    expect(svg).toContain('M8 4 L8 56');
+    expect(svg.match(/<use href="#vector-\d+"/g)).toHaveLength(2);
+
+    const definition = {
+      id: randomUUID(),
+      name: 'Flying pennant',
+      version: 4,
+      source: 'On startMovie\n  place sprite 1 from member "Pennant" at 95, 10 size 80, 60\nend',
+    };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: {},
+    };
+    const revision = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: changed.baseVersion,
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'movie', definition },
+        { type: 'behavior.binding.upsert', target: { movie: true }, binding },
+      ],
+    });
+    await approveMovieSource(page, definition.id);
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: revision.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    await rest(run + '/controls', 'POST', { kind: 'play' });
+    const runtime = async () => (await mcp<Run>(run)).state?.behaviors?.runtimeSprites;
+    await expect
+      .poll(runtime)
+      .toMatchObject([{ castId, channel: 1, x: 95, y: 10, width: 80, height: 60 }]);
+    const runtimeId = (await runtime())![0].spriteId;
+    const placed = page.locator(
+      `.studio-stage-viewport [data-sprite-id="${runtimeId}"] [data-studio-vector]`,
+    );
+    await expect(placed.locator('radialGradient')).toHaveCount(1);
+    await expect(placed.locator('path[fill-rule="evenodd"]')).toHaveAttribute(
+      'd',
+      'M8 8 C18 0 52 22 68 16 L8 42 Z',
+    );
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('places visual Cast at the Score playhead through REST and MCP with exact saved layering', async ({
   page,
   playwright,

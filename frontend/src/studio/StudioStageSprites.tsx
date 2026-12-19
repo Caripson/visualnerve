@@ -51,6 +51,7 @@ import {
 import { StudioStageVideo } from './StudioMediaPlayback';
 import { orderStageFields, StudioStageField } from './StudioStageField';
 import { StudioStyledText } from './StudioStyledText';
+import { StudioVectorArtwork } from './StudioVectorArtwork';
 import type { StageFields } from './stage-fields';
 import type { StudioStageCollider } from './stage-projection';
 import { registeredTransform, spriteRegistration } from './sprite-registration';
@@ -307,6 +308,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   if (video) return <StageVideoArtwork clip={video} color={color} />;
 
   const { content } = member;
+  if (content.kind === 'vector') return <StudioVectorArtwork content={content} />;
   const button = content.kind === 'button';
   const live = field?.route.values.get(field.sprite.id);
   const label = content.kind === 'text' || button ? (live?.text ?? content.text) : nodeTitle;

@@ -38,6 +38,7 @@ export function StudioFilmLoopScore({
       ({ content }) =>
         content.kind === 'asset' ||
         content.kind === 'shape' ||
+        content.kind === 'vector' ||
         (content.kind === 'text' && content.editable === undefined) ||
         content.kind === 'media',
     );
