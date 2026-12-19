@@ -16,7 +16,8 @@ import {
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
-import type { StudioSpriteHighlight } from './behavior-runtime';
+import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
+import { studioDrawingShape } from './stage-drawing';
 import {
   scriptMenuAnchor,
   StudioScriptMenu,
@@ -385,6 +386,7 @@ export function StudioStageSprites({
   opacityOverrides,
   colorOverrides,
   spriteHighlights,
+  drawings,
   transitionOpacity = 1,
   physics,
   colliderOutline,
@@ -428,6 +430,7 @@ export function StudioStageSprites({
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
   spriteHighlights?: readonly StudioSpriteHighlight[];
+  drawings?: readonly StudioDrawing[];
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
@@ -1165,6 +1168,43 @@ export function StudioStageSprites({
             </div>
           );
         })}
+        {!!drawings?.length && (
+          <svg
+            role="img"
+            aria-label="Script drawings"
+            data-stage-drawings=""
+            width={1}
+            height={1}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              overflow: 'visible',
+              pointerEvents: 'none',
+              zIndex: orderedFields ? project.sprites.length : undefined,
+            }}
+          >
+            {drawings.map((drawing) => {
+              const {
+                tag: Shape,
+                geometry,
+                stroke,
+                strokeWidth,
+                fill,
+              } = studioDrawingShape(drawing);
+              return (
+                <Shape
+                  key={drawing.name}
+                  data-drawing={drawing.name}
+                  {...geometry}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={strokeWidth}
+                />
+              );
+            })}
+          </svg>
+        )}
         {highlights}
       </div>
       {actionFocus.outline}

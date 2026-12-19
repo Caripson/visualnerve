@@ -38,10 +38,11 @@ export type WorkflowPlan =
 
 export function isWorkflowAction(action: BehaviorAction): action is BehaviorWorkflowAction {
   return (
-    action.kind !== 'rename' &&
-    action.kind !== 'setStatus' &&
-    action.kind !== 'send' &&
-    action.kind !== 'openReserve'
+    action.kind === 'setDiagram' ||
+    action.kind === 'createNode' ||
+    action.kind === 'connectNodes' ||
+    action.kind === 'exportVideo' ||
+    ((action.kind === 'drawLine' || action.kind === 'drawRectangle') && 'from' in action)
   );
 }
 

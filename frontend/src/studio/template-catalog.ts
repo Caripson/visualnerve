@@ -20,6 +20,7 @@ export type StudioTemplateKey =
   | 'studio-fields'
   | 'studio-headline'
   | 'studio-proof'
+  | 'studio-sunrise'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -152,6 +153,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Enter locks one title. Shift+Enter locks both. Click a locked title to reopen it.',
     edit: 'Select Proof on Stage and change Playback editing to Use Cast to start with both titles editable.',
+  },
+  {
+    key: 'studio-sunrise',
+    name: 'Scripted sunrise',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Draw a landscape from a single movie script in Cast.',
+    assumptions: 'The Stage starts empty. The movie creates every shape when you press Play.',
+    steps: [
+      'Open Window → Code and choose Movie. Under Saved Behavior, select First light, then review and allow it.',
+      'Choose Preview Stage and Play. Click the sky or drag the sun across the water.',
+    ],
+    result: 'The sun and its reflection move together. Pause to export the current frame.',
+    edit: 'In Cast, open Behaviors and edit First light. Change a color in on startMovie, then save and review the new source.',
   },
   {
     key: 'studio-redundancy',

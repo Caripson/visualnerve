@@ -245,6 +245,10 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set period of timer name to periodMs ms` | All Studio handlers | Reschedule an active timer from this tick. |
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
+| `draw rectangle name at x, y size width, height color color` | All Studio handlers | Fill a rectangle from its top-left corner. |
+| `draw ellipse name at x, y size width, height color color` | All Studio handlers | Fill an ellipse inside the specified box. |
+| `draw line name from x, y to x2, y2 width width color color` | All Studio handlers | Draw a line between two points. |
+| `erase drawing name` | All Studio handlers | Remove a named drawing from Stage. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set event sprite opacity to an integer from 0 to 100. |
 | `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Move the event sprite’s registration point to these Stage pixels. |
 | `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Change the horizontal position. |
@@ -277,6 +281,33 @@ Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. If a function computes a target ID, a global stores an event ID or a shared method receives one, Studio may be unable to identify the referenced object. This can prevent copying with new IDs or removing objects of that type. Use a direct ID or a dedicated text parameter and compare event IDs in the handler. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
 A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
+
+### Draw on Stage when the movie starts
+
+In **Cast**, choose **New movie script** and replace the starter code with this script. Choose **Save and attach**, review the saved source and choose **Allow saved source**. Press **Play**. A green dot appears at the left of a line. One second later the dot moves to the right and the line disappears. The script draws everything directly on Stage, so you can start with an empty scene.
+
+<!-- vn-script: draw-on-start v4 -->
+```text
+On startMovie
+  draw rectangle "panel" at 24, 24 size 240, 80 color "#e8f4ee"
+  draw line "guide" from 64, 64 to 224, 64 width 3 color "#84b59e"
+  draw ellipse "dot" at 48, 48 size 32, 32 color "#197150"
+  start timer "move-dot" after 1000 ms
+End startMovie
+
+on timer
+  if event.timerName == "move-dot" then
+    draw ellipse "dot" at 208, 48 size 32, 32 color "#197150"
+    erase drawing "guide"
+  end if
+end
+```
+
+**Choose the start event.** `On startmovie` and `on movieStarted` run at the same moment. Use one per script. You can close the handler with `end` or `end startMovie`. The Director spelling accepts any capitalization.
+
+**Reuse a drawing.** All Studio handlers share one drawing layer above the sprites. Reusing `"dot"` replaces the dot in its original drawing order. Erasing a missing drawing is harmless. Choose a distinct name for each drawing you want to keep. Names are case-sensitive and can contain up to 80 UTF-16 units. Avoid blank names and control characters. Up to 256 drawings can be visible at once. Reset clears them. The script stays in Cast.
+
+**Set the geometry.** Coordinates are whole Stage pixels from −1,000,000 to 1,000,000. For rectangles and ellipses, give the top-left corner of the box and a width and height from 1 to 100,000. Equal dimensions make a circle. For a line, give both endpoints and a width from 1 to 128. Use a six-digit hex color such as `"#197150"`. You can supply variables and expressions in place of these values.
 
 ### Highlight a sprite
 

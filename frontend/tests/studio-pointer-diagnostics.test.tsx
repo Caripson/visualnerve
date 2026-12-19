@@ -147,7 +147,8 @@ it('offers scoped starter events without replacing custom source on scope change
   change('Starter event', 'spritePointer');
   expect(text).toHaveValue('on spritePointer\nend');
   change('Script scope', 'movie');
-  expect(screen.getByLabelText('Starter event')).toHaveValue('movieStarted');
+  expect(screen.getByLabelText('Starter event')).toHaveValue('startMovie');
+  expect(text).toHaveValue('on startMovie\nend');
   expect(within(screen.getByLabelText('Starter event')).queryByText('spritePointer')).toBeNull();
   change('Starter event', 'primaryPointer');
   expect(text).toHaveValue('on primaryPointer\nend');

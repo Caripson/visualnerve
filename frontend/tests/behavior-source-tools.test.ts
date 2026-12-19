@@ -545,6 +545,7 @@ end`;
       'moviePointer',
       'primaryKey',
       'movieKey',
+      'startMovie',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
       'scenePrepared',

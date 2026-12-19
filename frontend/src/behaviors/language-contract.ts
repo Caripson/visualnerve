@@ -5,6 +5,12 @@ export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
 export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 export const STUDIO_FIELD_LIMIT = 64;
+export const STUDIO_DRAWING_LIMIT = 256;
+
+/** Director spelling for the existing Studio movie start event. */
+export function isStartMovieAlias(name?: string) {
+  return name?.toLowerCase() === 'startmovie';
+}
 export const studioMessageReaders = {
   argumentType: 'text',
   numberArgument: 'number',
@@ -193,6 +199,10 @@ export type BehaviorActionKind =
   | 'connectNodes'
   | 'drawLine'
   | 'drawRectangle'
+  | 'drawStageRectangle'
+  | 'drawStageEllipse'
+  | 'drawStageLine'
+  | 'eraseDrawing'
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpritePosition'
@@ -255,6 +265,10 @@ interface ActionArguments {
   connectNodes: 'source' | 'target';
   drawLine: 'x1' | 'y1' | 'x2' | 'y2' | 'ink' | 'thickness';
   drawRectangle: ActionArguments['drawLine'];
+  drawStageRectangle: 'name' | 'x' | 'y' | 'width' | 'height' | 'color';
+  drawStageEllipse: ActionArguments['drawStageRectangle'];
+  drawStageLine: 'name' | 'x' | 'y' | 'x2' | 'y2' | 'width' | 'color';
+  eraseDrawing: 'name';
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpritePosition: 'x' | 'y';
@@ -593,6 +607,15 @@ const studioEvents = [
   'movieKey',
 ] as const;
 const timersUnavailable = 'Timers are only available during a Studio event.';
+const drawingUnavailable = 'Stage drawings are only available during a Studio event.';
+const stageShapeArguments = {
+  name: 'text',
+  x: 'number',
+  y: 'number',
+  width: 'number',
+  height: 'number',
+  color: 'text',
+} as const;
 const positionUnavailable = 'Sprite position can only be changed during a sprite event.';
 const constraintUnavailable = 'A sprite constraint can only be changed during a sprite event.';
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
@@ -737,6 +760,38 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: {},
       unavailable: timersUnavailable,
+    },
+    drawStageRectangle: {
+      syntax: 'draw rectangle name at x, y size width, height color color',
+      events: studioEvents,
+      arguments: stageShapeArguments,
+      unavailable: drawingUnavailable,
+    },
+    drawStageEllipse: {
+      syntax: 'draw ellipse name at x, y size width, height color color',
+      events: studioEvents,
+      arguments: stageShapeArguments,
+      unavailable: drawingUnavailable,
+    },
+    drawStageLine: {
+      syntax: 'draw line name from x, y to x2, y2 width width color color',
+      events: studioEvents,
+      arguments: {
+        name: 'text',
+        x: 'number',
+        y: 'number',
+        x2: 'number',
+        y2: 'number',
+        width: 'number',
+        color: 'text',
+      },
+      unavailable: drawingUnavailable,
+    },
+    eraseDrawing: {
+      syntax: 'erase drawing name',
+      events: studioEvents,
+      arguments: { name: 'text' },
+      unavailable: drawingUnavailable,
     },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',

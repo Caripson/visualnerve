@@ -24,6 +24,7 @@ export interface StudioContextMenuItem {
   label: string;
   disabled?: boolean;
   keyShortcuts?: string;
+  shortcutHint?: string;
   choose: () => void;
 }
 
@@ -115,7 +116,7 @@ export function StudioContextMenu({
         next.focus({ preventScroll: true });
       }}
     >
-      {items.map(({ label: itemLabel, disabled, keyShortcuts, choose }) => (
+      {items.map(({ label: itemLabel, disabled, keyShortcuts, shortcutHint, choose }) => (
         <button
           key={itemLabel}
           type="button"
@@ -131,6 +132,7 @@ export function StudioContextMenu({
           }}
         >
           {itemLabel}
+          {shortcutHint && <kbd aria-hidden="true">{shortcutHint}</kbd>}
         </button>
       ))}
     </div>,

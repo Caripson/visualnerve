@@ -277,7 +277,7 @@ function bump(amount as number) as number
   set total to total + amount
   return total
 end function`;
-  return `on ${scope === 'movie' ? 'movieStarted' : `${scope}Entered`}\nend`;
+  return `on ${scope === 'movie' ? 'startMovie' : `${scope}Entered`}\nend`;
 }
 
 function sourceDraft(
@@ -754,7 +754,7 @@ export function StudioBehaviorEditor({
     draft && !draft.original && scope !== 'module' && scope !== 'parent'
       ? Object.entries(studioBehaviorLanguageContract().events)
           .filter(([, event]) => event.context === `studio-${scope}`)
-          .map(([name]) => name)
+          .map(([name]) => (name === 'movieStarted' ? 'startMovie' : name))
       : [];
   const starterEvent = starterEvents.find((event) => draft?.source === `on ${event}\nend`);
   const draftForm = draft && (

@@ -5,6 +5,7 @@ import type { StudioEnvelope } from '../../src/studio/document';
 import {
   authored,
   downloadEncryptedWorkspaceBackup,
+  exportFrame,
   exportStudio,
   openWorkspace,
   replaceEncryptedWorkspaceBackup,
@@ -27,20 +28,6 @@ async function setStageFrame(page: Page) {
   const frame = page.locator('[data-stage-frame]');
   await expect(frame).toHaveCSS('background-color', 'rgb(18, 52, 86)');
   return frame;
-}
-
-async function exportFrame(page: Page, format: 'png' | 'svg', transparent = false) {
-  await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
-  await dialog
-    .getByRole('combobox', { name: 'Stage export format', exact: true })
-    .selectOption(format);
-  if (transparent) await dialog.getByLabel('Transparent background').check();
-  const file = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-  const contents = await readFile((await (await file).path())!);
-  await expect(dialog).toBeHidden();
-  return contents;
 }
 
 test('discards unsaved Stage frame settings after restoring the same project', async ({

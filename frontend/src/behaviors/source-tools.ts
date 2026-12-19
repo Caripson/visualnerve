@@ -2,6 +2,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  isStartMovieAlias,
   studioGeometryReaders,
   studioStateReaders,
   studioFieldReaders,
@@ -67,8 +68,22 @@ function words(line: string, allowDecimals = false) {
 
 function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceContract) {
   if (token?.kind === 'string' && contract.events.message) return 'message';
+  if (contract.version === BEHAVIOR_STUDIO_VERSION && isStartMovieAlias(token?.text))
+    return 'movieStarted';
   if (token && token.text !== 'message' && Object.hasOwn(contract.events, token.text))
     return token.text as BehaviorLanguageEventKind;
+}
+
+function startsMovie(head?: string, second?: string) {
+  return head?.toLowerCase() === 'on' && isStartMovieAlias(second);
+}
+
+function endsMovie(event?: BehaviorLanguageEventKind, head?: string, second?: string) {
+  return (
+    event === 'movieStarted' &&
+    head?.toLowerCase() === 'end' &&
+    (!second || isStartMovieAlias(second))
+  );
 }
 
 function actionParts(syntax: string) {
@@ -92,6 +107,30 @@ function argumentAt(parts: string[], index: number, args: object) {
 function actionPrefix(parts: string[], args: object) {
   const index = parts.findIndex((part, i) => part.startsWith('"') || argumentAt(parts, i, args));
   return parts.slice(0, index < 0 ? parts.length : index);
+}
+
+/** A drawing's color, size or width can also be the name of a variable. */
+function highlightDrawing(
+  tokens: BehaviorSourceToken[],
+  parts: string[],
+  args: object,
+  commandWords: Set<BehaviorSourceToken>,
+) {
+  let index = 0;
+  for (const [part, word] of parts.entries()) {
+    if (!tokens[index]) return;
+    if (!argumentAt(parts, part, args)) {
+      if (tokens[index].text !== word) return;
+      if (tokens[index].kind === 'word') commandWords.add(tokens[index]);
+      index++;
+      continue;
+    }
+    index = afterTerm(tokens, index);
+    while (tokens[index] && arithmeticOperators.includes(tokens[index].text)) {
+      if (!tokens[++index]) return;
+      index = afterTerm(tokens, index);
+    }
+  }
 }
 
 /** Timer words are contextual. In particular, "set timeout to value" can be an assignment. */
@@ -140,12 +179,15 @@ export function highlightBehaviorSource(source: string, version: number) {
     const tokens = [...scanBehaviorLine(line, studio)];
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
     const [head, second] = content;
-    if (head?.text === 'on') event = handlerEvent(second, contract);
+    const opening = head?.text === 'on' || (studio && startsMovie(head?.text, second?.text));
+    if (opening) event = handlerEvent(second, contract);
+    const closing = endsMovie(event, head?.text, second?.text);
     const context = event ? contract.events[event] : undefined;
     const commandWords = new Set<BehaviorSourceToken>();
     const typeWords = new Set<BehaviorSourceToken>();
     const functionNames = new Set<BehaviorSourceToken>();
     if (studio) {
+      if (opening || closing) commandWords.add(head);
       if (
         head &&
         [
@@ -200,8 +242,11 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (event) {
       for (const command of Object.values(contract.actions)) {
         if (!command.events.includes(event)) continue;
-        const prefix = actionPrefix(actionParts(command.syntax).required, command.arguments);
+        const parts = actionParts(command.syntax).required;
+        const prefix = actionPrefix(parts, command.arguments);
         if (prefix.every((part, index) => content[index]?.text === part)) {
+          if (studio && head?.text === 'draw')
+            highlightDrawing(content, parts, command.arguments, commandWords);
           if (
             command === contract.actions.startTimer ||
             command === contract.actions.setTimeout ||
@@ -213,12 +258,12 @@ export function highlightBehaviorSource(source: string, version: number) {
         }
       }
     }
-    if (head?.text === 'end' && !second) event = undefined;
+    if ((head?.text === 'end' && !second) || closing) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
       if (typeWords.has(token) || (text !== 'decimal' && types.has(text)))
         return { kind: 'type', text };
-      if (head?.text === 'on' && token === second && context) return { kind: 'event', text };
+      if ((opening || closing) && token === second && context) return { kind: 'event', text };
       if (context && Object.hasOwn(context.fields, text)) return { kind: 'field', text };
       if (contract.keywords.has(text) || commandWords.has(token)) return { kind: 'keyword', text };
       if (functionNames.has(token)) return { kind: 'function', text };
@@ -373,15 +418,22 @@ function readScope(
       if (scope.currentFunction) scope.functions.set(second, scope.currentFunction);
       scope.locals = new Map(scope.currentFunction?.args);
       scope.blocks = [];
-    } else if (head === 'on') {
+    } else if (
+      head === 'on' ||
+      (contract.version === BEHAVIOR_STUDIO_VERSION && startsMovie(head, second))
+    ) {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
       scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals.clear();
-    } else if (head === 'end') {
+    } else if (head === 'end' || endsMovie(scope.event, head, second)) {
       if (second && scope.blocks.at(-1)?.kind === second) scope.blocks.pop();
-      if (!second || (scope.currentFunction && second === 'function')) {
+      if (
+        !second ||
+        endsMovie(scope.event, head, second) ||
+        (scope.currentFunction && second === 'function')
+      ) {
         scope.event = undefined;
         scope.currentFunction = undefined;
         scope.blocks = [];
@@ -765,13 +817,19 @@ function candidateList(
     studioScope === 'parent' || studioScope === 'module' ? studioScope : scope.scriptKind;
   const fn = scope.currentFunction;
   const last = tokens.at(-1)?.text;
-  if (first === 'on') {
+  if (first === 'on' || (studio && first?.toLowerCase() === 'on')) {
     if (helper || scope.event || fn || second) return [];
-    return Object.entries(contract.events)
+    const options = Object.entries(contract.events)
       .filter(([, entry]) => !studioScope || entry.context === `studio-${studioScope}`)
       .map(([event, entry]) =>
         event === 'message' ? messageChoice : choice(event, `${entry.context} event`),
       );
+    if (studio && (!studioScope || studioScope === 'movie')) {
+      const alias = choice('startMovie', 'Alias for movieStarted');
+      if (first !== 'on') return [alias];
+      options.push(alias);
+    }
+    return first === 'on' ? options : [];
   }
   if (first === 'function' && studio && !scope.hasHandler && !fn) {
     if (
@@ -894,6 +952,7 @@ function candidateList(
       (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')),
   );
   const block = scope.blocks.at(-1);
+  if (!block && !second && endsMovie(event, first)) return [choice('startMovie')];
   if (!first) {
     return [
       ...actions.map((entry) => {
@@ -941,7 +1000,10 @@ function candidateList(
     const args = argumentTypes(tokens, scope, operandType);
     if (!args)
       return operands(
-        first === 'set' && (second === 'position' || second === 'fieldSelection') && third === 'of'
+        first === 'draw' ||
+          (first === 'set' &&
+            (second === 'position' || second === 'fieldSelection') &&
+            third === 'of')
           ? 'number'
           : undefined,
       );
@@ -1049,6 +1111,16 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (studio && (first === 'draw' || first === 'erase'))
+        return options.map((item) => {
+          if (item.label === '""')
+            return last === 'color'
+              ? choice('"#21765f"', 'Hex color')
+              : { label: '"guide"', detail: 'Drawing name', cursor: 1 };
+          if (item.label === '0' && (last === 'width' || last === 'size'))
+            return choice(last === 'width' ? '2' : '100', 'Positive integer');
+          return item;
+        });
       if (
         entry === contract.actions.startTimer ||
         entry === contract.actions.setTimerPeriod ||

@@ -60,6 +60,18 @@ export function StudioTemplateCard({
             <path stroke="#137466" strokeWidth="5" d="M54 33h31" />
           </svg>
         )}
+        {template.key === 'studio-sunrise' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />
+            <circle cx="66" cy="30" r="17" fill="#fbc47e" />
+            <circle cx="66" cy="30" r="13" fill="#ff6d35" />
+            <path d="M3 32q26-11 50 7H3z" fill="#73a9a0" />
+            <path d="M3 34q21-2 34 5H3zm75 5q16-10 43-9v9z" fill="#225a63" />
+            <path d="M3 39h118v21q0 4-4 4H7q-4 0-4-4z" fill="#175665" />
+            <path d="M56 42h20m-16 3h16m-17 3h12m-7 3h6" stroke="#ffe298" />
+            <path d="M83 13l4 2 4-2m2-4 3 2 3-2" stroke="#163f4b" />
+          </svg>
+        )}
         {template.key === 'studio-proof' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="3" width="118" height="60" rx="4" fill="#f3f5f2" stroke="#92b6ac" />

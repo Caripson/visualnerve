@@ -1375,6 +1375,152 @@ end`,
   }
 });
 
+test('REST and MCP replay startMovie drawings and captured effects above Stage sprites', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.name = 'Morning sky';
+  fixture.definition.source = `On startMovie
+  draw rectangle "Sky" at 0, 0 size 300, 100 color "#BBDDEE"
+  draw ellipse "Sun" at 20, 10 size 40, 40 color "#FFBF44"
+  draw line "Ray" from 65, 30 to 75, 30 width 3 color "#FFBF44"
+end startMovie
+on moviePointer
+  if event.phase == "down" then
+    draw rectangle "Sky" at 0, 0 size event.x, 100 color "#225577"
+    erase drawing "Ray"
+  end if
+end`;
+  project.behaviorInstances = [];
+  project.movieBehaviors = [
+    { id: randomUUID(), definitionId: fixture.definition.id, enabled: true, parameters: {} },
+  ];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioDrawings).toBe(true);
+    expect((await mcp<StudioDocument>(path)).capabilities.studioDrawings).toBe(true);
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByRole('combobox', { name: 'Code scope' }).selectOption('movie');
+    const editor = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(fixture.definition.id);
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const started = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: initial.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const stage = page.locator('.studio-stage-viewport');
+    const sky = {
+      kind: 'drawRectangle',
+      name: 'Sky',
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 100,
+      color: '#bbddee',
+      line: 2,
+      column: 3,
+    };
+    const sun = {
+      kind: 'drawEllipse',
+      name: 'Sun',
+      x: 20,
+      y: 10,
+      width: 40,
+      height: 40,
+      color: '#ffbf44',
+      line: 3,
+      column: 3,
+    };
+    const ray = {
+      kind: 'drawLine',
+      name: 'Ray',
+      x: 65,
+      y: 30,
+      x2: 75,
+      y2: 30,
+      width: 3,
+      color: '#ffbf44',
+      line: 4,
+      column: 3,
+    };
+    await rest(controls, 'POST', { kind: 'play' });
+    const layer = stage.locator(`[data-sprite-id="${fixture.spriteId}"] ~ [data-stage-drawings]`);
+    await expect(layer.locator('[data-drawing="Sun"]')).toHaveAttribute('cx', '40');
+    expect((await rest<Run>(run)).state?.behaviors?.drawings).toEqual([sky, sun, ray]);
+    await mcp(controls, 'POST', {
+      kind: 'stage-pointer',
+      spriteId: '',
+      phase: 'down',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 175,
+      y: 85,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    });
+    await expect(layer.locator('[data-drawing="Sky"]')).toHaveAttribute('width', '175');
+    await expect(layer.locator('[data-drawing="Ray"]')).toHaveCount(0);
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await mcp<Run>(run);
+    const changed = { ...sky, width: 175, color: '#225577', line: 8, column: 5 };
+    const { drawings, trace } = paused.state!.behaviors!;
+    expect(drawings).toEqual([changed, sun]);
+    expect((await rest<Run>(run)).state?.behaviors?.drawings).toEqual(drawings);
+    for (const [kind, effects] of [
+      ['movieStarted', [sky, sun, ray]],
+      ['moviePointer', [changed, { kind: 'eraseDrawing', name: 'Ray', line: 9, column: 5 }]],
+    ] as const) {
+      const traceIndex = trace.findIndex(
+        (row) => row.event.kind === kind && row.outcome === 'handled',
+      );
+      expect(traceIndex).toBeGreaterThanOrEqual(0);
+      const source = {
+        kind: 'captured',
+        runId: started.id,
+        snapshotId: paused.snapshotId,
+        traceIndex,
+      };
+      const trial = await rest(path + '/behavior-trials', 'POST', { source });
+      expect(trial).toMatchObject({
+        result: { ok: true, event: trace[traceIndex].event, effects },
+      });
+      expect(await mcp(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    }
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ inputCount: 1, tick: paused.state!.tick });
+    expect(replay.state?.behaviors?.drawings).toEqual(drawings);
+    await rest(controls, 'POST', { kind: 'reset' });
+    expect((await mcp<Run>(run)).state?.behaviors?.drawings).toBeUndefined();
+    await expect(stage.locator('[data-stage-drawings]')).toHaveCount(0);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP drive movie timers, activity and captured timer trials during Score Hold', async ({
   page,
   playwright,
@@ -15214,6 +15360,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-quiz',
       'studio-redundancy',
       'studio-slider',
+      'studio-sunrise',
       'studio-whiteboard',
     ]);
     expect(templates.some(({ id }) => id === 'ibm-flowcharting')).toBe(true);
@@ -15290,6 +15437,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-fields', 'freeform'],
       ['studio-headline', 'freeform'],
       ['studio-proof', 'freeform'],
+      ['studio-sunrise', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],

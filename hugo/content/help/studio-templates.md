@@ -165,7 +165,8 @@ If an audio placement fails, use **Retry audio placement** to try again at the o
 - **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.
 - **Recover a channel edit.** If the encrypted save fails, submit the name or removal confirmation again. Choose **Retry channel move** to repeat the same move. If somebody changes the channel or its spans before you confirm removal, reopen the confirmation to review the saved contents.
 - **Make room for sprite channels.** In Score, choose **Edit → Hide Effects Lanes** to collapse Cues, Frame code, Tempo, Transitions and audio rows. The ruler, Markers and sprite channels stay visible. Your workspace remembers this view and all effects continue to play. Choose **Show Effects Lanes** to restore the rows. Opening an audio clip from Cast also reveals that clip's row.
-- **Give sprites the same last frame.** Select one or more spans and move the Score playhead to the last frame you want them visible. Choose **Edit → Set End to Playhead** or use a selected span's context menu. This can shorten some spans and extend others. Studio applies the whole edit at once if the new ranges fit.
+- **Extend a sprite to the playhead.** Select one or more sprite spans in Score. Move the playhead to the last frame you want them visible and press **Ctrl+B** (**Cmd+B** on Mac) while Score has focus. You can also choose **Edit Score → Extend Sprite** or right-click a span and choose **Extend Sprite**. This can shorten some spans and extend others. Studio applies the whole edit in one Undo step if the ranges fit. For example, ending at frame 10 keeps the sprite visible through frame 10. The exclusive end in the span editor is 11.
+- **Drag the last frame.** Grab the two vertical lines at the right edge of a sprite span. Drag right to extend the span or left to shorten it. The preview shows the last visible frame and the duration. Press **Escape** before releasing to cancel. With the span focused, press **Shift+Right** or **Shift+Left** for one frame at a time. The edge stops at the last keyframe, the next span on the channel, the sprite's next placement on another channel or the end of the scene. The keyframes stay in place with or without **Alt/Option**. To retime the keys, use **Scale animation** in the span editor.
 - **Delete a placement from Score.** Focus the span and press **Delete** or **Backspace**, or choose **Delete Placement** in its context menu. When it is the sprite's last span, the sprite also disappears from Stage. Its Cast member stays available. To keep the sprite on Stage as untimed artwork, use **Remove span** in the span editor.
 - **Copy animated sprites.** Select one or more spans in Score. Choose **Edit → Copy Sprites**, then choose the destination channel and frame and select **Edit → Paste Sprites**. With focus in Score, use **Cmd/Ctrl + C** and **Cmd/Ctrl + V**. You can also use the span and cell context menus. The copies share the original Cast members and keep their animation, duration and spacing. Choose a destination with room for the entire selection. One Undo removes the group. If Studio creates a separate Behavior source to retarget IDs written in the script, review that source before enabling the copied attachment. Copy the spans again if you reopen the project or restore a workspace backup.
 - **Reverse a sequence.** Select the span or group and choose **Edit → Reverse Sequence** or use a span's context menu. A single span stays in place and its animation runs in reverse. For a group, the spans also change order inside their shared time window. They keep their channels and durations. For an out-and-back motion, copy a span, paste it after the first one, then reverse the copy. The operation has one Undo step. Video continues playing forward within its span.
@@ -229,6 +230,20 @@ Pause and choose **Verify replay**. **Reset** returns the handle to the middle. 
 In Inspector, review **Digits only** on **Postal code** and choose **Allow saved source**. Select **Preview Stage → Play**. Type `12A3` in Postal code, press Tab or Enter and enter a city. Postal code keeps `123`. Shift+Tab goes back. Each field keeps its own value until Reset. Pause and choose **Verify replay** to check your edits.
 
 For labels that sit over the scene without a box, use **Edit content → Text background → Transparent**. To make your own field, select text in Cast, choose **Edit content** and enable **Editable during playback**. Use **Tab moves to the next field** to follow Score channel order or turn it off to insert a tab. Scripts, replay and authorized readers can see what you type. Use sample data. [How the digit filter works](/help/visual-nerve-script/#validate-an-editable-field)
+
+### Scripted sunrise
+
+Choose **Window → Code** and set **Code scope** to **Movie**. Under **Saved Behavior**, choose **First light**. Review the source and choose **Allow saved source**. Select **Preview Stage → Play**. The movie draws the whole scene on an empty Stage. Click the sky or drag the sun. Its reflection follows along the water. Pause and choose **Export Stage** to save the current frame as SVG or PNG.
+
+To write your own opening, create **Blank Studio**. Click **New movie script** in the Cast header, enter a name and replace the starter with this script.
+
+```text
+on startMovie
+  draw ellipse "Sun" at 40, 30 size 90, 90 color "#ff6d35"
+end
+```
+
+Choose **Save and attach → Review saved source → Allow saved source**. Select **Enabled**, then **Preview Stage → Play**. To edit the saved script, expand **Behaviors** in Cast. Drawings appear above sprites during playback. **Reset** clears them. To create a sprite with its own Score span, draw with the Stage tools. [Move and erase drawings in a script](/help/visual-nerve-script/#draw-on-stage-when-the-movie-starts)
 
 ### Proof sheet
 

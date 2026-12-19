@@ -203,6 +203,7 @@ interface StudioCastPanelProps {
   onRevealUsage?: (target: StudioCastUsageTarget) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onEditScript?: (id?: string) => void;
+  onNewMovieScript?: () => void;
   onRemoveBehavior?: (review: StudioBehaviorRemovalReview) => Promise<void>;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
@@ -270,6 +271,7 @@ export function StudioCastPanel({
   onRename,
   onEditContent,
   onOpenMemberScripts,
+  onNewMovieScript,
   onDelete,
   onRevealUsage,
   onOpenBehavior,
@@ -546,6 +548,18 @@ export function StudioCastPanel({
           Cast
         </h2>
         <div className="studio-cast-imports" role="group" aria-label="Cast library and imports">
+          {onNewMovieScript && (
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="New movie script"
+              title="New movie script · on startMovie"
+              disabled={busy || behaviors.length >= behaviorDocumentLimits.definitions}
+              onClick={onNewMovieScript}
+            >
+              <CodeXml size={16} aria-hidden="true" />
+            </button>
+          )}
           {onOpenCollections && (
             <button
               type="button"

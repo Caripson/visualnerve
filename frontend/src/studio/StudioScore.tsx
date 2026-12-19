@@ -210,6 +210,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const zoomLevels = [50, 100, 150, 200, 300];
 const pointSize = 24;
 const spanDragThresholdPx = 3;
+const extendShortcut = 'Control+B Meta+B';
 
 type ScoreEventKind = 'markers' | 'cues';
 type TrackPointEditorKind = ScoreEventKind | 'tempo';
@@ -813,6 +814,7 @@ function offsetRanges(
   mode: DragMode,
   frames: number,
   rows: number,
+  endLimits?: ReadonlyMap<string, { min: number; max: number }>,
 ): StudioSpanRangeEdit[] {
   const { scene, channels, channelIndices } = timeline;
   if (!scene) return [];
@@ -826,7 +828,14 @@ function offsetRanges(
       mode === 'start' ? endFrame - 1 - firstFrame : scene.frameCount - endFrame,
     ),
   );
-  const frameOffset = clamp(frames, leftLimit, rightLimit);
+  let frameOffset = clamp(frames, leftLimit, rightLimit);
+  // Right-edge gestures stop the entire selection at the first obstacle.
+  if (mode === 'end' && endLimits) {
+    for (const span of spans) {
+      const bounds = endLimits.get(span.id)!;
+      frameOffset = clamp(frameOffset, bounds.min - span.endFrame, bounds.max - span.endFrame);
+    }
+  }
   const rowIndices = spans.map(({ channelId }) => channelIndices.get(channelId)!);
   const rowOffset =
     mode === 'move'
@@ -835,6 +844,32 @@ function offsetRanges(
   return spans.map((span, index) =>
     offsetSpanRange(span, mode, frameOffset, channels[rowIndices[index] + rowOffset].id),
   );
+}
+
+// Traverse from the last start so the next occupied frame on either the same
+// channel or the same sprite is available without scanning during pointermove.
+function scoreEndLimits(timeline: ScoreTimeline, tracks: StudioProjectV1['tracks']) {
+  const bounds = new Map<string, { min: number; max: number }>();
+  const nextChannel = new Map<string, number>();
+  const nextSprite = new Map<string, number>();
+  const last = timeline.scene?.frameCount ?? 0;
+  for (const { id, channelId, spriteId, firstFrame } of [...timeline.spans.values()].sort(
+    (a, b) => b.firstFrame - a.firstFrame,
+  )) {
+    bounds.set(id, {
+      min: firstFrame + 1,
+      max: Math.min(nextChannel.get(channelId) ?? last, nextSprite.get(spriteId) ?? last),
+    });
+    nextChannel.set(channelId, firstFrame);
+    nextSprite.set(spriteId, firstFrame);
+  }
+  for (const { spanId, keyframes } of tracks ?? []) {
+    const limit = bounds.get(spanId);
+    if (!limit) continue;
+    const start = timeline.spans.get(spanId)!.firstFrame;
+    for (const { frame } of keyframes) limit.min = Math.max(limit.min, start + frame + 1);
+  }
+  return bounds;
 }
 
 function scoreTimeline(
@@ -876,6 +911,7 @@ type ScoreSpanMovement = {
   trigger?: HTMLButtonElement;
 };
 type ScoreSpanKeyMove = {
+  mode: 'move' | 'end';
   anchorId: string;
   spanIds: string[];
   frames: number;
@@ -1613,7 +1649,7 @@ export function StudioScore({
     onSpanSelectionChange ?? setLocalSpanSelection;
   const [actionMenu, setActionMenu] = useState<ScoreActionMenu>();
   const [selectionError, setSelectionError] = useState('');
-  const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
+  const [preview, setPreview] = useState<{ edits: StudioSpanRangeEdit[]; endAnchor?: string }>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
   const [audioDropPreview, setAudioDropPreview] = useState<{ sceneId: string; frame: number }>();
   const [behaviorPreview, setBehaviorPreview] = useState<BehaviorDropPreview>();
@@ -1639,6 +1675,10 @@ export function StudioScore({
     [scenes, projectChannels, projectSpans, sceneId],
   );
   const { scene, channels, spansByChannel, spans } = timeline;
+  const endLimits = useMemo(
+    () => scoreEndLimits(timeline, projectTracks),
+    [timeline, projectTracks],
+  );
   useLayoutEffect(() => {
     const port = scrollport.current;
     if (
@@ -1927,12 +1967,21 @@ export function StudioScore({
   }, [cancelDrag, cancelFrameCode, documentSession]);
   useEffect(() => {
     const clearAudioDrop = () => setAudioDropPreview(undefined);
+    // Grips capture the pointer but do not take focus, so Escape may target the document.
+    const cancelOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || !gesture.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDrag();
+    };
+    window.addEventListener('keydown', cancelOnEscape, true);
     window.addEventListener('blur', cancelDrag);
     window.addEventListener('dragend', clearAudioDrop);
     window.addEventListener('pointerdown', cancelFrameCode, true);
     window.addEventListener('keydown', cancelFrameCode, true);
     window.addEventListener('blur', cancelFrameCode);
     return () => {
+      window.removeEventListener('keydown', cancelOnEscape, true);
       window.removeEventListener('blur', cancelDrag);
       window.removeEventListener('dragend', clearAudioDrop);
       window.removeEventListener('pointerdown', cancelFrameCode, true);
@@ -2083,7 +2132,35 @@ export function StudioScore({
     });
   };
 
-  const clipboardShortcut = (event: KeyboardEvent<HTMLElement>) => {
+  const extendSprite = (ids: string[]): StudioContextMenuItem => {
+    const originals = ids.map((id) => spans.get(id)!);
+    const endFrame = displayedFrame + 1;
+    return {
+      label: 'Extend Sprite',
+      keyShortcuts: extendShortcut,
+      shortcutHint: 'Ctrl/⌘ B',
+      disabled:
+        spanMovementSave.saving ||
+        !originals.length ||
+        originals.some(({ firstFrame }) => firstFrame >= endFrame) ||
+        originals.every((span) => span.endFrame === endFrame),
+      choose: () => {
+        cancelDrag();
+        requestSpanMovement(
+          originals.map(({ id, channelId, firstFrame }) => ({
+            spanId: id,
+            channelId,
+            firstFrame,
+            endFrame,
+          })),
+          originals,
+          'end',
+        );
+      },
+    };
+  };
+
+  const scoreShortcut = (event: KeyboardEvent<HTMLElement>) => {
     if (
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
@@ -2097,18 +2174,26 @@ export function StudioScore({
     )
       return;
     const key = event.key.toLowerCase();
-    if (!(key === 'c' && onCopySprites) && !(key === 'v' && onPasteSprites)) return;
+    if (
+      !(key === 'b' && canUpdateRanges) &&
+      !(key === 'c' && onCopySprites) &&
+      !(key === 'v' && onPasteSprites)
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
     // React bubbles the portaled menu's key events through Score even though the DOM does not.
     const menu = activeMenu && event.target.closest('[role="menu"]') ? activeMenu : undefined;
     let act: (() => void) | undefined;
-    if (key === 'c' && onCopySprites) {
+    if (key === 'c' || key === 'b') {
       const spanId = event.target.closest<HTMLElement>('[data-span-id]')?.dataset.spanId;
       const focusedSpan = spanId ? spans.get(spanId) : undefined;
       const ids = spanIdsForAction(menu?.kind === 'span' ? menuSpan : focusedSpan);
-      if (ids.length) act = () => onCopySprites(ids);
+      if (key === 'b') {
+        const extend = extendSprite(ids);
+        if (!extend.disabled && !gesture.current && !scrub.current) act = extend.choose;
+      } else if (ids.length) act = () => onCopySprites?.(ids);
     } else if (key === 'v' && pasteAvailable) {
       const target = menu && menu.kind !== 'edit' ? menu.target : clipboardTarget(event.target);
       if (target) act = () => pasteSprites(target);
@@ -2200,8 +2285,9 @@ export function StudioScore({
       const control = scrollport.current?.querySelector<HTMLButtonElement>(
         `[data-span-id="${next.anchorId}"] > button`,
       );
-      const edits = offsetRanges(timeline, selection, 'move', next.frames, next.rows);
-      if (requestSpanMovement(edits, selection, 'move', next.anchorId, control ?? undefined)) break;
+      const edits = offsetRanges(timeline, selection, next.mode, next.frames, next.rows, endLimits);
+      if (requestSpanMovement(edits, selection, next.mode, next.anchorId, control ?? undefined))
+        break;
     }
   });
 
@@ -2265,7 +2351,7 @@ export function StudioScore({
         }
       }
     }
-    return offsetRanges(timeline, drag.spans, drag.mode, frames, rows);
+    return offsetRanges(timeline, drag.spans, drag.mode, frames, rows, endLimits);
   };
 
   const updateDrag = (event: PointerEvent) => {
@@ -2284,9 +2370,11 @@ export function StudioScore({
       drag.pendingTap = false;
       selectSpan(drag.anchor, drag.spans);
     }
-    setPreview(
-      edits.some((edit, index) => !sameRange(drag.spans[index], edit)) ? edits : undefined,
-    );
+    if (drag.mode === 'end') setPreview({ edits, endAnchor: drag.anchor.id });
+    else
+      setPreview(
+        edits.some((edit, index) => !sameRange(drag.spans[index], edit)) ? { edits } : undefined,
+      );
   };
 
   const finishDrag = (event: PointerEvent, apply: boolean) => {
@@ -2320,19 +2408,14 @@ export function StudioScore({
 
   const moveOnKey = (event: KeyboardEvent<HTMLButtonElement>, span: ScoreSpan) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) return;
-    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    const trimEnd = event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+    if (event.ctrlKey || event.metaKey || (event.shiftKey && !trimEnd)) {
       if (canUpdateRanges && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat && !gesture.current && scrub.current?.sceneId !== sceneId)
           spanTap(span, true);
       }
-      return;
-    }
-    if (event.key === 'Escape' && gesture.current) {
-      event.preventDefault();
-      event.stopPropagation();
-      cancelDrag();
       return;
     }
     if (gesture.current || scrub.current?.sceneId === sceneId) return;
@@ -2365,8 +2448,10 @@ export function StudioScore({
     event.stopPropagation();
     const selection = selectedIds.has(span.id) ? selectedSpans : [span];
     selectSpan(span, selection);
+    const mode = trimEnd ? 'end' : 'move';
     if (spanMovementSave.saving) {
       pendingSpanKeys.current.push({
+        mode,
         anchorId: span.id,
         spanIds: selection.map(({ id }) => id),
         frames,
@@ -2376,8 +2461,8 @@ export function StudioScore({
       });
       return;
     }
-    const edits = offsetRanges(timeline, selection, 'move', frames, rows);
-    requestSpanMovement(edits, selection, 'move', span.id, event.currentTarget);
+    const edits = offsetRanges(timeline, selection, mode, frames, rows, endLimits);
+    requestSpanMovement(edits, selection, mode, span.id, event.currentTarget);
   };
 
   const dropFrame = (event: DragEvent) => frameAt(event.clientX, event.currentTarget);
@@ -2688,7 +2773,8 @@ export function StudioScore({
     [
       onDeletePlacement && 'Delete Backspace',
       canOpenSpanMenu && 'Shift+F10',
-      canUpdateRanges && 'Shift+Enter Shift+Space',
+      canUpdateRanges &&
+        `Shift+Enter Shift+Space Shift+ArrowLeft Shift+ArrowRight ${extendShortcut}`,
       canCopyOnSpan && 'Control+C Meta+C',
       pasteAvailable && 'Control+V Meta+V',
     ]
@@ -2699,9 +2785,9 @@ export function StudioScore({
 
   // The playhead changes during playback while authored channels and their controls stay in place.
   const channelRows = useMemo(() => {
-    const previewIds = new Set(preview?.map(({ spanId }) => spanId));
+    const previewIds = new Set(preview?.edits.map(({ spanId }) => spanId));
     const previewByChannel = new Map<string, StudioSpanRangeEdit[]>();
-    for (const edit of preview ?? []) {
+    for (const edit of preview?.edits ?? []) {
       const row = previewByChannel.get(edit.channelId);
       if (row) row.push(edit);
       else previewByChannel.set(edit.channelId, [edit]);
@@ -2860,7 +2946,7 @@ export function StudioScore({
                       aria-describedby={shortcuts}
                       aria-keyshortcuts={spanShortcuts}
                       data-studio-request-focus={usageSpanId === span.id ? 'cast-usage' : undefined}
-                      title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
+                      title={`${name} · Frames ${span.firstFrame}–${span.endFrame - 1}${canUpdateRanges ? ' · Drag the right edge to resize or use Extend Sprite (Ctrl/⌘ B)' : ''}`}
                       onClick={(event) => channelEvents.current.clickSpan(event, span)}
                       onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
                       onContextMenu={
@@ -2879,16 +2965,24 @@ export function StudioScore({
                     >
                       <span>{name}</span>
                     </button>
-                    <span
-                      aria-hidden="true"
-                      className="studio-score-grip studio-score-grip-start"
-                      onPointerDown={(event) => channelEvents.current.begin(event, span, 'start')}
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="studio-score-grip studio-score-grip-end"
-                      onPointerDown={(event) => channelEvents.current.begin(event, span, 'end')}
-                    />
+                    {canUpdateRanges && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="studio-score-grip studio-score-grip-start"
+                          title="Drag to change the first frame"
+                          onPointerDown={(event) =>
+                            channelEvents.current.begin(event, span, 'start')
+                          }
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="studio-score-grip studio-score-grip-end"
+                          title="Drag to change the last frame · Shift+Left or Right"
+                          onPointerDown={(event) => channelEvents.current.begin(event, span, 'end')}
+                        />
+                      </>
+                    )}
                   </div>
                 );
               })}
@@ -2898,7 +2992,17 @@ export function StudioScore({
                   className="studio-score-span-preview"
                   aria-hidden="true"
                   style={spanStyle(edit, pixelsPerFrame)}
-                />
+                >
+                  {preview?.endAnchor === edit.spanId && (
+                    <span
+                      className="studio-score-end-preview"
+                      data-after={edit.endFrame * pixelsPerFrame < 148 || undefined}
+                    >
+                      End {edit.endFrame - 1} · {edit.endFrame - edit.firstFrame}{' '}
+                      {edit.endFrame - edit.firstFrame === 1 ? 'frame' : 'frames'}
+                    </span>
+                  )}
+                </span>
               ))}
               {castPreview?.channelId === channel.id && (
                 <span
@@ -2949,6 +3053,7 @@ export function StudioScore({
     canSelectChannel,
     canToggleHidden,
     canToggleSolo,
+    canUpdateRanges,
     castPreview,
     channels,
     clipboardEditable,
@@ -2986,6 +3091,7 @@ export function StudioScore({
         label: 'Copy Sprites',
         disabled: !onCopySprites || !actionSpanIds.length,
         keyShortcuts: 'Control+C Meta+C',
+        shortcutHint: 'Ctrl/⌘ C',
         choose: () => onCopySprites?.(actionSpanIds),
       },
       {
@@ -2993,6 +3099,7 @@ export function StudioScore({
         disabled:
           !pasteAvailable || !menuTarget || !channels.some(({ id }) => id === menuTarget.channelId),
         keyShortcuts: 'Control+V Meta+V',
+        shortcutHint: 'Ctrl/⌘ V',
         choose: () => {
           if (menuTarget) pasteSprites(menuTarget);
         },
@@ -3005,29 +3112,8 @@ export function StudioScore({
       disabled: !actionSpanIds.length || scoreSequenceSaving,
       choose: () => onReverseSequence(actionSpanIds),
     });
-  if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan)) {
-    const endFrame = displayedFrame + 1;
-    const ranges = actionSpanIds.map((id) => {
-      const { channelId, firstFrame } = spans.get(id)!;
-      return { spanId: id, channelId, firstFrame, endFrame };
-    });
-    menuItems.push({
-      label: 'Set End to Playhead',
-      disabled:
-        spanMovementSave.saving ||
-        !ranges.length ||
-        ranges.some(({ firstFrame }) => firstFrame >= endFrame) ||
-        ranges.every((range) => sameRange(spans.get(range.spanId)!, range)),
-      choose: () => {
-        cancelDrag();
-        requestSpanMovement(
-          ranges,
-          actionSpanIds.map((id) => spans.get(id)!),
-          'end',
-        );
-      },
-    });
-  }
+  if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan))
+    menuItems.push(extendSprite(actionSpanIds));
   if (menuSpan && onDeletePlacement)
     menuItems.push({
       label: 'Delete Placement',
@@ -3094,7 +3180,7 @@ export function StudioScore({
         )
           lastScoreFocus.current = undefined;
       }}
-      onKeyDown={clipboardEditable ? clipboardShortcut : undefined}
+      onKeyDown={clipboardEditable || canUpdateRanges ? scoreShortcut : undefined}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
       }}
@@ -3334,6 +3420,7 @@ export function StudioScore({
                 role={onPreviewFrame ? 'slider' : undefined}
                 tabIndex={onPreviewFrame ? 0 : undefined}
                 aria-label={onPreviewFrame ? 'Score playhead' : undefined}
+                aria-keyshortcuts={onPreviewFrame && canUpdateRanges ? extendShortcut : undefined}
                 aria-describedby={onPreviewFrame ? rulerHelp : undefined}
                 aria-valuemin={onPreviewFrame ? 0 : undefined}
                 aria-valuemax={onPreviewFrame ? frameCount - 1 : undefined}
@@ -3538,6 +3625,7 @@ export function StudioScore({
         <span className="studio-score-shortcuts" id={rulerHelp}>
           Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
           to preview the first or last frame.
+          {canUpdateRanges && ' Press Command or Control+B to end selected sprites on this frame.'}
         </span>
       )}
       {editedAudio &&
@@ -3626,7 +3714,7 @@ export function StudioScore({
         Use the arrow keys to move in time or between channels. Select the span to enter exact
         frames.{' '}
         {onEditSpans &&
-          'Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
+          'Shift+Left or Right adjusts the last frame. Command or Control+B ends the span at the playhead. Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
       </span>
       {!selectedAudio &&
         selectedSpan &&

@@ -352,6 +352,124 @@ it('resizes whole-frame boundaries without changing channels and cancels abandon
   expect(container.querySelector('.studio-score-span-preview')).toBeNull();
 });
 
+it.each(['ctrlKey', 'metaKey'])(
+  'extends a selected sprite through the displayed frame with %s+B, leaving inputs alone',
+  async (modifier) => {
+    const props = scoreProps();
+    props.project.spans.pop();
+    const { rerender } = render(
+      <StudioScore {...props} selectedSpanId={firstSpan} previewFrame={21} />,
+    );
+    const ruler = screen.getByRole('slider', { name: 'Score playhead' });
+    const input = screen.getByRole('spinbutton', { name: 'First frame' });
+    const shortcut = { key: 'b', [modifier]: true };
+    expect(fireEvent.keyDown(input, shortcut)).toBe(true);
+    expect(fireEvent.keyDown(ruler, { ...shortcut, isComposing: true })).toBe(true);
+    fireEvent.keyDown(ruler, { ...shortcut, repeat: true });
+    expect(props.onEditSpans).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(fireEvent.keyDown(ruler, shortcut)).toBe(false);
+    });
+    expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+      kind: 'range',
+      ...expectedEdit(props, [
+        { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 22 },
+      ]),
+    });
+    rerender(<StudioScore {...props} selectedSpanId={firstSpan} previewFrame={4} />);
+    fireEvent.keyDown(ruler, shortcut);
+    expect(props.onEditSpans).toHaveBeenCalledOnce();
+    rerender(
+      <StudioScore
+        {...props}
+        selectedSpanId={firstSpan}
+        previewFrame={9}
+        onEditSpans={undefined}
+      />,
+    );
+    expect(fireEvent.keyDown(ruler, shortcut)).toBe(true);
+    expect(props.onEditSpans).toHaveBeenCalledOnce();
+  },
+);
+
+it('stops a right-edge drag at a later placement of the same sprite on another channel or at the last key', async () => {
+  const props = scoreProps();
+  props.project.spans[1] = {
+    ...props.project.spans[1],
+    channelId: nextTrack,
+    firstFrame: 16,
+    endFrame: 19,
+  };
+  props.project.tracks = [
+    {
+      id: 'fade',
+      spanId: firstSpan,
+      property: 'opacity',
+      keyframes: [
+        { id: 'last', frame: 4, value: 1 },
+        { id: 'first', frame: 0, value: 0 },
+      ],
+    },
+  ];
+  const original = structuredClone(props.project);
+  const { container } = render(<StudioScore {...props} selectedSpanId={firstSpan} />);
+  const grip = container.querySelector('.studio-score-grip-end')!;
+  const drag = async (delta: number, last: number) => {
+    fireEvent.pointerDown(grip, { pointerId: 7, button: 0, clientX: 310, clientY: 115 });
+    const pointer = { pointerId: 7, clientX: 310 + delta * 18, clientY: 115 };
+    fireEvent.pointerMove(grip, pointer);
+    expect(container.querySelector('.studio-score-end-preview')).toHaveTextContent(
+      `End ${last} · ${last - 4} frames`,
+    );
+    await act(async () => {
+      fireEvent.pointerUp(grip, pointer);
+    });
+    expect(props.onEditSpans).toHaveBeenLastCalledWith({
+      kind: 'range',
+      ...expectedEdit(props, [
+        { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: last + 1 },
+      ]),
+    });
+  };
+  await drag(7, 15);
+  await drag(-6, 9);
+  expect(props.project).toEqual(original);
+});
+
+it('queues Shift+Arrow trims on the committed range and stops at adjacent artwork', async () => {
+  const props = scoreProps();
+  let release!: () => void;
+  props.onEditSpans.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const { rerender } = render(<StudioScore {...props} selectedSpanId={firstSpan} />);
+  const button = screen.getByRole('button', { name: /frames 5 through 11/ });
+  fireEvent.keyDown(button, { key: 'ArrowRight', shiftKey: true });
+  expect(props.onEditSpans).not.toHaveBeenCalled();
+  fireEvent.keyDown(button, { key: 'ArrowLeft', shiftKey: true });
+  fireEvent.keyDown(button, { key: 'ArrowLeft', shiftKey: true });
+  expect(props.onEditSpans).toHaveBeenCalledExactlyOnceWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 11 },
+    ]),
+  });
+  props.project.spans = [{ ...props.project.spans[0], endFrame: 11 }, props.project.spans[1]];
+  rerender(<StudioScore {...props} selectedSpanId={firstSpan} />);
+  await act(async () => {
+    release();
+  });
+  expect(props.onEditSpans).toHaveBeenCalledTimes(2);
+  expect(props.onEditSpans).toHaveBeenLastCalledWith({
+    kind: 'range',
+    ...expectedEdit(props, [
+      { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 10 },
+    ]),
+  });
+});
+
 it('submits one explicit range from a selected sprite and supports keyboard moves', async () => {
   const props = scoreProps();
   render(<StudioScore {...props} selectedSpriteId={spriteId} />);

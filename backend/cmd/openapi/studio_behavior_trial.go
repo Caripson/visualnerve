@@ -200,6 +200,30 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	spriteEditable["description"] = "Sprite events only. Set field entry for the event sprite during its current span."
 	memberEditable := effect("setMemberEditable", []string{"spriteId", "editable"}, object{"spriteId": explicitID, "editable": boolean})
 	memberEditable["description"] = "Sprite events only. Set field entry for all fields sharing the event sprite's Cast member for this run."
+	drawingName := object{
+		"type": "string", "minLength": 1, "maxLength": 80, "pattern": `\S`,
+		"not":         object{"pattern": `[\x00-\x1f\x7f-\x9f]`},
+		"description": "Nonblank name shared by all handlers in the run. Up to 80 UTF-16 units without control characters.",
+	}
+	drawingColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
+	dimension := object{"type": "integer", "minimum": 1, "maximum": 100000}
+	filledShape := func(kind string) object {
+		return effect(kind, []string{"name", "x", "y", "width", "height", "color"}, object{
+			"name": drawingName, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension, "color": drawingColor,
+		})
+	}
+	schemas["StudioDrawRectangle"] = filledShape("drawRectangle")
+	schemas["StudioDrawEllipse"] = filledShape("drawEllipse")
+	schemas["StudioDrawLine"] = effect("drawLine", []string{"name", "x", "y", "x2", "y2", "width", "color"}, object{
+		"name": drawingName, "x": coordinate, "y": coordinate, "x2": coordinate, "y2": coordinate,
+		"width": object{"type": "integer", "minimum": 1, "maximum": 128}, "color": drawingColor,
+	})
+	schemas["StudioDrawing"] = object{
+		"oneOf":       []any{ref("StudioDrawRectangle"), ref("StudioDrawEllipse"), ref("StudioDrawLine")},
+		"description": "Coordinates and dimensions are whole Stage pixels. For a filled shape x and y locate the top left of its bounding box. For a line x and y give the start, x2 and y2 the end, and width the stroke width. Line and column identify the source statement.",
+	}
+	eraseDrawing := effect("eraseDrawing", []string{"name"}, object{"name": drawingName})
+	eraseDrawing["description"] = "Remove the named drawing if present. An unknown name leaves the layer unchanged."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
@@ -220,6 +244,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setTimeout", []string{"periodMs", "activity"}, object{"periodMs": ref("StudioTimerPeriod"), "activity": ref("StudioTimeoutActivity")}),
 		effect("cancelTimeout", nil, object{}),
 		spriteEditable, memberEditable,
+		ref("StudioDrawRectangle"), ref("StudioDrawEllipse"), ref("StudioDrawLine"), eraseDrawing,
 	}}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),

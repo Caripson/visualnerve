@@ -77,6 +77,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
+| `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
@@ -182,6 +183,32 @@ For live playback, all scripts that read or write `score` must declare it with t
 Check `capabilities.studioLifecycle`. Save a v4 definition with `behavior.definition.upsert` using scope `movie` and a handler such as `on movieStarted`. Use `behavior.binding.upsert` with target `{"movie":true}` and a fresh binding ID. For scene entry, save a `scene` definition with `on sceneEntered` and bind it with just `{"sceneId":"<saved scene UUID>"}`. Include `frame` only for a specific frame. Binding removal takes the same target and the binding ID.
 
 Review all sources in the browser. The first live arrival runs movie and scene initialization before frame preparation and active sprite steps. Looping within a scene repeats frame events. A fresh run repeats initialization. Use the same scope in a saved-source trial and inspect trace events on a captured run. [Event order and available fields](../hugo/content/help/visual-nerve-script.md#studio-events)
+
+### Draw on movie start
+
+Create a freeform **Scripted sunrise** copy with `POST /diagrams` and `{"name":"Morning","template":"studio-sunrise"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioDrawings`. In Studio, open **Window → Code**, choose **Movie** and review **First light**. Allow execution and [start playback](#start-a-studio-run). The script draws the entire landscape on an empty Stage.
+
+Read the published run and find `Sun` in `state.behaviors.drawings`. Its bounding box starts at (286, 87). Click the sky or [send a pointer down](#inspect-a-stage-pointer-event) with `button: "primary"`, an empty `spriteId` and coordinates (200, 90). After delivery, the same `Sun` starts at (136, 26). Its glow and reflection also move. The list still contains 24 drawings in the same order.
+
+To draw your own scene, save a VNS 4 definition with scope `movie` and [bind it to the whole movie](#attach-a-movie-or-scene-script) with `{"movie":true}`. This example uses a 640 × 360 Stage.
+
+```text
+On startmovie
+  draw rectangle "sea" at 0, 180 size 640, 180 color "#20678a"
+  draw ellipse "sun" at 220, 60 size 100, 100 color "#ffbf44"
+  draw line "ray" from 270, 20 to 270, 44 width 4 color "#ffbf44"
+end startMovie
+
+on moviePointer
+  if event.phase == "down" then
+    erase drawing "ray"
+  end if
+end
+```
+
+`on startMovie` is a case-insensitive alias for `on movieStarted`. Close with `end` or `end startMovie`. For a [saved handler trial](#try-a-studio-behavior-handler), use `scope: "movie"` and an event such as `{"kind":"movieStarted","sceneId":"opening","frame":0,"tick":0,"arrivalOrdinal":1}`. Expect `drawRectangle`, `drawEllipse` and `drawLine` in `result.effects`, each with the source line and column. The trial leaves the live Stage untouched.
+
+In playback, the first press removes the ray. Repeated presses leave the other drawings intact. Any Studio event handler can update the same [named drawings](STUDIO_DEV_CONTRACT.md#scripted-stage-drawings). Use a run snapshot to [export the scene](#export-a-stage-frame).
 
 ## Start a Studio run
 
@@ -502,6 +529,8 @@ Check `capabilities.stageFrameExport` in `GET /studio`. To render a frame from t
 When `GET /studio` shows an empty `project.scenes` array, send `"source":{"kind":"saved","baseVersion":12}` to render the saved Stage artwork. A project with any Score scenes requires a valid `position`.
 
 For the state observed in a Studio run, set `source` to `{"kind":"run","baseVersion":12,"runId":"00000000-0000-4000-8000-000000000044","snapshotId":7}`. Read the captured revision and snapshot ID from the same `GET /studio/runs/{runId}` response. The run can publish a newer snapshot before the export request arrives. Read again if the browser reports a conflict. For either source, use `format: "png"` for a raster image. Leaving `transparentBackground` off or setting it to false preserves the authored background.
+
+Run snapshots include the active `state.behaviors.drawings` above sprites in both SVG and PNG. A saved frame leaves the script drawing layer empty because it does not dispatch events.
 
 When `capabilities.stageFrameExportAnimationToggle` is true, use `animationsEnabled: false` alongside `format` to match the editor's **Animate keyframes** checkbox when unchecked. Omit the option or set it to `true` to sample Score keyframes. This applies to PNG and SVG for either source. Both settings use the supplied frame's active spans, media and fade, along with available run effects. The request makes its own choice independently of the editor checkbox. An animation value other than a boolean returns 422.
 

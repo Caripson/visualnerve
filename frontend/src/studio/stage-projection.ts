@@ -226,6 +226,7 @@ export function captureStudioStageFrameExport(
     positionOverrides: effects.behavior?.spritePosition,
     opacityOverrides: effects.behavior?.spriteOpacity,
     colorOverrides: effects.behavior?.spriteColor,
+    drawings: effects.behavior?.drawings,
     spriteHighlights: effects.behavior?.spriteHighlights,
     physics: effects.physics,
     theme: captureStudioStageTheme(themeSource),

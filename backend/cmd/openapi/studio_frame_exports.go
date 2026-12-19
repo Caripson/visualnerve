@@ -21,7 +21,7 @@ func addStudioFrameExportSchemas(schemas object) {
 	run := studioShape("run", []string{"baseVersion", "runId", "snapshotId"}, object{
 		"baseVersion": behaviorInteger(1), "runId": id, "snapshotId": behaviorInteger(0),
 	})
-	run["description"] = "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response."
+	run["description"] = "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include the snapshot's active script drawings above Stage sprites."
 	schemas["StageFrameExportSource"] = object{"oneOf": []any{saved, run}}
 	schemas["StageFrameExportInput"] = strictObject([]string{"format", "source"}, object{
 		"format": format, "source": ref("StageFrameExportSource"),

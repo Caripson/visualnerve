@@ -20,6 +20,7 @@ const keys = [
   'studio-fields',
   'studio-headline',
   'studio-proof',
+  'studio-sunrise',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

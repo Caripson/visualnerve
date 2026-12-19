@@ -114,7 +114,7 @@ it.each(scripts)(
       />,
     );
     fireEvent.change(screen.getByLabelText('Script scope'), { target: { value: scope } });
-    const source = `on ${event}\nend`;
+    const source = `on ${scope === 'movie' ? 'startMovie' : event}\nend`;
     expect(screen.getByLabelText('Visual Nerve Script · v4')).toHaveValue(source);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: event } });
     fireEvent.click(screen.getByRole('button', { name: 'Save source' }));

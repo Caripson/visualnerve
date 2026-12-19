@@ -257,6 +257,7 @@ export interface StudioBridgeProjection {
     studioKeyboardEvents?: boolean;
     studioEditableFields?: boolean;
     studioSpriteEditability?: boolean;
+    studioDrawings?: boolean;
     studioTextRuns?: boolean;
     studioSpriteMotion?: boolean;
     studioFunctions?: boolean;
@@ -438,6 +439,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioKeyboardEvents: true,
       studioEditableFields: true,
       studioSpriteEditability: true,
+      studioDrawings: true,
       studioTextRuns: true,
       studioSpriteMotion: true,
       studioFunctions: true,

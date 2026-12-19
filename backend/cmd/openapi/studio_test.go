@@ -825,11 +825,10 @@ func TestStudioMessagePayloadSchema(t *testing.T) {
 		check(name, schemas[name].(object))
 	}
 	missing := map[string]bool{"spriteSend": true, "spriteBroadcast": true}
-	for _, variant := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
-		fields := variant.(object)["properties"].(object)
-		kind := fields["kind"].(object)["enum"].([]any)[0].(string)
+	for kind, variant := range studioTrialEffectsByKind(schemas) {
 		if missing[kind] {
-			check(kind, variant.(object))
+			check(kind, variant)
+			fields := variant["properties"].(object)
 			if kind == "spriteBroadcast" && fields["spriteIds"].(object)["maxItems"] != float64(128) {
 				t.Error("broadcast trial effects must respect the delivery limit")
 			}
@@ -1502,10 +1501,76 @@ func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
 func studioTrialEffectsByKind(schemas object) map[string]object {
 	effects := map[string]object{}
 	for _, item := range schemas["StudioBehaviorTrialEffect"].(object)["oneOf"].([]any) {
-		kind := item.(object)["properties"].(object)["kind"].(object)["enum"].([]any)[0].(string)
-		effects[kind] = item.(object)
+		effect := item.(object)
+		if reference, ok := effect["$ref"].(string); ok {
+			effect = schemas[strings.TrimPrefix(reference, "#/components/schemas/")].(object)
+		}
+		kind := effect["properties"].(object)["kind"].(object)["enum"].([]any)[0].(string)
+		effects[kind] = effect
 	}
 	return effects
+}
+
+func TestStudioDrawingContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioDrawings"].(object)["type"] != "boolean" {
+		t.Fatal("Scripted Stage drawings must be discoverable")
+	}
+	for _, name := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {
+		kinds := properties(name)["kind"].(object)["enum"].([]any)
+		if !slices.Contains(kinds, any("movieStarted")) || slices.Contains(kinds, any("startMovie")) {
+			t.Errorf("%s must use the canonical movieStarted event for startMovie handlers", name)
+		}
+	}
+	drawings := properties("StudioBehaviorRunProjection")["drawings"].(object)
+	if drawings["minItems"] != float64(1) || drawings["maxItems"] != float64(256) ||
+		drawings["items"].(object)["$ref"] != "#/components/schemas/StudioDrawing" ||
+		slices.Contains(schemas["StudioBehaviorRunProjection"].(object)["required"].([]any), any("drawings")) {
+		t.Fatal("An empty drawing layer must be omitted and active drawings capped at 256", drawings)
+	}
+	active := schemas["StudioDrawing"].(object)["oneOf"].([]any)
+	if !reflect.DeepEqual(active, []any{ref("StudioDrawRectangle"), ref("StudioDrawEllipse"), ref("StudioDrawLine")}) {
+		t.Fatal("The live layer must contain only drawing actions", active)
+	}
+	effects := studioTrialEffectsByKind(schemas)
+	for kind, args := range map[string][]string{
+		"drawRectangle": {"x", "y", "width", "height", "color"},
+		"drawEllipse":   {"x", "y", "width", "height", "color"},
+		"drawLine":      {"x", "y", "x2", "y2", "width", "color"},
+		"eraseDrawing":  {},
+	} {
+		effect := effects[kind]
+		required := append([]string{"kind", "line", "column", "name"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) {
+			t.Fatalf("Expected %s with name, source location and arguments", kind)
+		}
+		props := effect["properties"].(object)
+		name := props["name"].(object)
+		if len(props) != len(required) || name["maxLength"] != float64(80) || name["pattern"] != `\S` ||
+			!regexp.MustCompile(name["not"].(object)["pattern"].(string)).MatchString("line\nbreak") {
+			t.Errorf("%s must have a bounded, nonblank name without control characters", kind)
+		}
+		for _, arg := range args {
+			field := props[arg].(object)
+			minimum, maximum := -1000000, 1000000
+			switch arg {
+			case "color":
+				if field["type"] != "string" || field["pattern"] != `^#[0-9a-fA-F]{6}$` {
+					t.Errorf("%s requires a six-digit hex color", kind)
+				}
+				continue
+			case "width", "height":
+				minimum, maximum = 1, 100000
+				if kind == "drawLine" {
+					maximum = 128
+				}
+			}
+			if field["type"] != "integer" || field["minimum"] != float64(minimum) || field["maximum"] != float64(maximum) {
+				t.Errorf("Unexpected %s.%s limits", kind, arg)
+			}
+		}
+	}
 }
 
 func TestStudioSpriteEditabilityContract(t *testing.T) {

@@ -80,6 +80,21 @@ Each attachment compiles in one context. Movie, scene and frame handlers can use
 
 The editor and Player share the [Score arrival and exit order](../hugo/content/help/visual-nerve-script.md#choose-when-a-script-runs). Only a live arrival dispatches steps. The outgoing frame and scene use their original position and ordinal with the current tick. Exit handlers run once at a normal end or deliberate Stop. A discarded replay candidate, lost authority and a closed package cannot start new handlers.
 
+### Drawing on Stage at movie start
+
+Studio v4 accepts `on startMovie` as an alias for `on movieStarted` in a movie script. The Director spelling ignores case, including `On startmovie` and the closing `End` or `End startMovie`. The two names share one handler slot, event and dispatch. Declaring both in a script is an error. Other event names, commands and user variables retain their usual casing.
+
+All Studio event handlers can draw on the same layer above the sprites. The layer belongs to the run. A new name appends a drawing, an existing name replaces it in place and erasing a missing name has no effect. A run can have 256 active drawings. At the limit, replace or erase an existing drawing before creating another one. The runtime keeps these changes separate from the saved Cast, Score and diagram. [Working example](../hugo/content/help/visual-nerve-script.md#draw-on-stage-when-the-movie-starts)
+
+| VNS command | Effect and arguments |
+| --- | --- |
+| `draw rectangle name at x, y size width, height color color` | `drawRectangle` fills the box from its top-left corner. |
+| `draw ellipse name at x, y size width, height color color` | `drawEllipse` fills the ellipse inscribed in the box. |
+| `draw line name from x, y to x2, y2 width width color color` | `drawLine` strokes the segment between its endpoints. |
+| `erase drawing name` | `eraseDrawing` removes the named drawing. |
+
+Each effect carries `name`, `line` and `column`. Drawing effects also carry the coordinates, dimensions and lowercase color from the command. Names are case-sensitive, nonblank text up to 80 UTF-16 code units without control characters. Colors are text in `#RRGGBB` form. Coordinates are integer Stage pixels from −1,000,000 through 1,000,000. Box dimensions are integers from 1 through 100,000 and line widths are integers from 1 through 128. The compiler checks literals and the evaluator checks computed values before returning proposals. The v3 editor workflow syntax still produces diagram strokes with `from` and `to` pairs.
+
 ## Studio version 4 Stage activation
 
 `on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.

@@ -7,7 +7,8 @@ import {
 import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
-import type { StudioSpriteHighlight } from './behavior-runtime';
+import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
+import { studioDrawingShape } from './stage-drawing';
 import {
   studioStageFrameMaxPixels,
   type StudioAssetV1,
@@ -35,6 +36,7 @@ import {
 import type { captureStudioStageTheme, StudioStageChart } from './stage-projection';
 
 export interface StudioStageFrameExportSource {
+  drawings?: readonly StudioDrawing[];
   frame: StudioStageFrame;
   /** Stage projection whose sprites have already been filtered to the displayed frame. */
   project: StudioProjectV1;
@@ -383,6 +385,18 @@ export function studioStageFrameSVG(
         })}/>`,
       );
     }
+  }
+
+  for (const drawing of source.drawings ?? []) {
+    const { tag, geometry, fill, stroke, strokeWidth } = studioDrawingShape(drawing);
+    art.add(
+      `<${tag} ${attrs({
+        ...geometry,
+        fill: fill && svgPaint(fill, 'none'),
+        stroke: stroke && svgPaint(stroke, 'none'),
+        'stroke-width': strokeWidth,
+      })}/>`,
+    );
   }
 
   const svg = new SvgWriter();

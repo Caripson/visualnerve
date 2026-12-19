@@ -17,6 +17,7 @@ import {
   type BehaviorProperty,
   type BehaviorStudioAction,
   type BehaviorStudioEvent,
+  type StudioDrawingAction,
   type StudioFieldState,
   type StudioFieldValue,
   type StudioKeyData,
@@ -30,6 +31,7 @@ import {
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_STUDIO_VERSION,
+  STUDIO_DRAWING_LIMIT,
   isStudioKeyEvent,
   type StudioPointerPhase,
   type StudioPositionEventKind,
@@ -466,7 +468,10 @@ export interface PendingStudioSpriteMessage {
   contactCause?: StudioPhysicsContactCause;
 }
 
+export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' }>;
+
 export interface StudioBehaviorSnapshot {
+  drawings?: StudioDrawing[];
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
   spritePosition?: StudioSpritePositionOverride[];
@@ -570,6 +575,8 @@ export class StudioBehaviorRuntime {
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private liveFrame = 0;
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
+  // Map keeps painting order stable when a handler redraws a named object.
+  private readonly drawings = new Map<string, StudioDrawing>();
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
   private readonly budget = createBehaviorBudget();
   private previousTick = -1;
@@ -767,6 +774,7 @@ export class StudioBehaviorRuntime {
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
     return {
+      ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       ...(this.keyboard && {
@@ -1686,6 +1694,22 @@ export class StudioBehaviorRuntime {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
           else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (
+          'name' in effect &&
+          (effect.kind === 'drawRectangle' ||
+            effect.kind === 'drawEllipse' ||
+            effect.kind === 'drawLine')
+        ) {
+          if (this.drawings.size >= STUDIO_DRAWING_LIMIT && !this.drawings.has(effect.name))
+            return fail(
+              effect,
+              `The Stage supports up to ${STUDIO_DRAWING_LIMIT} drawings. Erase or replace an existing drawing first.`,
+            );
+          this.drawings.set(effect.name, effect);
+          record('applied', effect, `Drew “${effect.name}” on Stage.`);
+        } else if (effect.kind === 'eraseDrawing') {
+          this.drawings.delete(effect.name);
+          record('applied', effect, `Cleared “${effect.name}” from Stage.`);
         } else if (effect.kind === 'setFieldFocus') {
           const { targetId } = effect;
           if (

@@ -1156,6 +1156,7 @@ type StudioAuthoringCapabilities struct {
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
 	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
 	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
@@ -1325,6 +1326,7 @@ func (value StudioBehaviorPropertyValue) MarshalJSON() ([]byte, error) {
 }
 
 type StudioBehaviorRunProjection struct {
+	Drawings           *[]StudioDrawing                                    `json:"drawings,omitempty"`
 	Fields             *StudioFieldSnapshot                                `json:"fields,omitempty"`
 	Globals            *StudioBehaviorProperties                           `json:"globals,omitempty"`
 	Inactivity         *StudioInactivitySnapshot                           `json:"inactivity,omitempty"`
@@ -1545,6 +1547,10 @@ func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()
 func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetSpriteEditable) isStudioBehaviorTrialEffectVariant()   {}
 func (*StudioBehaviorTrialEffectSetMemberEditable) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectDrawRectangle) isStudioBehaviorTrialEffectVariant()       {}
+func (*StudioBehaviorTrialEffectDrawEllipse) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectDrawLine) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectEraseDrawing) isStudioBehaviorTrialEffectVariant()        {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1569,6 +1575,10 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"cancelTimeout"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setSpriteEditable"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "editable"}, path: []string{"kind"}, values: []string{"setMemberEditable"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawRectangle"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawEllipse"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "x2", "y2", "width", "color"}, path: []string{"kind"}, values: []string{"drawLine"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name"}, path: []string{"kind"}, values: []string{"eraseDrawing"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1622,6 +1632,14 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetSpriteEditable)
 	case 21:
 		decoded = new(StudioBehaviorTrialEffectSetMemberEditable)
+	case 22:
+		decoded = new(StudioBehaviorTrialEffectDrawRectangle)
+	case 23:
+		decoded = new(StudioBehaviorTrialEffectDrawEllipse)
+	case 24:
+		decoded = new(StudioBehaviorTrialEffectDrawLine)
+	case 25:
+		decoded = new(StudioBehaviorTrialEffectEraseDrawing)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -1677,6 +1695,14 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 20
 	case *StudioBehaviorTrialEffectSetMemberEditable:
 		expected = 21
+	case *StudioBehaviorTrialEffectDrawRectangle:
+		expected = 22
+	case *StudioBehaviorTrialEffectDrawEllipse:
+		expected = 23
+	case *StudioBehaviorTrialEffectDrawLine:
+		expected = 24
+	case *StudioBehaviorTrialEffectEraseDrawing:
+		expected = 25
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2105,6 +2131,105 @@ type StudioDocument struct {
 	DiagramID             string                       `json:"diagramId"`
 	PreparedPlayerPackage *StudioPreparedPlayerPackage `json:"preparedPlayerPackage,omitempty"`
 	Project               *StudioProjectRecord         `json:"project"`
+}
+
+type StudioDrawEllipse struct {
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Height int64  `json:"height"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Name   string `json:"name"`
+	Width  int64  `json:"width"`
+	X      int64  `json:"x"`
+	Y      int64  `json:"y"`
+}
+
+type StudioDrawLine struct {
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Name   string `json:"name"`
+	Width  int64  `json:"width"`
+	X      int64  `json:"x"`
+	X2     int64  `json:"x2"`
+	Y      int64  `json:"y"`
+	Y2     int64  `json:"y2"`
+}
+
+type StudioDrawRectangle struct {
+	Color  string `json:"color"`
+	Column int64  `json:"column"`
+	Height int64  `json:"height"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Name   string `json:"name"`
+	Width  int64  `json:"width"`
+	X      int64  `json:"x"`
+	Y      int64  `json:"y"`
+}
+
+// StudioDrawing. Coordinates and dimensions are whole Stage pixels. For a filled shape x and y locate the top left of its bounding box. For a line x and y give the start, x2 and y2 the end, and width the stroke width. Line and column identify the source statement.
+type StudioDrawing struct{ Value StudioDrawingVariant }
+
+type StudioDrawingVariant interface{ isStudioDrawingVariant() }
+
+func (*StudioDrawingDrawRectangle) isStudioDrawingVariant() {}
+func (*StudioDrawingDrawEllipse) isStudioDrawingVariant()   {}
+func (*StudioDrawingDrawLine) isStudioDrawingVariant()      {}
+
+var rulesForStudioDrawing = []variantRule{
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawRectangle"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "width", "height", "color"}, path: []string{"kind"}, values: []string{"drawEllipse"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "name", "x", "y", "x2", "y2", "width", "color"}, path: []string{"kind"}, values: []string{"drawLine"}},
+}
+
+func (value *StudioDrawing) UnmarshalJSON(data []byte) error {
+	index, err := selectVariant(data, rulesForStudioDrawing)
+	if err != nil {
+		return fmt.Errorf("StudioDrawing: %w", err)
+	}
+	var decoded StudioDrawingVariant
+	switch index {
+	case 0:
+		decoded = new(StudioDrawingDrawRectangle)
+	case 1:
+		decoded = new(StudioDrawingDrawEllipse)
+	case 2:
+		decoded = new(StudioDrawingDrawLine)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		return fmt.Errorf("StudioDrawing: %w", err)
+	}
+	value.Value = decoded
+	return nil
+}
+
+func (value StudioDrawing) MarshalJSON() ([]byte, error) {
+	var expected int
+	switch value.Value.(type) {
+	case *StudioDrawingDrawRectangle:
+		expected = 0
+	case *StudioDrawingDrawEllipse:
+		expected = 1
+	case *StudioDrawingDrawLine:
+		expected = 2
+	default:
+		return nil, fmt.Errorf("StudioDrawing needs a variant")
+	}
+	data, err := json.Marshal(value.Value)
+	if err != nil {
+		return nil, err
+	}
+	index, err := selectVariant(data, rulesForStudioDrawing)
+	if err != nil {
+		return nil, fmt.Errorf("StudioDrawing: %w", err)
+	}
+	if index != expected {
+		return nil, fmt.Errorf("StudioDrawing variant does not match its JSON discriminator")
+	}
+	return data, nil
 }
 
 type StudioDuplicateInput struct {
@@ -3483,7 +3608,7 @@ type StageFrameExportSourceSaved struct {
 	Position    *StudioPosition `json:"position,omitempty"`
 }
 
-// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response.
+// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include the snapshot's active script drawings above Stage sprites.
 type StageFrameExportSourceRun struct {
 	BaseVersion int64  `json:"baseVersion"`
 	Kind        string `json:"kind"`
@@ -4284,6 +4409,20 @@ type StudioBehaviorTrialEffectSetMemberEditable struct {
 	SpriteID string `json:"spriteId"`
 }
 
+type StudioBehaviorTrialEffectDrawRectangle StudioDrawRectangle
+
+type StudioBehaviorTrialEffectDrawEllipse StudioDrawEllipse
+
+type StudioBehaviorTrialEffectDrawLine StudioDrawLine
+
+// StudioBehaviorTrialEffectEraseDrawing. Remove the named drawing if present. An unknown name leaves the layer unchanged.
+type StudioBehaviorTrialEffectEraseDrawing struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
+	Name   string `json:"name"`
+}
+
 type StudioBehaviorTrialInputParametersValue struct {
 	Value StudioBehaviorTrialInputParametersValueVariant
 }
@@ -4731,6 +4870,12 @@ type StudioCueActionWait struct {
 	MarkerID *string `json:"markerId,omitempty"`
 	Signal   string  `json:"signal"`
 }
+
+type StudioDrawingDrawRectangle StudioDrawRectangle
+
+type StudioDrawingDrawEllipse StudioDrawEllipse
+
+type StudioDrawingDrawLine StudioDrawLine
 
 type StudioExplainScoreTargetContinue struct {
 	MarkerID string `json:"markerId"`

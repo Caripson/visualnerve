@@ -157,6 +157,21 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioDrawingsRoundTrip(t *testing.T) {
+	const sea = `{"kind":"drawRectangle","name":"sea","x":0,"y":180,"width":640,"height":180,"color":"#20678a","line":2,"column":3}`
+	const sun = `{"kind":"drawEllipse","name":"sol","x":220,"y":60,"width":100,"height":100,"color":"#FFBF44","line":3,"column":3}`
+	const ray = `{"kind":"drawLine","name":"stråle","x":-4,"y":20,"x2":270,"y2":44,"width":4,"color":"#ffbf44","line":4,"column":3}`
+	const erase = `{"kind":"eraseDrawing","name":"stråle","line":5,"column":3}`
+	for _, action := range []string{sea, sun, ray, erase} {
+		roundTrip(t, []byte(action), &StudioBehaviorTrialEffect{})
+	}
+	const run = `{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"drawings":[` + sea + `,` + sun + `,` + ray + `]}`
+	roundTrip(t, []byte(run), &StudioBehaviorRunProjection{})
+	if err := json.Unmarshal([]byte(erase), &StudioDrawing{}); err == nil {
+		t.Fatal("Erasing a drawing is a trial effect only and cannot appear in the live drawing layer")
+	}
+}
+
 func TestStudioSpriteEditabilityRoundTrip(t *testing.T) {
 	const id = "254178ca-7c27-4403-a151-3a7be7459b0a"
 	const castID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"

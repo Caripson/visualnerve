@@ -40,6 +40,7 @@ const examples = Array.from(
 );
 
 const exampleVersions = {
+  'draw-on-start': 4,
   'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
@@ -89,7 +90,10 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         ? 'module'
         : id === 'counter-id' || id === 'tracked-id'
           ? 'parent'
-          : id === 'movie-id' || id === 'count-calls-id' || id === 'movie-clocks'
+          : id === 'movie-id' ||
+              id === 'count-calls-id' ||
+              id === 'movie-clocks' ||
+              id === 'draw-on-start'
             ? 'movie'
             : 'sprite';
   return version === 4
@@ -147,6 +151,25 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('draws the panel at movie start and moves the dot after one second', () => {
+    expect(
+      execute('draw-on-start', {}, defaultStudioBehaviorTrialEvent('movieStarted')).actions,
+    ).toMatchObject([
+      { kind: 'drawRectangle', name: 'panel', x: 24, y: 24, width: 240, height: 80 },
+      { kind: 'drawLine', name: 'guide', x: 64, y: 64, x2: 224, y2: 64 },
+      { kind: 'drawEllipse', name: 'dot', x: 48, y: 48, width: 32, height: 32 },
+      { kind: 'startTimer', name: 'move-dot', periodMs: 1000, repeating: false },
+    ]);
+    const timer = defaultStudioBehaviorTrialEvent('timer');
+    if (timer.kind !== 'timer') throw Error('Expected timer');
+    expect(
+      execute('draw-on-start', {}, { ...timer, timerName: 'move-dot', repeating: false }).actions,
+    ).toMatchObject([
+      { kind: 'drawEllipse', name: 'dot', x: 208, y: 48, width: 32, height: 32 },
+      { kind: 'eraseDrawing', name: 'guide' },
+    ]);
+  });
+
   it('replays the documented keyboard chord through both releases', () => {
     const event = defaultStudioBehaviorTrialEvent('spriteKey');
     if (event.kind !== 'spriteKey') throw Error('Expected spriteKey');

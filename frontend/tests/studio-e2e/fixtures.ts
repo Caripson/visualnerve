@@ -21,6 +21,20 @@ export async function routeCompiledStudio(context: BrowserContext, build: string
   });
 }
 
+export async function exportFrame(page: Page, format: 'png' | 'svg', transparent = false) {
+  await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+  await dialog
+    .getByRole('combobox', { name: 'Stage export format', exact: true })
+    .selectOption(format);
+  if (transparent) await dialog.getByLabel('Transparent background').check();
+  const file = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const contents = await readFile((await (await file).path())!);
+  await expect(dialog).toBeHidden();
+  return contents;
+}
+
 export async function openWorkspace(page: Page, { fromHomepage = false } = {}) {
   const password = 'Disposable Studio browser testing passphrase';
   const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;

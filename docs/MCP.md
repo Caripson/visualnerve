@@ -574,6 +574,8 @@ Check `capabilities.studioSharedScripts` before [saving modules and parent scrip
 
 Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MCP.md#attach-a-movie-or-scene-script), frame preparation and exit events, and `spriteStep` on Score arrivals.
 
+Check `capabilities.studioDrawings` and [draw on movie start](STUDIO_DEV_MCP.md#draw-on-movie-start) with the `studio-sunrise` example. The movie script can begin with `On startmovie`. Trials use the event kind `movieStarted`. Read `state.behaviors.drawings` for up to 256 active drawings above sprites. Redrawing a name preserves its paint order. Use `erase drawing "Sun"` to remove the named ellipse. Select a run snapshot when [exporting SVG or PNG](STUDIO_DEV_MCP.md#export-a-stage-frame) to include this layer.
+
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
 If `capabilities.studioTextRuns` is true, create `studio-headline` and [try the styled selection](STUDIO_DEV_MCP.md#try-a-styled-selection). Read base attributes in `style` and character overrides in `runs` on captured field values. Selection and replacement use the same zero-based offsets during playback and isolated trials.

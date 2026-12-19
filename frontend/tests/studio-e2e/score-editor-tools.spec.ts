@@ -1100,6 +1100,77 @@ test('selects and moves Stage artwork at the stopped Score playhead', async ({ p
   await expect(ruler).toHaveAttribute('aria-valuenow', '10');
 });
 
+test('extends and trims a Score sprite by its right grip or keyboard while preserving animation', async ({
+  page,
+}) => {
+  const { envelope } = scoreFixture();
+  const project = authored(envelope);
+  const [first, next, parallel] = project.spans;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: first.id,
+      property: 'opacity',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: 0.25 },
+        { id: randomUUID(), frame: 4, value: 1 },
+      ],
+    },
+  ];
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const span = score.locator(`[data-span-id="${first.id}"]`);
+  const button = span.getByRole('button');
+  const grip = span.locator('.studio-score-grip-end');
+  const preview = score.locator('.studio-score-end-preview');
+  const ruler = score.getByRole('slider', { name: 'Score playhead' });
+  await button.press('Enter');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    await grip.evaluate((el) => Number(getComputedStyle(el, '::after').opacity)),
+  ).toBeGreaterThan(0);
+  const step = (await span.boundingBox())!.width / (first.endFrame - first.firstFrame);
+  const drag = async (delta: number) => {
+    await grip.hover();
+    const { x, y, width, height } = (await grip.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + delta * step, y + height / 2, { steps: 4 });
+  };
+  const expectEnd = async (endFrame: number) => {
+    await expect(button).toHaveAccessibleName(new RegExp(`frames 0 through ${endFrame - 1}$`));
+    expect(authored(await exportStudio(page))).toEqual({
+      ...project,
+      spans: [{ ...first, endFrame }, next, parallel],
+    });
+  };
+
+  await page.keyboard.down('Alt');
+  await drag(10);
+  await expect(preview).toHaveText('End 11 · 12 frames');
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expectEnd(12);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expectEnd(6);
+
+  await button.press('Shift+ArrowRight');
+  await expectEnd(7);
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await ruler.press('ControlOrMeta+b');
+  await expectEnd(11);
+  await drag(-9);
+  await expect(preview).toHaveText('End 4 · 5 frames');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
+  await expectEnd(11);
+  await drag(-9);
+  await page.mouse.up();
+  await expectEnd(5);
+  await expect(score.getByRole('alert')).toHaveCount(0);
+});
+
 test('ends selected sprite spans on the playhead with one undoable edit', async ({ page }) => {
   const { envelope } = scoreFixture();
   await openScore(page, envelope);
@@ -1109,7 +1180,7 @@ test('ends selected sprite spans on the playhead with one undoable edit', async 
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
   const multiple = score.getByRole('button', { name: 'Select multiple spans', exact: true });
-  const endAtPlayhead = page.getByRole('menuitem', { name: 'Set End to Playhead', exact: true });
+  const endAtPlayhead = page.getByRole('menuitem', { name: 'Extend Sprite', exact: true });
   const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
 
   for (const [control, label] of [
@@ -1130,6 +1201,8 @@ test('ends selected sprite spans on the playhead with one undoable edit', async 
   await expect(spanButton(short.id)).toHaveAttribute('aria-pressed', 'true');
   await expect(spanButton(long.id)).toHaveAttribute('aria-pressed', 'true');
   await edit.press('Enter');
+  await expect(endAtPlayhead).toHaveAttribute('aria-keyshortcuts', 'Control+B Meta+B');
+  await expect(endAtPlayhead.locator('kbd')).toHaveText('Ctrl/⌘ B');
   await endAtPlayhead.press('Enter');
   await expect(edit).toBeFocused();
   await expect(spanButton(short.id)).toHaveAccessibleName(/frames 0 through 10$/);

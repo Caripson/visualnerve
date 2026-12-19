@@ -11,6 +11,7 @@ import {
   studioStateReaders,
   studioFieldReaders,
   isStudioFieldText,
+  isStartMovieAlias,
   studioKeyPhases,
   isStudioKeyEvent,
   type StudioKeyEventKind,
@@ -504,9 +505,21 @@ export type StudioTimerAction = BehaviorLocation &
     | { kind: 'setTimeout'; periodMs: number; activity: StudioTimeoutActivity }
     | { kind: 'cancelTimeout' }
   );
+type DrawingStyle<N, T> = { name: T; x: N; y: N; width: N; color: T };
+type DrawingShape<N, T> = DrawingStyle<N, T> & { height: N };
+type DrawingLine<N, T> = DrawingStyle<N, T> & { x2: N; y2: N };
+
+export type StudioDrawingAction = BehaviorLocation &
+  (
+    | ({ kind: 'drawRectangle' } & DrawingShape<number, string>)
+    | ({ kind: 'drawEllipse' } & DrawingShape<number, string>)
+    | ({ kind: 'drawLine' } & DrawingLine<number, string>)
+    | { kind: 'eraseDrawing'; name: string }
+  );
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
+    | StudioDrawingAction
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
     | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
@@ -695,6 +708,9 @@ type Statement = BehaviorLocation &
         color: Expression;
         width: Expression;
       }
+    | ({ kind: 'drawStageRectangle' | 'drawStageEllipse' } & DrawingShape<Expression, Expression>)
+    | ({ kind: 'drawStageLine' } & DrawingLine<Expression, Expression>)
+    | { kind: 'eraseDrawing'; name: Expression }
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
     | { kind: 'setSpritePosition'; x?: Expression; y?: Expression }
@@ -994,9 +1010,9 @@ function signalName(name: BehaviorValue, where: BehaviorLocation, label: string)
   return name;
 }
 
-function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
+function stageColor(value: BehaviorValue, where: BehaviorLocation): string {
   if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
-    fail('type', where, 'Sprite color must be a six-digit hexadecimal color.');
+    fail('type', where, 'Use a six-digit hex color such as "#197150".');
   return value.toLowerCase();
 }
 
@@ -1029,9 +1045,21 @@ function fieldFocus(value: BehaviorValue, where: BehaviorLocation): string {
   return value;
 }
 
-function spriteCoordinate(value: BehaviorValue, where: BehaviorLocation) {
+function stageCoordinate(value: BehaviorValue, where: BehaviorLocation) {
   const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
-  return integerInRange(value, limit, where, 'Stage sprite coordinate', -limit);
+  return integerInRange(value, limit, where, 'Stage coordinate', -limit);
+}
+
+function drawingName(value: BehaviorValue, where: BehaviorLocation) {
+  return signalName(value, where, 'A drawing name');
+}
+
+function drawingSize(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 100_000, where, 'Drawing size', 1);
+}
+
+function drawingLineWidth(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 128, where, 'Line width', 1);
 }
 
 function timerPeriodMs(value: BehaviorValue, where: BehaviorLocation) {
@@ -1160,7 +1188,10 @@ class Parser {
     }
     while (line) {
       const start = line.take();
-      if (this.scriptKind && (start.text === 'parameter' || start.text === 'on'))
+      const handler =
+        start.text === 'on' ||
+        (this.studio && start.text.toLowerCase() === 'on' && isStartMovieAlias(line.peek().text));
+      if (this.scriptKind && (start.text === 'parameter' || handler))
         fail(
           'context',
           start,
@@ -1178,7 +1209,7 @@ class Parser {
       )
         this.parseProperty(line, start, this.contract.properties);
       else if (this.studio && start.text === 'function') this.parseFunction(line, start);
-      else if (start.text === 'on') this.parseHandler(line, start);
+      else if (handler) this.parseHandler(line, start);
       else
         fail(
           'syntax',
@@ -1485,12 +1516,9 @@ class Parser {
   private parseHandler(line: SourceLine, start: Token): void {
     const event = line.take();
     line.finish();
-    if (
-      event.kind === 'word' &&
-      event.text !== 'message' &&
-      Object.hasOwn(this.contract.events, event.text)
-    ) {
-      const kind = event.text as NamedEventKind;
+    const name = this.studio && isStartMovieAlias(event.text) ? 'movieStarted' : event.text;
+    if (event.kind === 'word' && name !== 'message' && Object.hasOwn(this.contract.events, name)) {
+      const kind = name as NamedEventKind;
       if (
         this.handlers.some(
           (handler) => canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind),
@@ -1511,14 +1539,14 @@ class Parser {
           ? 'Expected run, connectionAdded, queueChanged or a quoted message name.'
           : 'Expected connectionAdded, queueChanged or a quoted message name.',
       );
-    const name = messageName(event);
-    if (this.handlers.some((handler) => handler.kind === 'message' && handler.name === name)) {
+    const message = messageName(event);
+    if (this.handlers.some((handler) => handler.kind === 'message' && handler.name === message)) {
       fail('syntax', event, 'This message already has a handler.');
     }
     this.handlers.push({
       ...location(start),
       kind: 'message',
-      name,
+      name: message,
       body: this.parseBlock('message', 0).body,
     });
   }
@@ -1537,8 +1565,11 @@ class Parser {
       let line = this.nextLine();
       while (line) {
         const start = line.take();
-        if (start.text === 'end') {
+        const movieEnd =
+          event === 'movieStarted' && !endKeyword && start.text.toLowerCase() === 'end';
+        if (start.text === 'end' || movieEnd) {
           if (endKeyword) line.expect(endKeyword);
+          if (movieEnd && isStartMovieAlias(line.peek().text)) line.take();
           line.finish();
           return { body };
         }
@@ -1755,7 +1786,17 @@ class Parser {
         line.finish();
         return { ...where, kind: 'connectNodes', source, target };
       }
+      case 'erase': {
+        if (!this.studio) break;
+        const args = this.actionArguments('eraseDrawing', event, start);
+        line.expect('drawing');
+        const name = this.parseExpression(line, event, args.name);
+        if (name.kind === 'literal') drawingName(name.value, name);
+        line.finish();
+        return { ...where, kind: 'eraseDrawing', name };
+      }
       case 'draw': {
+        if (this.studio) return this.parseStageDrawing(line, event, start);
         const shape = line.take();
         if (shape.text !== 'line' && shape.text !== 'rectangle')
           fail('syntax', shape, 'Expected line or rectangle.');
@@ -1835,7 +1876,7 @@ class Parser {
         line.expect('sprite');
         line.expect('with');
         const color = this.parseExpression(line, event, args.color);
-        if (color.kind === 'literal') spriteColor(color.value, color);
+        if (color.kind === 'literal') stageColor(color.value, color);
         line.expect('for');
         const durationTicks = this.parseExpression(line, event, args.duration);
         if (durationTicks.kind === 'literal')
@@ -1910,11 +1951,61 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, draw, erase, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
+  }
+
+  private parseStageDrawing(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    start: Token,
+  ): Statement {
+    const shape = line.take();
+    if (shape.text !== 'line' && shape.text !== 'rectangle' && shape.text !== 'ellipse')
+      fail('syntax', shape, 'Expected rectangle, ellipse or line.');
+    const argument = (
+      type: BehaviorParameterType,
+      validate: (value: BehaviorValue, where: BehaviorLocation) => unknown,
+    ) => {
+      const expression = this.parseExpression(line, event, type);
+      if (expression.kind === 'literal') validate(expression.value, expression);
+      return expression;
+    };
+    const kind =
+      shape.text === 'line'
+        ? 'drawStageLine'
+        : shape.text === 'ellipse'
+          ? 'drawStageEllipse'
+          : 'drawStageRectangle';
+    const args = this.actionArguments(kind, event, start);
+    const name = argument(args.name, drawingName);
+    line.expect(kind === 'drawStageLine' ? 'from' : 'at');
+    const x = argument(args.x, stageCoordinate);
+    line.expect(',');
+    const y = argument(args.y, stageCoordinate);
+    const finish = () => {
+      line.expect('color');
+      const color = argument(args.color, stageColor);
+      line.finish();
+      return color;
+    };
+    if (kind === 'drawStageLine') {
+      line.expect('to');
+      const x2 = argument(args.x2, stageCoordinate);
+      line.expect(',');
+      const y2 = argument(args.y2, stageCoordinate);
+      line.expect('width');
+      const width = argument(args.width, drawingLineWidth);
+      return { ...location(start), kind, name, x, y, x2, y2, width, color: finish() };
+    }
+    line.expect('size');
+    const width = argument(args.width, drawingSize);
+    line.expect(',');
+    const height = argument(args.height, drawingSize);
+    return { ...location(start), kind, name, x, y, width, height, color: finish() };
   }
 
   private studioBindingTarget(
@@ -2176,7 +2267,7 @@ class Parser {
         }
         const coordinate = (type: BehaviorParameterType) => {
           const value = this.parseExpression(line, event, type);
-          if (value.kind === 'literal') spriteCoordinate(value.value, value);
+          if (value.kind === 'literal') stageCoordinate(value.value, value);
           return value;
         };
         const position: Extract<Statement, { kind: 'setSpritePosition' }> = {
@@ -2214,7 +2305,7 @@ class Parser {
         line.expect('sprite');
         line.expect('to');
         const color = this.parseExpression(line, event, args.color);
-        if (color.kind === 'literal') spriteColor(color.value, color);
+        if (color.kind === 'literal') stageColor(color.value, color);
         line.finish();
         return { ...location(start), kind: 'setSpriteColor', color };
       }
@@ -3648,6 +3739,34 @@ export function runBehavior(
             targetId: read(statement.target) as string,
           });
           break;
+        case 'eraseDrawing': {
+          const name = drawingName(read(statement.name), statement.name);
+          actions.push({ ...where, kind: 'eraseDrawing', name });
+          break;
+        }
+        case 'drawStageRectangle':
+        case 'drawStageEllipse':
+        case 'drawStageLine': {
+          const name = drawingName(read(statement.name), statement.name);
+          const x = stageCoordinate(read(statement.x), statement.x);
+          const y = stageCoordinate(read(statement.y), statement.y);
+          if (statement.kind === 'drawStageLine') {
+            const x2 = stageCoordinate(read(statement.x2), statement.x2);
+            const y2 = stageCoordinate(read(statement.y2), statement.y2);
+            const width = drawingLineWidth(read(statement.width), statement.width);
+            const color = stageColor(read(statement.color), statement.color);
+            actions.push({ ...where, kind: 'drawLine', name, x, y, x2, y2, width, color });
+          } else {
+            const width = drawingSize(read(statement.width), statement.width);
+            const height = drawingSize(read(statement.height), statement.height);
+            const color = stageColor(read(statement.color), statement.color);
+            const shape = { ...where, name, x, y, width, height, color };
+            if (statement.kind === 'drawStageEllipse')
+              actions.push({ ...shape, kind: 'drawEllipse' });
+            else actions.push({ ...shape, kind: 'drawRectangle' });
+          }
+          break;
+        }
         case 'drawLine':
         case 'drawRectangle':
           actions.push({
@@ -3683,8 +3802,8 @@ export function runBehavior(
             ...where,
             kind: 'setSpritePosition',
             spriteId: event.spriteId,
-            ...(x && { x: spriteCoordinate(read(x), x) }),
-            ...(y && { y: spriteCoordinate(read(y), y) }),
+            ...(x && { x: stageCoordinate(read(x), x) }),
+            ...(y && { y: stageCoordinate(read(y), y) }),
           });
           break;
         }
@@ -3772,7 +3891,7 @@ export function runBehavior(
             ...where,
             kind: 'setSpriteColor',
             spriteId: event.spriteId,
-            color: spriteColor(read(statement.color), statement.color),
+            color: stageColor(read(statement.color), statement.color),
           });
           break;
         case 'highlightSprite':
@@ -3782,7 +3901,7 @@ export function runBehavior(
             ...where,
             kind: 'highlightSprite',
             spriteId: event.spriteId,
-            color: spriteColor(read(statement.color), statement.color),
+            color: stageColor(read(statement.color), statement.color),
             durationTicks: spriteHighlightDuration(
               read(statement.durationTicks),
               statement.durationTicks,

@@ -104,7 +104,6 @@ import {
   type StudioCastBehaviorTarget,
   type StudioCastUsageTarget,
 } from './StudioCastPanel';
-import { StudioCastCollections } from './StudioCastCollections';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
 import { studioTemplateInfo } from './template-catalog';
 import { studioKeyWarning, studioPointerWarning } from '../simulation/studio-input-limits';
@@ -404,6 +403,12 @@ let latestLayoutRevision = 0;
 const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
+const StudioCastCollections = lazy(() =>
+  import('./StudioCastCollections').then(({ StudioCastCollections }) => ({
+    default: StudioCastCollections,
+  })),
+);
+
 const StudioDuplicateDialog = lazy(() =>
   import('./StudioDuplicateDialog').then(({ StudioDuplicateDialog }) => ({
     default: StudioDuplicateDialog,
@@ -889,6 +894,7 @@ function StudioWorkspaceView({
   const [behaviorNavigation, setBehaviorRequest] = useState<
     (
       | ({ definitionId: string } & StudioCastBehaviorTarget)
+      | { kind: 'movie'; definitionId?: string; editSource: true }
       | ({ kind: 'frame'; definitionId?: string; editSource: true } & StudioScorePosition)
     ) & { documentSession: number }
   >();
@@ -4321,6 +4327,7 @@ function StudioWorkspaceView({
                 positionOverrides={stageBehavior?.spritePosition}
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}
+                drawings={stageBehavior?.drawings}
                 spriteHighlights={stageBehavior?.spriteHighlights}
                 physics={stagePhysics}
                 colliderOutline={stageCollider}
@@ -4523,6 +4530,16 @@ function StudioWorkspaceView({
       onOpenMemberScripts={editable ? openMemberScripts : undefined}
       onOpenBehavior={openCastBehavior}
       onEditScript={editable ? openCastScript : undefined}
+      onNewMovieScript={
+        editable && project
+          ? () => {
+              setSpriteScriptRequest(undefined);
+              setCodeScope('movie');
+              setBehaviorRequest({ kind: 'movie', editSource: true, documentSession });
+              revealPanel('code');
+            }
+          : undefined
+      }
       onRemoveBehavior={
         editable
           ? (review) => workspace.deleteStudioBehavior({ diagramId, documentSession }, review)
@@ -6230,27 +6247,35 @@ function StudioWorkspaceView({
         </Modal>
       )}
       {editable && castCollectionsOpen && (
-        <StudioCastCollections
-          key={diagramId}
-          graph={graph}
-          project={project}
-          selectedCastId={castId}
-          close={() => setCastCollectionsOpen(false)}
-          onImport={async (workspaceIdentity, collection, selection, markerTargets, reviewed) => {
-            const memberIds = await workspace.applyStudioCastCollectionImport(
-              { workspaceIdentity, diagramId, documentSession },
-              (current) =>
-                importStudioCastCollection(current, collection, selection, markerTargets, reviewed),
-            );
-            const state = useEditor.getState();
-            if (
-              memberIds[0] &&
-              state.documentSession === documentSession &&
-              state.graph?.diagram.id === diagramId
-            )
-              setCastId(memberIds[0]);
-          }}
-        />
+        <Suspense fallback={<p role="status">Loading Cast collections…</p>}>
+          <StudioCastCollections
+            key={diagramId}
+            graph={graph}
+            project={project}
+            selectedCastId={castId}
+            close={() => setCastCollectionsOpen(false)}
+            onImport={async (workspaceIdentity, collection, selection, markerTargets, reviewed) => {
+              const memberIds = await workspace.applyStudioCastCollectionImport(
+                { workspaceIdentity, diagramId, documentSession },
+                (current) =>
+                  importStudioCastCollection(
+                    current,
+                    collection,
+                    selection,
+                    markerTargets,
+                    reviewed,
+                  ),
+              );
+              const state = useEditor.getState();
+              if (
+                memberIds[0] &&
+                state.documentSession === documentSession &&
+                state.graph?.diagram.id === diagramId
+              )
+                setCastId(memberIds[0]);
+            }}
+          />
+        </Suspense>
       )}
       {editable && project && keyframeEditor && (
         <StudioKeyframeDialog

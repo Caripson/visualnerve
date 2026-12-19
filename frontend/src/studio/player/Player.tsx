@@ -153,6 +153,7 @@ function PlayerSession({
   const hasStageCanvas =
     project.stageFrame !== undefined ||
     project.sprites.length > 0 ||
+    !!live?.behaviors?.drawings?.length ||
     !!live?.behaviors?.inactivity ||
     !!live?.behaviors?.pointerTargets?.length ||
     !!live?.behaviors?.keyTargets?.length;

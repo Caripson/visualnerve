@@ -186,7 +186,7 @@ it('inserts multiple instances of one parent and suggests methods only in handle
   }
   const input = screen.getByLabelText<HTMLTextAreaElement>('Visual Nerve Script · v4');
   expect(input.value).toBe(
-    'instance Counter = new "counter"\ninstance Counter2 = new "counter"\non movieStarted\nend',
+    'instance Counter = new "counter"\ninstance Counter2 = new "counter"\non startMovie\nend',
   );
   const calls = (source: string) =>
     behaviorCompletions(source, 4, source.length, 'movie', definitions).map(({ label }) => label);
