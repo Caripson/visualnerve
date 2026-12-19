@@ -133,6 +133,7 @@ export function reviewStudioSceneRemoval(project: StudioProjectV1, id: string): 
     transitionPoints: project.transitionPoints?.filter(({ sceneId }) => sceneId === id) ?? [],
     audioClips: project.audioClips?.filter(({ sceneId }) => sceneId === id) ?? [],
     frameBehaviors: project.frameBehaviors?.filter(({ sceneId }) => sceneId === id) ?? [],
+    sceneBehaviors: project.sceneBehaviors?.filter(({ sceneId }) => sceneId === id) ?? [],
   });
 }
 
@@ -364,6 +365,11 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
     ...(project.frameBehaviors
       ? {
           frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
+        }
+      : {}),
+    ...(project.sceneBehaviors
+      ? {
+          sceneBehaviors: project.sceneBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
         }
       : {}),
   };

@@ -73,6 +73,7 @@ type variantRule struct {
 	path        []string
 	values      []string
 	required    []string
+	exactFields bool
 	allowAbsent bool
 }
 
@@ -116,6 +117,9 @@ func leadingToken(first byte) jsonToken {
 
 func (rule variantRule) matches(token jsonToken, properties map[string]json.RawMessage) bool {
 	if rule.token != anyToken && token != rule.token {
+		return false
+	}
+	if rule.exactFields && len(properties) != len(rule.required) {
 		return false
 	}
 	for _, field := range rule.required {

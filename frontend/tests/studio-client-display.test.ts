@@ -263,3 +263,49 @@ it('expires or aborts a reset wait without confusing a later reset', async () =>
   expect(vi.getTimerCount()).toBe(0);
   client.dispose();
 });
+
+it('waits for the paused boundary and the published cleanup before confirming an explicit stop', async () => {
+  const { client, worker, publish, update } = displayTransport();
+  const controller = new AbortController();
+  const done = vi.fn();
+  const stopped = client.sendFinalize(controller.signal).then(done);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({
+    kind: 'studio-projection-command',
+    control: { kind: 'studio-pause' },
+    requestId: '1',
+  });
+  const reply = (data: StudioWorkerUpdate) =>
+    worker.onmessage?.(new MessageEvent('message', { data }));
+  publish(8, { status: 'paused', periodic: false });
+  reply({ kind: 'studio-projection-result', requestId: '1' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({
+    kind: 'studio-finalize-command',
+    requestId: '2',
+  });
+  expect(done).not.toHaveBeenCalled();
+  const state = publish(8, { status: 'completed', periodic: false });
+  expect(update).toHaveBeenLastCalledWith(state);
+  reply({ kind: 'studio-finalize-result', requestId: '2' });
+  await stopped;
+  expect(done).toHaveBeenCalledOnce();
+  client.dispose();
+});
+
+it('does not send an exit command after revocation during a sliced pause', async () => {
+  const { client, worker } = displayTransport();
+  const controller = new AbortController();
+  const stopped = client.sendFinalize(controller.signal);
+  const revoked = new Error('revoked');
+  controller.abort(revoked);
+  await expect(stopped).rejects.toBe(revoked);
+  worker.onmessage?.(
+    new MessageEvent('message', { data: { kind: 'studio-projection-result', requestId: '1' } }),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.postMessage.mock.calls.map(([command]) => command.kind)).toEqual([
+    'studio-start',
+    'studio-projection-command',
+  ]);
+  client.dispose();
+});

@@ -15,6 +15,7 @@ import type { StudioScoreIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-play-command' }>, 'requestId'>
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-finalize-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-projection-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
@@ -292,6 +293,7 @@ export function createStudioSimulationClient(
         kind:
           | 'studio-replay'
           | 'studio-play-command'
+          | 'studio-finalize-command'
           | 'studio-projection-command'
           | 'studio-explain-command';
       }
@@ -301,6 +303,12 @@ export function createStudioSimulationClient(
     const result = await sendAcknowledged(command, signal);
     if ('tick' in result) return result.tick;
     throw new StorageError(500, 'Studio sent an invalid input response.');
+  }
+
+  async function sendProjectionControl(control: StudioProjectionControl, signal?: AbortSignal) {
+    const result = await sendAcknowledged({ kind: 'studio-projection-command', control }, signal);
+    if (result.kind !== 'studio-projection-result')
+      throw new StorageError(500, 'Studio sent an invalid playback response.');
   }
 
   try {
@@ -319,10 +327,12 @@ export function createStudioSimulationClient(
       if (result.kind !== 'studio-play-result')
         throw new StorageError(500, 'Studio sent an invalid Play response.');
     },
-    sendProjectionControl: async (control: StudioProjectionControl, signal?: AbortSignal) => {
-      const result = await sendAcknowledged({ kind: 'studio-projection-command', control }, signal);
-      if (result.kind !== 'studio-projection-result')
-        throw new StorageError(500, 'Studio sent an invalid playback response.');
+    sendProjectionControl,
+    sendFinalize: async (signal: AbortSignal) => {
+      await sendProjectionControl({ kind: 'studio-pause' }, signal);
+      const result = await sendAcknowledged({ kind: 'studio-finalize-command' }, signal);
+      if (result.kind !== 'studio-finalize-result')
+        throw new StorageError(500, 'Studio sent an invalid Stop response.');
     },
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-physics-command', command }, signal),

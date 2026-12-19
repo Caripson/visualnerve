@@ -696,6 +696,7 @@ describe('Studio bridge edits', () => {
       behaviorFaultPause: true,
       studioMessages: true,
       studioFunctions: true,
+      studioLifecycle: true,
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,
@@ -964,6 +965,7 @@ describe('Studio bridge edits', () => {
         behaviorFaultPause: true,
         studioMessages: true,
         studioFunctions: true,
+        studioLifecycle: true,
         spriteHighlights: true,
         replacePreview: true,
         replaceReady: true,
@@ -1354,4 +1356,62 @@ describe('Studio bridge edits', () => {
       }
     }
   });
+});
+
+it('keeps movie and whole-scene scripts separate from frame zero through authoring and detachment', () => {
+  const { graph, actions } = fixture();
+  const saved = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+  const sceneId = getStudioProject(saved)!.scenes[0].id;
+  const targets = [
+    { scope: 'movie', target: { movie: true }, kind: 'movieStarted' },
+    { scope: 'scene', target: { sceneId }, kind: 'scenePrepared' },
+    { scope: 'frame', target: { sceneId, frame: 0 }, kind: 'frameExited' },
+  ].map(({ scope, target, kind }) => ({
+    scope,
+    target,
+    definition: {
+      id: 'binding-' + kind,
+      name: kind,
+      version: 4,
+      source: `on ${kind}\n  signal score "seen"\nend`,
+    },
+    binding: { id: id(), definitionId: 'binding-' + kind, enabled: true, parameters: {} },
+  }));
+  const next = applyStudioBridgeCommands(saved, {
+    baseVersion: 9,
+    actions: targets.flatMap(({ scope, target, definition, binding }) => [
+      { type: 'behavior.definition.upsert', scope, definition },
+      { type: 'behavior.binding.upsert', target, binding },
+    ]),
+  }).graph;
+  const project = getStudioProject(next)!;
+  expect(project.movieBehaviors).toEqual([targets[0].binding]);
+  expect(project.sceneBehaviors).toEqual([{ ...targets[1].binding, sceneId }]);
+  expect(project.frameBehaviors).toContainEqual({ ...targets[2].binding, sceneId, frame: 0 });
+  expect(canRunBehavior(graph.diagram.id, targets[0].definition)).toBe(false);
+  for (const target of [
+    { movie: false },
+    { movie: true, sceneId },
+    { movie: true, frame: 0 },
+    { sceneId, spanId: id() },
+  ]) {
+    expect(() =>
+      applyStudioBridgeCommands(next, {
+        baseVersion: 9,
+        actions: [{ type: 'behavior.binding.remove', target, bindingId: targets[0].binding.id }],
+      }),
+    ).toThrow();
+  }
+  const detached = applyStudioBridgeCommands(next, {
+    baseVersion: 9,
+    actions: targets.slice(0, 2).map(({ target, binding }) => ({
+      type: 'behavior.binding.remove',
+      target,
+      bindingId: binding.id,
+    })),
+  }).graph;
+  const after = getStudioProject(detached)!;
+  expect(after.movieBehaviors ?? []).toEqual([]);
+  expect(after.sceneBehaviors ?? []).toEqual([]);
+  expect(after.frameBehaviors).toEqual(project.frameBehaviors);
 });

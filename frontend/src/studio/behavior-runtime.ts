@@ -14,7 +14,11 @@ import {
   type BehaviorStudioEvent,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
-import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import {
+  BEHAVIOR_LIMITS,
+  BEHAVIOR_STUDIO_VERSION,
+  type StudioPositionEventKind,
+} from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
 import {
@@ -26,7 +30,9 @@ import type {
   ScoreSpan,
   StudioBehaviorInstance,
   StudioFrameBehaviorInstance,
+  StudioMovieBehaviorInstance,
   StudioProjectV1,
+  StudioSceneBehaviorInstance,
 } from './document';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
@@ -54,11 +60,11 @@ export interface StudioSpriteMessageSignal {
 
 export const studioBehaviorBindingLimit = behaviorDocumentLimits.bindings;
 
-type StudioBehaviorBinding = StudioBehaviorInstance | StudioFrameBehaviorInstance;
-
 type StudioBehaviorAdmissionTarget =
   | ({ scope: 'sprite' } & Pick<StudioBehaviorInstance, 'spriteId' | 'spanId'>)
-  | ({ scope: 'frame' } & Pick<StudioFrameBehaviorInstance, 'sceneId' | 'frame'>);
+  | ({ scope: 'frame' } & Pick<StudioFrameBehaviorInstance, 'sceneId' | 'frame'>)
+  | { scope: 'movie' }
+  | ({ scope: 'scene' } & Pick<StudioSceneBehaviorInstance, 'sceneId'>);
 
 interface CompiledStudioBehavior {
   source: StudioBehaviorSource;
@@ -71,6 +77,8 @@ export type CompiledStudioBehaviorBinding = CompiledStudioBehavior &
   (
     | { scope: 'sprite'; binding: StudioBehaviorInstance }
     | { scope: 'frame'; binding: StudioFrameBehaviorInstance }
+    | { scope: 'movie'; binding: StudioMovieBehaviorInstance }
+    | { scope: 'scene'; binding: StudioSceneBehaviorInstance }
   );
 
 const admissionCodes = {
@@ -93,16 +101,20 @@ export class StudioBehaviorAdmissionError extends StorageError {
 
   constructor(
     readonly reason: keyof typeof admissionCodes,
-    binding: StudioBehaviorBinding,
+    binding: StudioMovieBehaviorInstance,
     readonly target: StudioBehaviorAdmissionTarget,
     source: StudioBehaviorSource,
     path: string,
     readonly diagnostic?: BehaviorDiagnostic,
   ) {
     const place =
-      target.scope === 'frame'
-        ? `scene ${target.sceneId}, frame ${target.frame}`
-        : `sprite ${target.spriteId}${target.spanId ? `, span ${target.spanId}` : ''}`;
+      target.scope === 'movie'
+        ? 'movie'
+        : target.scope === 'scene'
+          ? `scene ${target.sceneId}`
+          : target.scope === 'frame'
+            ? `scene ${target.sceneId}, frame ${target.frame}`
+            : `sprite ${target.spriteId}${target.spanId ? `, span ${target.spanId}` : ''}`;
     const detail = diagnostic
       ? `Source ${diagnostic.line}:${diagnostic.column}. ${diagnostic.message}`
       : `Studio allows up to ${studioBehaviorBindingLimit} enabled Behavior bindings per run.`;
@@ -128,7 +140,14 @@ export class StudioBehaviorAdmissionError extends StorageError {
 export function compileStudioBehaviorBindings(
   project: Pick<
     StudioProjectV1,
-    'behaviorInstances' | 'frameBehaviors' | 'sprites' | 'physics' | 'bodies' | 'exploreControls'
+    | 'behaviorInstances'
+    | 'frameBehaviors'
+    | 'movieBehaviors'
+    | 'sceneBehaviors'
+    | 'sprites'
+    | 'physics'
+    | 'bodies'
+    | 'exploreControls'
   >,
   sources: readonly StudioBehaviorSource[],
 ): CompiledStudioBehaviorBinding[] {
@@ -143,7 +162,7 @@ export function compileStudioBehaviorBindings(
   const hostCatalog = createStudioBehaviorHostCatalog(project);
 
   function compileBinding(
-    binding: StudioBehaviorBinding,
+    binding: StudioMovieBehaviorInstance,
     target: StudioBehaviorAdmissionTarget,
     index: number,
   ): CompiledStudioBehavior | undefined {
@@ -151,7 +170,7 @@ export function compileStudioBehaviorBindings(
     const source = definitions.get(binding.definitionId);
     // Older and intentionally uncaptured sources remain inert.
     if (source?.version !== BEHAVIOR_STUDIO_VERSION) return;
-    const collection = target.scope === 'sprite' ? 'behaviorInstances' : 'frameBehaviors';
+    const collection = target.scope === 'sprite' ? 'behaviorInstances' : `${target.scope}Behaviors`;
     const path = `diagram.settings.studio.${collection}.${index}`;
     if (compiled.length >= studioBehaviorBindingLimit)
       throw new StudioBehaviorAdmissionError('binding-limit', binding, target, source, path);
@@ -224,6 +243,14 @@ export function compileStudioBehaviorBindings(
     const { sceneId, frame } = binding;
     const result = compileBinding(binding, { scope: 'frame', sceneId, frame }, index);
     if (result) compiled.push({ scope: 'frame', binding, ...result });
+  }
+  for (const [index, binding] of (project.movieBehaviors ?? []).entries()) {
+    const result = compileBinding(binding, { scope: 'movie' }, index);
+    if (result) compiled.push({ scope: 'movie', binding, ...result });
+  }
+  for (const [index, binding] of (project.sceneBehaviors ?? []).entries()) {
+    const result = compileBinding(binding, { scope: 'scene', sceneId: binding.sceneId }, index);
+    if (result) compiled.push({ scope: 'scene', binding, ...result });
   }
   return compiled;
 }
@@ -347,7 +374,13 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly activations = new Map<string, ActiveBinding[]>();
+  private readonly steps = new Map<string, ActiveBinding[]>();
+  private readonly untimedSteps: string[] = [];
+  private readonly movie: ActiveBinding[] = [];
+  private readonly scenes = new Map<string, ActiveBinding[]>();
+  private readonly framePreparations = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
+  private readonly frameExits = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
   private readonly bodyBySprite = new Map<string, string>();
   private readonly spritesByBody = new Map<string, string[]>();
@@ -414,11 +447,23 @@ export class StudioBehaviorRuntime {
         register(this.sprites, spriteId, active);
         if (program.handlers.some(({ kind }) => kind === 'spriteActivated'))
           register(this.activations, spriteId, active);
-      } else {
+        if (program.handlers.some(({ kind }) => kind === 'spriteStep'))
+          register(this.steps, spriteId, active);
+      } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
-        register(this.frames, frameKey(sceneId, frame), active);
-      }
+        const key = frameKey(sceneId, frame);
+        for (const { kind } of program.handlers) {
+          if (kind === 'framePrepared') register(this.framePreparations, key, active);
+          if (kind === 'frameEntered') register(this.frames, key, active);
+          if (kind === 'frameExited') register(this.frameExits, key, active);
+        }
+      } else if (entry.scope === 'scene') register(this.scenes, entry.binding.sceneId, active);
+      else this.movie.push(active);
       if (program.properties?.length) this.propertyBindings.push(active);
+    }
+    if (this.steps.size) {
+      for (const { id } of project.sprites)
+        if (!this.scheduledSprites.has(id) && this.steps.has(id)) this.untimedSteps.push(id);
     }
   }
 
@@ -517,17 +562,45 @@ export class StudioBehaviorRuntime {
     depth: number,
     contactCause?: StudioPhysicsContactCause,
   ): { signals: string[]; fault?: StudioBehaviorFault } {
-    const { tick, arrivalOrdinal, position, enteredSpanIds, exitedSpanIds } = arrival;
+    const {
+      tick,
+      arrivalOrdinal,
+      position,
+      previousPosition,
+      activeSpanIds,
+      enteredSpanIds,
+      exitedSpanIds,
+    } = arrival;
     const context = { ...position, tick, arrivalOrdinal };
+    const sceneChanged = previousPosition?.sceneId !== position.sceneId;
+    const outgoing =
+      previousPosition && (this.frameExits.size || (sceneChanged && this.scenes.size))
+        ? { ...previousPosition, tick, arrivalOrdinal: arrivalOrdinal - 1 }
+        : undefined;
     const signals: string[] = [];
     this.startTick(tick);
-    const spriteEvent = (kind: 'spriteEntered' | 'spriteExited', span: ScoreSpan) => ({
-      ...context,
-      kind,
-      spriteId: span.spriteId,
-      spanId: span.id,
-      bodyId: this.bodyBySprite.get(span.spriteId) ?? '',
-    });
+
+    const positionEvent = (
+      kind: StudioPositionEventKind,
+      bindings: ActiveBinding[] | undefined,
+      visit = context,
+    ) => bindings && this.dispatch(bindings, { ...visit, kind }, depth, signals, { contactCause });
+    const spriteEvent = (
+      kind: 'spriteEntered' | 'spriteExited' | 'spriteStep',
+      spriteId: string,
+      spanId: string,
+    ) => {
+      const bindings = (kind === 'spriteStep' ? this.steps : this.sprites).get(spriteId);
+      if (!bindings || this.spriteBodyAbsent(spriteId)) return;
+      return this.dispatch(
+        bindings,
+        { ...context, kind, spriteId, spanId, bodyId: this.bodyBySprite.get(spriteId) ?? '' },
+        depth,
+        signals,
+        { contactCause },
+      );
+    };
+    // Score has committed the new projection, even if an exit handler now fails.
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
       this.opacity.delete(span.spriteId);
@@ -536,31 +609,71 @@ export class StudioBehaviorRuntime {
       this.activeSpans.delete(span.spriteId);
     }
     for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
-    for (const [ids, event] of [
-      [exitedSpanIds, 'spriteExited'],
-      [enteredSpanIds, 'spriteEntered'],
-    ] as const) {
-      for (const id of ids) {
-        const span = this.spans.get(id)!;
-        if (this.spriteBodyAbsent(span.spriteId)) continue;
-        const fault = this.dispatch(
-          this.sprites.get(span.spriteId),
-          spriteEvent(event, span),
-          depth,
-          signals,
-          { contactCause },
-        );
+    // Outgoing frame/scene handlers see the visit they close at the transition tick.
+    // Existing spriteExited handlers continue to see the destination position.
+    if (outgoing && this.frameExits.size) {
+      const key = frameKey(outgoing.sceneId, outgoing.frame);
+      const fault = positionEvent('frameExited', this.frameExits.get(key), outgoing);
+      if (fault) return { signals: [], fault };
+    }
+    for (const id of exitedSpanIds) {
+      const fault = spriteEvent('spriteExited', this.spans.get(id)!.spriteId, id);
+      if (fault) return { signals: [], fault };
+    }
+    if (outgoing && sceneChanged && this.scenes.size) {
+      const fault = positionEvent('sceneExited', this.scenes.get(outgoing.sceneId), outgoing);
+      if (fault) return { signals: [], fault };
+    }
+    if (arrival.via === 'start' && this.movie.length) {
+      const fault =
+        positionEvent('moviePrepared', this.movie) ?? positionEvent('movieStarted', this.movie);
+      if (fault) return { signals: [], fault };
+    }
+    if (sceneChanged && this.scenes.size) {
+      const scene = this.scenes.get(position.sceneId);
+      const fault = positionEvent('scenePrepared', scene) ?? positionEvent('sceneEntered', scene);
+      if (fault) return { signals: [], fault };
+    }
+    const key = frameKey(position.sceneId, position.frame);
+    if (this.framePreparations.size) {
+      const fault = positionEvent('framePrepared', this.framePreparations.get(key));
+      if (fault) return { signals: [], fault };
+    }
+    for (const id of enteredSpanIds) {
+      const fault = spriteEvent('spriteEntered', this.spans.get(id)!.spriteId, id);
+      if (fault) return { signals: [], fault };
+    }
+    if (this.steps.size) {
+      // Score provides channel order even when a lower channel enters after a higher one.
+      for (const id of activeSpanIds) {
+        const fault = spriteEvent('spriteStep', this.spans.get(id)!.spriteId, id);
+        if (fault) return { signals: [], fault };
+      }
+      for (const spriteId of this.untimedSteps) {
+        const fault = spriteEvent('spriteStep', spriteId, '');
         if (fault) return { signals: [], fault };
       }
     }
-    const fault = this.dispatch(
-      this.frames.get(frameKey(position.sceneId, position.frame)),
-      { ...context, kind: 'frameEntered' },
-      depth,
-      signals,
-      { contactCause },
-    );
+    const fault = positionEvent('frameEntered', this.frames.get(key));
     return fault ? { signals: [], fault } : { signals };
+  }
+
+  /** Close the last live visit. There is no next frame to consume generated Score signals. */
+  finalize(tick: number, score: StudioScoreSnapshot): StudioBehaviorFault | undefined {
+    if (!score.started || !(this.frameExits.size || this.scenes.size || this.movie.length)) return;
+    this.startTick(tick);
+    const { sceneId, frame } = score.position;
+    const context = { sceneId, frame, tick, arrivalOrdinal: score.arrivalOrdinal };
+    return (
+      this.dispatch(
+        this.frameExits.get(frameKey(sceneId, frame)),
+        { ...context, kind: 'frameExited' },
+        0,
+        [],
+      ) ??
+      this.dispatch(this.scenes.get(sceneId), { ...context, kind: 'sceneExited' }, 0, []) ??
+      this.dispatch(this.movie, { ...context, kind: 'movieStopped' }, 0, [])
+    );
   }
 
   contacts(
@@ -808,7 +921,7 @@ export class StudioBehaviorRuntime {
             const detail = cause instanceof Error ? cause.message : String(cause);
             return fail(effect, detail);
           }
-        } else if (effect.kind === 'highlightSprite' && event.kind !== 'frameEntered') {
+        } else if (effect.kind === 'highlightSprite' && 'spanId' in event) {
           if (event.kind === 'spriteExited') {
             record('conflict', effect, 'The sprite has left the span.');
           } else {
@@ -825,7 +938,7 @@ export class StudioBehaviorRuntime {
           }
         } else if (
           (effect.kind === 'setSpriteOpacity' || effect.kind === 'setSpriteColor') &&
-          event.kind !== 'frameEntered'
+          'spanId' in event
         ) {
           const property = effect.kind === 'setSpriteOpacity' ? 'opacity' : 'color';
           const driver = (property === 'opacity' ? this.opacity : this.color).get(effect.spriteId);

@@ -57,7 +57,11 @@ import {
   type StudioWorkerViewUpdate,
   type WorkerUpdate,
 } from './protocol';
-import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import {
+  getStudioProject,
+  studioBehaviorInstances,
+  validateStudioExploreValue,
+} from '../studio/document';
 import {
   compileStudioBehaviorBindings,
   type StudioBehaviorSource,
@@ -185,6 +189,7 @@ interface LiveStudioRun {
   replay?: AbortController;
   controlScope?: AbortController;
   automaticPlay?: AbortController;
+  stopping?: boolean;
   abort: () => void;
 }
 
@@ -684,7 +689,7 @@ export class SimulationService {
       throw new StorageError(422, 'Choose a nonnegative seed and a positive Studio run duration.');
     const id = crypto.randomUUID();
     const activeDefinitions = new Set(
-      [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])]
+      studioBehaviorInstances(project)
         .filter(({ enabled }) => enabled)
         .map(({ definitionId }) => definitionId),
     );
@@ -1108,6 +1113,7 @@ export class SimulationService {
       await live.operation.check();
     }
     checkAuthority();
+    if (live.stopping) throw new StorageError(409, 'Wait for Studio to finish stopping.');
     const resetting = client.hasPendingReset();
     if (resetting && (command.kind === 'studio-play' || command.kind === 'studio-replay'))
       throw new StorageError(
@@ -1292,6 +1298,23 @@ export class SimulationService {
       }
     }
     if (command.kind === 'studio-stop') {
+      interruptStudioAutomaticPlay(live);
+      const { state, project, error } = live.view;
+      if (
+        !error &&
+        !state?.behaviorFault &&
+        !isStudioRunTerminal(state?.status) &&
+        [project.movieBehaviors, project.sceneBehaviors, project.frameBehaviors].some((bindings) =>
+          bindings?.some((item) => item.enabled),
+        )
+      ) {
+        live.stopping = true;
+        try {
+          await confirmControl('Studio Stop could not be confirmed.', client.sendFinalize);
+        } finally {
+          live.stopping = false;
+        }
+      }
       this.endStudioPlayback(diagramId, id, command.reason);
       return;
     }

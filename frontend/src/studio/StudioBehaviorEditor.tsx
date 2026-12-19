@@ -29,6 +29,7 @@ import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import type { StudioBehaviorBinding, StudioBehaviorBindingEdit } from './behavior-authoring';
+import { studioScopeLabels } from './cast-behaviors';
 import { studioExploreParameters, studioMessageTargetParameters } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
 import { useStudioDraftSave } from './useStudioDraftSave';
@@ -196,7 +197,7 @@ export type StudioBehaviorDraft = {
 };
 
 function studioBehaviorStarterSource(scope: BehaviorStudioScope) {
-  return `on ${scope === 'sprite' ? 'spriteEntered' : 'frameEntered'}\nend`;
+  return `on ${scope === 'movie' ? 'movieStarted' : `${scope}Entered`}\nend`;
 }
 
 function sourceDraft(
@@ -644,15 +645,18 @@ export function StudioBehaviorEditor({
               value={scope}
               disabled={busy}
               onChange={(event) => {
-                const next = event.currentTarget.value === 'frame' ? 'frame' : 'sprite';
+                const next = event.currentTarget.value as BehaviorStudioScope;
                 if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
                   setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
                 setSourceScope(next);
                 setError('');
               }}
             >
-              <option value="sprite">Sprite</option>
-              <option value="frame">Score frame</option>
+              {Object.entries(studioScopeLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {value === 'frame' ? 'Score frame' : label}
+                </option>
+              ))}
             </select>
           </label>
           {draftForm}
@@ -662,10 +666,12 @@ export function StudioBehaviorEditor({
     );
   }
 
-  const editorLabel =
-    scope === 'frame' ? 'Frame Behaviors' : spanScope ? 'Span Behaviors' : 'Sprite Behaviors';
+  const editorLabel = `${spanScope ? 'Span' : studioScopeLabels[scope]} Behaviors`;
   return (
-    <section className="studio-behavior-editor" aria-label={`${editorLabel} for ${targetLabel}`}>
+    <section
+      className="studio-behavior-editor"
+      aria-label={scope === 'movie' ? editorLabel : `${editorLabel} for ${targetLabel}`}
+    >
       <h3>{editorLabel}</h3>
       <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
         Studio events and actions

@@ -15,7 +15,11 @@ import {
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
 } from '../behaviors/language';
-import { studioBehaviorLanguageContract } from '../behaviors/language-contract';
+import {
+  studioBehaviorLanguageContract,
+  studioBehaviorScopes,
+  isStudioPositionEvent,
+} from '../behaviors/language-contract';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
@@ -47,7 +51,7 @@ export function studioBehaviorTraceTrialSeed(
 ): StudioBehaviorTrialSeed {
   return {
     source,
-    scope: 'spriteId' in row.event ? 'sprite' : 'frame',
+    scope: studioBehaviorEventScope(row.event.kind),
     revision,
     event: row.event,
     parameters,
@@ -137,11 +141,16 @@ function eventNumber(value: unknown, field: string): number {
   return value;
 }
 
+export function studioBehaviorEventScope(kind: StudioBehaviorTrialEventKind): BehaviorStudioScope {
+  const { context } = studioBehaviorLanguageContract().events[kind];
+  return studioBehaviorScopes.find((scope) => context === `studio-${scope}`)!;
+}
+
 export function studioBehaviorTrialEventKinds(
   scope: BehaviorStudioScope,
 ): StudioBehaviorTrialEventKind[] {
   const { events } = studioBehaviorLanguageContract();
-  const context = scope === 'sprite' ? 'studio-sprite' : 'studio-frame';
+  const context = `studio-${scope}` as const;
   return (Object.keys(events) as StudioBehaviorTrialEventKind[]).filter(
     (kind) => events[kind].context === context,
   );
@@ -151,9 +160,10 @@ export function defaultStudioBehaviorTrialEvent(
   kind: StudioBehaviorTrialEventKind,
 ): BehaviorStudioEvent {
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
-  if (kind === 'frameEntered') return { ...position, kind };
+  if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
-  if (kind === 'spriteEntered' || kind === 'spriteExited') return { ...sprite, kind };
+  if (kind === 'spriteEntered' || kind === 'spriteStep' || kind === 'spriteExited')
+    return { ...sprite, kind };
   if (kind === 'spriteActivated') return { ...sprite, kind, input: 'keyboard' };
   if (kind === 'spriteMessage')
     return {
@@ -197,14 +207,15 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     tick: eventNumber(record.tick, 'tick'),
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
-  if (kind === 'frameEntered') return { ...position, kind };
+  if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = {
     ...position,
     spriteId: eventText(record.spriteId, 'spriteId'),
     spanId: eventText(record.spanId, 'spanId', true),
     bodyId: record.bodyId === undefined ? '' : eventText(record.bodyId, 'bodyId', true),
   };
-  if (kind === 'spriteEntered' || kind === 'spriteExited') return { ...sprite, kind };
+  if (kind === 'spriteEntered' || kind === 'spriteStep' || kind === 'spriteExited')
+    return { ...sprite, kind };
   if (kind === 'spriteActivated') {
     const activation = activationInputs.find((value) => value === record.input);
     if (!activation)

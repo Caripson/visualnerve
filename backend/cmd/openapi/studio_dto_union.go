@@ -65,6 +65,12 @@ func (g *studioDTOGenerator) emitUnion(name string, variants []*studioDTOSchema)
 		g.emit("{token: %s", branch.token)
 		if len(branch.resolved.Required) > 0 {
 			g.emit(", required: %#v", branch.resolved.Required)
+			// A whole scene and a single frame both require sceneId. A closed
+			// selector with no optional keys must match its complete field set.
+			if path == "" && string(branch.resolved.AdditionalProperties) == "false" &&
+				len(branch.resolved.Required) == len(branch.resolved.Properties) {
+				g.emit(", exactFields: true")
+			}
 		}
 		if tag, ok := branch.tags[path]; ok {
 			g.emit(", path: %#v, values: %#v", strings.Split(path, "."), tag.values)

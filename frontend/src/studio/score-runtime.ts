@@ -156,7 +156,11 @@ export interface StudioScoreStep {
   processedIntents?: number;
 }
 
-export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }>;
+/** Extra dispatch context stays out of the retained Score trace. */
+export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }> & {
+  previousPosition?: StudioScorePosition;
+  activeSpanIds: readonly string[];
+};
 
 type ScoreBehaviorCause = {
   contact?: StudioPhysicsContactCause;
@@ -488,20 +492,25 @@ export class StudioScoreRuntime {
     behaviorCause?: ScoreBehaviorCause,
   ) {
     this.clearPendingAutomaticBehaviorCause();
-    const previous = this.arrivalOrdinal > 0 ? this.projection.activeSpanIds : [];
+    const previous = this.arrivalOrdinal > 0 ? this.projection : undefined;
+    const previousSpans = previous?.activeSpanIds ?? [];
     this.projection = this.project(position);
     this.arrivalOrdinal++;
     this.liveWaits = [];
     const active = this.projection.activeSpanIds;
-    const previousSet = new Set(previous);
+    const previousSet = new Set(previousSpans);
     const activeSet = new Set(active);
     const arrival = this.record(boundary, {
       kind: 'arrival',
       ...cause,
-      exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
+      exitedSpanIds: previousSpans.filter((id) => !activeSet.has(id)),
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
-    const effects = this.onArrival?.(arrival, depth, behaviorCause?.contact);
+    const effects = this.onArrival?.(
+      { ...arrival, previousPosition: previous?.position, activeSpanIds: active },
+      depth,
+      behaviorCause?.contact,
+    );
     if (effects?.fault) {
       this.failBehavior(boundary, effects.fault);
       return;

@@ -172,6 +172,7 @@ export type StudioWorkerCommand =
   | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
   | { kind: 'studio-reset'; resetRevision?: number }
   | { kind: 'studio-play-command'; requestId: string }
+  | { kind: 'studio-finalize-command'; requestId: string }
   | { kind: 'studio-projection-command'; requestId: string; control: StudioProjectionControl }
   | { kind: 'studio-replay'; requestId: string; reportProgress?: true }
   | { kind: 'studio-replay-cancel'; requestId: string }
@@ -205,7 +206,10 @@ export type StudioAcknowledgedResult =
     }
   | ({ kind: 'studio-explain-result'; requestId: string } & StudioExplainMarkerAdmission)
   | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification }
-  | { kind: 'studio-play-result' | 'studio-projection-result'; requestId: string };
+  | {
+      kind: 'studio-play-result' | 'studio-projection-result' | 'studio-finalize-result';
+      requestId: string;
+    };
 
 export type StudioInputResult =
   | StudioAcknowledgedResult

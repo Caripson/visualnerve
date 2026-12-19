@@ -1,16 +1,26 @@
-import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
+import {
+  getBehaviorLibrary,
+  type BehaviorDefinition,
+  type BehaviorParameters,
+} from '../behaviors/document';
 import {
   compileBehavior,
   compileStudioBehavior,
   type BehaviorStudioScope,
 } from '../behaviors/language';
-import { BEHAVIOR_STUDIO_VERSION, type BehaviorContext } from '../behaviors/language-contract';
+import {
+  BEHAVIOR_STUDIO_VERSION,
+  studioBehaviorScopes,
+  type BehaviorContext,
+} from '../behaviors/language-contract';
 import type { Graph } from '../model/types';
 import type { StudioProjectV1 } from './document';
 
 export type StudioCastBehaviorTarget =
   | { kind: 'library' }
   | { kind: 'model' }
+  | { kind: 'movie'; bindingId?: string }
+  | { kind: 'scene'; sceneId: string; bindingId?: string }
   | { kind: 'sprite'; spriteId: string; bindingId?: string }
   | { kind: 'span'; spriteId: string; spanId: string; bindingId?: string }
   | { kind: 'frame'; sceneId: string; frame: number; bindingId?: string };
@@ -25,9 +35,81 @@ type Usage = {
 const contextNames: Record<BehaviorContext, string> = {
   editor: 'Diagram',
   simulation: 'Model',
+  'studio-movie': 'Movie',
+  'studio-scene': 'Scene',
   'studio-frame': 'Frame',
   'studio-sprite': 'Sprite',
 };
+
+export const studioScopeLabels = {
+  sprite: 'Sprite',
+  frame: 'Frame',
+  scene: 'Scene',
+  movie: 'Movie',
+} as const satisfies Record<BehaviorStudioScope, string>;
+
+function scopeFromContexts(contexts: readonly BehaviorContext[]) {
+  return contexts.length === 1
+    ? studioBehaviorScopes.find((scope) => contexts[0] === `studio-${scope}`)
+    : undefined;
+}
+
+export function studioScriptScope(definition: BehaviorDefinition) {
+  const result = compileStudioBehavior(definition.source, definition.version);
+  return result.ok ? scopeFromContexts(result.program.contexts) : undefined;
+}
+
+type BoundTarget = Exclude<StudioCastBehaviorTarget, { kind: 'library' | 'model' }>;
+
+/** Resolve a binding to the editor that owns its parameters and source. */
+export function studioCastBindingTargets(project?: StudioProjectV1) {
+  const targets = new Map<
+    string,
+    {
+      definitionId: string;
+      target: BoundTarget;
+      parameters: BehaviorParameters;
+    }
+  >();
+  for (const { id, definitionId, parameters, spriteId, spanId } of project?.behaviorInstances ?? [])
+    targets.set(id, {
+      definitionId,
+      parameters,
+      target: spanId
+        ? { kind: 'span', spriteId, spanId, bindingId: id }
+        : { kind: 'sprite', spriteId, bindingId: id },
+    });
+  for (const { id, definitionId, parameters, sceneId, frame } of project?.frameBehaviors ?? [])
+    targets.set(id, {
+      definitionId,
+      parameters,
+      target: { kind: 'frame', sceneId, frame, bindingId: id },
+    });
+  for (const { id, definitionId, parameters, sceneId } of project?.sceneBehaviors ?? [])
+    targets.set(id, {
+      definitionId,
+      parameters,
+      target: { kind: 'scene', sceneId, bindingId: id },
+    });
+  for (const { id, definitionId, parameters } of project?.movieBehaviors ?? [])
+    targets.set(id, { definitionId, parameters, target: { kind: 'movie', bindingId: id } });
+  return targets;
+}
+
+/** Reused IDs must not route a captured fault or trace to a different target. */
+export function matchingStudioCastTargets(saved: StudioProjectV1, captured: StudioProjectV1) {
+  const targets = studioCastBindingTargets(saved);
+  const original = studioCastBindingTargets(captured);
+  for (const [id, current] of targets) {
+    const before = original.get(id);
+    if (
+      before?.definitionId !== current.definitionId ||
+      JSON.stringify(before.target) !== JSON.stringify(current.target)
+    )
+      targets.delete(id);
+  }
+  return targets;
+}
 
 function describeSource(definition: BehaviorDefinition) {
   const { version, source, draftSource } = definition;
@@ -36,10 +118,9 @@ function describeSource(definition: BehaviorDefinition) {
   const result = !active.ok && draftSource ? compile(draftSource, version) : active;
   const contexts = result.ok ? result.program.contexts : [];
   const attachScopes: BehaviorStudioScope[] = [];
-  if (version === BEHAVIOR_STUDIO_VERSION && active.ok && active.program.contexts.length === 1) {
-    const [context] = active.program.contexts;
-    if (context === 'studio-sprite') attachScopes.push('sprite');
-    if (context === 'studio-frame') attachScopes.push('frame');
+  if (version === BEHAVIOR_STUDIO_VERSION && active.ok) {
+    const scope = scopeFromContexts(active.program.contexts);
+    if (scope) attachScopes.push(scope);
   }
   const names = contexts.map((context) => contextNames[context]);
   if (result.ok && result.program.handlers.some(({ kind }) => kind === 'run'))
@@ -96,6 +177,22 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
           : undefined,
     });
   }
+  for (const { id, definitionId, sceneId, enabled } of project?.sceneBehaviors ?? []) {
+    const scene = scenes.get(sceneId);
+    addUsage(definitionId, {
+      id: `scene:${id}`,
+      enabled,
+      label: scene ? `Scene · ${scene.name}` : 'Missing scene',
+      target: scene ? { kind: 'scene', sceneId, bindingId: id } : undefined,
+    });
+  }
+  for (const { id, definitionId, enabled } of project?.movieBehaviors ?? [])
+    addUsage(definitionId, {
+      id: `movie:${id}`,
+      enabled,
+      label: 'Movie',
+      target: { kind: 'movie', bindingId: id },
+    });
   for (const { id, definitionId, nodeId, enabled } of bindings) {
     const node = nodes.get(nodeId);
     addUsage(definitionId, {
@@ -113,14 +210,15 @@ export function studioCastBehaviors(graph: Graph, project: StudioProjectV1 | und
     if (definition.version === BEHAVIOR_STUDIO_VERSION) {
       const sprite = project?.sprites[0];
       const scene = project?.scenes[0];
-      target = uses.find(
-        ({ target }) =>
-          target?.kind === 'sprite' || target?.kind === 'span' || target?.kind === 'frame',
-      )?.target;
+      target = uses.find(({ target }) => target && target.kind !== 'library')?.target;
       if (!target && uses.length === 0 && sprite && contexts.includes('studio-sprite'))
         target = { kind: 'sprite', spriteId: sprite.id };
       if (!target && uses.length === 0 && scene && contexts.includes('studio-frame'))
         target = { kind: 'frame', sceneId: scene.id, frame: 0 };
+      if (!target && uses.length === 0 && scene && contexts.includes('studio-scene'))
+        target = { kind: 'scene', sceneId: scene.id };
+      if (!target && uses.length === 0 && project && contexts.includes('studio-movie'))
+        target = { kind: 'movie' };
     } else {
       target =
         project?.scenes.length &&

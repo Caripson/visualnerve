@@ -26,6 +26,7 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   dock-surfaces.spec.ts \
   dock-tabs.spec.ts \
   explore.spec.ts \
+  /lifecycle.spec.ts \
   media-score.spec.ts \
   physics-controls.spec.ts \
   property-sources.spec.ts \

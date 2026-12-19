@@ -15,7 +15,7 @@ For Charts and Process Simulator, start with the [Behaviors guide](/help/behavio
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
-| 4 | Sprite and frame events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | Studio and compatible Player packages. |
+| 4 | Movie, scene, frame and sprite events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | Studio and compatible Player packages. |
 
 The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, open [Studio](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
 
@@ -23,7 +23,7 @@ The production workspace enables the Behavior library by default. Staging and de
 | --- | --- |
 | Behavior `version` | Selects the parser and language contract for a saved definition. A version 1 definition continues to use version 1 syntax and behavior. |
 | Project and transfer formats | Graph `formatVersion: 1` describes the diagram. `diagram.settings.studio.schemaVersion: 1` describes its Studio project. The Studio project and workspace transfer envelopes have their own `formatVersion: 1`. |
-| Host capability | Chooses which handlers and actions the open surface accepts. The Charts editor can run a version 3 manual workflow. The Studio sprite and frame hosts run version 4 handlers. The Process Simulator runs the captured native model Behaviors. |
+| Host capability | Chooses which handlers and actions the open surface accepts. The Charts editor can run a version 3 manual workflow. Studio runs version 4 handlers on movies, scenes, frames, sprites and Score spans. The Process Simulator runs the captured native model Behaviors. |
 | Player package and runtime | The Player manifest records `formatVersion: 1`, `hostVersion: 1`, `studioSchemaVersion: 1`, included language versions, and the exact runtime identity and file digests. A physics package also pins the solver and fixed step size. |
 
 An unsupported-language diagnostic points to line 1, column 1. Inspect the saved source and open it with a host that supports that language version. For a Player runtime mismatch, open the presentation with the runtime bundled in the original ZIP. [Player and publication](/help/presentations/#share-a-studio-presentation-with-player)
@@ -32,9 +32,9 @@ An unsupported-language diagnostic points to line 1, column 1. Inspect the saved
 
 Charts holds the diagram and its process model. Cast holds reusable artwork, text, buttons and Behavior definitions. A Stage sprite is a placed instance of a Cast member with its own geometry and optional Chart or physics links. Score organizes presentation scenes, tracks and spans. A span places a sprite over a frame interval. A marker names a saved destination frame, while a cue requests a transition or transport action on arrival.
 
-Attach a saved Behavior to a whole Stage sprite, an exact Score span, or an absolute Score frame. In **Cast**, choose **Attach Behavior** to select a target with the keyboard. Every attachment keeps its own parameters and runtime properties. A span attachment follows that span when it moves. Use the same definition with different values on multiple sprites or spans. Studio validates the source, scope and required parameters before playback. A run can include up to 500 enabled v4 attachments.
+Attach a saved Behavior to the movie, a scene, a specific Score frame, a Stage sprite or one of its spans. In **Cast**, choose **Attach Behavior** to select a target with the keyboard. Every attachment keeps its own parameters and runtime properties. A span attachment follows that span when it moves. Use the same definition with different values on multiple sprites or spans. Studio validates the source, scope and required parameters before playback. A run can include up to 500 enabled v4 attachments.
 
-Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in sprite, span and frame contexts. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
+Version 4 has `text`, `number`, `decimal` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in all Studio scopes. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
 
 ## Source and identifiers
 
@@ -179,6 +179,7 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | Handler | Context | Target | Readable fields |
 | --- | --- | --- | --- |
 | `on spriteEntered` | Sprite or Score span | Active span enters | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
+| `on spriteStep` | Sprite or Score span | Active sprite on each Score arrival | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteExited` | Sprite or Score span | Active span exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteActivated` | Sprite or Score span | Sprite activated in Stage preview or Player | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.input` (text) |
 | `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text) |
@@ -186,9 +187,26 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | `on spriteContactBegin` | Sprite or Score span | Shapes start touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactImpact` | Sprite or Score span | Impact meets the solver threshold | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactEnd` | Sprite or Score span | Shapes stop touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
-| `on frameEntered` | Score frame | Exact authored scene and frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on framePrepared` | Score frame | Before the target frame and sprite steps | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on frameEntered` | Score frame | After the sprite steps at this frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on frameExited` | Score frame | Before leaving the outgoing frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on moviePrepared` | Movie | Once before startup | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on movieStarted` | Movie | Before entering the first scene | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on movieStopped` | Movie | After the last scene exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on scenePrepared` | Scene | Before entry on each change to this scene | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on sceneEntered` | Scene | Before preparing the first visited frame of the scene | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+| `on sceneExited` | Scene | When leaving this scene or finishing the run | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
 
 `event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
+
+### Choose when a script runs
+
+Open **Window → Code** and choose **Movie** to initialize the entire run, **Scene** to react to entry or exit, or **Frame** to target one position. Use **Inspector** for a sprite or an exact span. Save and attach the source, review it and enable the attachment. Use **Window → Behavior diagnostics** to follow the order.
+
+1. The first live Score arrival runs `moviePrepared` and `movieStarted`, then `scenePrepared` and `sceneEntered`. Starting at a marker uses its scene and frame.
+2. Each arrival runs `framePrepared`, entry handlers for new spans, `spriteStep` for active sprites and `frameEntered`. A step follows the Score clock. Timed sprites follow channel order, then untimed sprites follow their order in the project.
+3. On departure, the outgoing frame receives `frameExited`. Changed spans receive `spriteExited` with the destination position. A scene change ends the old scene with `sceneExited` before the new one prepares. A jump skips intermediate frames. Returning to the same scene keeps it active.
+4. **Pause** and a scrub preview leave the script clock alone. Resuming continues the run. At the run limit or on **Stop**, cleanup follows `frameExited`, `sceneExited`, `movieStopped`. **Reset** finishes the old run and restores initial properties. A new Play starts it again.
 
 ## Studio actions
 
@@ -196,9 +214,9 @@ These version 4 handlers require Studio or a compatible Player. An exact span us
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
 | `send "message name" to sprite target [after delay ticks]` | All Studio handlers | Deliver a name to a saved sprite. Bind a required text parameter to the recipient. |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
-| `set color of sprite to color` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
-| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -323,9 +341,9 @@ Hold Score in the checkout recipe and watch the waiting queue drain. Pause stops
 
 ## Studio diagnostics and recovery
 
-When playback pauses on a Behavior fault, choose **Inspect fault source** in the notice. Studio shows the saved revision used by the run and highlights the failing line in that revision's source. **Open target** selects the related sprite, span or frame attachment when it still has the same saved identity. Use **Reset faulted run** to rewind the reviewed capture, or **Stop faulted run** to start again from a corrected saved revision.
+When playback pauses on a Behavior fault, choose **Inspect fault source** in the notice. Studio shows the saved revision used by the run and highlights the failing line in that revision's source. **Open target** selects the related sprite, span, frame, scene or movie attachment when it still has the same saved identity. Use **Reset faulted run** to rewind the reviewed capture, or **Stop faulted run** to start again from a corrected saved revision.
 
-Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span or frame when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
+Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span, frame, scene or movie when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
 
 The local API reference lists **Evaluate one isolated Studio Behavior handler** under **Studio**. Send a saved definition or select the trace row from the published run snapshot to get the same trial result through REST or MCP.
 

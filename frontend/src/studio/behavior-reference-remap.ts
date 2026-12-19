@@ -9,7 +9,11 @@ import {
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
-import { studioBehaviorStatements } from './behavior-references';
+import {
+  studioBehaviorBindingGroups,
+  studioBehaviorStatements,
+  type StudioBehaviorCollections,
+} from './behavior-references';
 
 type Statement = BehaviorProgram['handlers'][number]['body'][number];
 type Expression = Extract<Statement, { kind: 'setExploreControl' }>['control'];
@@ -21,13 +25,12 @@ type IdentityCollection =
   | 'scenes'
   | 'spans'
   | 'markers'
-  | 'behaviorInstances'
-  | 'frameBehaviors';
+  | keyof StudioBehaviorCollections;
 type ReferenceMaps = Readonly<
   Partial<{ [Key in IdentityCollection]: ReadonlyMap<string, string> }>
 >;
 export type StudioBehaviorReferenceTarget =
-  | Exclude<IdentityCollection, 'behaviorInstances' | 'frameBehaviors'>
+  | Exclude<IdentityCollection, keyof StudioBehaviorCollections>
   | 'senderBindings';
 
 export type StudioBehaviorEventTarget = Exclude<
@@ -281,20 +284,23 @@ function mapStudioBehaviorReference(
   field?: StudioBehaviorReferenceRemapError['field'],
 ) {
   if (target !== 'senderBindings') return maps[target]?.get(value) ?? value;
-  const sprite = maps.behaviorInstances?.get(value);
-  const frame = maps.frameBehaviors?.get(value);
-  if (sprite && frame && sprite !== frame)
+  const replacements = new Set(
+    studioIdentityMaps(maps, target)
+      .map((ids) => ids?.get(value))
+      .filter((id) => id !== undefined),
+  );
+  if (replacements.size > 1)
     throw new StudioBehaviorReferenceRemapError(
       location,
       'The sender Behavior ID is ambiguous.',
       field,
     );
-  return sprite ?? frame ?? value;
+  return replacements.values().next().value ?? value;
 }
 
 function studioIdentityMaps(maps: ReferenceMaps, target: StudioBehaviorReferenceTarget) {
   return target === 'senderBindings'
-    ? [maps.behaviorInstances, maps.frameBehaviors]
+    ? studioBehaviorBindingGroups.map(([, key]) => maps[key])
     : [maps[target]];
 }
 

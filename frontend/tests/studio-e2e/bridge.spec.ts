@@ -14815,3 +14815,84 @@ test('shares the stopped Stage sprite arrangement with REST and MCP', async ({
     await request.dispose();
   }
 });
+
+test('REST and MCP keep movie, scene and frame zero bindings separate in saved trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const created = await rest<Diagram>(
+      '/diagrams',
+      'POST',
+      { name: 'Opening order', template: 'studio-blank' },
+      201,
+    );
+    const path = `/diagrams/${created.id}/studio`;
+    const initial = await mcp<StudioDocument>(path);
+    expect(initial.capabilities.studioLifecycle).toBe(true);
+    const sceneId = initial.project!.scenes[0].id;
+    const cases = [
+      { scope: 'movie', kind: 'movieStarted', target: { movie: true } },
+      { scope: 'scene', kind: 'sceneEntered', target: { sceneId } },
+      { scope: 'frame', kind: 'framePrepared', target: { sceneId, frame: 0 } },
+    ].map(({ scope, kind, target }, index) => ({
+      scope,
+      kind,
+      target,
+      index,
+      definition: {
+        id: randomUUID(),
+        name: kind,
+        version: 4,
+        source: `property n as number = 0\non ${kind}\n  set n to event.arrivalOrdinal + ${index}\nend`,
+      },
+      bindingId: randomUUID(),
+    }));
+    const batch = {
+      baseVersion: initial.baseVersion,
+      actions: cases.flatMap(({ scope, definition, target, bindingId }) => [
+        { type: 'behavior.definition.upsert', scope, definition },
+        {
+          type: 'behavior.binding.upsert',
+          target,
+          binding: { id: bindingId, definitionId: definition.id, enabled: false, parameters: {} },
+        },
+      ]),
+    };
+    await rest(path + '/commands/validate', 'POST', batch);
+    await mcp(path + '/commands', 'POST', batch);
+    const saved = await rest<StudioDocument>(path);
+    expect(saved.project).toMatchObject({
+      movieBehaviors: [{ id: cases[0].bindingId }],
+      sceneBehaviors: [{ id: cases[1].bindingId, sceneId }],
+      frameBehaviors: [{ id: cases[2].bindingId, sceneId, frame: 0 }],
+    });
+    for (const { scope, kind, definition, index } of cases) {
+      const input = {
+        source: {
+          kind: 'saved',
+          definitionId: definition.id,
+          scope,
+          baseVersion: saved.baseVersion,
+        },
+        event: { kind, frame: 0, sceneId, arrivalOrdinal: 1, tick: 0 },
+      };
+      const trial = await mcp(path + '/behavior-trials', 'POST', input);
+      expect(trial).toMatchObject({ result: { ok: true, properties: { n: 1 + index } } });
+      expect(await rest(path + '/behavior-trials', 'POST', input)).toEqual(trial);
+    }
+    expect(await mcp(path)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});

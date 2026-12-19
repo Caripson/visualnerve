@@ -75,7 +75,7 @@ import {
   type StudioExploreIntent,
 } from '../simulation/protocol';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
-import { compileStudioBehavior, type BehaviorStudioScope } from '../behaviors/language';
+import type { BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   getStudioProject,
@@ -181,7 +181,12 @@ import {
   type StudioShape,
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
-import type { StudioBehaviorAttachment, StudioBehaviorTarget } from './behavior-authoring';
+import {
+  studioBehaviorBindingsForTarget,
+  type StudioBehaviorAttachment,
+  type StudioBehaviorTarget,
+} from './behavior-authoring';
+import { studioCastBindingTargets, studioScriptScope, studioScopeLabels } from './cast-behaviors';
 import { claimStudioBehaviorDrag } from './behavior-drag';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import {
@@ -786,6 +791,7 @@ function StudioWorkspaceView({
   const [requestedPhysicsScenarioId, setRequestedPhysicsScenarioId] = useState('');
   const [runModelBehaviors, setRunModelBehaviors] = useState(false);
   const [reserveNode, setReserveNode] = useState('');
+  const [codeScope, setCodeScope] = useState<Exclude<BehaviorStudioScope, 'sprite'>>('frame');
   const [codeFrame, setCodeFrame] = useState('0');
   const [codeSceneId, setCodeSceneId] = useState<string>();
   const keyframeEditor =
@@ -793,7 +799,7 @@ function StudioWorkspaceView({
   useEffect(() => {
     if (keyframeEditorRequest && !keyframeEditor) setKeyframeEditor(undefined);
   }, [keyframeEditorRequest, keyframeEditor]);
-  const frameDrafts = useMemo(() => new Map<string, StudioBehaviorDraft>(), [documentSession]);
+  const codeDrafts = useMemo(() => new Map<string, StudioBehaviorDraft>(), [documentSession]);
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const currentLayout = useRef(layout);
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
@@ -868,7 +874,7 @@ function StudioWorkspaceView({
   const [attachmentDraft, setBehaviorAttachment] = useState<{
     documentSession: number;
     definition: BehaviorDefinition;
-    scopes: readonly ('sprite' | 'frame')[];
+    scopes: readonly BehaviorStudioScope[];
   }>();
   const behaviorAttachment =
     attachmentDraft?.documentSession === documentSession ? attachmentDraft : undefined;
@@ -1340,7 +1346,24 @@ function StudioWorkspaceView({
     Number(codeFrame) < codeScene.frameCount
       ? { sceneId: codeScene.id, frame: Number(codeFrame) }
       : undefined;
-  const frameTargetKey = frameTarget ? `${frameTarget.sceneId}:${frameTarget.frame}` : undefined;
+  const codeTarget =
+    codeScope === 'movie'
+      ? ({ movie: true } as const)
+      : codeScope === 'scene'
+        ? codeScene && { sceneId: codeScene.id }
+        : frameTarget;
+  const codeTargetKey =
+    codeScope === 'movie'
+      ? 'movie'
+      : codeScope === 'scene'
+        ? `scene:${codeScene?.id}`
+        : `frame:${codeScene?.id}:${frameTarget?.frame}`;
+  const codeTargetLabel =
+    codeScope === 'movie'
+      ? 'Movie'
+      : codeScope === 'scene'
+        ? codeScene?.name
+        : `${codeScene?.name} · Frame ${frameTarget?.frame}`;
   const openingSceneId = stageAudience ? capture?.scenes[0]?.id : undefined;
   const renderedStagePosition = useMemo(
     () => livePosition ?? (openingSceneId ? { sceneId: openingSceneId, frame: 0 } : undefined),
@@ -2988,15 +3011,10 @@ function StudioWorkspaceView({
   function openCastScript(definitionId?: string) {
     const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
     if (definitionId && definition?.version !== BEHAVIOR_STUDIO_VERSION) return;
-    const scope =
-      definition &&
-      !compileStudioBehavior(
-        definition.draftSource ?? definition.source,
-        definition.version,
-        'sprite',
-      ).ok
-        ? 'frame'
-        : 'sprite';
+    const draft =
+      definition?.draftSource &&
+      studioScriptScope({ ...definition, source: definition.draftSource });
+    const scope = draft || (definition && studioScriptScope(definition)) || 'sprite';
     setCastScript({ documentSession, definition, scope });
   }
 
@@ -3029,9 +3047,12 @@ function StudioWorkspaceView({
         revealPanel('inspector');
         break;
       }
+      case 'movie':
+      case 'scene':
       case 'frame':
-        setCodeSceneId(target.sceneId);
-        setCodeFrame(String(target.frame));
+        setCodeScope(target.kind);
+        if ('sceneId' in target) setCodeSceneId(target.sceneId);
+        if (target.kind === 'frame') setCodeFrame(String(target.frame));
         revealPanel('code');
         break;
       case 'model':
@@ -3045,25 +3066,8 @@ function StudioWorkspaceView({
     if (active.documentSession !== documentSession || active.graph?.diagram.id !== diagramId)
       return;
     const authored = getStudioProject(active.graph);
-    const instance = authored?.behaviorInstances?.find(({ id }) => id === bindingId);
-    if (instance) {
-      const { spriteId, spanId, definitionId } = instance;
-      openCastBehavior(
-        definitionId,
-        spanId
-          ? { kind: 'span', spriteId, spanId, bindingId }
-          : { kind: 'sprite', spriteId, bindingId },
-      );
-      return;
-    }
-    const frame = authored?.frameBehaviors?.find(({ id }) => id === bindingId);
-    if (frame)
-      openCastBehavior(frame.definitionId, {
-        kind: 'frame',
-        sceneId: frame.sceneId,
-        frame: frame.frame,
-        bindingId,
-      });
+    const attachment = studioCastBindingTargets(authored).get(bindingId);
+    if (attachment) openCastBehavior(attachment.definitionId, attachment.target);
   }
 
   function saveBehaviorDrop(attachment: StudioBehaviorAttachment) {
@@ -3455,7 +3459,16 @@ function StudioWorkspaceView({
     if (!run) return;
     setRunError('');
     if (behaviorFault && explainAudience) presentation.close();
-    simulationService.endStudioPlayback(diagramId, run.id);
+    if (run.error || behaviorFault) {
+      simulationService.endStudioPlayback(diagramId, run.id);
+      return;
+    }
+    void simulationService
+      .controlStudio(diagramId, run.id, { kind: 'studio-stop' })
+      .catch((cause) => {
+        if (isPlaybackDocumentCurrent() && simulationService.studioView(diagramId)?.id === run.id)
+          setRunError(cause instanceof Error ? cause.message : String(cause));
+      });
   }
 
   async function sendPlaybackInput(
@@ -5132,6 +5145,7 @@ function StudioWorkspaceView({
                 (binding) => binding.sceneId === scene.id && binding.frame === frame,
               ) ?? [];
             const definitionId = bindings.length === 1 ? bindings[0].definitionId : undefined;
+            setCodeScope('frame');
             setCodeSceneId(scene.id);
             setCodeFrame(String(frame));
             setBehaviorRequest((previous) => {
@@ -5346,28 +5360,44 @@ function StudioWorkspaceView({
       </div>
     );
 
-  const code =
-    project && codeScene ? (
-      <div className="studio-frame-code">
-        <div className="studio-queue-controls">
-          {project.scenes.length > 1 && (
-            <label>
-              Scene for code
-              <select
-                value={codeScene.id}
-                onChange={(event) => {
-                  setCodeSceneId(event.currentTarget.value);
-                  setCodeFrame('0');
-                }}
-              >
-                {project.scenes.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+  const code = project ? (
+    <div className="studio-frame-code">
+      <div className="studio-queue-controls">
+        <label>
+          Code scope
+          <select
+            value={codeScope}
+            onChange={(event) => {
+              setBehaviorRequest(undefined);
+              setCodeScope(event.currentTarget.value as typeof codeScope);
+            }}
+          >
+            {(['frame', 'scene', 'movie'] as const).map((value) => (
+              <option key={value} value={value}>
+                {studioScopeLabels[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {codeScope !== 'movie' && codeScene && project.scenes.length > 1 && (
+          <label>
+            Scene for code
+            <select
+              value={codeScene.id}
+              onChange={(event) => {
+                setCodeSceneId(event.currentTarget.value);
+                setCodeFrame('0');
+              }}
+            >
+              {project.scenes.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {codeScope === 'frame' && codeScene && (
           <label>
             Frame for code
             <input
@@ -5378,69 +5408,64 @@ function StudioWorkspaceView({
               onChange={(event) => setCodeFrame(event.currentTarget.value)}
             />
           </label>
-          {livePosition && (
-            <button
-              type="button"
-              className="studio-action-icon"
-              aria-label="Use playhead"
-              title="Use playhead"
-              onClick={() => {
-                setCodeSceneId(livePosition.sceneId);
-                setCodeFrame(String(livePosition.frame));
-              }}
-            >
-              <LocateFixed size={16} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {frameTarget && frameTargetKey && (
-          <StudioBehaviorEditor
-            key={`${documentSession}:${frameTargetKey}`}
-            graph={graph}
-            scope="frame"
-            targetLabel={`${codeScene.name} · Frame ${frameTarget.frame}`}
-            retainedDraft={{ drafts: frameDrafts, key: frameTargetKey }}
-            selectionRequest={
-              behaviorRequest?.kind === 'frame' &&
-              behaviorRequest.sceneId === frameTarget.sceneId &&
-              behaviorRequest.frame === frameTarget.frame
-                ? behaviorRequest
-                : undefined
-            }
-            bindings={
-              project.frameBehaviors?.filter(
-                ({ sceneId, frame }) =>
-                  sceneId === frameTarget.sceneId && frame === frameTarget.frame,
-              ) ?? []
-            }
-            disabled={!editable}
-            onSaveDefinition={(definition, scope, original) =>
-              workspace.saveStudioBehaviorSource(
-                { diagramId, documentSession },
-                'Save frame Behavior source',
-                { definition, scope, original },
-              )
-            }
-            onSaveAndAttach={(definition) =>
-              workspace.saveStudioBehaviorSource(
-                { diagramId, documentSession },
-                'Save and attach frame Behavior',
-                { definition, scope: 'frame', target: frameTarget },
-              )
-            }
-            onEditBinding={(change) =>
-              workspace.editStudioBehaviorBinding(
-                { diagramId, documentSession },
-                frameTarget,
-                change,
-              )
-            }
-          />
+        )}
+        {livePosition && codeScope !== 'movie' && (
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Use playhead"
+            title="Use playhead"
+            onClick={() => {
+              setCodeSceneId(livePosition.sceneId);
+              setCodeFrame(String(livePosition.frame));
+            }}
+          >
+            <LocateFixed size={16} aria-hidden="true" />
+          </button>
         )}
       </div>
-    ) : (
-      <p className="studio-empty-panel">Create a scene in Score to write frame code.</p>
-    );
+      {codeScope !== 'movie' && !codeScene && (
+        <p className="studio-empty-panel">Create a scene in Score to write {codeScope} code.</p>
+      )}
+      {codeTarget && codeTargetLabel && (
+        <StudioBehaviorEditor
+          key={`${documentSession}:${codeTargetKey}`}
+          graph={graph}
+          scope={codeScope}
+          targetLabel={codeTargetLabel}
+          retainedDraft={{ drafts: codeDrafts, key: codeTargetKey }}
+          selectionRequest={
+            behaviorRequest?.kind === codeScope &&
+            (!('sceneId' in behaviorRequest) || behaviorRequest.sceneId === codeScene?.id) &&
+            (!('frame' in behaviorRequest) || behaviorRequest.frame === frameTarget?.frame)
+              ? behaviorRequest
+              : undefined
+          }
+          bindings={studioBehaviorBindingsForTarget(project, codeTarget)}
+          disabled={!editable}
+          onSaveDefinition={(definition, scope, original) =>
+            workspace.saveStudioBehaviorSource(
+              { diagramId, documentSession },
+              `Save ${scope} Behavior source`,
+              { definition, scope, original },
+            )
+          }
+          onSaveAndAttach={(definition) =>
+            workspace.saveStudioBehaviorSource(
+              { diagramId, documentSession },
+              `Save and attach ${codeScope} Behavior`,
+              { definition, scope: codeScope, target: codeTarget },
+            )
+          }
+          onEditBinding={(change) =>
+            workspace.editStudioBehaviorBinding({ diagramId, documentSession }, codeTarget, change)
+          }
+        />
+      )}
+    </div>
+  ) : (
+    <p className="studio-empty-panel">Create a scene in Score to write frame code.</p>
+  );
 
   const workspaceTools = (
     <div className="studio-workspace-controls">

@@ -532,7 +532,7 @@ Within the Go backend, the generated `studiodto` payload types share the endpoin
 
 Check `capabilities.physicsEnableBodyId` to supply a stable `bodyId` with `physics.enable`. Later actions in the same batch can then configure the body, use it in a scenario, or link additional sprites. A conflicting ID or sprite link returns `409 STUDIO_ID_CONFLICT`. Use `physics.link {spriteId, bodyId}` to set a saved sprite's body link. Explicit `null` detaches the sprite and retains its previous body. Use `physics.body.update` with partial `changes.pose` to edit a saved body's starting pose. Use `physics.body.remove` in the same kind of authoring batch to detach its sprites and remove the saved body. A known command target in an attached Behavior must be retargeted or detached first. [Saved physics editing](STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
 
-`behavior.definition.remove {definitionId}` deletes a Studio v4 source and its sprite, span, frame and native bindings in one Studio authoring batch. Discover it in `capabilities.authoringActions`. [Saved Behavior editing](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+`behavior.definition.remove {definitionId}` deletes a Studio v4 source and its sprite, span, frame, scene, movie and native bindings in one Studio authoring batch. Discover it in `capabilities.authoringActions`. [Saved Behavior editing](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use `physics.scenario.upsert` to save a named initial body set and `physics.scenario.remove` to remove it. Select it with `physicsScenarioId` when starting a Studio run. Player package preparation accepts the default physics scenario in `options` and optional alternative physics scenario IDs in `selection`. [Physics scenario commands](STUDIO_DEV_MCP.md#choose-a-physics-scenario)
 
@@ -567,6 +567,8 @@ To release one observed Score wait when `capabilities.scoreSignalResetRevision` 
 Send `goto` with a `markerId` from the run's captured revision. A marker absent from the capture returns 422 before queuing. Start a new run to use updated marker positions.
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
+
+Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MCP.md#attach-a-movie-or-scene-script), frame preparation and exit events, and `spriteStep` on Score arrivals.
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 

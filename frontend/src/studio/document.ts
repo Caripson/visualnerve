@@ -44,10 +44,14 @@ import {
   type StudioPropertyBinding,
 } from './property-binding-definition';
 import {
+  studioBehaviorBindingGroups,
   studioMarkerParameters,
   studioMessageTargetParameters,
   validateStudioMessageTargets,
+  type StudioBehaviorCollections,
 } from './behavior-references';
+
+export { studioBehaviorBindingGroups };
 
 export type {
   StudioPhysicsBody,
@@ -204,20 +208,23 @@ export function studioBodyOwnsTrack(property: StudioTrackProperty): boolean {
   return property === 'position' || property === 'scale' || property === 'rotation';
 }
 
-interface StudioBehaviorConfiguration {
+export interface StudioMovieBehaviorInstance {
   id: UUID;
   definitionId: string;
   enabled: boolean;
   parameters: BehaviorParameters;
 }
 
-export interface StudioBehaviorInstance extends StudioBehaviorConfiguration {
+export interface StudioBehaviorInstance extends StudioMovieBehaviorInstance {
   spriteId: UUID;
   spanId?: UUID;
 }
 
-export interface StudioFrameBehaviorInstance extends StudioBehaviorConfiguration {
+export interface StudioSceneBehaviorInstance extends StudioMovieBehaviorInstance {
   sceneId: UUID;
+}
+
+export interface StudioFrameBehaviorInstance extends StudioSceneBehaviorInstance {
   frame: number;
 }
 
@@ -302,9 +309,20 @@ export interface StudioProjectV1 {
   exploreControls?: StudioExploreControl[];
   behaviorInstances?: StudioBehaviorInstance[];
   frameBehaviors?: StudioFrameBehaviorInstance[];
+  movieBehaviors?: StudioMovieBehaviorInstance[];
+  sceneBehaviors?: StudioSceneBehaviorInstance[];
   physics?: StudioPhysicsSettings;
   bodies?: StudioPhysicsBody[];
   physicsScenarios?: StudioPhysicsScenario[];
+}
+
+export function studioBehaviorInstances(project: StudioBehaviorCollections) {
+  return [
+    ...(project.behaviorInstances ?? []),
+    ...(project.frameBehaviors ?? []),
+    ...(project.movieBehaviors ?? []),
+    ...(project.sceneBehaviors ?? []),
+  ];
 }
 
 export type StudioProjectExtension =
@@ -331,8 +349,7 @@ const requiredCollections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 
 const optionalCollections = [
   'mediaAssets',
   'audioClips',
-  'behaviorInstances',
-  'frameBehaviors',
+  ...studioBehaviorBindingGroups.map(([, key]) => key),
   'markers',
   'cues',
   'tempoPoints',
@@ -1737,6 +1754,7 @@ function validateScoreControls(
 const behaviorConfigurationFields = ['id', 'definitionId', 'enabled', 'parameters'] as const;
 
 function validateBehaviorConfiguration(item: Record<string, unknown>, path: string) {
+  identity(item.id, `${path}.id`);
   requireValue(
     typeof item.definitionId === 'string' && item.definitionId.length > 0,
     `${path}.definitionId`,
@@ -1750,13 +1768,30 @@ function validateBehaviorConfiguration(item: Record<string, unknown>, path: stri
   );
 }
 
+function movieBehaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioMovieBehaviorInstance {
+  validateBehaviorConfiguration(fields(value, path, behaviorConfigurationFields), path);
+}
+
+function sceneBehaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioSceneBehaviorInstance {
+  const item = fields(value, path, [...behaviorConfigurationFields, 'sceneId']);
+  identity(item.sceneId, `${path}.sceneId`);
+  validateBehaviorConfiguration(item, path);
+}
+
 function behaviorInstance(
   value: unknown,
   path: string,
   fields: FieldCheck,
 ): asserts value is StudioBehaviorInstance {
   const item = fields(value, path, [...behaviorConfigurationFields, 'spriteId'], ['spanId']);
-  identity(item.id, `${path}.id`);
   identity(item.spriteId, `${path}.spriteId`);
   if (Object.hasOwn(item, 'spanId')) identity(item.spanId, `${path}.spanId`);
   validateBehaviorConfiguration(item, path);
@@ -1768,7 +1803,6 @@ function frameBehaviorInstance(
   fields: FieldCheck,
 ): asserts value is StudioFrameBehaviorInstance {
   const item = fields(value, path, [...behaviorConfigurationFields, 'sceneId', 'frame']);
-  identity(item.id, `${path}.id`);
   identity(item.sceneId, `${path}.sceneId`);
   integer(item.frame, 0, `${path}.frame`);
   validateBehaviorConfiguration(item, path);
@@ -1790,17 +1824,36 @@ function validateBehaviorInstances(
   const frameInstances = Object.hasOwn(project, 'frameBehaviors')
     ? readCollection(project.frameBehaviors, 'frameBehaviors', frameBehaviorInstance, fields)
     : undefined;
-  if (!spriteInstances?.size && !frameInstances?.size) return;
+  const movieInstances = Object.hasOwn(project, 'movieBehaviors')
+    ? readCollection(project.movieBehaviors, 'movieBehaviors', movieBehaviorInstance, fields)
+    : undefined;
+  const sceneInstances = Object.hasOwn(project, 'sceneBehaviors')
+    ? readCollection(project.sceneBehaviors, 'sceneBehaviors', sceneBehaviorInstance, fields)
+    : undefined;
+  if (
+    !spriteInstances?.size &&
+    !frameInstances?.size &&
+    !movieInstances?.size &&
+    !sceneInstances?.size
+  )
+    return;
+  const instanceIds = new Set<UUID>();
   const library = getBehaviorLibrary(graph);
   validateBehaviorLibrary(library);
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const programs = new Map<string, ReturnType<typeof compileBehavior>>();
   const markerParameters = new Map<string, ReadonlySet<string>>();
   const validateDefinition = (
-    instance: StudioBehaviorConfiguration,
+    instance: StudioMovieBehaviorInstance,
     path: string,
     scope: BehaviorStudioScope,
   ) => {
+    requireValue(
+      !instanceIds.has(instance.id),
+      `${path}.id`,
+      'Behavior instance IDs must be unique across all Studio attachments.',
+    );
+    instanceIds.add(instance.id);
     const definition = definitions.get(instance.definitionId);
     requireValue(
       definition,
@@ -1865,13 +1918,19 @@ function validateBehaviorInstances(
   }
   for (const [index, instance] of [...(frameInstances?.values() ?? [])].entries()) {
     const path = `${projectPath}.frameBehaviors.${index}`;
-    requireValue(
-      !spriteInstances?.has(instance.id),
-      `${path}.id`,
-      'Behavior instance IDs must be unique across sprites and frames.',
-    );
     requireScoreFrame(instance, scenes, path);
     validateDefinition(instance, path, 'frame');
+  }
+  for (const [index, instance] of [...(movieInstances?.values() ?? [])].entries())
+    validateDefinition(instance, `${projectPath}.movieBehaviors.${index}`, 'movie');
+  for (const [index, instance] of [...(sceneInstances?.values() ?? [])].entries()) {
+    const path = `${projectPath}.sceneBehaviors.${index}`;
+    requireValue(
+      scenes.has(instance.sceneId),
+      `${path}.sceneId`,
+      'Choose a scene in this project.',
+    );
+    validateDefinition(instance, path, 'scene');
   }
 }
 
@@ -2270,6 +2329,8 @@ export function createStudioIdMap(): StudioIdMap {
     spans: new Map(),
     behaviorInstances: new Map(),
     frameBehaviors: new Map(),
+    movieBehaviors: new Map(),
+    sceneBehaviors: new Map(),
     markers: new Map(),
     cues: new Map(),
     tempoPoints: new Map(),

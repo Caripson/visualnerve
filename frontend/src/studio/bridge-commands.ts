@@ -3,7 +3,7 @@ import {
   isBehaviorParameters,
   type BehaviorDefinition,
 } from '../behaviors/document';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { BEHAVIOR_STUDIO_VERSION, isStudioBehaviorScope } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import {
@@ -248,6 +248,7 @@ export interface StudioBridgeProjection {
     behaviorFaultPause: boolean;
     studioMessages: boolean;
     studioFunctions?: boolean;
+    studioLifecycle?: boolean;
     spriteHighlights: boolean;
     replacePreview: boolean;
     replaceReady?: boolean;
@@ -351,6 +352,13 @@ function behaviorTarget(value: unknown, path: string): StudioBehaviorTarget {
     return { spriteId: stableId(fields(raw, path, ['spriteId']).spriteId, `${path}.spriteId`) };
   if (Object.hasOwn(raw, 'spanId'))
     return { spanId: stableId(fields(raw, path, ['spanId']).spanId, `${path}.spanId`) };
+  if (Object.hasOwn(raw, 'movie')) {
+    if (fields(raw, path, ['movie']).movie !== true)
+      invalid(`${path}.movie`, 'Choose the movie with true.');
+    return { movie: true };
+  }
+  if (!Object.hasOwn(raw, 'frame'))
+    return { sceneId: stableId(fields(raw, path, ['sceneId']).sceneId, `${path}.sceneId`) };
   const target = fields(raw, path, ['sceneId', 'frame']);
   const frame = number(target.frame, `${path}.frame`);
   if (!Number.isSafeInteger(frame) || frame < 0)
@@ -404,6 +412,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       behaviorFaultPause: true,
       studioMessages: true,
       studioFunctions: true,
+      studioLifecycle: true,
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,
@@ -1018,8 +1027,8 @@ function applyAction(
     }
     case 'behavior.definition.upsert': {
       const scope = input.scope;
-      if (scope !== 'sprite' && scope !== 'frame')
-        invalid(`${path}.scope`, 'Choose sprite or frame.');
+      if (!isStudioBehaviorScope(scope))
+        invalid(`${path}.scope`, 'Choose sprite, frame, movie or scene.');
       const definition = fields(input.definition, `${path}.definition`, [
         'id',
         'name',

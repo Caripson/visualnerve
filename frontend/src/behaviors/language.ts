@@ -12,6 +12,8 @@ import {
   type BehaviorLanguageContract,
   type BehaviorLanguageEventKind,
   type BehaviorParameterType,
+  type BehaviorStudioScope,
+  type StudioPositionEventKind,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
 import {
@@ -89,8 +91,8 @@ type StudioContactPosition = StudioSpritePosition & {
 };
 export type StudioSpriteActivationInput = 'pointer' | 'touch' | 'keyboard' | 'api';
 export type BehaviorStudioEvent =
-  | (StudioEventPosition & { kind: 'frameEntered' })
-  | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteExited' })
+  | (StudioEventPosition & { kind: StudioPositionEventKind })
+  | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteStep' | 'spriteExited' })
   | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
   | (StudioSpritePosition & {
       kind: 'spriteMessage';
@@ -289,7 +291,7 @@ type Handler = BehaviorLocation & { body: readonly Statement[] } & (
 
 type CompilerContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
 
-export type BehaviorStudioScope = 'sprite' | 'frame';
+export type { BehaviorStudioScope } from './language-contract';
 
 export interface BehaviorProgram {
   readonly version: number;
@@ -1495,7 +1497,7 @@ export function compileStudioBehavior(
   const contract: CompilerContract = studioBehaviorLanguageContract();
   const result = compile(source, contract);
   if (!scope || !result.ok) return result;
-  const context = scope === 'sprite' ? 'studio-sprite' : 'studio-frame';
+  const context = `studio-${scope}` as const;
   const invalid = result.program.handlers.find(
     ({ kind }) => contract.events[kind]?.context !== context,
   );
@@ -1681,7 +1683,16 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
       return { 'queue.previousLength': event.previous, 'queue.length': event.current };
     case 'message':
       return { 'event.source': event.source, 'event.target': event.target };
+    case 'framePrepared':
     case 'frameEntered':
+    case 'frameExited':
+    case 'moviePrepared':
+    case 'movieStarted':
+    case 'movieStopped':
+    case 'scenePrepared':
+    case 'sceneEntered':
+    case 'sceneExited':
+    case 'spriteStep':
     case 'spriteEntered':
     case 'spriteExited':
     case 'spriteActivated':

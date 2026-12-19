@@ -13,6 +13,7 @@ import type { StudioSimulationView } from '../simulation/service';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
+  studioBehaviorEventScope,
   studioBehaviorTracePointsToSender,
   studioBehaviorTraceTrialSeed,
   studioBehaviorTrialEventKinds,
@@ -20,7 +21,13 @@ import {
   type StudioBehaviorTrialSeed as TrialSeed,
 } from './behavior-diagnostics';
 import type { StudioBehaviorTrace } from './behavior-runtime';
-import type { StudioCastBehaviorTarget } from './cast-behaviors';
+import {
+  matchingStudioCastTargets,
+  studioCastBindingTargets,
+  studioScriptScope,
+  studioScopeLabels,
+  type StudioCastBehaviorTarget,
+} from './cast-behaviors';
 import type { StudioProjectV1 } from './document';
 import './behavior-diagnostics.css';
 
@@ -72,6 +79,9 @@ function traceTarget(
         : sprite,
     };
   }
+  const scope = studioBehaviorEventScope(event.kind);
+  if (scope === 'movie') return { id: 'movie', label: 'Movie' };
+  if (scope === 'scene') return { id: `scene:${event.sceneId}`, label: `Scene · ${scene}` };
   return {
     id: `frame:${event.sceneId}:${event.frame}`,
     label: `${scene} · Frame ${event.frame}`,
@@ -257,6 +267,10 @@ function HandlerTrial({
               if (id === 'captured' && seed) {
                 setScope(seed.scope);
                 setHandlerKind(seed.event.kind);
+              } else {
+                const next = definitions.find((definition) => `saved:${definition.id}` === id);
+                const inferred = next && studioScriptScope(next);
+                if (inferred) setScope(inferred);
               }
             }}
           >
@@ -278,12 +292,15 @@ function HandlerTrial({
           <select
             value={scope}
             onChange={(event) => {
-              setScope(event.currentTarget.value === 'frame' ? 'frame' : 'sprite');
+              setScope(event.currentTarget.value as BehaviorStudioScope);
               resetInputs();
             }}
           >
-            <option value="sprite">Sprite</option>
-            <option value="frame">Frame</option>
+            {Object.entries(studioScopeLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -394,32 +411,17 @@ export function StudioBehaviorDiagnostics({
     () => definitions.filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION),
     [definitions],
   );
-  const savedTargets = useMemo(() => {
-    const targets = new Map<string, { definitionId: string; target: StudioCastBehaviorTarget }>();
-    if (!open) return targets;
-    for (const { id, definitionId, spriteId, spanId } of project?.behaviorInstances ?? []) {
-      targets.set(id, {
-        definitionId,
-        target: spanId
-          ? { kind: 'span', spriteId, spanId, bindingId: id }
-          : { kind: 'sprite', spriteId, bindingId: id },
-      });
-    }
-    for (const { id, definitionId, sceneId, frame } of project?.frameBehaviors ?? []) {
-      targets.set(id, { definitionId, target: { kind: 'frame', sceneId, frame, bindingId: id } });
-    }
-    return targets;
-  }, [open, project]);
+  const savedTargets = useMemo(
+    () =>
+      open && project && runProject ? matchingStudioCastTargets(project, runProject) : undefined,
+    [open, project, runProject],
+  );
   const rows = useMemo(() => {
     if (!open || !runProject) return [];
     const sprites = new Map(runProject.sprites.map(({ id, name }) => [id, name]));
     const scenes = new Map(runProject.scenes.map(({ id, name }) => [id, name]));
     const spans = new Map(runProject.spans.map((span) => [span.id, span]));
-    const bindings = new Map(
-      [...(runProject.behaviorInstances ?? []), ...(runProject.frameBehaviors ?? [])].map(
-        ({ id, parameters }) => [id, parameters],
-      ),
-    );
+    const bindings = studioCastBindingTargets(runProject);
     const occurrences = new Map<string, number>();
     return (capture?.state?.behaviors?.trace ?? [])
       .map((row) => {
@@ -445,7 +447,7 @@ export function StudioBehaviorDiagnostics({
             : undefined,
           scene: scenes.get(event.sceneId) ?? event.sceneId,
           source: sources.get(row.definitionId),
-          parameters: bindings.get(row.instanceId) ?? {},
+          parameters: bindings.get(row.instanceId)?.parameters ?? {},
         };
       })
       .reverse();
@@ -578,7 +580,7 @@ export function StudioBehaviorDiagnostics({
                 {matching.slice(0, limit).map((entry) => {
                   const { key, row, target, scene, source, parameters, recipient } = entry;
                   const { event } = row;
-                  const saved = savedTargets.get(row.instanceId);
+                  const saved = savedTargets?.get(row.instanceId);
                   const canOpenTarget = saved?.definitionId === row.definitionId;
                   const seed: TrialSeed | undefined =
                     source && capture

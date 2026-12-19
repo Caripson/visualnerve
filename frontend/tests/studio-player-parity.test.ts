@@ -520,6 +520,74 @@ it('applies the combined startup cap to enabled sprite and frame bindings withou
   );
 });
 
+it('preserves lifecycle order and effects at a nonzero start in the saved editor and Player ZIP', async () => {
+  const { graph, project, library, options } = studioAdmissionFixture();
+  const { sceneId, frame } = options.start;
+  const bind = (name: string, source: string) => {
+    const definitionId = crypto.randomUUID();
+    library.definitions.push({ id: definitionId, name, version: 4, source });
+    return { id: crypto.randomUUID(), definitionId, enabled: true, parameters: {} };
+  };
+  project.movieBehaviors = [
+    bind(
+      'Open checkout',
+      `property visits as number = 0
+on moviePrepared
+  set visits to visits + 1
+end
+on movieStarted
+  signal score "normal"
+end
+on movieStopped
+  set visits to visits + 1
+end`,
+    ),
+  ];
+  project.sceneBehaviors = [
+    {
+      ...bind('Watch scene', 'on scenePrepared\nend\non sceneEntered\nend\non sceneExited\nend'),
+      sceneId,
+    },
+  ];
+  project.frameBehaviors = [
+    {
+      ...bind('Watch frame', 'on framePrepared\nend\non frameEntered\nend\non frameExited\nend'),
+      sceneId,
+      frame,
+    },
+  ];
+  project.behaviorInstances = [
+    {
+      ...bind('Step', 'on spriteStep\n  set opacity of sprite to 75\nend'),
+      spriteId: project.spans[0].spriteId,
+    },
+  ];
+  const { editor, player } = await comparableRuns(graph, options, sceneId);
+  editor.play();
+  player.play();
+  const opening = through(player, 0);
+  expect(opening).toEqual(through(editor, 0));
+  expect(opening.score.position).toEqual({ sceneId, frame: 0 });
+  expect(opening.behaviors?.spriteOpacity).toMatchObject([{ percent: 75 }]);
+  const final = through(player, player.horizonTick);
+  expect(final).toEqual(through(editor, editor.horizonTick));
+  expect(final.behaviors?.instanceProperties).toMatchObject([{ values: { visits: 2 } }]);
+  expect(
+    final.behaviors?.trace.filter((row) => row.outcome === 'handled').map((row) => row.event.kind),
+  ).toEqual([
+    'moviePrepared',
+    'movieStarted',
+    'scenePrepared',
+    'sceneEntered',
+    'framePrepared',
+    'frameEntered',
+    'frameExited',
+    'spriteStep',
+    'sceneExited',
+    'movieStopped',
+  ]);
+});
+
 it('matches saved editor queue, reserve, and Score Behavior traces after the Player ZIP round trip', async () => {
   const { graph } = JSON.parse(checkoutFixture) as StudioEnvelope;
   const { id: sceneId } = getStudioProject(graph)!.scenes[0];

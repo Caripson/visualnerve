@@ -7,7 +7,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	explicitID := object{"type": "string", "minLength": 1, "maxLength": 16384, "description": "A saved or explicit test identifier."}
 	optionalID := object{"type": "string", "maxLength": 16384}
-	scope := behaviorChoice("sprite", "frame")
+	scope := studioBehaviorScope()
 	location := ref("StudioBehaviorTrialLocation")
 	signal := object{"type": "string", "minLength": 1, "maxLength": 80}
 	values := object{"type": "object", "additionalProperties": object{"oneOf": []any{text, number, boolean}}}
@@ -16,7 +16,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"line": ordinal, "column": ordinal,
 	})
 	schemas["StudioBehaviorTrialEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
-		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteActivated", "spriteMessage", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
+		"kind":    studioBehaviorEventKinds(),
 		"sceneId": explicitID, "frame": count, "tick": count, "arrivalOrdinal": count,
 		"spriteId": explicitID, "spanId": optionalID, "bodyId": optionalID, "input": ref("StudioSpriteActivationInput"),
 		"message": signal, "senderSpriteId": optionalID, "senderBindingId": explicitID,

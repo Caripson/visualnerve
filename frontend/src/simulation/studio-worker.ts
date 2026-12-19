@@ -542,11 +542,29 @@ export class StudioWorkerRun {
     this.pendingPreview = undefined;
   }
 
+  /** Intentional stop or end of playback. Disposal of a replay candidate must stay inert. */
+  finalize() {
+    if (this.terminal || this.behaviorFault) return;
+    const fault = this.behaviors?.finalize(this.tick, this.score.snapshot());
+    this.engine.stop();
+    if (fault) {
+      this.halt(fault.message, fault);
+      return;
+    }
+    this.physics?.releaseForces();
+    this.pending = [];
+    this.spriteMessages = [];
+    this.deferredQueueSignals = [];
+    this.score.clearPendingAutomaticBehaviorCause();
+    this.status = 'completed';
+  }
+
   reset() {
     const behaviors = this.createBehaviors();
     const score = this.createScore(behaviors);
     const engine = this.createEngine();
     const physics = this.createPhysics();
+    this.finalize();
     this.dispose();
     this.behaviors = behaviors;
     this.score = score;
@@ -1038,16 +1056,8 @@ export class StudioWorkerRun {
         }
       }
     }
-    if (tick === this.horizonTick) {
-      // The captured Studio horizon also bounds an unfinished native drain.
-      this.engine.stop();
-      this.physics?.releaseForces();
-      this.pending = [];
-      this.spriteMessages = [];
-      this.deferredQueueSignals = [];
-      this.score.clearPendingAutomaticBehaviorCause();
-      this.status = 'completed';
-    }
+    // The captured Studio horizon also bounds an unfinished native drain.
+    if (tick === this.horizonTick) this.finalize();
   }
 
   private keepAppliedInputs(start: number, processedScoreInputs: number) {

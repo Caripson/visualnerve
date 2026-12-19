@@ -12,7 +12,7 @@ import {
   StudioBehaviorReferenceRemapError,
   studioBehaviorParameterUses,
 } from './behavior-reference-remap';
-import { studioScopedPrograms } from './behavior-references';
+import { studioBehaviorBindingGroups, studioScopedPrograms } from './behavior-references';
 import {
   createStudioIdMap,
   getStudioProject,
@@ -64,10 +64,8 @@ function remapStudioBehaviors(
   const library = getBehaviorLibrary(graph);
   if (!library.definitions.length) return graph;
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
-  for (const [scope, instances] of [
-    ['sprite', studio.behaviorInstances],
-    ['frame', studio.frameBehaviors],
-  ] as const) {
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const instances = studio[key];
     if (!instances?.length) continue;
     const programs = studioScopedPrograms(instances, library.definitions, scope);
     const parameterUses = new Map(
@@ -116,7 +114,7 @@ function remapStudioBehaviors(
           throw new StudioDocumentError(
             409,
             'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
-            `diagram.settings.studio.${scope === 'sprite' ? 'behaviorInstances' : 'frameBehaviors'}.${index}.parameters.${name}`,
+            `diagram.settings.studio.${key}.${index}.parameters.${name}`,
             `“${definition.name}”${source} (${error.line}:${error.column}): ${error.message}`,
           );
         }
@@ -251,7 +249,7 @@ export function remapStudioGraph(
     instance.spriteId = remap('sprites', instance.spriteId);
     if (instance.spanId !== undefined) instance.spanId = remap('spans', instance.spanId);
   }
-  for (const instance of studio.frameBehaviors ?? [])
+  for (const instance of [...(studio.frameBehaviors ?? []), ...(studio.sceneBehaviors ?? [])])
     instance.sceneId = remap('scenes', instance.sceneId);
   const referenceMap = (...keys: (keyof StudioIdMap)[]) =>
     new Map(keys.flatMap((key) => [...(idMap?.[key] ?? []), ...maps[key]]));
@@ -269,6 +267,8 @@ export function remapStudioGraph(
       spans: referenceMap('spans'),
       behaviorInstances: referenceMap('behaviorInstances'),
       frameBehaviors: referenceMap('frameBehaviors'),
+      movieBehaviors: referenceMap('movieBehaviors'),
+      sceneBehaviors: referenceMap('sceneBehaviors'),
     },
     // A clone enumerates every authored identity, including those from a supplied history map.
     clone,

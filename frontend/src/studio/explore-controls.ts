@@ -3,7 +3,11 @@ import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
-import { studioBehaviorTargetsExploreControl, studioScopedPrograms } from './behavior-references';
+import {
+  studioBehaviorBindingGroups,
+  studioBehaviorTargetsExploreControl,
+  studioScopedPrograms,
+} from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -97,10 +101,8 @@ export function getStudioExploreControlRemovalIssue(
       .map(({ title }) => `Explain step “${title}”`),
   );
   const { definitions } = getBehaviorLibrary(graph);
-  for (const [scope, attachments] of [
-    ['sprite', project.behaviorInstances],
-    ['frame', project.frameBehaviors],
-  ] as const) {
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const attachments = project[key];
     if (!attachments?.length) continue;
     const programs = studioScopedPrograms(attachments, definitions, scope);
     for (const { definitionId, parameters } of attachments) {

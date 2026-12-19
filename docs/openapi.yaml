@@ -40032,7 +40032,9 @@
               "scope": {
                 "enum": [
                   "sprite",
-                  "frame"
+                  "frame",
+                  "movie",
+                  "scene"
                 ],
                 "type": "string"
               },
@@ -40052,7 +40054,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
+            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame, scene, movie and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
             "properties": {
               "definitionId": {
                 "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
@@ -40098,7 +40100,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Detach the requested Studio Behavior from its saved sprite, span or frame. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.",
+            "description": "Detach the requested Studio Behavior from its saved sprite, span, frame, scene or movie. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.",
             "properties": {
               "bindingId": {
                 "format": "uuid",
@@ -40782,6 +40784,10 @@
             "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar.",
             "type": "boolean"
           },
+          "studioLifecycle": {
+            "description": "Studio v4 supports movie and scene bindings, frame preparation and exit, and a sprite step on each Score arrival.",
+            "type": "boolean"
+          },
           "studioMessages": {
             "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
             "type": "boolean"
@@ -40845,8 +40851,17 @@
           },
           "kind": {
             "enum": [
+              "moviePrepared",
+              "movieStarted",
+              "movieStopped",
+              "scenePrepared",
+              "sceneEntered",
+              "sceneExited",
+              "framePrepared",
               "frameEntered",
+              "frameExited",
               "spriteEntered",
+              "spriteStep",
               "spriteExited",
               "spriteActivated",
               "spriteMessage",
@@ -41320,7 +41335,7 @@
         ]
       },
       "StudioBehaviorTarget": {
-        "description": "Select one sprite, saved Score span or absolute scene frame. A span binding derives its sprite from the saved span and follows that span when moved.",
+        "description": "Select one sprite, saved Score span, absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
         "oneOf": [
           {
             "additionalProperties": false,
@@ -41350,6 +41365,34 @@
           },
           {
             "$ref": "#/components/schemas/StudioPosition"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "movie": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "movie"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sceneId"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -41454,7 +41497,9 @@
           "scope": {
             "enum": [
               "sprite",
-              "frame"
+              "frame",
+              "movie",
+              "scene"
             ],
             "type": "string"
           },
@@ -41884,8 +41929,17 @@
           },
           "kind": {
             "enum": [
+              "moviePrepared",
+              "movieStarted",
+              "movieStopped",
+              "scenePrepared",
+              "sceneEntered",
+              "sceneExited",
+              "framePrepared",
               "frameEntered",
+              "frameExited",
               "spriteEntered",
+              "spriteStep",
               "spriteExited",
               "spriteActivated",
               "spriteMessage",
@@ -42156,7 +42210,9 @@
           "scope": {
             "enum": [
               "sprite",
-              "frame"
+              "frame",
+              "movie",
+              "scene"
             ],
             "type": "string"
           }
@@ -42195,7 +42251,9 @@
           "scope": {
             "enum": [
               "sprite",
-              "frame"
+              "frame",
+              "movie",
+              "scene"
             ],
             "type": "string"
           },
@@ -44265,6 +44323,50 @@
         "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
         "type": "string"
       },
+      "StudioMovieBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Overrides for the attached Studio v4 source. Decimals are valid for parameters declared as decimal. Parameters declared as number require a safe integer.",
+            "maxProperties": 32,
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "enabled",
+          "parameters"
+        ],
+        "type": "object"
+      },
       "StudioPhysicsBody": {
         "oneOf": [
           {
@@ -45822,6 +45924,12 @@
             },
             "type": "array"
           },
+          "movieBehaviors": {
+            "items": {
+              "$ref": "#/components/schemas/StudioMovieBinding"
+            },
+            "type": "array"
+          },
           "physics": {
             "$ref": "#/components/schemas/StudioPhysicsWorld"
           },
@@ -45835,6 +45943,12 @@
           "propertyBindings": {
             "items": {
               "$ref": "#/components/schemas/StudioPropertyBinding"
+            },
+            "type": "array"
+          },
+          "sceneBehaviors": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSceneBinding"
             },
             "type": "array"
           },
@@ -47071,6 +47185,55 @@
           "id",
           "name",
           "frameCount"
+        ],
+        "type": "object"
+      },
+      "StudioSceneBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Overrides for the attached Studio v4 source. Decimals are valid for parameters declared as decimal. Parameters declared as number require a safe integer.",
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "enabled",
+          "parameters",
+          "sceneId"
         ],
         "type": "object"
       },
@@ -78576,7 +78739,7 @@
     },
     "/diagrams/{diagramId}/studio/player-packages/prepare": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. Use selection.nodeIds and selection.edgeIds to include additional saved Chart objects, including both endpoints of selected connections. A selected Explain step that has a saved Chart view requires Chart content when the source has Chart nodes. Use selection.scenarioIds for additional saved model scenarios available in Free play alongside Base and the named options.scenarioId. A selected Explain step can retain its own Reset scenario for that step. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans, frames, scenes and movies. Invalid published bindings, invalid scenario, physics or Explore arguments, or excess attachments return 422. A playable package that configures queue-driven reserve closing also returns 422 if Base or a published model scenario lacks enabled native Behaviors. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
         "operationId": "post_diagrams_diagramId_studio_player-packages_prepare",
         "parameters": [
           {
@@ -78761,7 +78924,7 @@
     },
     "/diagrams/{diagramId}/studio/runs": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. A stale baseVersion returns 409 VERSION_CONFLICT. An ordinary start returns the same code before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same project, including one in another tab, returns 409 STUDIO_RUN_ACTIVE. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span, frame, scene or movie scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. A stale baseVersion returns 409 VERSION_CONFLICT. An ordinary start returns the same code before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start or existing live run for the same project, including one in another tab, returns 409 STUDIO_RUN_ACTIVE. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
         "operationId": "post_diagrams_diagramId_studio_runs",
         "parameters": [
           {

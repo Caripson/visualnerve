@@ -10,6 +10,18 @@ import type { StudioProjectV1 } from './document';
 type StudioStatement = BehaviorProgram['handlers'][number]['body'][number];
 type StudioOperand = Extract<StudioStatement, { kind: 'setExploreControl' }>['control'];
 
+export const studioBehaviorBindingGroups = [
+  ['sprite', 'behaviorInstances'],
+  ['frame', 'frameBehaviors'],
+  ['movie', 'movieBehaviors'],
+  ['scene', 'sceneBehaviors'],
+] as const;
+
+export type StudioBehaviorCollections = Pick<
+  StudioProjectV1,
+  (typeof studioBehaviorBindingGroups)[number][1]
+>;
+
 export function* studioBehaviorStatements(
   body: readonly StudioStatement[],
 ): Generator<StudioStatement> {
@@ -87,14 +99,12 @@ export function studioScopedPrograms(
 }
 
 export function studioMessageRecipientSource(
-  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors'>,
+  project: StudioBehaviorCollections,
   sources: readonly (StudioSource & { name: string })[],
   spriteId: string,
 ): string | undefined {
-  for (const [scope, instances] of [
-    ['sprite', project.behaviorInstances],
-    ['frame', project.frameBehaviors],
-  ] as const) {
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const instances = project[key];
     const programs = studioScopedPrograms(instances, sources, scope);
     const recipients = new Map(
       [...programs].map(([id, program]) => [id, studioMessageTargetParameters(program)]),

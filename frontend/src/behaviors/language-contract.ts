@@ -29,12 +29,34 @@ const contexts = ['editor', 'simulation'] as const;
 const parameterTypes = ['text', 'number', 'boolean', 'node', 'resource'] as const;
 const comparisons = ['==', '!=', '<', '<=', '>', '>='] as const;
 
-const studioContexts = ['studio-sprite', 'studio-frame'] as const;
+export const studioBehaviorScopes = ['sprite', 'frame', 'movie', 'scene'] as const;
+export type BehaviorStudioScope = (typeof studioBehaviorScopes)[number];
+export function isStudioBehaviorScope(value: unknown): value is BehaviorStudioScope {
+  return studioBehaviorScopes.some((scope) => scope === value);
+}
+const studioContexts = studioBehaviorScopes.map((scope) => `studio-${scope}` as const);
 export type BehaviorContext = (typeof contexts)[number] | (typeof studioContexts)[number];
 export type BehaviorParameterType = (typeof parameterTypes)[number] | 'decimal';
 export type BehaviorComparison = (typeof comparisons)[number];
 type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
 export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
+const positionEvents = [
+  'framePrepared',
+  'frameEntered',
+  'frameExited',
+  'moviePrepared',
+  'movieStarted',
+  'movieStopped',
+  'scenePrepared',
+  'sceneEntered',
+  'sceneExited',
+] as const;
+export type StudioPositionEventKind = (typeof positionEvents)[number];
+export function isStudioPositionEvent(
+  kind: BehaviorStudioEventKind,
+): kind is StudioPositionEventKind {
+  return positionEvents.some((event) => event === kind);
+}
 export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
@@ -44,7 +66,8 @@ export type BehaviorStudioEventKind =
   | 'spriteContactBegin'
   | 'spriteContactImpact'
   | 'spriteContactEnd'
-  | 'frameEntered';
+  | 'spriteStep'
+  | StudioPositionEventKind;
 export type BehaviorLanguageEventKind = BehaviorEventKind | BehaviorStudioEventKind;
 export type BehaviorActionKind =
   | 'rename'
@@ -349,6 +372,7 @@ const spriteContactFields = {
 } as const;
 const studioSpriteEvents = [
   'spriteEntered',
+  'spriteStep',
   'spriteExited',
   'spriteActivated',
   'spriteMessage',
@@ -357,7 +381,7 @@ const studioSpriteEvents = [
   'spriteContactImpact',
   'spriteContactEnd',
 ] as const;
-const studioEvents = [...studioSpriteEvents, 'frameEntered'] as const;
+const studioEvents = [...studioSpriteEvents, ...positionEvents] as const;
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
@@ -374,6 +398,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on spriteEntered',
       fields: spriteEventFields,
     },
+    spriteStep: { context: 'studio-sprite', syntax: 'on spriteStep', fields: spriteEventFields },
     spriteExited: {
       context: 'studio-sprite',
       syntax: 'on spriteExited',
@@ -414,7 +439,27 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on spriteContactEnd',
       fields: spriteContactFields,
     },
+    framePrepared: {
+      context: 'studio-frame',
+      syntax: 'on framePrepared',
+      fields: scoreEventFields,
+    },
     frameEntered: { context: 'studio-frame', syntax: 'on frameEntered', fields: scoreEventFields },
+    frameExited: { context: 'studio-frame', syntax: 'on frameExited', fields: scoreEventFields },
+    moviePrepared: {
+      context: 'studio-movie',
+      syntax: 'on moviePrepared',
+      fields: scoreEventFields,
+    },
+    movieStarted: { context: 'studio-movie', syntax: 'on movieStarted', fields: scoreEventFields },
+    movieStopped: { context: 'studio-movie', syntax: 'on movieStopped', fields: scoreEventFields },
+    scenePrepared: {
+      context: 'studio-scene',
+      syntax: 'on scenePrepared',
+      fields: scoreEventFields,
+    },
+    sceneEntered: { context: 'studio-scene', syntax: 'on sceneEntered', fields: scoreEventFields },
+    sceneExited: { context: 'studio-scene', syntax: 'on sceneExited', fields: scoreEventFields },
   },
   actions: {
     spriteSend: {
@@ -500,7 +545,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   delayedSpriteSendTicks: 259_200_000,
   properties: {
     context: 'studio-sprite',
-    additionalContexts: ['studio-frame'],
+    additionalContexts: ['studio-frame', 'studio-movie', 'studio-scene'],
     types: ['text', 'number', 'boolean'],
     limit: 16,
   },

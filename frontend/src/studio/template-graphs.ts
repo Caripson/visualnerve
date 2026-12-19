@@ -5,6 +5,7 @@ import { ensureStudioScene, withStudioProject } from './authoring';
 import {
   emptyStudioProject,
   getStudioProject,
+  studioBehaviorInstances,
   type StudioEnvelope,
   type StudioProjectV1,
 } from './document';
@@ -175,7 +176,7 @@ function fixtureGraph(fixture: StudioEnvelope, name: string, description: string
     definitions.set(definition.id, id);
     definition.id = id;
   }
-  for (const instance of [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])]) {
+  for (const instance of studioBehaviorInstances(studio)) {
     instance.definitionId = definitions.get(instance.definitionId) ?? instance.definitionId;
   }
   graph.diagram.settings.studio = studio;

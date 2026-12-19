@@ -212,8 +212,23 @@ end`;
     expect(lines[2]).toContainEqual({ kind: 'symbol', text: '*' });
     expect(lines.map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(source);
     expect(behaviorCompletions('on ', 4, 3, 'frame').map(({ label }) => label)).toEqual([
+      'framePrepared',
       'frameEntered',
+      'frameExited',
     ]);
+    expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
+      'moviePrepared',
+      'movieStarted',
+      'movieStopped',
+    ]);
+    expect(behaviorCompletions('on ', 4, 3, 'scene').map(({ label }) => label)).toEqual([
+      'scenePrepared',
+      'sceneEntered',
+      'sceneExited',
+    ]);
+    expect(behaviorCompletions('on ', 4, 3, 'sprite').map(({ label }) => label)).toContain(
+      'spriteStep',
+    );
     expect(behaviorCompletions('on ', 4, 3, 'sprite').map(({ label }) => label)).not.toContain(
       'frameEntered',
     );

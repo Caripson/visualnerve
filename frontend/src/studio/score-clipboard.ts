@@ -26,6 +26,7 @@ import {
 } from './behavior-references';
 import {
   getStudioProject,
+  studioBehaviorInstances,
   StudioDocumentError,
   type ScoreChannel,
   type ScoreSpan,
@@ -65,7 +66,7 @@ function dependencyCollections(graph: Graph, studio: StudioProjectV1) {
     'referenced sprite': studio.sprites,
     'referenced scene': studio.scenes,
     'referenced span': studio.spans,
-    'sender attachment': [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])],
+    'sender attachment': studioBehaviorInstances(studio),
     'physics collider': (studio.bodies ?? []).map(({ collider }) => collider),
   };
 }
@@ -435,16 +436,16 @@ export function pasteStudioScoreSprites(
   });
 
   const behaviorIds = allocateIds(source.behaviorInstances);
+  const otherSenders = (instances: readonly { id: string }[] = []) =>
+    new Map(instances.filter(({ id }) => behaviorIds.has(id)).map(({ id }) => [id, id]));
   const behaviorCopies = remapCopiedBehaviors(graph, source.behaviorInstances, {
     sprites: spriteIds,
     spans: spanIds,
     scenes: new Map([[source.sourceSceneId, scene.id]]),
     behaviorInstances: behaviorIds,
-    frameBehaviors: new Map(
-      (studio.frameBehaviors ?? [])
-        .filter(({ id }) => behaviorIds.has(id))
-        .map(({ id }) => [id, id]),
-    ),
+    frameBehaviors: otherSenders(studio.frameBehaviors),
+    movieBehaviors: otherSenders(studio.movieBehaviors),
+    sceneBehaviors: otherSenders(studio.sceneBehaviors),
   });
   const tracks = source.tracks.map((track) => ({
     ...track,

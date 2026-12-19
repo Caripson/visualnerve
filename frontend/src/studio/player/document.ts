@@ -27,6 +27,7 @@ import {
 import { compileStudioBehaviorBindings } from '../behavior-runtime';
 import {
   getStudioProject,
+  studioBehaviorInstances,
   validateStudioGraph,
   type StudioBehaviorInstance,
   type StudioExplainStep,
@@ -350,7 +351,7 @@ function checkStudioSources(
   const used = new Set<string>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
-  const bindings = [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])];
+  const bindings = studioBehaviorInstances(project);
   for (const binding of bindings) {
     requireValue(binding.enabled, 'Published Studio Behavior attachments must be enabled.');
     const source = definitions.get(binding.definitionId);
@@ -527,20 +528,24 @@ export function projectStudioPlayer(
     enabledSpriteBehaviors.filter(({ spanId }) => spanId !== undefined),
     ({ spanId }) => spanId!,
   );
-  const frameBehaviorsByScene = group(
-    (original.frameBehaviors ?? []).filter(({ enabled }) => enabled),
+  const movieBehaviors = original.movieBehaviors?.filter(({ enabled }) => enabled);
+  const behaviorsByScene = group(
+    [...(original.frameBehaviors ?? []), ...(original.sceneBehaviors ?? [])].filter(
+      ({ enabled }) => enabled,
+    ),
     ({ sceneId }) => sceneId,
   );
   const spritePrograms = studioSpritePrograms(original, library.definitions);
   const framePrograms = studioScopedPrograms(original.frameBehaviors, library.definitions, 'frame');
+  const moviePrograms = studioScopedPrograms(movieBehaviors, library.definitions, 'movie');
+  const scenePrograms = studioScopedPrograms(original.sceneBehaviors, library.definitions, 'scene');
   const markerParameters = new Map(
     [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
   );
   const messageParameters = new Map(
-    [...spritePrograms, ...framePrograms].map(([id, program]) => [
-      id,
-      studioMessageTargetParameters(program),
-    ]),
+    [...spritePrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
+      ([id, program]) => [id, studioMessageTargetParameters(program)],
+    ),
   );
   const bindingByNode = new Map(
     original.chartBindings?.map((binding) => [binding.nodeId, binding]),
@@ -657,6 +662,7 @@ export function projectStudioPlayer(
     addBehaviorDependencies(behaviorsBySprite.get(id));
   };
   for (const id of requestedScenes) add('scene', id);
+  addBehaviorDependencies(movieBehaviors);
   if (run.start) {
     if ('markerId' in run.start) addMarker(run.start.markerId);
     else add('scene', run.start.sceneId);
@@ -682,7 +688,7 @@ export function projectStudioPlayer(
         addSprite(span.spriteId);
         addBehaviorDependencies(behaviorsBySpan.get(span.id));
       }
-      addBehaviorDependencies(frameBehaviorsByScene.get(id));
+      addBehaviorDependencies(behaviorsByScene.get(id));
       for (const { action } of cuesByScene.get(id) ?? [])
         if (action.markerId !== undefined) addMarker(action.markerId);
       for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
@@ -769,6 +775,14 @@ export function projectStudioPlayer(
           ),
         }
       : {}),
+    ...(movieBehaviors ? { movieBehaviors } : {}),
+    ...(original.sceneBehaviors
+      ? {
+          sceneBehaviors: original.sceneBehaviors.filter(
+            ({ enabled, sceneId }) => enabled && includedScenes.has(sceneId),
+          ),
+        }
+      : {}),
     ...(original.physics ? { physics: original.physics, bodies: original.bodies ?? [] } : {}),
     ...(physicsScenarios.length ? { physicsScenarios } : {}),
   };
@@ -779,6 +793,14 @@ export function projectStudioPlayer(
     );
   if (project.frameBehaviors)
     project.frameBehaviors = project.frameBehaviors.map((binding) =>
+      portableParameters(binding, studioSources.declaredParameters),
+    );
+  if (project.movieBehaviors)
+    project.movieBehaviors = project.movieBehaviors.map((binding) =>
+      portableParameters(binding, studioSources.declaredParameters),
+    );
+  if (project.sceneBehaviors)
+    project.sceneBehaviors = project.sceneBehaviors.map((binding) =>
       portableParameters(binding, studioSources.declaredParameters),
     );
   if (
@@ -1043,10 +1065,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   }
   const library = getBehaviorLibrary(graph);
   const studio = checkStudioSources(project, index(library.definitions));
-  assertDeclaredParameters(
-    [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])],
-    studio.declaredParameters,
-  );
+  assertDeclaredParameters(studioBehaviorInstances(project), studio.declaredParameters);
   const publishedScenarios = retainedScenarioIds(project, options, exposedModel);
   const native = modelSources(graph, project, options, publishedScenarios);
   const nativeParameters = nativeParameterNames(library.definitions, native.definitions);
@@ -1143,7 +1162,7 @@ export function createStudioPlayerCapture(
     : undefined;
   requirePlayerReserveBehaviors(options, model, scenarioId, behaviors);
   const sourceIds = new Set(
-    [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])]
+    studioBehaviorInstances(project)
       .filter(({ enabled }) => enabled)
       .map(({ definitionId }) => definitionId),
   );

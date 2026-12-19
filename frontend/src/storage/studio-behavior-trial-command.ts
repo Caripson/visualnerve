@@ -1,5 +1,6 @@
 import { getBehaviorLibrary } from '../behaviors/document';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { studioBehaviorInstances } from '../studio/document';
+import { BEHAVIOR_STUDIO_VERSION, isStudioBehaviorScope } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { StudioSimulationView } from '../simulation/service';
@@ -64,8 +65,8 @@ export function studioBehaviorTrialCommand(
       );
     const revision = count(baseVersion, 'source.baseVersion', 1);
     assertStudioBridgeVersion(graph, revision);
-    if (scope !== 'sprite' && scope !== 'frame')
-      invalid('source.scope', 'Choose sprite or frame scope.');
+    if (!isStudioBehaviorScope(scope))
+      invalid('source.scope', 'Choose sprite, frame, movie or scene scope.');
     if (typeof definitionId !== 'string' || !definitionId.length || definitionId.length > 200)
       invalid('source.definitionId', 'Choose a saved Studio Behavior ID.');
     const definition = getBehaviorLibrary(graph).definitions.find(
@@ -112,9 +113,7 @@ export function studioBehaviorTrialCommand(
     );
   const definition = run.behaviorSources?.find(({ id }) => id === row.definitionId);
   if (!definition) throw new StorageError(404, 'Captured Studio Behavior source not found.');
-  const binding = (
-    ('spriteId' in row.event ? run.project.behaviorInstances : run.project.frameBehaviors) ?? []
-  ).find(({ id }) => id === row.instanceId);
+  const binding = studioBehaviorInstances(run.project).find(({ id }) => id === row.instanceId);
   const seed = studioBehaviorTraceTrialSeed(
     row,
     definition,

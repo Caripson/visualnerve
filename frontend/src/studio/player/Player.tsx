@@ -232,13 +232,15 @@ function PlayerSession({
   const explainPaused = explain && player.status === 'paused';
   const ready = live?.status === 'paused' && !live.score.started && !explainPaused;
   const liveStatus = live && (ready ? 'Ready' : statusNames[live.status]);
-  const status = resetting
-    ? 'Resetting…'
-    : behaviorFault
-      ? 'Paused on Behavior fault'
-      : moving
-        ? 'Preparing'
-        : (liveStatus ?? (running ? 'Playing' : explainPaused ? 'Paused' : 'Ready'));
+  const status = state.stopping
+    ? 'Stopping…'
+    : resetting
+      ? 'Resetting…'
+      : behaviorFault
+        ? 'Paused on Behavior fault'
+        : moving
+          ? 'Preparing'
+          : (liveStatus ?? (running ? 'Playing' : explainPaused ? 'Paused' : 'Ready'));
 
   async function act(action: () => unknown) {
     setError('');
@@ -303,9 +305,10 @@ function PlayerSession({
 
   function stop() {
     focusPlayAfterStop.current = true;
-    presentation.close();
-    runtime.clear();
-    setError('');
+    void act(async () => {
+      await runtime.stop();
+      presentation.close();
+    });
   }
 
   async function inAudienceView(change: (signal: AbortSignal) => Promise<void>) {
@@ -502,7 +505,7 @@ function PlayerSession({
             className="standalone-player-action-icon"
             aria-label="Stop run"
             title="Stop run"
-            disabled={!canStop}
+            disabled={!canStop || state.stopping}
             onClick={stop}
           >
             <Square size={18} aria-hidden="true" />

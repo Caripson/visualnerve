@@ -3,7 +3,7 @@ import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
 import { Modal } from '../components/Modal';
 import type { StudioSimulationView } from '../simulation/service';
 import type { StudioBehaviorFault } from './behavior-runtime';
-import type { StudioCastBehaviorTarget } from './cast-behaviors';
+import { matchingStudioCastTargets, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { StudioProjectV1 } from './document';
 
 function savedFaultTarget(
@@ -11,20 +11,8 @@ function savedFaultTarget(
   captured: StudioProjectV1,
   saved: StudioProjectV1,
 ): StudioCastBehaviorTarget | undefined {
-  const matches = (binding: { id: string; definitionId: string }) =>
-    binding.id === instanceId && binding.definitionId === definitionId;
-  const sprite = captured.behaviorInstances?.find(matches);
-  if (sprite) {
-    const binding = saved.behaviorInstances?.find(matches);
-    if (binding?.spriteId !== sprite.spriteId || binding.spanId !== sprite.spanId) return;
-    return binding.spanId
-      ? { kind: 'span', spriteId: binding.spriteId, spanId: binding.spanId, bindingId: instanceId }
-      : { kind: 'sprite', spriteId: binding.spriteId, bindingId: instanceId };
-  }
-  const frame = captured.frameBehaviors?.find(matches);
-  const binding = saved.frameBehaviors?.find(matches);
-  if (frame && binding?.sceneId === frame.sceneId && binding.frame === frame.frame)
-    return { kind: 'frame', sceneId: binding.sceneId, frame: binding.frame, bindingId: instanceId };
+  const binding = matchingStudioCastTargets(saved, captured).get(instanceId);
+  if (binding?.definitionId === definitionId) return binding.target;
 }
 
 export function StudioBehaviorFaultNotice({

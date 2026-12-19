@@ -13,7 +13,7 @@ import {
 } from './authoring';
 import { addStudioStageMember } from './cast-authoring';
 import { studioPhysicsIdentityFilter } from './behavior-reference-remap';
-import { studioBehaviorTargetsBody } from './behavior-references';
+import { studioBehaviorBindingGroups, studioBehaviorTargetsBody } from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -516,16 +516,15 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioP
   const linkedSprites = new Set(
     project.sprites.filter((sprite) => sprite.bodyId === bodyId).map(({ id }) => id),
   );
-  for (const [scope, attachments] of [
-    ['sprite', project.behaviorInstances],
-    ['frame', project.frameBehaviors],
-  ] as const) {
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const attachments = project[key];
+    if (!attachments?.length) continue;
     const compiled = new Map<
       string,
       | { program: BehaviorProgram; hasFilter: ReturnType<typeof studioPhysicsIdentityFilter> }
       | undefined
     >();
-    for (const attachment of attachments ?? []) {
+    for (const attachment of attachments) {
       const { definitionId, parameters } = attachment;
       const definition = definitions.get(definitionId);
       if (definition?.version !== BEHAVIOR_STUDIO_VERSION) continue;

@@ -22,7 +22,7 @@ The template library stores built-in and workspace-local source revisions. Copyi
 
 ## Studio version 4 Explore input
 
-In the Studio development host, a reviewed sprite or frame Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean, integer or decimal expression that satisfies the control's type, choices or range and increment.
+In the Studio development host, a reviewed Studio Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean, integer or decimal expression that satisfies the control's type, choices or range and increment.
 
 ```text
 parameter primaryRoute as text
@@ -45,6 +45,12 @@ Studio accepts typed `function name(arg as TYPE) as TYPE` blocks before handlers
 Properties, locals and function arguments and results can hold a homogeneous list or text-keyed map of a scalar type. Collections are immutable, with a maximum of 64 entries and 16,384 UTF-16 code units across keys and text values. The empty initializers are `[]` and `{}`. Collection updates return new values. The language reference lists [built-ins, arithmetic and a runnable quiz](../hugo/content/help/visual-nerve-script.md#studio-functions-and-collections). Parameters remain scalar.
 
 Studio caps each handler at 32 calls including built-ins and eight simultaneous user function frames. Each function accepts at most 16 arguments. Parentheses and calls can nest 16 levels in an expression. The 128-instruction handler limit covers calls, arithmetic and each copied collection entry in addition to the statement, condition and loop costs. Failure discards all staged writes and proposals. `sample(seed, limit)` uses a fresh `studio.sample` stream with the supplied integer seed and returns an integer from 1 through limit. It does not consume simulation randomness.
+
+## Studio version 4 lifecycle
+
+Each attachment compiles in one context. Movie, scene and frame handlers can use the four Score fields and the actions available to all Studio handlers. A sprite or span can additionally implement `spriteStep` and read its own sprite fields. Studio validates scope on save and again before running. Every enabled attachment counts toward the shared 500 limit.
+
+The editor and Player share the [Score arrival and exit order](../hugo/content/help/visual-nerve-script.md#choose-when-a-script-runs). Only a live arrival dispatches steps. The outgoing frame and scene use their original position and ordinal with the current tick. Exit handlers run once at a normal end or deliberate Stop. A discarded replay candidate, lost authority and a closed package cannot start new handlers.
 
 ## Studio version 4 Stage activation
 

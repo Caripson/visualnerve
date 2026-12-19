@@ -36,6 +36,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { behaviorDocumentLimits } from '../behaviors/document';
+import type { BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
 import { isWorkspaceFileDrag } from '../imports/fileRouting';
@@ -93,6 +94,8 @@ const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
   sprite: 'Open in Inspector',
   span: 'Open in Span Behaviors',
   frame: 'Open in Code',
+  scene: 'Open in Code',
+  movie: 'Open in Code',
 };
 const castTypes = {
   all: 'All types',
@@ -195,7 +198,7 @@ interface StudioCastPanelProps {
   onRemoveBehavior?: (review: StudioBehaviorRemovalReview) => Promise<void>;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
-  onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
+  onAttachBehavior?: (id: string, scopes: readonly BehaviorStudioScope[]) => void;
   compact?: boolean;
   busy: boolean;
   error?: string;
@@ -1412,7 +1415,9 @@ function CastBehaviors({
                   {diagramId && onAttachBehavior && attachScopes.length > 0 && (
                     <button
                       type="button"
-                      draggable
+                      draggable={attachScopes.some(
+                        (scope) => scope === 'sprite' || scope === 'frame',
+                      )}
                       data-behavior-definition-id={definition.id}
                       className="studio-action-icon studio-cast-behavior-attach"
                       aria-label={`Attach Behavior · ${definition.name}`}
@@ -1453,6 +1458,8 @@ const attachmentKinds = [
   { kind: 'sprite', scope: 'sprite', label: 'Stage sprite' },
   { kind: 'span', scope: 'sprite', label: 'Score span' },
   { kind: 'frame', scope: 'frame', label: 'Score frame' },
+  { kind: 'scene', scope: 'scene', label: 'Scene' },
+  { kind: 'movie', scope: 'movie', label: 'Movie' },
 ] as const;
 type AttachmentKind = (typeof attachmentKinds)[number]['kind'];
 
@@ -1469,7 +1476,7 @@ export function StudioCastBehaviorAttachment({
 }: {
   project: StudioProjectV1;
   name: string;
-  scopes: readonly ('sprite' | 'frame')[];
+  scopes: readonly BehaviorStudioScope[];
   selectedSpriteId?: string;
   selectedSpanId?: string;
   position?: { sceneId: string; frame: number };
@@ -1481,6 +1488,8 @@ export function StudioCastBehaviorAttachment({
     sprite: project.sprites,
     span: project.spans,
     frame: project.scenes,
+    scene: project.scenes,
+    movie: [project],
   };
   const kinds = attachmentKinds.filter(({ scope }) => scopes.includes(scope));
   const [kind, setKind] = useState<AttachmentKind | ''>(() => {
@@ -1504,19 +1513,22 @@ export function StudioCastBehaviorAttachment({
   const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
   const scene = scenes.get(sceneId);
   const frameNumber = Number(frame);
-  const target: StudioBehaviorTarget | undefined =
-    kind === 'sprite' && sprites.has(spriteId)
-      ? { spriteId }
-      : kind === 'span' && project.spans.some(({ id }) => id === spanId)
-        ? { spanId }
-        : kind === 'frame' &&
-            scene &&
-            frame.trim() &&
-            Number.isSafeInteger(frameNumber) &&
-            frameNumber >= 0 &&
-            frameNumber < scene.frameCount
-          ? { sceneId, frame: frameNumber }
-          : undefined;
+  function selectedTarget(): StudioBehaviorTarget | undefined {
+    if (kind === 'movie') return { movie: true };
+    if (kind === 'scene' && scene) return { sceneId };
+    if (kind === 'sprite' && sprites.has(spriteId)) return { spriteId };
+    if (kind === 'span' && project.spans.some(({ id }) => id === spanId)) return { spanId };
+    if (
+      kind === 'frame' &&
+      scene &&
+      frame.trim() &&
+      Number.isSafeInteger(frameNumber) &&
+      frameNumber >= 0 &&
+      frameNumber < scene.frameCount
+    )
+      return { sceneId, frame: frameNumber };
+  }
+  const target = selectedTarget();
 
   return (
     <Modal title="Attach Behavior" close={close} dismissible={!saving}>
@@ -1601,39 +1613,39 @@ export function StudioCastBehaviorAttachment({
             </select>
           </label>
         )}
+        {(kind === 'frame' || kind === 'scene') && (
+          <label>
+            Scene for attachment
+            <select
+              value={sceneId}
+              disabled={saving}
+              onChange={(event) => {
+                setSceneId(event.currentTarget.value);
+                setFrame('0');
+              }}
+            >
+              {project.scenes.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {kind === 'frame' && (
-          <>
-            <label>
-              Scene for attachment
-              <select
-                value={sceneId}
-                disabled={saving}
-                onChange={(event) => {
-                  setSceneId(event.currentTarget.value);
-                  setFrame('0');
-                }}
-              >
-                {project.scenes.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Frame for attachment
-              <input
-                type="number"
-                min={0}
-                max={scene ? scene.frameCount - 1 : undefined}
-                step={1}
-                value={frame}
-                disabled={saving}
-                onChange={(event) => setFrame(event.currentTarget.value)}
-                required
-              />
-            </label>
-          </>
+          <label>
+            Frame for attachment
+            <input
+              type="number"
+              min={0}
+              max={scene ? scene.frameCount - 1 : undefined}
+              step={1}
+              value={frame}
+              disabled={saving}
+              onChange={(event) => setFrame(event.currentTarget.value)}
+              required
+            />
+          </label>
         )}
         {error && (
           <p ref={alert} className="notice" role="alert" tabIndex={-1}>

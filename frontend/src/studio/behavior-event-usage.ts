@@ -4,8 +4,8 @@ import {
   studioBehaviorEventReferences,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
-import { studioScopedPrograms } from './behavior-references';
-import type { StudioProjectV1 } from './document';
+import { studioBehaviorBindingGroups, studioScopedPrograms } from './behavior-references';
+import { studioBehaviorInstances, type StudioProjectV1 } from './document';
 
 function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
   const surviving = new Set(after.map(({ id }) => id));
@@ -18,15 +18,13 @@ export function studioEventComparisonRemovalMessage(
   after: StudioProjectV1,
 ): string | undefined {
   const references = new Set<string>();
-  if (!after.behaviorInstances?.length && !after.frameBehaviors?.length) return;
+  const remaining = studioBehaviorInstances(after);
+  if (!remaining.length) return;
   const removed: Partial<Record<StudioBehaviorEventTarget, ReadonlySet<string>>> = {
     scenes: removedIds(before.scenes, after.scenes),
     sprites: removedIds(before.sprites, after.sprites),
     spans: removedIds(before.spans, after.spans),
-    senderBindings: removedIds(
-      [...(before.behaviorInstances ?? []), ...(before.frameBehaviors ?? [])],
-      [...(after.behaviorInstances ?? []), ...(after.frameBehaviors ?? [])],
-    ),
+    senderBindings: removedIds(studioBehaviorInstances(before), remaining),
   };
   if (!Object.values(removed).some(({ size }) => size)) return;
 
@@ -34,10 +32,9 @@ export function studioEventComparisonRemovalMessage(
   const names = new Map(definitions.map(({ id, name }) => [id, name]));
   const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
   const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
-  for (const [scope, attachments] of [
-    ['sprite', after.behaviorInstances],
-    ['frame', after.frameBehaviors],
-  ] as const) {
+  for (const [scope, key] of studioBehaviorBindingGroups) {
+    const attachments = after[key];
+    if (!attachments?.length) continue;
     const programs = studioScopedPrograms(attachments, definitions, scope);
     const byDefinition = new Map(
       [...programs].map(([id, program]) => [
@@ -52,7 +49,7 @@ export function studioEventComparisonRemovalMessage(
         },
       ]),
     );
-    for (const attachment of attachments ?? []) {
+    for (const attachment of attachments) {
       const { definitionId, parameters } = attachment;
       const program = byDefinition.get(definitionId);
       if (!program) continue;
@@ -74,7 +71,9 @@ export function studioEventComparisonRemovalMessage(
       const location =
         'spriteId' in attachment
           ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
-          : `at frame ${attachment.frame} in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`;
+          : 'sceneId' in attachment
+            ? `${'frame' in attachment ? `at frame ${attachment.frame} ` : ''}in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`
+            : 'on the movie';
       references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
     }
   }

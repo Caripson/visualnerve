@@ -35,6 +35,7 @@ type Client = Pick<StudioClient, 'send' | 'dispose'> &
   Partial<
     Pick<
       StudioClient,
+      | 'sendFinalize'
       | 'sendActivation'
       | 'sendExplainMarker'
       | 'sendExplore'
@@ -53,9 +54,11 @@ interface Run {
   lifetime: AbortController;
   resetRevision: number;
   workerError?: string;
+  stopping?: Promise<void>;
 }
 interface RuntimeView {
   live?: StudioRunState;
+  stopping?: boolean;
   initializing?: boolean;
   resetting?: boolean;
   error?: string;
@@ -154,6 +157,7 @@ export class StudioPlayerRuntime {
     current?.client?.dispose();
     this.publish({
       live: undefined,
+      stopping: false,
       initializing: false,
       resetting: this.resetPending,
       error: undefined,
@@ -161,6 +165,42 @@ export class StudioPlayerRuntime {
       lastReplay: undefined,
       ...(discardDraft && current ? { exploreRevision: this.view.exploreRevision + 1 } : {}),
     });
+  }
+
+  /** Only a deliberate Stop can run exit handlers. Package disposal must stay inert. */
+  async stop() {
+    const run = this.run;
+    if (run?.stopping) return run.stopping;
+    const finish = run?.client?.sendFinalize;
+    const { live } = this.view;
+    if (
+      !run ||
+      !finish ||
+      run.workerError ||
+      live?.behaviorFault ||
+      ended(live) ||
+      this.resetPending
+    ) {
+      this.clear();
+      return;
+    }
+    this.cancelReplay();
+    run.stopping = this.enqueue(
+      async () => {
+        if (this.run !== run) throw aborted();
+        await this.confirmInput(run.lifetime.signal, 'Player Stop could not be confirmed.', finish);
+        if (this.run === run) this.clear();
+      },
+      undefined,
+      true,
+    );
+    this.publish({ stopping: true });
+    try {
+      await run.stopping;
+    } finally {
+      run.stopping = undefined;
+      if (this.run === run) this.publish({ stopping: false });
+    }
   }
 
   /** Discard a run when switching modes or packages. No commands outlive this scope. */

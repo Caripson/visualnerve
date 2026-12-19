@@ -642,8 +642,8 @@ func TestStudioGroupedSpanRangeContract(t *testing.T) {
 func TestStudioBehaviorTargetDistinguishesSpanAndSprite(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	targets := schemas["StudioBehaviorTarget"].(map[string]any)["oneOf"].([]any)
-	if len(targets) != 3 {
-		t.Fatal("expected independent sprite, span and frame targets", targets)
+	if len(targets) != 5 {
+		t.Fatal("expected independent sprite, span, frame, movie and scene targets", targets)
 	}
 	span := targets[1].(map[string]any)
 	fields := span["properties"].(map[string]any)

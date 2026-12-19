@@ -2,7 +2,11 @@ import { StorageError } from '../model/errors';
 import type { StudioControlCommand, StudioReplayVerification } from './protocol';
 import type { StudioReplayCheckpoint, StudioWorkerRun } from './studio-worker';
 
-type LoggedCommand = Exclude<StudioControlCommand, { kind: 'studio-reset' }>;
+// Finalization is an internal worker decision after an acknowledged pause. A failed
+// exit handler leaves a paused run whose fault and trace must be replayable.
+type LoggedCommand =
+  | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
+  | { kind: 'studio-finalize' };
 interface ReplayEntry {
   at: StudioReplayCheckpoint;
   command: LoggedCommand;
@@ -17,6 +21,9 @@ function apply(run: StudioWorkerRun, command: LoggedCommand) {
       break;
     case 'studio-pause':
       run.pause();
+      break;
+    case 'studio-finalize':
+      run.finalize();
       break;
     case 'studio-input':
       return run.input(command.intent);

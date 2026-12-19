@@ -256,7 +256,13 @@ describe('published Visual Nerve Script reference', () => {
     ).toEqual(
       events.map(({ syntax, context, fields }) => [
         inlineCode(syntax),
-        context === 'studio-sprite' ? 'Sprite or Score span' : 'Score frame',
+        context === 'studio-sprite'
+          ? 'Sprite or Score span'
+          : context === 'studio-movie'
+            ? 'Movie'
+            : context === 'studio-scene'
+              ? 'Scene'
+              : 'Score frame',
         Object.entries(fields)
           .map(([field, type]) => `${inlineCode(field)} (${type})`)
           .join(', '),

@@ -56,6 +56,7 @@ let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 const studioInputResults = {
   'studio-play-command': 'studio-play-result',
+  'studio-finalize-command': 'studio-finalize-result',
   'studio-projection-command': 'studio-projection-result',
   'studio-physics-command': 'studio-physics-result',
   'studio-activation-command': 'studio-activation-result',
@@ -333,6 +334,29 @@ function handleStudioCommand(
         if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
         if (command.kind === 'studio-play-command')
           inputResult = { kind: 'studio-play-result', requestId: command.requestId };
+        break;
+      }
+      case 'studio-finalize-command': {
+        // An explicit Stop is different from disposing an obsolete or untrusted capture.
+        // Confirm Pause first so cleanup sees one fully committed Score boundary.
+        const { requestId } = command;
+        if (studio.running || !studio.canPublish) {
+          post({
+            kind: 'studio-finalize-result',
+            requestId,
+            error: { status: 409, message: 'Wait for Studio to pause before stopping.' },
+          });
+          return;
+        }
+        studioHistory.apply(studio, { kind: 'studio-finalize' });
+        const fault = studio.state().behaviorFault;
+        inputResult = fault
+          ? {
+              kind: 'studio-finalize-result',
+              requestId,
+              error: { status: 409, message: fault.message },
+            }
+          : { kind: 'studio-finalize-result', requestId };
         break;
       }
       case 'studio-reset':

@@ -193,6 +193,21 @@ func TestExplainMarkerJournalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStudioLifecycleTargetRoundTrip(t *testing.T) {
+	for _, wire := range []string{
+		`{"movie":true}`,
+		`{"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"}`,
+		`{"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","frame":0}`,
+	} {
+		var target StudioBehaviorTarget
+		roundTrip(t, []byte(wire), &target)
+	}
+	var invalid StudioBehaviorTarget
+	if json.Unmarshal([]byte(`{"movie":true,"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"}`), &invalid) == nil {
+		t.Fatal("mixed movie and scene target was accepted")
+	}
+}
+
 func TestStudioDecimalAttachmentRoundTrip(t *testing.T) {
 	const input = `{"baseVersion":7,"actions":[{"type":"behavior.binding.upsert","target":{"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","frame":0},"binding":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","definitionId":"decimal-load","enabled":false,"parameters":{"rate":1800.5}}}]}`
 	var batch StudioCommandBatch

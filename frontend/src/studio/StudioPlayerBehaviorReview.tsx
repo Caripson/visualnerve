@@ -84,6 +84,16 @@ function reviewBindings(graph: Graph, project: StudioProjectV1) {
       parameters,
     });
   }
+  for (const { id, definitionId, sceneId, enabled, parameters } of project.sceneBehaviors ?? [])
+    add(definitionId, {
+      id,
+      host: `Scene · ${scenes.get(sceneId) ?? sceneId}`,
+      context: 'studio-scene',
+      enabled,
+      parameters,
+    });
+  for (const { id, definitionId, enabled, parameters } of project.movieBehaviors ?? [])
+    add(definitionId, { id, host: 'Movie', context: 'studio-movie', enabled, parameters });
   for (const { id, definitionId, nodeId, enabled, parameters } of getBehaviorLibrary(graph)
     .bindings) {
     add(definitionId, {

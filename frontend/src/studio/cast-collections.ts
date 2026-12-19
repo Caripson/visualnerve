@@ -27,6 +27,7 @@ import {
 import {
   emptyStudioProject,
   getStudioProject,
+  studioBehaviorInstances,
   type CastMember,
   type StudioAssetV1,
   type StudioMarker,
@@ -459,9 +460,7 @@ export function previewStudioCastCollectionImport(
     sprites: new Set(project.sprites.map(({ id }) => id)),
     scenes: new Set(project.scenes.map(({ id }) => id)),
     spans: new Set(project.spans.map(({ id }) => id)),
-    senderBindings: new Set(
-      [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])].map(({ id }) => id),
-    ),
+    senderBindings: new Set(studioBehaviorInstances(project).map(({ id }) => id)),
   };
   return {
     members: requireSelection(collection.members, selection.memberIds, 'Cast member').map(

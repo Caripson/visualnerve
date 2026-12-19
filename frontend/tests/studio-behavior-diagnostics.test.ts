@@ -58,9 +58,24 @@ describe('isolated Studio Behavior diagnostics', () => {
   });
 
   it('accepts defaults and captured events for every Studio handler kind', () => {
-    expect(studioBehaviorTrialEventKinds('frame')).toEqual(['frameEntered']);
+    expect(studioBehaviorTrialEventKinds('frame')).toEqual([
+      'framePrepared',
+      'frameEntered',
+      'frameExited',
+    ]);
+    expect(studioBehaviorTrialEventKinds('movie')).toEqual([
+      'moviePrepared',
+      'movieStarted',
+      'movieStopped',
+    ]);
+    expect(studioBehaviorTrialEventKinds('scene')).toEqual([
+      'scenePrepared',
+      'sceneEntered',
+      'sceneExited',
+    ]);
     expect(studioBehaviorTrialEventKinds('sprite')).toEqual([
       'spriteEntered',
+      'spriteStep',
       'spriteExited',
       'spriteActivated',
       'spriteMessage',
@@ -69,7 +84,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'spriteContactImpact',
       'spriteContactEnd',
     ]);
-    for (const scope of ['frame', 'sprite'] as const) {
+    for (const scope of ['frame', 'sprite', 'movie', 'scene'] as const) {
       for (const kind of studioBehaviorTrialEventKinds(scope)) {
         const event = defaultStudioBehaviorTrialEvent(kind);
         expect(parseStudioBehaviorTrialEvent(event, scope)).toEqual({ ok: true, event });
