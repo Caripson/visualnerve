@@ -96,19 +96,31 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
   return names;
 }
 
-export function studioMessageTargetParameters(
-  program: BehaviorProgram,
-  kind?: 'timer' | 'message',
-): ReadonlySet<string> {
-  const names = new Set<string>();
+type SpriteTargetKind = 'timer' | 'message' | 'geometry';
+type SpriteTargetRole = 'message recipient' | 'timer target' | 'Stage sprite';
+
+/** When one parameter serves multiple purposes, preserve its existing picker label. */
+export function studioSpriteTargetRoles(program: BehaviorProgram, kind?: SpriteTargetKind) {
+  const roles = new Map<string, SpriteTargetRole>();
+  if (!kind || kind === 'geometry')
+    for (const name of program.spriteGeometryParameters ?? []) roles.set(name, 'Stage sprite');
+  if (kind === 'geometry') return roles;
   for (const { body } of program.handlers)
     for (const statement of studioBehaviorStatements(body))
       if (statement.kind === 'spriteSend' && !statement.broadcast && kind !== 'timer') {
-        for (const target of statement.targets) names.add(target.name);
+        for (const target of statement.targets) roles.set(target.name, 'message recipient');
       } else if (statement.kind === 'startTimer' && statement.target && kind !== 'message') {
-        names.add(statement.target.name);
+        if (roles.get(statement.target.name) !== 'message recipient')
+          roles.set(statement.target.name, 'timer target');
       }
-  return names;
+  return roles;
+}
+
+export function studioMessageTargetParameters(
+  program: BehaviorProgram,
+  kind?: SpriteTargetKind,
+): ReadonlySet<string> {
+  return new Set(studioSpriteTargetRoles(program, kind).keys());
 }
 
 export function validateStudioMessageTargets(
@@ -117,9 +129,10 @@ export function validateStudioMessageTargets(
   sprites: Pick<ReadonlySet<string>, 'has'>,
   allowUnbound = false,
 ): { name: string; diagnostic: BehaviorDiagnostic } | undefined {
-  const targets = studioMessageTargetParameters(program);
+  const targets = studioSpriteTargetRoles(program);
   for (const { name, line, column } of program.parameters) {
-    if (!targets.has(name)) continue;
+    const role = targets.get(name);
+    if (!role) continue;
     const target = Object.hasOwn(parameters, name) ? parameters[name] : undefined;
     if (target === undefined && allowUnbound) continue;
     if (typeof target === 'string' && sprites.has(target)) continue;
@@ -129,7 +142,7 @@ export function validateStudioMessageTargets(
         code: 'binding',
         line,
         column,
-        message: `Choose a sprite in this project for the ${studioMessageTargetParameters(program, 'message').has(name) ? 'message recipient' : 'timer target'} “${name}”.`,
+        message: `Choose a sprite in this project for the ${role} “${name}”.`,
       },
     };
   }
@@ -161,18 +174,20 @@ export function studioMessageRecipientSource(
   project: StudioBehaviorCollections,
   sources: readonly (StudioScriptSource & { name: string })[],
   spriteId: string,
-): string | undefined {
+): { name: string; role: SpriteTargetRole } | undefined {
   for (const [scope, key] of studioBehaviorBindingGroups) {
     const instances = project[key];
     const programs = studioScopedPrograms(instances, sources, scope);
     const recipients = new Map(
-      [...programs].map(([id, program]) => [id, studioMessageTargetParameters(program)]),
+      [...programs].map(([id, program]) => [id, studioSpriteTargetRoles(program)]),
     );
     for (const instance of instances ?? []) {
       if ('spriteId' in instance && instance.spriteId === spriteId) continue;
-      for (const name of recipients.get(instance.definitionId) ?? [])
-        if (instance.parameters[name] === spriteId)
-          return sources.find(({ id }) => id === instance.definitionId)?.name;
+      for (const [parameter, role] of recipients.get(instance.definitionId) ?? [])
+        if (instance.parameters[parameter] === spriteId) {
+          const source = sources.find(({ id }) => id === instance.definitionId);
+          if (source) return { name: source.name, role };
+        }
     }
   }
 }

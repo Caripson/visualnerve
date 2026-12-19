@@ -21,6 +21,7 @@ import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
 } from '../src/studio/behavior-diagnostics';
+import { sliderSource, sunSource } from '../src/studio/slider-example';
 import quiz from '../src/studio/template-fixtures/quiz.json';
 import { getDrawingLayer } from '../src/drawing/types';
 import { blankGraph, newNode } from '../src/model/types';
@@ -47,6 +48,8 @@ const exampleVersions = {
   'movie-clocks': 4,
   'sprite-clock': 4,
   'pointer-release': 4,
+  'slide-handle': 4,
+  'lift-sun': 4,
   'score-quiz': 4,
   'points-id': 4,
   'counter-id': 4,
@@ -136,6 +139,11 @@ const inlineCode = (value: string) => `\`${value}\``;
 const integer = (value: number) => value.toLocaleString('en-US');
 
 describe('published Visual Nerve Script reference', () => {
+  it('publishes both scripts from the Daylight slider', () => {
+    expect(examples.find((e) => e.id === 'slide-handle')?.source).toBe(sliderSource);
+    expect(examples.find((e) => e.id === 'lift-sun')?.source).toBe(sunSource);
+  });
+
   it('publishes the same score function used by the interactive quiz', () => {
     const score = quiz.graph.diagram.settings.behaviors.definitions.find(
       (d) => d.name === 'Score answers',

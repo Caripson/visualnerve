@@ -286,6 +286,31 @@ it('pastes the recorded shape with its current shared Cast content and rejects a
   expect(changed).toEqual(original);
 });
 
+it('retargets copied constraints and retains external geometry references in the Score clipboard', () => {
+  const { graph, selection, target, definition, behavior, video } = fixture();
+  const project = getStudioProject(graph)!;
+  const floor = project.sprites.find(({ name }) => name === 'Floor')!;
+  const binding = project.behaviorInstances!.find(({ id }) => id === behavior.id)!;
+  binding.parameters = { track: video.id, boundary: floor.id };
+  const script = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definition.id)!;
+  script.source = `parameter track as text
+parameter boundary as text
+on spriteActivated
+  set constraint of sprite to track
+  set x of sprite to spriteRight(boundary)
+end`;
+  const clipboard = copyStudioScoreSprites(graph, selection);
+  expect(clipboard.dependencies.filter(({ kind }) => kind === 'referenced sprite')).toMatchObject([
+    { id: floor.id },
+  ]);
+  const copy = getStudioProject(pasteStudioScoreSprites(graph, clipboard, target).graph)!;
+  const [motion, media] = copy.spans.slice(project.spans.length);
+  expect(copy.behaviorInstances!.find(({ spanId }) => spanId === motion.id)?.parameters).toEqual({
+    track: media.spriteId,
+    boundary: floor.id,
+  });
+});
+
 it('remaps grouped recipients inside the Score selection and tracks external recipients', () => {
   const { graph, selection, target, definition, behavior, video, ball } = fixture();
   const project = getStudioProject(graph)!;

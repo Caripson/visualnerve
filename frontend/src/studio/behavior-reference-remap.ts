@@ -116,6 +116,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   const properties = new Map<string, LiteralOrigin>();
   const writes = new Map<string, Expression[]>();
   const inputs = new Map<string, BehaviorLocation>();
+  const targets = new Map<Expression, ReferenceUse>();
   function recordWrite(key: string, value: Expression) {
     const earlier = writes.get(key);
     if (earlier) earlier.push(value);
@@ -124,12 +125,17 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   // An ID can be compared inside a helper even if its caller only displays the result.
   // Treat each argument as a possible write to the function's unique local slot.
   const sharedCalls: Expression[] = [];
-  if (program.functions?.length || program.dependencies?.length) {
+  if (
+    program.functions?.length ||
+    program.dependencies?.length ||
+    program.spriteGeometryParameters?.length
+  ) {
     const functions = new Map(program.functions?.map((fn) => [fn.name, fn]));
     function indexCalls(value: unknown) {
       if (!value || typeof value !== 'object') return;
       const expression = value as Expression;
       if (expression.kind === 'call') {
+        if (expression.spriteGeometry) targets.set(expression.args[0], 'sprites');
         if (expression.name.includes('.')) sharedCalls.push(expression);
         functions.get(expression.name)?.args.forEach(({ slot }, index) => {
           const key = localKey(slot);
@@ -204,7 +210,6 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     return result;
   }
 
-  const targets = new Map<Expression, ReferenceUse>();
   const crossDomainComparisons: CrossDomainComparison[] = [];
   const computedComparisons = new Map<StudioBehaviorEventTarget, BehaviorLocation>();
   // Another script can compare a shared value to a private literal or retain it for
@@ -229,6 +234,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
       case 'setExploreControl':
         targets.set(statement.control, 'exploreControls');
+        break;
+      case 'setSpriteConstraint':
+        if (statement.target) targets.set(statement.target, 'sprites');
         break;
       case 'startTimer':
         if (statement.target) targets.set(statement.target, 'sprites');

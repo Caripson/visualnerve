@@ -1,3 +1,4 @@
+import { projectStudioBodySprite } from './sprite-properties';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { compileStudioBehavior, type BehaviorProgram } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
@@ -120,25 +121,7 @@ function bodyPose(transform: Transform, pixelsPerMetre: number): StudioPhysicsPo
   };
 }
 
-export function projectStudioBodySprite(
-  transform: Transform,
-  body: StudioPhysicsBody,
-  pose: StudioPhysicsPose,
-  pixelsPerMetre: number,
-): Transform {
-  const { xPx, yPx, widthPx, heightPx } = transform;
-  const angle = body.pose.rotationRad - pose.rotationRad;
-  const offsetX = xPx + widthPx / 2 - body.pose.xM * pixelsPerMetre;
-  const offsetY = yPx + heightPx / 2 + body.pose.yM * pixelsPerMetre;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return {
-    ...transform,
-    xPx: pose.xM * pixelsPerMetre + offsetX * cos - offsetY * sin - widthPx / 2,
-    yPx: -pose.yM * pixelsPerMetre + offsetX * sin + offsetY * cos - heightPx / 2,
-    rotationRad: transform.rotationRad + angle,
-  };
-}
+export { projectStudioBodySprite };
 
 export function studioShapeContent(
   shape: StudioShape,

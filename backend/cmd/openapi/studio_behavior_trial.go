@@ -66,6 +66,11 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	}}
 	schemas["StudioMessageArguments"] = object{"type": "array", "minItems": 2, "maxItems": 16, "items": ref("StudioMessagePayload"), "description": "Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument."}
 	schemas["StudioMessageListeners"] = object{"type": "array", "maxItems": 500, "uniqueItems": true, "items": id, "description": "Active listener UUIDs at handler entry in delivery order. Saved trials default to an empty list. Captured trials reuse the recorded list unless overridden."}
+	coordinate := object{"type": "integer", "minimum": -1000000, "maximum": 1000000}
+	schemas["StudioSpriteGeometry"] = strictObject([]string{"spriteId", "x", "y", "left", "top", "right", "bottom"}, object{
+		"spriteId": id, "x": coordinate, "y": coordinate, "left": coordinate, "top": coordinate, "right": coordinate, "bottom": coordinate,
+	})
+	schemas["StudioSpriteGeometrySamples"] = object{"type": "array", "maxItems": 16, "items": ref("StudioSpriteGeometry"), "description": "One entry per distinct sprite UUID. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden."}
 	schemas["StudioBehaviorTrialLocation"] = strictObject([]string{"line", "column"}, object{
 		"line": ordinal, "column": ordinal,
 	})
@@ -90,7 +95,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialInput"] = strictObject([]string{"source"}, object{
 		"source": object{"oneOf": []any{ref("StudioBehaviorTrialSavedSelector"), ref("StudioBehaviorTrialCapturedSelector")}},
-		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"),
+		"event":  ref("StudioBehaviorTrialEvent"), "parameters": values, "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"),
 	})
 	schemas["StudioBehaviorTrialInput"].(object)["description"] = "Supply a complete event for a saved source. A captured selector uses the selected trace event and captured attachment parameters when those fields are omitted. An explicit parameters map supplies the complete set of overrides."
 
@@ -114,7 +119,13 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		fields["line"], fields["column"] = ordinal, ordinal
 		return studioShape(kind, append([]string{"line", "column"}, keys...), fields)
 	}
+	move := effect("setSpritePosition", []string{"spriteId"}, object{"spriteId": explicitID, "x": coordinate, "y": coordinate})
+	move["anyOf"] = []any{object{"required": []string{"x"}}, object{"required": []string{"y"}}}
+	move["description"] = "One or both registration coordinates before live constraints, ownership and span checks."
+	constraint := effect("setSpriteConstraint", []string{"spriteId"}, object{"spriteId": explicitID, "targetId": id})
+	constraint["description"] = "Constrain this sprite to the target bounds. An omitted targetId clears the constraint."
 	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": []any{
+		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
 		effect("setSpriteColor", []string{"spriteId", "color"}, object{"spriteId": explicitID, "color": text}),
 		effect("highlightSprite", []string{"spriteId", "color", "durationTicks"}, object{"spriteId": explicitID, "color": text, "durationTicks": ordinal}),
@@ -137,6 +148,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
 		"listenerSpriteIds": ref("StudioMessageListeners"),
+		"spriteGeometry":    ref("StudioSpriteGeometrySamples"),
 		"propagation":       behaviorChoice("pass", "stopEvent"),
 		"initialGlobals":    ref("StudioBehaviorProperties"), "globals": ref("StudioBehaviorProperties"),
 		"initialProperties": ref("StudioBehaviorProperties"), "properties": ref("StudioBehaviorProperties"), "effects": behaviorArray(ref("StudioBehaviorTrialEffect")), "handler": location,

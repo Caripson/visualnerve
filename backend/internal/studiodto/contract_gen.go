@@ -1168,6 +1168,7 @@ type StudioAuthoringCapabilities struct {
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
+	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
 	ValidateBatch                   bool     `json:"validateBatch"`
 }
@@ -1325,6 +1326,7 @@ type StudioBehaviorRunProjection struct {
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
 	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
+	SpritePosition     *[]StudioBehaviorRunProjectionSpritePositionItem    `json:"spritePosition,omitempty"`
 	Timers             *[]StudioTimerSnapshot                              `json:"timers,omitempty"`
 	Trace              []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
 }
@@ -1511,22 +1513,26 @@ type StudioBehaviorTrialEffect struct {
 
 type StudioBehaviorTrialEffectVariant interface{ isStudioBehaviorTrialEffectVariant() }
 
-func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()  {}
-func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()           {}
-func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant() {}
-func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()   {}
-func (*StudioBehaviorTrialEffectStartTimer) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVariant()    {}
-func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()       {}
-func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()        {}
-func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectSetSpritePosition) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSetSpriteConstraint) isStudioBehaviorTrialEffectVariant() {}
+func (*StudioBehaviorTrialEffectSetSpriteOpacity) isStudioBehaviorTrialEffectVariant()    {}
+func (*StudioBehaviorTrialEffectSetSpriteColor) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectHighlightSprite) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectPhysics) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectSetExploreControl) isStudioBehaviorTrialEffectVariant()   {}
+func (*StudioBehaviorTrialEffectSignalScore) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSpriteSend) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSpriteBroadcast) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectGotoScoreMarker) isStudioBehaviorTrialEffectVariant()     {}
+func (*StudioBehaviorTrialEffectStartTimer) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSetTimerPeriod) isStudioBehaviorTrialEffectVariant()      {}
+func (*StudioBehaviorTrialEffectCancelTimer) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectSetTimeout) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectCancelTimeout) isStudioBehaviorTrialEffectVariant()       {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpriteConstraint"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "percent"}, path: []string{"kind"}, values: []string{"setSpriteOpacity"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color"}, path: []string{"kind"}, values: []string{"setSpriteColor"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "color", "durationTicks"}, path: []string{"kind"}, values: []string{"highlightSprite"}},
@@ -1551,32 +1557,36 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	var decoded StudioBehaviorTrialEffectVariant
 	switch index {
 	case 0:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteOpacity)
+		decoded = new(StudioBehaviorTrialEffectSetSpritePosition)
 	case 1:
-		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteConstraint)
 	case 2:
-		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteOpacity)
 	case 3:
-		decoded = new(StudioBehaviorTrialEffectPhysics)
+		decoded = new(StudioBehaviorTrialEffectSetSpriteColor)
 	case 4:
-		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
+		decoded = new(StudioBehaviorTrialEffectHighlightSprite)
 	case 5:
-		decoded = new(StudioBehaviorTrialEffectSignalScore)
+		decoded = new(StudioBehaviorTrialEffectPhysics)
 	case 6:
-		decoded = new(StudioBehaviorTrialEffectSpriteSend)
+		decoded = new(StudioBehaviorTrialEffectSetExploreControl)
 	case 7:
-		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
+		decoded = new(StudioBehaviorTrialEffectSignalScore)
 	case 8:
-		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
+		decoded = new(StudioBehaviorTrialEffectSpriteSend)
 	case 9:
-		decoded = new(StudioBehaviorTrialEffectStartTimer)
+		decoded = new(StudioBehaviorTrialEffectSpriteBroadcast)
 	case 10:
-		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
+		decoded = new(StudioBehaviorTrialEffectGotoScoreMarker)
 	case 11:
-		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+		decoded = new(StudioBehaviorTrialEffectStartTimer)
 	case 12:
-		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+		decoded = new(StudioBehaviorTrialEffectSetTimerPeriod)
 	case 13:
+		decoded = new(StudioBehaviorTrialEffectCancelTimer)
+	case 14:
+		decoded = new(StudioBehaviorTrialEffectSetTimeout)
+	case 15:
 		decoded = new(StudioBehaviorTrialEffectCancelTimeout)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1589,34 +1599,38 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	var expected int
 	switch value.Value.(type) {
-	case *StudioBehaviorTrialEffectSetSpriteOpacity:
+	case *StudioBehaviorTrialEffectSetSpritePosition:
 		expected = 0
-	case *StudioBehaviorTrialEffectSetSpriteColor:
+	case *StudioBehaviorTrialEffectSetSpriteConstraint:
 		expected = 1
-	case *StudioBehaviorTrialEffectHighlightSprite:
+	case *StudioBehaviorTrialEffectSetSpriteOpacity:
 		expected = 2
-	case *StudioBehaviorTrialEffectPhysics:
+	case *StudioBehaviorTrialEffectSetSpriteColor:
 		expected = 3
-	case *StudioBehaviorTrialEffectSetExploreControl:
+	case *StudioBehaviorTrialEffectHighlightSprite:
 		expected = 4
-	case *StudioBehaviorTrialEffectSignalScore:
+	case *StudioBehaviorTrialEffectPhysics:
 		expected = 5
-	case *StudioBehaviorTrialEffectSpriteSend:
+	case *StudioBehaviorTrialEffectSetExploreControl:
 		expected = 6
-	case *StudioBehaviorTrialEffectSpriteBroadcast:
+	case *StudioBehaviorTrialEffectSignalScore:
 		expected = 7
-	case *StudioBehaviorTrialEffectGotoScoreMarker:
+	case *StudioBehaviorTrialEffectSpriteSend:
 		expected = 8
-	case *StudioBehaviorTrialEffectStartTimer:
+	case *StudioBehaviorTrialEffectSpriteBroadcast:
 		expected = 9
-	case *StudioBehaviorTrialEffectSetTimerPeriod:
+	case *StudioBehaviorTrialEffectGotoScoreMarker:
 		expected = 10
-	case *StudioBehaviorTrialEffectCancelTimer:
+	case *StudioBehaviorTrialEffectStartTimer:
 		expected = 11
-	case *StudioBehaviorTrialEffectSetTimeout:
+	case *StudioBehaviorTrialEffectSetTimerPeriod:
 		expected = 12
-	case *StudioBehaviorTrialEffectCancelTimeout:
+	case *StudioBehaviorTrialEffectCancelTimer:
 		expected = 13
+	case *StudioBehaviorTrialEffectSetTimeout:
+		expected = 14
+	case *StudioBehaviorTrialEffectCancelTimeout:
+		expected = 15
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -1691,6 +1705,7 @@ type StudioBehaviorTrialInput struct {
 	ListenerSpriteIDs *StudioMessageListeners                             `json:"listenerSpriteIds,omitempty"`
 	Parameters        *map[string]StudioBehaviorTrialInputParametersValue `json:"parameters,omitempty"`
 	Source            StudioBehaviorTrialInputSource                      `json:"source"`
+	SpriteGeometry    *StudioSpriteGeometrySamples                        `json:"spriteGeometry,omitempty"`
 }
 
 type StudioBehaviorTrialLocation struct {
@@ -1790,6 +1805,7 @@ type StudioBehaviorTrialSuccess struct {
 	Parameters        map[string]StudioBehaviorTrialSuccessParametersValue `json:"parameters"`
 	Propagation       *string                                              `json:"propagation,omitempty"`
 	Properties        StudioBehaviorProperties                             `json:"properties"`
+	SpriteGeometry    *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
 }
 
 type StudioBindingInput struct {
@@ -3184,6 +3200,19 @@ type StudioSpriteChanges struct {
 	Transform *StudioSpriteChangesTransform `json:"transform,omitempty"`
 }
 
+type StudioSpriteGeometry struct {
+	Bottom   int64  `json:"bottom"`
+	Left     int64  `json:"left"`
+	Right    int64  `json:"right"`
+	SpriteID string `json:"spriteId"`
+	Top      int64  `json:"top"`
+	X        int64  `json:"x"`
+	Y        int64  `json:"y"`
+}
+
+// StudioSpriteGeometrySamples. One entry per distinct sprite UUID. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden.
+type StudioSpriteGeometrySamples []StudioSpriteGeometry
+
 type StudioSpriteGroupChanges struct {
 	Locked  *bool    `json:"locked,omitempty"`
 	Opacity *float64 `json:"opacity,omitempty"`
@@ -3780,19 +3809,29 @@ type StudioBehaviorRunProjectionSpriteOpacityItem struct {
 	SpriteID   string `json:"spriteId"`
 }
 
+type StudioBehaviorRunProjectionSpritePositionItem struct {
+	ConstraintID *string `json:"constraintId,omitempty"`
+	InstanceID   string  `json:"instanceId"`
+	SpanID       string  `json:"spanId"`
+	SpriteID     string  `json:"spriteId"`
+	XPx          float64 `json:"xPx"`
+	YPx          float64 `json:"yPx"`
+}
+
 type StudioBehaviorRunProjectionTraceItem struct {
-	Column            int64                       `json:"column"`
-	DefinitionID      string                      `json:"definitionId"`
-	Detail            *string                     `json:"detail,omitempty"`
-	Event             StudioBehaviorEvent         `json:"event"`
-	InstanceID        string                      `json:"instanceId"`
-	Line              int64                       `json:"line"`
-	ListenerSpriteIDs *StudioMessageListeners     `json:"listenerSpriteIds,omitempty"`
-	Message           *StudioBehaviorMessageTrace `json:"message,omitempty"`
-	Name              string                      `json:"name"`
-	Outcome           string                      `json:"outcome"`
-	Propagation       *string                     `json:"propagation,omitempty"`
-	TimerOutcome      *string                     `json:"timerOutcome,omitempty"`
+	Column            int64                        `json:"column"`
+	DefinitionID      string                       `json:"definitionId"`
+	Detail            *string                      `json:"detail,omitempty"`
+	Event             StudioBehaviorEvent          `json:"event"`
+	InstanceID        string                       `json:"instanceId"`
+	Line              int64                        `json:"line"`
+	ListenerSpriteIDs *StudioMessageListeners      `json:"listenerSpriteIds,omitempty"`
+	Message           *StudioBehaviorMessageTrace  `json:"message,omitempty"`
+	Name              string                       `json:"name"`
+	Outcome           string                       `json:"outcome"`
+	Propagation       *string                      `json:"propagation,omitempty"`
+	SpriteGeometry    *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
+	TimerOutcome      *string                      `json:"timerOutcome,omitempty"`
 }
 
 type StudioBehaviorScalarString string
@@ -3935,6 +3974,25 @@ func (value StudioBehaviorTrialSource) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioBehaviorTrialSource variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+// StudioBehaviorTrialEffectSetSpritePosition. One or both registration coordinates before live constraints, ownership and span checks.
+type StudioBehaviorTrialEffectSetSpritePosition struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	X        *int64 `json:"x,omitempty"`
+	Y        *int64 `json:"y,omitempty"`
+}
+
+// StudioBehaviorTrialEffectSetSpriteConstraint. Constrain this sprite to the target bounds. An omitted targetId clears the constraint.
+type StudioBehaviorTrialEffectSetSpriteConstraint struct {
+	Column   int64   `json:"column"`
+	Kind     string  `json:"kind"`
+	Line     int64   `json:"line"`
+	SpriteID string  `json:"spriteId"`
+	TargetID *string `json:"targetId,omitempty"`
 }
 
 type StudioBehaviorTrialEffectSetSpriteOpacity struct {

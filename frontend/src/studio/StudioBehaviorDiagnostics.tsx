@@ -6,6 +6,7 @@ import { studioScriptClosure, studioScriptKind } from '../behaviors/studio-scrip
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  isStudioSpriteId,
   type BehaviorParameterType,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
@@ -27,11 +28,13 @@ import {
   studioBehaviorTracePointsToSender,
   studioBehaviorTraceTrialSeed,
   studioBehaviorTrialEventKinds,
+  trialGeometryFields,
   type StudioBehaviorTrialResult,
   type StudioBehaviorTrialSeed as TrialSeed,
 } from './behavior-diagnostics';
 import type { StudioBehaviorTrace } from './behavior-runtime';
-import { PointerTraceDetails } from './StudioBehaviorTrace';
+import { measureStudioSprite } from './behavior-sprite-geometry';
+import { GeometryTraceDetails, PointerTraceDetails } from './StudioBehaviorTrace';
 import {
   matchingStudioCastTargets,
   studioCastBindingTargets,
@@ -51,6 +54,7 @@ type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
 type PayloadType = StudioMessagePayload['type'] | 'none';
 type ArgumentDraft = { type: StudioMessagePayload['type']; value: string };
+type GeometryDraft = Partial<Record<(typeof trialGeometryFields)[number], string>>;
 const payloadDefaults: Record<PayloadType, string> = {
   none: '',
   number: '0',
@@ -557,6 +561,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
               event: result.event,
               parameters: result.parameters,
               listenerSpriteIds: result.listenerSpriteIds,
+              spriteGeometry: result.spriteGeometry,
             },
             null,
             2,
@@ -590,9 +595,11 @@ function SharedSources({
 function HandlerTrial({
   definitions,
   seed,
+  project,
 }: {
   definitions: readonly BehaviorDefinition[];
   seed?: TrialSeed;
+  project?: StudioProjectV1;
 }) {
   const [sourceId, setSourceId] = useState(seed ? 'captured' : '');
   const [scope, setScope] = useState<BehaviorStudioScope>(seed?.scope ?? 'sprite');
@@ -603,6 +610,7 @@ function HandlerTrial({
   const [parameterEdits, setParameterEdits] = useState<Record<string, string>>({});
   const [argumentEdits, setArgumentEdits] = useState<ArgumentDraft[]>();
   const [listenerEdits, setListenerEdits] = useState<string>();
+  const [geometryEdits, setGeometryEdits] = useState<Record<string, GeometryDraft>>({});
   const [result, setResult] = useState<StudioBehaviorTrialResult>();
   const fromCapture = sourceId === 'captured' ? seed : undefined;
   const source = fromCapture?.source ?? definitions.find(({ id }) => `saved:${id}` === sourceId);
@@ -634,12 +642,40 @@ function HandlerTrial({
     argumentEdits ?? initialArgs.map(({ type, value }) => ({ type, value: String(value) }));
   const listeners = listenerEdits ?? fromCapture?.listenerSpriteIds?.join('\n') ?? '';
   const initialParameters = fromCapture?.parameters ?? {};
+  const geometryParameters = program?.spriteGeometryParameters ?? [];
+  // Two parameters can refer to one sprite. Keep edits with its ID across binding changes.
+  const geometryRows = new Map<string, { name: string; values: GeometryDraft }>();
+  for (const name of geometryParameters) {
+    const spriteId = parameterEdits[name] ?? initialParameters[name];
+    if (!isStudioSpriteId(spriteId) || geometryRows.has(spriteId)) continue;
+    const captured = fromCapture?.spriteGeometry?.find((entry) => entry.spriteId === spriteId);
+    const values: GeometryDraft = {};
+    for (const field of trialGeometryFields)
+      values[field] = geometryEdits[spriteId]?.[field] ?? String(captured?.[field] ?? '');
+    geometryRows.set(spriteId, { name, values });
+  }
+  const loadSavedSprite = (name: string, spriteId: string) => {
+    const sprite = project?.sprites.find(({ id }) => id === spriteId);
+    if (!sprite) return;
+    const member = project?.cast.find(({ id }) => id === sprite.castId);
+    const geometry = measureStudioSprite(
+      { transform: sprite.transform, scale: 1 },
+      member?.content.kind === 'asset',
+    )?.geometry;
+    const values = Object.fromEntries(
+      trialGeometryFields.map((field) => [field, String(geometry?.[field] ?? '')]),
+    );
+    setParameterEdits((before) => ({ ...before, [name]: spriteId }));
+    setGeometryEdits((before) => ({ ...before, [spriteId]: values }));
+    setResult(undefined);
+  };
   const resetInputs = () => {
     setHandlerKind('');
     setEventEdits({});
     setParameterEdits({});
     setArgumentEdits(undefined);
     setListenerEdits(undefined);
+    setGeometryEdits({});
     setResult(undefined);
   };
   return (
@@ -681,6 +717,21 @@ function HandlerTrial({
               ...(args.length > 1 && { args }),
             },
             parameters,
+            spriteGeometry: [...geometryRows].flatMap(([spriteId, { values }]) =>
+              Object.values(values).some(Boolean)
+                ? [
+                    {
+                      spriteId,
+                      ...Object.fromEntries(
+                        Object.entries(values).map(([field, value]) => [
+                          field,
+                          trialValue(value, 'number'),
+                        ]),
+                      ),
+                    },
+                  ]
+                : [],
+            ),
             listenerSpriteIds: listeners
               .split(/\r\n|\r|\n/u)
               .map((id) => id.trim())
@@ -821,6 +872,58 @@ function HandlerTrial({
               />
             ))}
           </div>
+        </fieldset>
+      )}
+      {geometryParameters.length > 0 && (
+        <fieldset>
+          <legend>Simulated sprite geometry</legend>
+          <small>
+            Enter a sprite UUID for {geometryParameters.join(', ')} above
+            {project?.sprites.length ? ' or load its saved layout below' : ''}. Use whole Stage
+            pixels for the registration point and bounds. Leave all six fields blank to simulate
+            unavailable geometry.
+          </small>
+          {!!project?.sprites.length && (
+            <div className="studio-diagnostics-fields">
+              {geometryParameters.map((name) => (
+                <label key={name}>
+                  Load saved sprite · {name}
+                  <select
+                    value=""
+                    onChange={(event) => loadSavedSprite(name, event.currentTarget.value)}
+                  >
+                    <option value="" disabled>
+                      Choose a sprite
+                    </option>
+                    {project.sprites.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name} · {id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
+          {[...geometryRows].map(([spriteId, { name, values }]) => (
+            <div className="studio-diagnostics-fields" key={spriteId}>
+              {trialGeometryFields.map((field) => (
+                <ValueField
+                  key={field}
+                  label={`${field[0].toUpperCase()}${field.slice(1)} · ${name}`}
+                  type="number"
+                  value={values[field] ?? ''}
+                  onChange={(value) => {
+                    setGeometryEdits((before) => ({
+                      ...before,
+                      [spriteId]: { ...before[spriteId], [field]: value },
+                    }));
+                    setResult(undefined);
+                  }}
+                />
+              ))}
+            </div>
+          ))}
         </fieldset>
       )}
       {kind && (
@@ -1147,6 +1250,9 @@ export function StudioBehaviorDiagnostics({
                       {row.listenerSpriteIds && (
                         <small>Active listeners · {row.listenerSpriteIds.length}</small>
                       )}
+                      {!!row.spriteGeometry?.length && (
+                        <GeometryTraceDetails entries={row.spriteGeometry} />
+                      )}
                       {row.propagation && <small>Propagation · {row.propagation}</small>}
                       {'phase' in event && (
                         <PointerTraceDetails event={event} target={entry.pointerTarget} />
@@ -1222,7 +1328,12 @@ export function StudioBehaviorDiagnostics({
         )}
       </div>
       <div hidden={view !== 'trial'}>
-        <HandlerTrial key={trial?.key ?? 0} definitions={savedDefinitions} seed={trial?.seed} />
+        <HandlerTrial
+          key={trial?.key ?? 0}
+          definitions={savedDefinitions}
+          seed={trial?.seed}
+          project={project}
+        />
       </div>
       {view === 'globals' && <GlobalVariables capture={capture} live={capture === run} />}
       {view === 'timers' && <RunTimers capture={capture} live={capture === run} />}

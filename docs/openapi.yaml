@@ -11724,6 +11724,7 @@
                         "studio-queue",
                         "studio-countdown",
                         "studio-quiz",
+                        "studio-slider",
                         "studio-redundancy",
                         "studio-bouncing-ball",
                         "studio-mass-and-impulse"
@@ -11806,7 +11807,8 @@
                   },
                   "template": {
                     "enum": [
-                      "studio-countdown"
+                      "studio-countdown",
+                      "studio-slider"
                     ],
                     "type": "string"
                   },
@@ -11989,6 +11991,7 @@
               "studio-queue",
               "studio-countdown",
               "studio-quiz",
+              "studio-slider",
               "studio-redundancy",
               "studio-bouncing-ball",
               "studio-mass-and-impulse"
@@ -40831,6 +40834,10 @@
             "description": "Studio v4 accepts reusable module and parent definitions. Save dependencies first. Only event scripts can be attached or tried. Every reachable saved source requires local approval before playback.",
             "type": "boolean"
           },
+          "studioSpriteMotion": {
+            "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials.",
+            "type": "boolean"
+          },
           "studioTimers": {
             "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity.",
             "type": "boolean"
@@ -41463,6 +41470,52 @@
             },
             "type": "array"
           },
+          "spritePosition": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "constraintId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "instanceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "spanId": {
+                  "oneOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "maxLength": 0,
+                      "type": "string"
+                    }
+                  ]
+                },
+                "spriteId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "xPx": {
+                  "type": "number"
+                },
+                "yPx": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "spriteId",
+                "spanId",
+                "instanceId",
+                "xPx",
+                "yPx"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "timers": {
             "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer.",
             "items": {
@@ -41525,6 +41578,9 @@
                     "stopEvent"
                   ],
                   "type": "string"
+                },
+                "spriteGeometry": {
+                  "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
                 },
                 "timerOutcome": {
                   "enum": [
@@ -41831,6 +41887,102 @@
       },
       "StudioBehaviorTrialEffect": {
         "oneOf": [
+          {
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "x"
+                ]
+              },
+              {
+                "required": [
+                  "y"
+                ]
+              }
+            ],
+            "description": "One or both registration coordinates before live constraints, ownership and span checks.",
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setSpritePosition"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "x": {
+                "maximum": 1000000,
+                "minimum": -1000000,
+                "type": "integer"
+              },
+              "y": {
+                "maximum": 1000000,
+                "minimum": -1000000,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Constrain this sprite to the target bounds. An omitted targetId clears the constraint.",
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setSpriteConstraint"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "targetId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId"
+            ],
+            "type": "object"
+          },
           {
             "additionalProperties": false,
             "properties": {
@@ -42693,6 +42845,9 @@
                 "$ref": "#/components/schemas/StudioBehaviorTrialCapturedSelector"
               }
             ]
+          },
+          "spriteGeometry": {
+            "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
           }
         },
         "required": [
@@ -42954,6 +43109,9 @@
           },
           "properties": {
             "$ref": "#/components/schemas/StudioBehaviorProperties"
+          },
+          "spriteGeometry": {
+            "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
           }
         },
         "required": [
@@ -48901,6 +49059,63 @@
           }
         },
         "type": "object"
+      },
+      "StudioSpriteGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "bottom": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          },
+          "left": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          },
+          "right": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "top": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 1000000,
+            "minimum": -1000000,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spriteId",
+          "x",
+          "y",
+          "left",
+          "top",
+          "right",
+          "bottom"
+        ],
+        "type": "object"
+      },
+      "StudioSpriteGeometrySamples": {
+        "description": "One entry per distinct sprite UUID. Supply Stage registration coordinates and ordered bounding edges in whole pixels at handler entry. Captured trials reuse recorded reads unless overridden.",
+        "items": {
+          "$ref": "#/components/schemas/StudioSpriteGeometry"
+        },
+        "maxItems": 16,
+        "type": "array"
       },
       "StudioSpriteGroupChanges": {
         "additionalProperties": false,

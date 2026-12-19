@@ -118,7 +118,8 @@
   outline-offset: -3px;
 }
 
-.studio-stage-sprite > button.studio-stage-actor-action {
+/* Keep the activation overlay clear even when Player loads its default button styles last. */
+.studio-stage-sprite > button.studio-stage-actor-action[data-stage-activation] {
   position: absolute;
   inset: 0;
   width: 100%;

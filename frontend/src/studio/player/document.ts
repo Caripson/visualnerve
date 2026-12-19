@@ -20,7 +20,7 @@ import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
 import {
   studioMarkerParameters,
-  studioMessageTargetParameters,
+  studioSpriteTargetRoles,
   studioScopedPrograms,
   studioSpritePrograms,
 } from '../behavior-references';
@@ -545,11 +545,11 @@ export function projectStudioPlayer(
   const markerParameters = new Map(
     [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
   );
-  // Only explicit recipients extend the scene selection. A broadcast discovers
+  // Explicit messages, timer targets and sprite geometry extend the scene selection. A broadcast discovers
   // handlers on active spans and untimed sprites within the published project.
-  const directMessageParameters = new Map(
+  const spriteTargets = new Map(
     [...spritePrograms, ...castPrograms, ...framePrograms, ...moviePrograms, ...scenePrograms].map(
-      ([id, program]) => [id, studioMessageTargetParameters(program)],
+      ([id, program]) => [id, studioSpriteTargetRoles(program)],
     ),
   );
   const bindingByNode = new Map(
@@ -644,13 +644,13 @@ export function projectStudioPlayer(
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
-      for (const name of directMessageParameters.get(definitionId) ?? []) {
+      for (const [name, role] of spriteTargets.get(definitionId) ?? []) {
         const spriteId = parameters[name];
         requireValue(
           typeof spriteId === 'string' && sprites.has(spriteId),
-          `Choose a sprite in this project for the message recipient “${name}”.`,
+          `Choose a sprite in this project for the ${role} “${name}”.`,
         );
-        // Keep every placement of a timed recipient so it keeps the authored Score eligibility.
+        // Keep every placement of a timed target so it keeps the authored Score eligibility.
         for (const { channelId } of spansBySprite.get(spriteId) ?? [])
           add('scene', channelScene.get(channelId)!);
       }

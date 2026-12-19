@@ -585,6 +585,7 @@ func addStudioSchemas(schemas object) {
 		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
 		"studioMessagePayloads":    object{"type": "boolean", "description": "Studio v4 sprite messages accept one optional typed scalar. Inspect payload on trial events, effects and run traces."},
 		"studioMessageArguments":   object{"type": "boolean", "description": "Sprite messages can carry 2–16 typed scalar arguments instead of one payload. Argument indices start at 1."},
+		"studioSpriteMotion":       object{"type": "boolean", "description": "Studio v4 can read Stage geometry, move the event sprite and set or clear a movement constraint. Captured geometry is available in trace and trials."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
 		"studioTimers":             object{"type": "boolean", "description": "Studio v4 supports named one-shot and repeating timers, a separate inactivity timeout, and the stage-activity input. Inspect state.behaviors.timers and state.behaviors.inactivity."},
 		"studioMessagePropagation": object{"type": "boolean", "description": "Custom messages reach sprite scripts, the Cast member, the current frame and the movie. Use pass or stopEvent to control forwarding. Trace and trial results report explicit propagation."},
@@ -760,6 +761,9 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"periodMs": ref("StudioTimerPeriod"), "dueTick": ordinal, "iteration": ordinal, "activity": ref("StudioTimeoutActivity"),
 	})
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
+		"spritePosition": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "xPx", "yPx"}, object{
+			"spriteId": id, "spanId": spriteReference, "instanceId": id, "xPx": object{"type": "number"}, "yPx": object{"type": "number"}, "constraintId": id,
+		})),
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
 		})),
@@ -778,7 +782,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
-			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"),
+			"message": ref("StudioBehaviorMessageTrace"), "listenerSpriteIds": ref("StudioMessageListeners"), "spriteGeometry": ref("StudioSpriteGeometrySamples"),
 			"propagation":  behaviorChoice("pass", "stopEvent"),
 			"timerOutcome": behaviorChoice("inactive", "unhandled", "limit"),
 		})),

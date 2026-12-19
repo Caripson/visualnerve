@@ -10,6 +10,7 @@ import {
   type StudioSpriteMessageSignal,
   type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
+import { liveSpriteProjection } from '../studio/live-sprite-projection';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
@@ -810,6 +811,12 @@ export class StudioWorkerRun {
       },
       active ? project.bodies?.map(({ id }) => id).filter((id) => !active.has(id)) : undefined,
       (proposal) => this.queueSpriteMessages(proposal),
+      liveSpriteProjection(
+        project,
+        () => this.tick,
+        () => this.engine.state(),
+        () => this.physics?.snapshot(),
+      ),
     );
   }
 

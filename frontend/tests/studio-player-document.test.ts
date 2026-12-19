@@ -6,6 +6,7 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   getStudioProject,
   getStudioStageLayerOrder,
+  createStudioIdMap,
   emptyStudioProject,
   type StudioAssetV1,
   type StudioEnvelope,
@@ -347,6 +348,68 @@ it('retains scripted marker destinations in Player and remaps only the bound mar
   expect(dependencies.addedSceneIds).toContain(scene.id);
   expect(getStudioProject(content.graph)?.markers).toContainEqual(marker);
   expect(validateStudioPlayerContent(content)).toEqual(content);
+});
+
+it.each([
+  'set constraint of sprite to track',
+  'set x of sprite to constrainH(track, spriteRight(track))',
+])('publishes and copies transitive Stage targets and their timing for %s', (statement) => {
+  const { graph, studio, opening, global, hidden, omitted } = projectedFixture();
+  const placement = studio.spans.find(({ spriteId }) => spriteId === hidden)!;
+  const scene = { ...omitted, id: id(), name: 'Indirect target' };
+  const lane = {
+    ...studio.channels.find(({ id }) => id === placement.channelId)!,
+    id: id(),
+    sceneId: scene.id,
+  };
+  const indirect = { ...studio.sprites.find(({ id }) => id === hidden)!, id: id(), name: 'Rail' };
+  const span = { ...placement, id: id(), channelId: lane.id, spriteId: indirect.id };
+  studio.scenes.push(scene);
+  studio.channels.push(lane);
+  studio.sprites.push(indirect);
+  studio.spans.push(span);
+  const source = {
+    id: id(),
+    name: 'Move',
+    version: 4,
+    source: `parameter track as text\non spriteEntered\n  ${statement}\nend`,
+  };
+  let attached = saveStudioBehaviorDefinition(graph, 'sprite', source);
+  for (const [spriteId, track] of [
+    [global, hidden],
+    [hidden, indirect.id],
+  ])
+    attached = setStudioBehaviorBinding(
+      attached,
+      { spriteId },
+      { id: id(), definitionId: source.id, enabled: true, parameters: { track } },
+    );
+  const { content, dependencies } = projectStudioPlayer(
+    attached,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  const published = getStudioProject(validateStudioPlayerContent(content).graph)!;
+  expect(dependencies.addedSceneIds).toEqual(expect.arrayContaining([omitted.id, scene.id]));
+  expect(published.spans).toEqual(expect.arrayContaining([placement, span]));
+  const idMap = createStudioIdMap();
+  const copy = getStudioProject(
+    remapStudioGraph(content.graph, new Map(), { clone: true, idMap }),
+  )!;
+  for (const [spriteId, target] of [
+    [global, hidden],
+    [hidden, indirect.id],
+  ]) {
+    const track = idMap.sprites.get(target);
+    expect(track).toBeDefined();
+    expect(track).not.toBe(target);
+    expect(
+      copy.behaviorInstances?.find(
+        (binding) =>
+          binding.definitionId === source.id && binding.spriteId === idMap.sprites.get(spriteId),
+      )?.parameters,
+    ).toEqual({ track });
+  }
 });
 
 it('publishes the timing of direct message recipients from selected sprite and frame senders', () => {

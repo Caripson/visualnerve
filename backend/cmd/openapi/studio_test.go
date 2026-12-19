@@ -709,6 +709,28 @@ func TestStudioPointerContract(t *testing.T) {
 	}
 }
 
+func TestStudioSpriteMotionContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	if schemas["StudioAuthoringCapabilities"].(object)["properties"].(object)["studioSpriteMotion"].(object)["type"] != "boolean" {
+		t.Error("missing sprite motion capability")
+	}
+	for _, name := range []string{"StudioBehaviorTrialInput", "StudioBehaviorTrialSuccess"} {
+		if schemas[name].(object)["properties"].(object)["spriteGeometry"].(object)["$ref"] != "#/components/schemas/StudioSpriteGeometrySamples" {
+			t.Errorf("%s missing sprite geometry", name)
+		}
+	}
+	geometry := schemas["StudioSpriteGeometry"].(object)["properties"].(object)
+	for _, field := range []string{"x", "y", "left", "right", "top", "bottom"} {
+		if geometry[field].(object)["minimum"] != float64(-1000000) || geometry[field].(object)["maximum"] != float64(1000000) {
+			t.Errorf("%s must be bounded in Stage pixels", field)
+		}
+	}
+	projection := schemas["StudioBehaviorRunProjection"].(object)["properties"].(object)
+	if projection["spritePosition"] == nil || projection["trace"].(object)["items"].(object)["properties"].(object)["spriteGeometry"] == nil {
+		t.Error("expected position overrides and trace geometry")
+	}
+}
+
 func TestStudioTimerContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	for _, key := range []string{"StudioBehaviorEvent", "StudioBehaviorTrialEvent"} {

@@ -527,6 +527,137 @@ end`;
   }
 });
 
+test('REST and MCP project live sprite geometry into captured movement trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId: track } = fixture;
+  const project = getStudioProject(graph)!;
+  fixture.definition.source = `parameter track as text
+on spritePointer
+  if event.phase == "drag" then
+    set x of sprite to constrainH(track, event.x)
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { track } }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.studioSpriteMotion).toBe(true);
+    const started = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: original.baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + started.id;
+    const controls = run + '/controls';
+    const sprite = page.locator(`.studio-stage-viewport [data-sprite-id="${spriteId}"]`);
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect(sprite).toHaveCSS('left', '15px');
+    const drag = {
+      kind: 'stage-pointer',
+      spriteId,
+      phase: 'drag',
+      pointerType: 'mouse',
+      button: 'primary',
+      x: 191,
+      y: 45,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+    };
+    const accepted = await mcp<Run>(controls, 'POST', drag);
+    await expect(sprite).toHaveCSS('left', '107px');
+    await expect(sprite).toHaveCSS('top', '20px');
+    await rest(controls, 'POST', { kind: 'pause' });
+    const paused = await rest<Run>(run);
+    const state = paused.state!;
+    expect(state.inputs.at(-1)).toMatchObject({
+      tick: accepted.acceptedActivationTick,
+      intent: drag,
+    });
+    const position = [{ spriteId, instanceId: fixture.binding.id, spanId: '', xPx: 107, yPx: 20 }];
+    expect(state.behaviors?.spritePosition).toEqual(position);
+    expect((await mcp<Run>(run)).state?.behaviors?.spritePosition).toEqual(position);
+    const trace = state.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      ({ event, outcome }) =>
+        event.kind === 'spritePointer' && event.phase === 'drag' && outcome === 'handled',
+    );
+    const geometry = { spriteId: track, x: 15, y: 95, left: 15, right: 107, top: 95, bottom: 145 };
+    expect(trace[traceIndex]).toMatchObject({
+      event: { ...drag, kind: 'spritePointer' },
+      spriteGeometry: [geometry],
+    });
+    const source = {
+      kind: 'captured',
+      runId: started.id,
+      snapshotId: paused.snapshotId,
+      traceIndex,
+    };
+    const trials = path + '/behavior-trials';
+    expect(await mcp(trials, 'POST', { source })).toMatchObject({
+      result: {
+        ok: true,
+        event: trace[traceIndex].event,
+        parameters: { track },
+        spriteGeometry: [geometry],
+        effects: [{ kind: 'setSpritePosition', spriteId, x: 107 }],
+      },
+    });
+    const override = { ...geometry, right: 62 };
+    expect(await rest(trials, 'POST', { source, spriteGeometry: [override] })).toMatchObject({
+      result: {
+        ok: true,
+        spriteGeometry: [override],
+        effects: [{ kind: 'setSpritePosition', spriteId, x: 62 }],
+      },
+    });
+    expect(
+      await mcp(trials, 'POST', { source, spriteGeometry: [{ ...geometry, right: 14 }] }),
+    ).toMatchObject({
+      result: { ok: false, stage: 'parameters', path: 'spriteGeometry.0' },
+    });
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+    await panel
+      .locator('[data-pointer-phase="drag"][data-outcome="handled"]')
+      .getByRole('button', { name: 'Use event in trial' })
+      .click();
+    const right = panel.getByLabel('Right · track', { exact: true });
+    await expect(right).toHaveValue('107');
+    await right.fill('75');
+    await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+    await expect(panel.getByRole('list', { name: 'Proposed effects' })).toContainText('"x": 75');
+    await expect(sprite).toHaveCSS('left', '107px');
+    const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: state.tick, inputCount: state.inputs.length });
+    expect(replay.state?.behaviors).toEqual(state.behaviors);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    const reset = await rest<Run>(run);
+    expect(reset.state?.inputs).toEqual([]);
+    expect(reset.state?.behaviors?.spritePosition).toBeUndefined();
+    await expect(sprite).toHaveCSS('left', '15px');
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Stage background hits use primary and movie handlers with one idle reset in Studio', async ({
   page,
   playwright,
@@ -14479,6 +14610,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-queue',
       'studio-quiz',
       'studio-redundancy',
+      'studio-slider',
       'studio-whiteboard',
     ]);
     expect(templates.some(({ id }) => id === 'ibm-flowcharting')).toBe(true);
@@ -14551,6 +14683,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-queue', 'process-simulator'],
       ['studio-countdown', 'freeform'],
       ['studio-quiz', 'flowchart'],
+      ['studio-slider', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
       ['studio-mass-and-impulse', 'blank'],
@@ -14568,6 +14701,10 @@ test('REST and MCP discover Studio templates and make independent editable copie
       if (templateKey === 'studio-quiz') {
         expect(document.capabilities.studioFunctions).toBe(true);
         expect(document.project?.behaviorInstances).toHaveLength(3);
+      }
+      if (templateKey === 'studio-slider') {
+        expect(document.capabilities.studioSpriteMotion).toBe(true);
+        expect(document.project?.behaviorInstances).toHaveLength(2);
       }
       if (templateKey === 'studio-blank') {
         expect(document.project).toMatchObject({

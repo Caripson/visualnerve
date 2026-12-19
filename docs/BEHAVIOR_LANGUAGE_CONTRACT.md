@@ -135,6 +135,14 @@ All five handlers receive the usual Score position and the same pointer fields.
 
 Open **Behavior diagnostics → Trace → Pointer input** to inspect the capture. Filter by **Pointer phase**, then select **Use event in trial** to edit the coordinates, modifiers and text indices. The trial evaluates the selected handler in isolation and reports any propagation decision. [Drag and release example](../hugo/content/help/visual-nerve-script.md#respond-to-a-pointer-on-stage) · [Worker input and replay](STUDIO_DEV_CONTRACT.md#stage-pointer-input)
 
+### Stage sprite motion
+
+Version 4 supports `set position of sprite to x, y`, `set x of sprite to x` and `set y of sprite to y` on the same events as sprite opacity. Only the event sprite moves. Each coordinate is an integer Stage pixel within ±1,000,000. Use `round` on fractional input. A single-axis move preserves the other axis unless the current constraint limits it.
+
+Bind a required text parameter without a default to a saved sprite UUID. `spriteX(track)` and `spriteY(track)` return its registration point. `spriteLeft(track)`, `spriteRight(track)`, `spriteTop(track)` and `spriteBottom(track)` return its axis-aligned bounds after scale and rotation. The bitmap registration point is the center. Other members register at their transformed local top left. Reads round to integer pixels and use the handler’s entry state, including effects applied by previous handlers. An inactive target, a removed physics body or out-of-range geometry fails the read.
+
+`constrainH(track, x)` and `constrainV(track, y)` clamp a coordinate to the corresponding inclusive bounds without moving anything. `set constraint of sprite to track` limits both axes immediately and on each subsequent move. A target moving independently does not cause a move. Self-references and cycles fail. `clear constraint of sprite` releases the limit while preserving the position, even after the target disappears. [Two working scripts](../hugo/content/help/visual-nerve-script.md#move-a-sprite-along-a-rail) · [Position ownership](STUDIO_DEV_CONTRACT.md#scripted-stage-positions)
+
 ### Highlight the event sprite
 
 `highlight sprite with COLOR for DURATION ticks` accepts a six-digit hex color and an integer duration of 1 through 180,000 Studio ticks. Both operands can use typed expressions. The interpreter validates literals when compiling and validates evaluated operands when the handler runs. The resulting proposal identifies the event sprite and the source line and column.

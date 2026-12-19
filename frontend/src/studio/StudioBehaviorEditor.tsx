@@ -36,7 +36,7 @@ import type {
 } from './behavior-authoring';
 import { studioScriptLabels } from './cast-behaviors';
 import { StudioScriptImports } from './StudioScriptImports';
-import { studioExploreParameters, studioMessageTargetParameters } from './behavior-references';
+import { studioExploreParameters, studioSpriteTargetRoles } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
 import { useStudioDraftSave } from './useStudioDraftSave';
 import './behavior-editor.css';
@@ -1059,11 +1059,8 @@ export function StudioBehaviorEditor({
         const configured =
           !!definition?.compiled.ok &&
           validateBehaviorBindings(definition.compiled.program, binding.parameters);
-        const messageRecipients = definition?.compiled.ok
-          ? studioMessageTargetParameters(definition.compiled.program, 'message')
-          : undefined;
-        const timerTargets = definition?.compiled.ok
-          ? studioMessageTargetParameters(definition.compiled.program, 'timer')
+        const spriteTargets = definition?.compiled.ok
+          ? studioSpriteTargetRoles(definition.compiled.program)
           : undefined;
         const reviewed = !!definition && scriptApproved(definition.definition);
         const changeParameter = (name: string, value: BehaviorParameters[string] | undefined) =>
@@ -1106,14 +1103,13 @@ export function StudioBehaviorEditor({
             )}
             {definition?.compiled.ok &&
               definition.compiled.program.parameters.map((parameter) => {
-                if (messageRecipients?.has(parameter.name) || timerTargets?.has(parameter.name)) {
+                const spriteRole = spriteTargets?.get(parameter.name);
+                if (spriteRole) {
                   const target = binding.parameters[parameter.name];
                   return (
                     <label key={parameter.name}>
-                      {messageRecipients?.has(parameter.name)
-                        ? 'Message recipient'
-                        : 'Timer target'}{' '}
-                      · {parameter.name}
+                      {spriteRole[0].toUpperCase()}
+                      {spriteRole.slice(1)} · {parameter.name}
                       <select
                         value={typeof target === 'string' ? target : ''}
                         disabled={!sprites.length}

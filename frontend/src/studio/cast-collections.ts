@@ -410,6 +410,7 @@ function behaviorReferences(
     };
     for (const { name, type } of program.parameters)
       if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
+    for (const name of program.spriteGeometryParameters ?? []) add('sprite', name);
     for (const { body } of program.handlers) {
       for (const statement of studioBehaviorStatements(body)) {
         switch (statement.kind) {

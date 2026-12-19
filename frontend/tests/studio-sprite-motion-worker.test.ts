@@ -1,0 +1,479 @@
+import { expect, it } from 'vitest';
+import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+
+const actor = 'bb6b138a-ec74-47bf-9081-bac9490016f3';
+const track = 'a383661c-1234-4a05-95f5-55e30e4e6d7f';
+
+function fixture(source: string) {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'scene', name: 'Movement', frameCount: 12 }];
+  project.cast = [
+    { id: 'knob', name: 'Knob', content: { kind: 'shape', shape: 'ellipse' } },
+    { id: 'rail', name: 'Rail', content: { kind: 'shape', shape: 'rectangle' } },
+  ];
+  project.sprites = [
+    {
+      id: actor,
+      castId: 'knob',
+      name: 'Knob',
+      opacity: 1,
+      transform: { xPx: -12.25, yPx: 50.75, widthPx: 21, heightPx: 11, rotationRad: 0 },
+    },
+    {
+      id: track,
+      castId: 'rail',
+      name: 'Rail',
+      opacity: 1,
+      transform: { xPx: 10, yPx: 20, widthPx: 100, heightPx: 40, rotationRad: 0 },
+    },
+  ];
+  project.channels = [{ id: 'controls', sceneId: 'scene', name: 'Controls' }];
+  project.behaviorInstances = [
+    {
+      id: 'drag',
+      spriteId: actor,
+      definitionId: 'drag',
+      enabled: true,
+      parameters: { actor, track },
+    },
+  ];
+  const behaviorSources = [
+    {
+      id: 'drag',
+      name: 'Drag',
+      version: 4,
+      source: `parameter actor as text\nparameter track as text\n${source}`,
+    },
+  ];
+  return {
+    project,
+    behaviorSources,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 1, seed: 1, runId: 'motion' },
+  } satisfies StudioRunCapture;
+}
+
+function start(capture: StudioRunCapture) {
+  const run = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+  const initial = run.state();
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  const input = (intent: StudioRuntimeIntent) => {
+    const tick = history.apply(run, { kind: 'studio-input', intent });
+    expect(run.advance(tick)).toBe(true);
+    return run.state();
+  };
+  const click = () => input({ kind: 'sprite-activate', spriteId: actor, input: 'api' });
+  const verify = () => {
+    if (run.running) history.apply(run, { kind: 'studio-pause' });
+    const replay = history.prepare(run);
+    let done = false;
+    for (let i = 0; i < 100 && !done; i++) done = replay.advance();
+    expect(done).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  };
+  return { run, input, click, verify };
+}
+
+it('clamps a bitmap center immediately and on later pointer movements while the Score holds', () => {
+  const capture = fixture(`on spriteActivated
+  set constraint of sprite to track
+end
+on spritePointer
+  if event.phase == "drag" then
+    set x of sprite to event.x
+    set y of sprite to event.y
+  end if
+  if event.phase == "up" then
+    clear constraint of sprite
+    set position of sprite to event.x, event.y
+  end if
+end`);
+  capture.project.cast[0].content = { kind: 'asset', assetId: 'bitmap' };
+  capture.project.sprites[1].transform.rotationRad = Math.PI / 2;
+  const { run, input, click, verify } = start(capture);
+  input({ kind: 'hold' });
+  const pressed = click();
+  // The rotated rail has bounds (40,-10)–(80,90). Preserve fractional Y when it is already inside.
+  expect(pressed.behaviors?.spritePosition).toEqual([
+    { instanceId: 'drag', spriteId: actor, spanId: '', constraintId: track, xPx: 29.5, yPx: 50.75 },
+  ]);
+  const pointer = {
+    kind: 'stage-pointer',
+    spriteId: actor,
+    pointerType: 'mouse',
+    button: 'primary',
+    x: 140,
+    y: -20,
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+  } as const;
+  const drag = input({ ...pointer, phase: 'drag' });
+  expect(drag.score.held).toBe(true);
+  expect(drag.behaviors?.spritePosition).toMatchObject([
+    { xPx: 69.5, yPx: -15.5, constraintId: track },
+  ]);
+  const release = input({ ...pointer, phase: 'up' });
+  expect(release.behaviors?.spritePosition).toEqual([
+    { spriteId: actor, instanceId: 'drag', spanId: '', xPx: 129.5, yPx: -25.5 },
+  ]);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(capture.project.sprites[0].transform.xPx).toBe(-12.25);
+  verify();
+});
+
+it('reads entry geometry once, exposes earlier handler movement to peers and keeps single-driver ownership', () => {
+  const capture = fixture(`property previous as number = 0
+on spriteStep
+  set x of sprite to 20
+  set previous to spriteX(actor)
+end`);
+  capture.behaviorSources.push({
+    id: 'watch',
+    name: 'Watch',
+    version: 4,
+    source: `parameter actor as text
+property seen as number = 0
+on spriteStep
+  set seen to spriteX(actor) + spriteY(actor)
+  set y of sprite to 10
+  set opacity of sprite to 25
+end`,
+  });
+  capture.project.behaviorInstances!.push({
+    id: 'watch',
+    definitionId: 'watch',
+    enabled: true,
+    spriteId: actor,
+    parameters: { actor },
+  });
+  const { run, verify } = start(capture);
+  run.advance(0);
+  const state = run.state();
+  expect(state.behaviors?.spritePosition).toMatchObject([
+    { instanceId: 'drag', xPx: 20, yPx: 50.75 },
+  ]);
+  expect(state.behaviors?.spriteOpacity).toMatchObject([{ instanceId: 'watch', percent: 25 }]);
+  expect(state.behaviors?.instanceProperties).toMatchObject([
+    { values: { previous: -12 } },
+    { values: { seen: 71 } },
+  ]);
+  const trace = state.behaviors!.trace;
+  expect(trace.filter((row) => row.outcome === 'handled').map((row) => row.spriteGeometry)).toEqual(
+    [
+      [{ spriteId: actor, x: -12, y: 51, left: -12, top: 51, right: 9, bottom: 62 }],
+      [{ spriteId: actor, x: 20, y: 51, left: 20, top: 51, right: 41, bottom: 62 }],
+    ],
+  );
+  expect(trace.find((row) => row.outcome === 'conflict')).toMatchObject({
+    instanceId: 'watch',
+    detail: 'Another Behavior instance controls position in this span.',
+  });
+  verify();
+});
+
+it('can set a fractional placement to exact zero on one axis without drifting on the other', () => {
+  const capture = fixture(`on spriteStep
+  set x of sprite to 0
+end`);
+  const transform = capture.project.sprites[0].transform;
+  transform.xPx = 0.1;
+  transform.yPx = -10.3;
+  const { run, verify } = start(capture);
+  run.advance(300);
+  expect(run.state().behaviors?.spritePosition).toMatchObject([{ xPx: 0, yPx: -10.3 }]);
+  verify();
+});
+
+it('reads a rotated, scaled, interpolated Score track and rechecks it on the next constrained move', () => {
+  const capture = fixture(`property anchor as number = 0
+on spriteStep
+  if event.frame == 0 then
+    set constraint of sprite to track
+  end if
+  set anchor to spriteX(track) + spriteY(track)
+  set position of sprite to constrainH(track, 500), constrainV(track, -500)
+end`);
+  capture.project.spans = [
+    { id: 'path', channelId: 'controls', spriteId: track, firstFrame: 0, endFrame: 4 },
+  ];
+  capture.project.tracks = [
+    {
+      id: 'translate',
+      spanId: 'path',
+      property: 'position',
+      keyframes: [
+        { id: 'start', frame: 0, value: { xPx: 10, yPx: 20 } },
+        { id: 'end', frame: 2, value: { xPx: 110, yPx: 20 } },
+      ],
+    },
+    {
+      id: 'grow',
+      spanId: 'path',
+      property: 'scale',
+      keyframes: [{ id: 'double', frame: 0, value: 2 }],
+    },
+    {
+      id: 'turn',
+      spanId: 'path',
+      property: 'rotation',
+      keyframes: [{ id: 'quarter', frame: 0, value: Math.PI / 2 }],
+    },
+  ];
+  const { run, verify } = start(capture);
+  run.advance(100);
+  const state = run.state();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(
+    state.behaviors?.trace
+      .filter((row) => row.outcome === 'handled')
+      .map((row) => row.spriteGeometry),
+  ).toEqual([
+    [{ spriteId: track, x: 100, y: -60, left: 20, top: -60, right: 100, bottom: 140 }],
+    [{ spriteId: track, x: 150, y: -60, left: 70, top: -60, right: 150, bottom: 140 }],
+  ]);
+  expect(state.behaviors?.spritePosition).toMatchObject([
+    { xPx: 150, yPx: -60, constraintId: track },
+  ]);
+  verify();
+});
+
+it('drops movement and constraints when a sprite leaves its span and refuses exit writes', () => {
+  const capture = fixture(`on spriteEntered
+  set constraint of sprite to track
+end
+on spriteExited
+  set x of sprite to 40
+end`);
+  capture.project.spans = [
+    { id: 'first', spriteId: actor, channelId: 'controls', firstFrame: 0, endFrame: 1 },
+    { id: 'next', spriteId: actor, channelId: 'controls', firstFrame: 1, endFrame: 3 },
+  ];
+  capture.project.behaviorInstances![0].spanId = 'first';
+  const { run, verify } = start(capture);
+  run.advance(0);
+  expect(run.state().behaviors?.spritePosition).toMatchObject([
+    { spanId: 'first', constraintId: track, xPx: 10 },
+  ]);
+  run.advance(100);
+  expect(run.state().behaviors?.spritePosition).toBeUndefined();
+  expect(run.state().behaviors?.trace.at(-1)).toMatchObject({
+    outcome: 'conflict',
+    event: { kind: 'spriteExited' },
+  });
+  verify();
+});
+
+function addBody(capture: StudioRunCapture) {
+  capture.project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 0 };
+  capture.project.bodies = [
+    {
+      id: 'body',
+      type: 'static',
+      pose: { xM: 1, yM: 0, rotationRad: 0 },
+      collider: { id: 'circle', kind: 'circle', radiusM: 0.3 },
+      restitution: 0,
+      friction: 0,
+    },
+  ];
+}
+
+it('samples live physics on each move while motion of the rail alone leaves the knob still', () => {
+  const capture = fixture(`property railX as number = 0
+on spriteStep
+  if event.frame == 0 then
+    set constraint of sprite to track
+  end if
+  set railX to spriteX(track)
+end
+on spriteActivated
+  set y of sprite to 30
+end`);
+  addBody(capture);
+  capture.project.sprites[1].bodyId = 'body';
+  capture.project.bodies![0] = {
+    ...capture.project.bodies![0],
+    type: 'kinematic',
+    velocity: { xMps: 3, yMps: 0, angularRadps: 0 },
+  };
+  const { run, click, verify } = start(capture);
+  run.advance(100);
+  expect(run.state().behaviors?.instanceProperties[0].values.railX).toBe(20);
+  expect(run.state().behaviors?.spritePosition).toMatchObject([{ xPx: 10, yPx: 50.75 }]);
+  expect(click().behaviors?.spritePosition).toMatchObject([{ xPx: 20, yPx: 30 }]);
+  verify();
+});
+
+it.each(['binding', 'keyframe', 'physics'])(
+  'respects %s position ownership without blocking independent properties',
+  (owner) => {
+    const capture = fixture(`property current as number = 0
+on spriteStep
+  set current to spriteX(actor)
+  set x of sprite to 18
+  set constraint of sprite to track
+  set opacity of sprite to 40
+end`);
+    if (owner === 'keyframe') {
+      capture.project.spans = [
+        { id: 'motion', channelId: 'controls', spriteId: actor, firstFrame: 0, endFrame: 4 },
+      ];
+      capture.project.tracks = [
+        {
+          id: 'position',
+          property: 'position',
+          spanId: 'motion',
+          keyframes: [{ id: 'start', frame: 0, value: { xPx: 80, yPx: 30 } }],
+        },
+      ];
+    } else {
+      addBody(capture);
+      if (owner === 'physics') capture.project.sprites[0].bodyId = 'body';
+      else
+        capture.project.propertyBindings = [
+          {
+            id: 'position-binding',
+            spriteId: actor,
+            source: { kind: 'body', bodyId: 'body', metric: 'xM' },
+            min: 0,
+            max: 2,
+            target: { kind: 'position', from: { xPx: 0, yPx: 0 }, to: { xPx: 200, yPx: 0 } },
+          },
+        ];
+    }
+    const { run, verify } = start(capture);
+    run.advance(0);
+    const state = run.state();
+    expect(state.behaviorFault).toBeUndefined();
+    expect(state.behaviors?.spritePosition).toBeUndefined();
+    expect(state.behaviors?.spriteOpacity?.[0].percent).toBe(40);
+    expect(state.behaviors?.instanceProperties[0].values.current).toBe(
+      owner === 'keyframe' ? 80 : owner === 'physics' ? -12 : 100,
+    );
+    const conflicts = state.behaviors!.trace.filter((row) => row.outcome === 'conflict');
+    expect(conflicts).toHaveLength(2);
+    for (const row of conflicts) expect(row.detail?.toLowerCase()).toContain(owner);
+    verify();
+  },
+);
+
+it.each(['self', 'cycle'])(
+  'rejects %s constraints at the initiating source line without installing an invalid link',
+  (condition) => {
+    const capture = fixture(`on spriteStep
+  set constraint of sprite to track
+end`);
+    const binding = capture.project.behaviorInstances![0];
+    if (condition === 'self') binding.parameters.track = actor;
+    else
+      capture.project.behaviorInstances!.push({
+        ...binding,
+        id: 'return',
+        spriteId: track,
+        parameters: { actor: track, track: actor },
+      });
+    const { run, verify } = start(capture);
+    run.advance(0);
+    expect(run.state().behaviorFault).toMatchObject({
+      instanceId: condition === 'self' ? 'drag' : 'return',
+      line: 4,
+      column: 3,
+      message: expect.stringMatching(/cycle/),
+    });
+    expect(
+      run.state().behaviors?.spritePosition?.map(({ constraintId }) => constraintId) ?? [],
+    ).toEqual(condition === 'self' ? [] : [track]);
+    verify();
+  },
+);
+
+it.each(['read', 'assign', 'absent-body'])(
+  'refuses inactive geometry during %s and preserves successful reads before the fault',
+  (condition) => {
+    const capture: StudioRunCapture = fixture(`property seen as number = 0
+on spriteStep
+  set seen to spriteY(actor)
+  ${condition === 'assign' ? 'set constraint of sprite to track' : 'set seen to spriteRight(track)'}
+end`);
+    if (condition === 'absent-body') {
+      addBody(capture);
+      capture.project.sprites[1].bodyId = 'body';
+      capture.initialBodyIds = [];
+    } else
+      capture.project.spans = [
+        { id: 'later', channelId: 'controls', spriteId: track, firstFrame: 2, endFrame: 4 },
+      ];
+    const { run, verify } = start(capture);
+    run.advance(0);
+    const state = run.state();
+    expect(state.behaviorFault).toMatchObject({
+      instanceId: 'drag',
+      line: 6,
+      message: expect.stringMatching(/geometry/),
+    });
+    expect(state.behaviors?.spritePosition).toBeUndefined();
+    expect(state.behaviors?.instanceProperties[0].values.seen).toBe(0);
+    expect(state.behaviors?.trace.at(-1)).toMatchObject({
+      outcome: 'error',
+      spriteGeometry: [{ spriteId: actor, y: 51 }],
+    });
+    verify();
+  },
+);
+
+it.each([false, true])(
+  'revalidates a disappearing target on movement and permits clearing it (clear = %s)',
+  (clear) => {
+    const capture = fixture(`on spriteStep
+  if event.frame == 0 then
+    set constraint of sprite to track
+  end if
+  if event.frame == 1 then
+    ${clear ? 'clear constraint of sprite' : ''}
+    set y of sprite to 200
+  end if
+end`);
+    capture.project.spans = [
+      { id: 'short', channelId: 'controls', spriteId: track, firstFrame: 0, endFrame: 1 },
+    ];
+    const { run, verify } = start(capture);
+    run.advance(100);
+    const state = run.state();
+    if (clear) {
+      expect(state.behaviorFault).toBeUndefined();
+      expect(state.behaviors?.spritePosition).toEqual([
+        { instanceId: 'drag', spanId: '', spriteId: actor, xPx: 10, yPx: 200 },
+      ]);
+    } else {
+      expect(state.behaviorFault?.message).toContain('active target');
+      expect(state.behaviors?.spritePosition).toMatchObject([
+        { xPx: 10, yPx: 50.75, constraintId: track },
+      ]);
+    }
+    verify();
+  },
+);
+
+it('rejects movement that would push the visible bounds outside the geometry coordinate limit', () => {
+  const { run, verify } = start(
+    fixture(`on spriteStep
+  set x of sprite to 1000000
+end`),
+  );
+  run.advance(0);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 4,
+    message: expect.stringMatching(/bounds/),
+  });
+  expect(run.state().behaviors?.spritePosition).toBeUndefined();
+  verify();
+});

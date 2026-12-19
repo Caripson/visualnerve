@@ -299,6 +299,53 @@ on spriteMessage
     expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'pass' });
   });
 
+  it('completes sprite movement, constraints and numeric readers with required sprite parameters', () => {
+    const source = `parameter track as text
+parameter label as text = "Caption"
+property x as number = 4
+on spritePointer
+  `;
+    const options = (tail: string) => suggestions(source + tail, 4);
+    expect(options('')).toEqual(
+      expect.arrayContaining([
+        'set position of sprite to',
+        'set x of sprite to',
+        'set y of sprite to',
+        'set constraint of sprite to',
+        'clear constraint of sprite',
+      ]),
+    );
+    expect(options('set constraint of sprite to ')).toEqual(['track']);
+    expect(options('set position of sprite to constrainH(')).toEqual(['track']);
+    expect(options('set position of sprite to constrainH(track, ')).toContain('event.x');
+    expect(options('set position of sprite to constrainH(track, event.x) ')).toEqual([',']);
+    expect(options('set position of sprite to constrainH(track, event.x), ')).not.toContain(
+      'label',
+    );
+    expect(options('set position of sprite to constrainH(track, event.x), sp')).toEqual(
+      expect.arrayContaining([
+        'spriteX()',
+        'spriteY()',
+        'spriteLeft()',
+        'spriteRight()',
+        'spriteBottom()',
+        'spriteTop()',
+      ]),
+    );
+    expect(options('set x ')).toEqual(expect.arrayContaining(['of', 'to']));
+    expect(options('set x to constrain')).toEqual(['constrainH()', 'constrainV()']);
+    expect(suggestions(source.replace('spritePointer', 'frameEntered'), 4)).not.toContain(
+      'set position of sprite to',
+    );
+    const lines = highlightBehaviorSource(
+      source + 'set x to 3\n  set x of sprite to spriteX(track)',
+      4,
+    );
+    expect(lines[4]).toContainEqual({ kind: 'word', text: 'x' });
+    expect(lines[5]).toContainEqual({ kind: 'keyword', text: 'x' });
+    expect(lines[5]).toContainEqual({ kind: 'function', text: 'spriteX' });
+  });
+
   it('completes timer expressions, required sprite parameters and inactivity filters', () => {
     const source = `parameter recipient as text
 parameter label as text = "ready"

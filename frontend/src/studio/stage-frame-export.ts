@@ -23,6 +23,7 @@ import {
   projectStudioSpriteProperties,
   type StudioSpriteColorOverride,
   type StudioSpriteOpacityOverride,
+  type StudioSpritePositionOverride,
 } from './sprite-properties';
 import {
   stageButtonFontWeight,
@@ -41,6 +42,7 @@ export interface StudioStageFrameExportSource {
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
+  positionOverrides?: readonly StudioSpritePositionOverride[];
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
   spriteHighlights?: readonly StudioSpriteHighlight[];
@@ -71,10 +73,12 @@ function embeddedAsset(asset: StudioAssetV1): string {
 }
 
 function* visibleArtwork(source: StudioStageFrameExportSource) {
-  const { project, animation, opacityOverrides, colorOverrides, physics } = source;
+  const { project, animation, positionOverrides, opacityOverrides, colorOverrides, physics } =
+    source;
   const casts = new Map(project.cast.map((member) => [member.id, member]));
   const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
   const liveBodies = new Map(physics?.bodies.map((body) => [body.id, body]));
+  const behaviorPosition = new Map(positionOverrides?.map((change) => [change.spriteId, change]));
   const behaviorOpacity = new Map(opacityOverrides?.map((change) => [change.spriteId, change]));
   const behaviorColor = new Map(colorOverrides?.map((change) => [change.spriteId, change]));
   for (const sprite of project.sprites) {
@@ -88,6 +92,7 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
       binding: source.boundProperties?.get(sprite.id),
       body,
       physics: physics ? { bodyPose, pixelsPerMetre: project.physics?.pixelsPerMetre } : undefined,
+      positionOverride: behaviorPosition.get(sprite.id),
       opacityOverride: behaviorOpacity.get(sprite.id),
       colorOverride: behaviorColor.get(sprite.id),
     });

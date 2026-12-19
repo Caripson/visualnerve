@@ -1660,6 +1660,9 @@ function StudioWorkspaceView({
           colorOverride: stageBehavior?.spriteColor.find(
             ({ spriteId }) => spriteId === renderedSprite.id,
           ),
+          positionOverride: stageBehavior?.spritePosition?.find(
+            ({ spriteId }) => spriteId === renderedSprite.id,
+          ),
           opacityOverride: stageBehavior?.spriteOpacity.find(
             ({ spriteId }) => spriteId === renderedSprite.id,
           ),
@@ -4280,6 +4283,7 @@ function StudioWorkspaceView({
                 boundProperties={displayedBindings}
                 media={displayedVideos}
                 transitionOpacity={transitionOpacity}
+                positionOverrides={stageBehavior?.spritePosition}
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}
                 spriteHighlights={stageBehavior?.spriteHighlights}

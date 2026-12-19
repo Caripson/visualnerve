@@ -75,6 +75,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
+| `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -251,6 +252,38 @@ To test the receiver, add `"payload":{"type":"number","value":2}` to a saved `sp
 Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or remove the sender attachment first, including disabled attachments with saved recipients. Copies remap the recipient ID.
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
+
+### Try a constrained drag
+
+Check `capabilities.studioSpriteMotion` and `capabilities.studioPointerEvents`. Create a `studio-slider` copy, review the [two saved definitions](../hugo/content/help/visual-nerve-script.md#move-a-sprite-along-a-rail) in Studio and read the new sprite IDs and bindings. Start a run and play it. The Score waits on frame 0.
+
+1. Send the [pointer input below](#inspect-a-stage-pointer-event) with the **Handle** ID, `phase` set to `down` and coordinates (250, 266). Then send `drag` at (460, 266) and `upOutside` there. Use the primary button.
+2. Pause and read `state.behaviors.spritePosition`. Expect **Handle** at (384, 250) and **Sun** at (208, 32). The handle’s center stops at X 400. Each entry has `spriteId`, `spanId`, `instanceId`, `xPx`, `yPx` and an optional `constraintId`. These offsets can be fractional. The original transforms remain saved.
+3. Find the handled drag row in `state.behaviors.trace`. POST the following to `/diagrams/{diagramId}/studio/behavior-trials` with that snapshot and row index. The default trial repeats the handler with its captured geometry.
+
+```json
+{
+  "source": {
+    "kind": "captured",
+    "runId": "RUN_ID",
+    "snapshotId": 1,
+    "traceIndex": 0
+  }
+}
+```
+
+To try a shorter rail, add the following field at the top level, replacing the UUID with **Rail**. This drag only reads the rail. The proposed `setSpritePosition` should now give X 284. The trial reports the message request without running its receiver.
+
+```json
+{
+  "spriteGeometry": [
+    { "spriteId": "00000000-0000-4000-8000-000000000001", "x": 100, "y": 263,
+      "left": 100, "right": 300, "top": 263, "bottom": 269 }
+  ]
+}
+```
+
+A saved-source trial uses the same field together with its complete event and `parameters` mapping each sprite parameter to a UUID. An explicit array replaces the whole captured set. Supply up to 16 unique sprite UUIDs with all six integer coordinates in ±1,000,000 Stage pixels. Left must not exceed right, and top must not exceed bottom. Invalid entries produce a `parameters` trial failure. A missing target fails when read. A successful result returns only geometry the handler actually read. [Position and constraint rules](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion)
 
 ### Inspect a Stage pointer event
 

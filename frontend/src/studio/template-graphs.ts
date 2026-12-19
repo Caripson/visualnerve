@@ -12,6 +12,7 @@ import {
 } from './document';
 import { remapStudioGraph } from './graph-remap';
 import { createStudioExploreExample } from './explore-examples';
+import { createStudioSliderExample } from './slider-example';
 import { createStudioPhysicsExample } from './physics-examples';
 import { defaultStudioStageFrame, setStudioStageFrame } from './stage-frame-authoring';
 import type { StudioTemplateKey } from './template-catalog';
@@ -256,6 +257,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
       name,
       'Answer 6 × 7 on Stage. The Result sprite receives each answer and keeps a sorted list of scores for up to ten attempts.',
     ),
+  'studio-slider': createStudioSliderExample,
   'studio-redundancy': redundancyGraph,
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
   'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),

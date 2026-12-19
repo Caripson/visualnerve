@@ -216,6 +216,12 @@ Select each of **Answer 42**, **Answer 48** and **Result**. Review its script an
 
 Open **Score answers** on **Result** and change the points awarded by the `points` function. Review the edited source before playing again. [Read the full quiz script](/help/visual-nerve-script/#studio-functions-and-collections)
 
+### Daylight slider
+
+Select **Handle**, review **Slide along the rail** and choose **Allow saved source**. Do the same for **Raise the sun** on **Sun**. Choose **Preview Stage** and **Play**. Drag the green handle towards **Low** or **High**, or focus it and press **Enter** or **Space**. Watch the sun change color near the horizon. The Score waits on the first frame while the scripts run.
+
+Pause and choose **Verify replay**. **Reset** returns the handle to the middle. To try a shorter journey, stop the run and resize **Rail** on Stage. The next run uses its new bounds. [See the two scripts and try a vertical slider](/help/visual-nerve-script/#move-a-sprite-along-a-rail)
+
 ### Network redundancy
 
 Choose **Explain → Preview saved step** to start with both routes open. Use the next-step arrow to switch to the reserve and try a full outage. **Experiment results** shows the latest route and delivery counts as you make changes. Choose **Restart Explain** to return to the first step with the original load and both routes open. Include the steps and their controls when you [review a Player package](/help/presentations/#share-a-studio-presentation-with-player).

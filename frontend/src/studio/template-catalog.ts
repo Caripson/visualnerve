@@ -16,6 +16,7 @@ export type StudioTemplateKey =
   | 'studio-queue'
   | 'studio-countdown'
   | 'studio-quiz'
+  | 'studio-slider'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -91,6 +92,20 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: '42 earns ten points and turns the bar green. 48 earns zero and turns it red.',
     edit: 'Select Result and edit the points function in Score answers to change the scoring.',
+  },
+  {
+    key: 'studio-slider',
+    name: 'Daylight slider',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Drag a handle on Stage to raise or lower the sun.',
+    assumptions: 'The handle travels along a 300 px rail while Score waits on the opening frame.',
+    steps: [
+      'Review and allow the scripts on Handle and Sun in Inspector.',
+      'Choose Preview Stage and Play. Drag the handle or focus it and press Enter.',
+    ],
+    result: 'The handle stops at either end. The sun turns orange as it sinks below the horizon.',
+    edit: 'Change the width of Rail. The handle reads the new limits from the sprite.',
   },
   {
     key: 'studio-redundancy',

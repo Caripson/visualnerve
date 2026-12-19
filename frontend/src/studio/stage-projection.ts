@@ -223,6 +223,7 @@ export function captureStudioStageFrameExport(
     boundProperties: effects.boundProperties,
     media: effects.videos,
     transitionOpacity: effects.transitionOpacity,
+    positionOverrides: effects.behavior?.spritePosition,
     opacityOverrides: effects.behavior?.spriteOpacity,
     colorOverrides: effects.behavior?.spriteColor,
     spriteHighlights: effects.behavior?.spriteHighlights,

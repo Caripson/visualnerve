@@ -15,11 +15,13 @@ import {
   type BehaviorLocation,
   type BehaviorProgram,
   type BehaviorProperty,
+  type BehaviorStudioAction,
   type BehaviorStudioEvent,
   type StudioMessagePayload,
   type StudioMessagePropagation,
   type StudioPointerData,
   type StudioSpriteActivationInput,
+  type StudioSpriteGeometry,
 } from '../behaviors/language';
 import {
   BEHAVIOR_LIMITS,
@@ -35,6 +37,11 @@ import {
   createStudioBehaviorHostCatalog,
 } from './behavior-host-validation';
 import { validateStudioMessageTargets } from './behavior-references';
+import {
+  measureStudioSprite,
+  moveStudioSprite,
+  type StudioSpriteLayout,
+} from './behavior-sprite-geometry';
 import {
   studioBehaviorInstances,
   type ScoreSpan,
@@ -358,6 +365,15 @@ export interface StudioSpriteColor {
   color: string;
 }
 
+export interface StudioSpritePositionOverride {
+  spriteId: string;
+  spanId: string;
+  instanceId: string;
+  xPx: number;
+  yPx: number;
+  constraintId?: string;
+}
+
 export interface StudioSpriteHighlight {
   spriteId: string;
   spanId: string;
@@ -389,6 +405,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
   listenerSpriteIds?: readonly string[];
+  spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   propagation?: StudioMessagePropagation;
   message?: StudioSpriteMessageTrace;
   timerOutcome?: 'inactive' | 'unhandled' | 'limit';
@@ -441,6 +458,7 @@ export interface PendingStudioSpriteMessage {
 export interface StudioBehaviorSnapshot {
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
+  spritePosition?: StudioSpritePositionOverride[];
   spriteHighlights?: StudioSpriteHighlight[];
   instanceProperties: StudioBehaviorProperties[];
   globals?: BehaviorInstanceState;
@@ -508,7 +526,7 @@ export class StudioBehaviorRuntime {
   private readonly spritesByBody = new Map<string, string[]>();
   private readonly absentBodies: Set<string>;
   private readonly scheduledSprites: ReadonlySet<string>;
-  private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
+  private readonly keyframedProperties: Map<'opacity' | 'color' | 'position', Set<string>>;
   private readonly modelBoundProperties = new Map<string, string>();
   private readonly propertyBindings: ActiveBinding[] = [];
   private readonly globalDeclarations: readonly BehaviorProperty[];
@@ -516,6 +534,10 @@ export class StudioBehaviorRuntime {
   private readonly activeSpans = new Map<string, string>();
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
   private readonly color = new Map<string, StudioSpriteColor>();
+  private readonly positions = new Map<string, StudioSpritePositionOverride>();
+  private readonly bitmapCasts = new Set<string>();
+  private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
+  private liveFrame = 0;
   private readonly highlights = new Map<string, StudioSpriteHighlight>();
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
   private readonly budget = createBehaviorBudget();
@@ -532,11 +554,19 @@ export class StudioBehaviorRuntime {
     private readonly sendSpriteMessages?: (
       proposal: StudioSpriteMessageProposal,
     ) => StudioSpriteMessageTrace[],
+    private readonly projectLayout?: (
+      spriteId: string,
+      spanId: string,
+      frame: number,
+    ) => StudioSpriteLayout | undefined,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
-    for (const { id, castId, bodyId } of project.sprites) {
+    for (const { id, content } of project.cast)
+      if (content.kind === 'asset') this.bitmapCasts.add(id);
+    for (const { id, castId, bodyId, transform } of project.sprites) {
       this.castBySprite.set(id, castId);
+      if (!this.projectLayout) this.transforms.set(id, transform);
       if (!bodyId) continue;
       this.bodyBySprite.set(id, bodyId);
       register(this.spritesByBody, bodyId, id);
@@ -544,7 +574,7 @@ export class StudioBehaviorRuntime {
     for (const ids of this.spritesByBody.values()) ids.sort();
     this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
     this.keyframedProperties = new Map(
-      (['opacity', 'color'] as const).map((property) => [
+      (['opacity', 'color', 'position'] as const).map((property) => [
         property,
         new Set(
           project.tracks
@@ -554,7 +584,7 @@ export class StudioBehaviorRuntime {
       ]),
     );
     for (const { id, spriteId, target } of project.propertyBindings ?? []) {
-      if (target.kind === 'opacity' || target.kind === 'color')
+      if (target.kind === 'opacity' || target.kind === 'color' || target.kind === 'position')
         this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
     }
     const plan = compileStudioBehaviorPlan(project, sources);
@@ -665,6 +695,9 @@ export class StudioBehaviorRuntime {
       }),
       ...this.timers.snapshot(),
       spriteColor: structuredClone([...this.color.values()]),
+      ...(this.positions.size > 0 && {
+        spritePosition: structuredClone([...this.positions.values()]),
+      }),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
       instanceProperties: this.propertyBindings.flatMap((entry) => {
@@ -690,6 +723,7 @@ export class StudioBehaviorRuntime {
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
+      this.positions.delete(spriteId);
       this.highlights.delete(spriteId);
       for (const binding of this.sprites.get(spriteId) ?? [])
         binding.state = createBehaviorInstanceState(binding.program);
@@ -703,6 +737,76 @@ export class StudioBehaviorRuntime {
   private spriteBodyAbsent(spriteId: string) {
     const bodyId = this.bodyBySprite.get(spriteId);
     return bodyId !== undefined && this.absentBodies.has(bodyId);
+  }
+
+  private measureSprite(spriteId: string) {
+    const castId = this.castBySprite.get(spriteId);
+    const spanId = this.activeSpans.get(spriteId);
+    if (
+      castId === undefined ||
+      this.spriteBodyAbsent(spriteId) ||
+      (spanId === undefined && this.scheduledSprites.has(spriteId))
+    )
+      return;
+    const saved = this.transforms.get(spriteId);
+    const layout = saved
+      ? { transform: saved, scale: 1 }
+      : this.projectLayout?.(spriteId, spanId ?? '', this.liveFrame);
+    if (!layout) return;
+    const bitmap = this.bitmapCasts.has(castId);
+    const current = measureStudioSprite(layout, bitmap, this.positions.get(spriteId));
+    if (current) return { current, layout, bitmap };
+  }
+
+  private moveSprite(
+    effect: Extract<BehaviorStudioAction, { kind: 'setSpritePosition' | 'setSpriteConstraint' }>,
+    projection: Pick<StudioSpritePositionOverride, 'spriteId' | 'instanceId' | 'spanId'>,
+  ) {
+    const { spriteId } = effect;
+    const previous = this.positions.get(spriteId);
+    if (effect.kind === 'setSpriteConstraint' && effect.targetId === undefined) {
+      // The target may have left its span. Clearing never needs to resolve it.
+      if (previous?.constraintId) delete previous.constraintId;
+      return 'Position constraint cleared.';
+    }
+
+    const source = this.measureSprite(spriteId);
+    if (!source) throw new Error('Movement requires an active sprite with valid Stage geometry.');
+    const constraintId =
+      effect.kind === 'setSpriteConstraint' ? effect.targetId : previous?.constraintId;
+    let bounds: StudioSpriteGeometry | undefined;
+    if (constraintId) {
+      if (effect.kind === 'setSpriteConstraint') {
+        const visited = new Set([spriteId]);
+        let next: string | undefined = constraintId;
+        while (next) {
+          if (visited.has(next))
+            throw new Error('A sprite constraint cannot target itself or form a cycle.');
+          visited.add(next);
+          next = this.positions.get(next)?.constraintId;
+        }
+      }
+      bounds = this.measureSprite(constraintId)?.current.geometry;
+      if (!bounds)
+        throw new Error('A constraint requires an active target with valid Stage geometry.');
+    }
+    const point = moveStudioSprite(
+      source.current,
+      effect.kind === 'setSpritePosition' ? effect : {},
+      bounds,
+    );
+    const moved = measureStudioSprite(source.layout, source.bitmap, point);
+    if (!moved)
+      throw new Error(
+        `The sprite position and its bounds must stay within ±${BEHAVIOR_LIMITS.studioPointerCoordinate} Stage pixels.`,
+      );
+    this.positions.set(spriteId, {
+      ...projection,
+      ...point,
+      ...(constraintId && { constraintId }),
+    });
+    const { x, y } = moved.geometry;
+    return `Position: ${x}, ${y}.${constraintId ? ` Constrained to ${constraintId}.` : ''}`;
   }
 
   canActivate(spriteId: string): boolean {
@@ -807,10 +911,12 @@ export class StudioBehaviorRuntime {
       );
     };
     // Score has committed the new projection, even if an exit handler now fails.
+    this.liveFrame = position.frame;
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
       this.opacity.delete(span.spriteId);
       this.color.delete(span.spriteId);
+      this.positions.delete(span.spriteId);
       this.highlights.delete(span.spriteId);
       this.activeSpans.delete(span.spriteId);
     }
@@ -1207,6 +1313,7 @@ export class StudioBehaviorRuntime {
       const { name, id: definitionId } = entry.source;
       const identity = { instanceId: entry.binding.id, definitionId, name };
       let listenerSpriteIds: readonly string[] | undefined;
+      let spriteGeometry: StudioBehaviorTrace['spriteGeometry'];
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
@@ -1216,6 +1323,7 @@ export class StudioBehaviorRuntime {
         const row: StudioBehaviorTrace = {
           ...identity,
           ...(listenerSpriteIds && { listenerSpriteIds }),
+          ...(spriteGeometry && { spriteGeometry }),
           event,
           outcome,
           line,
@@ -1249,6 +1357,12 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         spriteMessageListeners: () => (listenerSpriteIds ??= this.messageListeners(activeSpanIds)),
+        spriteGeometry: (spriteId) => {
+          // Pure reads share the handler's entry state. Effects are applied below.
+          const geometry = this.measureSprite(spriteId)?.current.geometry;
+          if (geometry) (spriteGeometry ??= []).push({ spriteId, ...geometry });
+          return geometry;
+        },
         budget: this.budget,
         depth,
       });
@@ -1359,14 +1473,30 @@ export class StudioBehaviorRuntime {
             record('applied', effect, `Highlight: ${color} until tick ${untilTick}.`);
           }
         } else if (
-          (effect.kind === 'setSpriteOpacity' || effect.kind === 'setSpriteColor') &&
+          (effect.kind === 'setSpriteOpacity' ||
+            effect.kind === 'setSpriteColor' ||
+            effect.kind === 'setSpritePosition' ||
+            effect.kind === 'setSpriteConstraint') &&
           'spanId' in event
         ) {
-          const property = effect.kind === 'setSpriteOpacity' ? 'opacity' : 'color';
-          const driver = (property === 'opacity' ? this.opacity : this.color).get(effect.spriteId);
+          const property =
+            effect.kind === 'setSpriteOpacity'
+              ? 'opacity'
+              : effect.kind === 'setSpriteColor'
+                ? 'color'
+                : 'position';
+          const driver = (
+            property === 'opacity'
+              ? this.opacity
+              : property === 'color'
+                ? this.color
+                : this.positions
+          ).get(effect.spriteId);
           const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${property}`);
           if (event.kind === 'spriteExited') {
             record('conflict', effect, 'The sprite has left the span.');
+          } else if (property === 'position' && this.bodyBySprite.has(effect.spriteId)) {
+            record('conflict', effect, 'Physics controls position on this sprite.');
           } else if (modelBinding) {
             record(
               'conflict',
@@ -1390,9 +1520,15 @@ export class StudioBehaviorRuntime {
             if (effect.kind === 'setSpriteOpacity') {
               this.opacity.set(effect.spriteId, { ...projection, percent: effect.percent });
               record('applied', effect, `Opacity: ${effect.percent}%`);
-            } else {
+            } else if (effect.kind === 'setSpriteColor') {
               this.color.set(effect.spriteId, { ...projection, color: effect.color });
               record('applied', effect, `Color: ${effect.color}`);
+            } else {
+              try {
+                record('applied', effect, this.moveSprite(effect, projection));
+              } catch (error) {
+                return fail(effect, error instanceof Error ? error.message : String(error));
+              }
             }
           }
         }

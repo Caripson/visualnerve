@@ -6,6 +6,7 @@ import {
   STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioGeometryReaders,
   studioMessageReaders,
   studioTimeoutActivities,
   studioPointerButtons,
@@ -150,9 +151,13 @@ export function isStudioMessageArguments(value: unknown): value is StudioMessage
 
 const studioId = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
+export function isStudioSpriteId(value: unknown): value is string {
+  return typeof value === 'string' && studioId.test(value);
+}
+
 export function isStudioMessageListenerList(value: unknown): value is string[] {
   if (!Array.isArray(value) || value.length > BEHAVIOR_LIMITS.spriteMessageListeners) return false;
-  for (const entry of value) if (typeof entry !== 'string' || !studioId.test(entry)) return false;
+  for (const entry of value) if (!isStudioSpriteId(entry)) return false;
   return new Set(value).size === value.length;
 }
 
@@ -170,6 +175,30 @@ export interface StudioPointerData {
   charIndex?: number;
   wordIndex?: number;
   lineIndex?: number;
+}
+
+export interface StudioSpriteGeometry {
+  x: number;
+  y: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export function isStudioSpriteGeometry(value: unknown): value is StudioSpriteGeometry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const data = value as StudioSpriteGeometry;
+  return (
+    (['x', 'y', 'left', 'right', 'top', 'bottom'] as const).every(
+      (key) =>
+        Object.hasOwn(data, key) &&
+        Number.isSafeInteger(data[key]) &&
+        Math.abs(data[key]) <= BEHAVIOR_LIMITS.studioPointerCoordinate,
+    ) &&
+    data.left <= data.right &&
+    data.top <= data.bottom
+  );
 }
 
 export function isStudioPointerData(value: unknown): value is StudioPointerData {
@@ -288,6 +317,8 @@ export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
+    | { kind: 'setSpritePosition'; spriteId: string; x?: number; y?: number }
+    | { kind: 'setSpriteConstraint'; spriteId: string; targetId?: string }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
     | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
     | { kind: 'physics'; command: StudioPhysicsCommand }
@@ -330,6 +361,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   globals?: BehaviorInstanceState;
   globalDeclarations?: readonly BehaviorProperty[];
   spriteMessageListeners?: () => readonly string[];
+  spriteGeometry?: (spriteId: string) => StudioSpriteGeometry | undefined;
   allocateNodeId?: () => string;
 }
 
@@ -368,6 +400,7 @@ type Expression =
       type: StudioValueType;
       name: string;
       args: Expression[];
+      spriteGeometry?: true;
     });
 type StudioBindingTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
 
@@ -456,6 +489,8 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
+    | { kind: 'setSpritePosition'; x?: Expression; y?: Expression }
+    | { kind: 'setSpriteConstraint'; target?: StudioBindingTarget }
     | { kind: 'setSpriteColor'; color: Expression }
     | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
     | {
@@ -530,6 +565,7 @@ export interface BehaviorProgram {
   readonly scriptKind?: StudioScriptKind;
   readonly imports?: readonly StudioImport[];
   readonly dependencies?: readonly string[];
+  readonly spriteGeometryParameters?: readonly string[];
   readonly functions?: readonly StudioFunction[];
   readonly parameters: readonly BehaviorParameter[];
   readonly properties?: readonly BehaviorProperty[];
@@ -724,6 +760,11 @@ function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
   return value.toLowerCase();
 }
 
+function spriteCoordinate(value: BehaviorValue, where: BehaviorLocation) {
+  const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
+  return integerInRange(value, limit, where, 'Stage sprite coordinate', -limit);
+}
+
 function timerPeriodMs(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(
     value,
@@ -784,6 +825,7 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
 
 class Parser {
   private index = 0;
+  private readonly spriteGeometryParameters = new Set<string>();
   private readonly parameters = new Map<string, BehaviorParameter>();
   private readonly properties = new Map<string, BehaviorProperty>();
   private readonly globals = new Map<string, BehaviorProperty>();
@@ -888,6 +930,9 @@ class Parser {
       version: this.contract.version,
       ...(this.scriptKind && { scriptKind: this.scriptKind }),
       ...(imports.length && { imports, dependencies: [...dependencies] }),
+      ...(this.spriteGeometryParameters.size && {
+        spriteGeometryParameters: [...this.spriteGeometryParameters],
+      }),
       parameters: [...this.parameters.values()],
       contexts,
       handlers: this.handlers,
@@ -1490,6 +1535,15 @@ class Parser {
         line.finish();
         return { ...where, kind: 'highlightSprite', color, durationTicks };
       }
+      case 'clear': {
+        if (!this.studio) break;
+        this.actionArguments('clearSpriteConstraint', event, start);
+        line.expect('constraint');
+        line.expect('of');
+        line.expect('sprite');
+        line.finish();
+        return { ...where, kind: 'setSpriteConstraint' };
+      }
       case 'go': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const args = this.actionArguments('gotoScoreMarker', event, start);
@@ -1554,7 +1608,10 @@ class Parser {
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
   }
 
-  private studioBindingTarget(operand: Expression, kind: 'sprite' | 'marker'): StudioBindingTarget {
+  private studioBindingTarget(
+    operand: Expression,
+    kind: 'sprite' | 'marker' | 'Stage sprite' | 'constraint sprite',
+  ): StudioBindingTarget {
     if (
       operand.kind !== 'parameter' ||
       this.parameters.get(operand.name)?.defaultValue !== undefined
@@ -1565,6 +1622,12 @@ class Parser {
         `Use a required text parameter without a default and choose the saved ${kind} in the binding.`,
       );
     return { ...operand, kind: 'parameter', type: 'text' };
+  }
+
+  private geometryTarget(operand: Expression, kind: 'Stage sprite' | 'constraint sprite') {
+    const target = this.studioBindingTarget(operand, kind);
+    this.spriteGeometryParameters.add(target.name);
+    return target;
   }
 
   private parseTimerName(line: SourceLine, event: BehaviorEvent['kind']) {
@@ -1744,6 +1807,43 @@ class Parser {
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
+      const property = line.peek().text;
+      if (line.peek(1).text === 'of' && ['x', 'y', 'position', 'constraint'].includes(property)) {
+        line.take();
+        line.take();
+        line.expect('sprite');
+        line.expect('to');
+        if (property === 'constraint') {
+          const args = this.actionArguments('setSpriteConstraint', event, start);
+          const target = this.geometryTarget(
+            this.parseExpression(line, event, args.track),
+            'constraint sprite',
+          );
+          line.finish();
+          return { ...location(start), kind: 'setSpriteConstraint', target };
+        }
+        const coordinate = (type: BehaviorParameterType) => {
+          const value = this.parseExpression(line, event, type);
+          if (value.kind === 'literal') spriteCoordinate(value.value, value);
+          return value;
+        };
+        const position: Extract<Statement, { kind: 'setSpritePosition' }> = {
+          ...location(start),
+          kind: 'setSpritePosition',
+        };
+        if (property === 'x')
+          position.x = coordinate(this.actionArguments('setSpriteX', event, start).x);
+        else if (property === 'y')
+          position.y = coordinate(this.actionArguments('setSpriteY', event, start).y);
+        else {
+          const args = this.actionArguments('setSpritePosition', event, start);
+          position.x = coordinate(args.x);
+          line.expect(',');
+          position.y = coordinate(args.y);
+        }
+        line.finish();
+        return position;
+      }
       if (line.peek().text === 'period' && line.peek(1).text === 'of') {
         this.actionArguments('setTimerPeriod', event, start);
         line.take();
@@ -2055,6 +2155,16 @@ class Parser {
     }
     if (definition && definition.args.length !== args.length)
       fail('type', token, `Expected ${definition.args.length} arguments for "${token.text}".`);
+    if (!definition && Object.hasOwn(studioGeometryReaders, token.text)) {
+      if (this.currentFunction)
+        fail('context', token, 'Read Stage sprite geometry only in a Studio event handler.');
+      const name = token.text as keyof typeof studioGeometryReaders;
+      const signature = studioGeometryReaders[name];
+      if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
+        fail('type', token, `Expected ${name}(${signature.join(', ')}).`);
+      args[0] = this.geometryTarget(args[0], 'Stage sprite');
+      return { ...location(token), kind: 'call', spriteGeometry: true, type: 'number', name, args };
+    }
     if (!definition && Object.hasOwn(studioMessageReaders, token.text)) {
       if (this.currentFunction || !isStudioMessageEvent(event))
         fail('context', token, 'Read message arguments only in a Studio message handler.');
@@ -2699,8 +2809,50 @@ export function runBehavior(
       fail('limit', expression, 'Too many calls in one handler.');
   }
 
+  // Effects are applied after the handler returns. Keep every read of the same
+  // placement on its entry snapshot, including reads through different parameters.
+  let geometryById: Map<string, StudioSpriteGeometry> | undefined;
+  function geometryCall(expression: Extract<Expression, { kind: 'call' }>): number {
+    const [target, value] = expression.args;
+    const id = studioBindingId(read(target), target, 'Choose a saved Stage sprite UUID.');
+    geometryById ??= new Map();
+    let geometry = geometryById.get(id);
+    if (!geometry) {
+      const current = options.spriteGeometry?.(id);
+      if (!isStudioSpriteGeometry(current))
+        fail('binding', target, 'The bound Stage sprite has no available geometry for this event.');
+      const { x, y, left, right, top, bottom } = current;
+      geometry = { x, y, left, right, top, bottom };
+      geometryById.set(id, geometry);
+    }
+    switch (expression.name as keyof typeof studioGeometryReaders) {
+      case 'spriteX':
+        return geometry.x;
+      case 'spriteY':
+        return geometry.y;
+      case 'spriteLeft':
+        return geometry.left;
+      case 'spriteRight':
+        return geometry.right;
+      case 'spriteTop':
+        return geometry.top;
+      case 'spriteBottom':
+        return geometry.bottom;
+      case 'constrainH':
+      case 'constrainV': {
+        const candidate = read(value);
+        if (typeof candidate !== 'number' || !Number.isSafeInteger(candidate))
+          fail('type', value, 'Expected a safe integer to constrain to the Stage sprite.');
+        return expression.name === 'constrainH'
+          ? Math.max(geometry.left, Math.min(geometry.right, candidate))
+          : Math.max(geometry.top, Math.min(geometry.bottom, candidate));
+      }
+    }
+  }
+
   function call(expression: Extract<Expression, { kind: 'call' }>): StudioValue {
     chargeCall(expression);
+    if (expression.spriteGeometry) return geometryCall(expression);
     const args = expression.args.map(evaluate);
     const separator = expression.name.indexOf('.');
     const imported =
@@ -3007,6 +3159,37 @@ export function runBehavior(
             'Sprite opacity percent',
           );
           actions.push({ ...where, kind: 'setSpriteOpacity', spriteId: event.spriteId, percent });
+          break;
+        }
+        case 'setSpritePosition': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'Sprite position requires a Stage sprite.');
+          const { x, y } = statement;
+          actions.push({
+            ...where,
+            kind: 'setSpritePosition',
+            spriteId: event.spriteId,
+            ...(x && { x: spriteCoordinate(read(x), x) }),
+            ...(y && { y: spriteCoordinate(read(y), y) }),
+          });
+          break;
+        }
+        case 'setSpriteConstraint': {
+          if (!('spriteId' in event) || !event.spriteId)
+            fail('context', where, 'A constraint requires a Stage sprite.');
+          const { target } = statement;
+          actions.push({
+            ...where,
+            kind: 'setSpriteConstraint',
+            spriteId: event.spriteId,
+            ...(target && {
+              targetId: studioBindingId(
+                read(target),
+                target,
+                'Choose a saved constraint sprite UUID.',
+              ),
+            }),
+          });
           break;
         }
         case 'setSpriteColor':

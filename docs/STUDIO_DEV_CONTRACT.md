@@ -473,6 +473,14 @@ The run journal holds 4,096 inputs. The worker counts both recorded inputs and q
 
 **Window → Behavior diagnostics → Trace** lists the captured pointer targets and phases under **Pointer input**. Each row identifies the handler location, the actual hit and explicit forwarding decisions. Trials require all event fields, including the four target ID fields and three indices. A background trial uses empty target IDs and zero indices.
 
+### Scripted Stage positions
+
+When `capabilities.studioSpriteMotion` is available, a live handler can [move the current sprite](BEHAVIOR_LANGUAGE_CONTRACT.md#stage-sprite-motion). Each applied move or constraint stores a run-local `state.behaviors.spritePosition` entry for the sprite, active span and owning instance. Its `xPx` and `yPx` give the unrotated, unscaled top-left transform offsets. These can be fractional even when the registration point is integral. An optional `constraintId` identifies the limiting sprite. Span exit and Reset clear the temporary position. Editing, scrubbing and a fresh run retain the authored transform.
+
+Physics, a model position binding, a position track on that span or an existing position owner prevents another script taking control. Delivery reports a conflict. An invalid target or out-of-range move faults without applying that move. Reads include current keyframes, projected model inputs, physics and already applied script positions. Hiding animations in the workspace changes the display only. Player and replay use the captured projection.
+
+Successful geometry reads appear on the trace row in `spriteGeometry`. **Use event in trial** loads those observations. **Load saved sprite** uses its saved transform at scale 1. Trials start from declared script defaults and return proposed effects. They do not enforce movement ownership or run receivers. [REST and MCP example](STUDIO_DEV_MCP.md#try-a-constrained-drag)
+
 ### Controls and lifetime
 
 | Control or transition | Simulation and physics | Score and presentation |

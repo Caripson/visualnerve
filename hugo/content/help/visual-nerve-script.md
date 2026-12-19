@@ -240,6 +240,11 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set timeout to periodMs ms [using activity]` | All Studio handlers | Restart the inactivity countdown. Choose `keyboard`, `pointer` or `both` (default). |
 | `cancel timeout` | All Studio handlers | Clear the inactivity countdown. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite opacity to an integer from 0 to 100. |
+| `set position of sprite to x, y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Move the event sprite’s registration point to these Stage pixels. |
+| `set x of sprite to x` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Change the horizontal position. |
+| `set y of sprite to y` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Change the vertical position. |
+| `set constraint of sprite to track` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Keep the registration point inside another sprite’s bounds on this and subsequent moves. |
+| `clear constraint of sprite` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Remove the limit and keep the current position. |
 | `set color of sprite to color` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Set event sprite fill or tint with a supported hex color. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
@@ -497,6 +502,68 @@ The movie can intercept input first with `on primaryPointer`. Delivery proceeds 
 Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
+
+### Move a sprite along a rail
+
+Choose **New diagram → Studio examples → Daylight slider**. In **Inspector → Behaviors**, review and allow the saved scripts on **Handle** and **Sun**. Select **Preview Stage** and **Play**. Drag the green handle beyond either end of the rail. The sun rises and falls, turning orange near the horizon. You can also focus the handle and press **Enter** or **Space** to advance in quarter steps.
+
+The first script belongs to **Handle**. Choose **Rail**, **Handle** and **Sun** for the three sprite parameters. Each is a required text parameter without a default. Studio saves the selected sprite ID, so renaming it is safe. The handle is 32 pixels wide. Subtracting 16 puts its center under your original grip. Resize **Rail** to change the travel distance.
+
+<!-- vn-script: slide-handle v4 -->
+```text
+parameter rail as text
+parameter handle as text
+parameter sun as text
+property grabOffset as number = 0
+
+on spritePointer
+  if event.phase == "down" and event.button == "primary" then
+    set grabOffset to event.x - spriteX(handle) - 16
+  end if
+  if event.phase == "drag" and event.button == "primary" then
+    local center as number = constrainH(rail, event.x - grabOffset)
+    set x of sprite to center - 16
+    local distance as number = center - spriteLeft(rail)
+    local length as number = spriteRight(rail) - spriteLeft(rail)
+    send "height" to sprite sun with round(distance * 100 / max(1, length))
+  end if
+end
+
+on spriteActivated
+  if event.input != "pointer" and event.input != "touch" then
+    local length as number = spriteRight(rail) - spriteLeft(rail)
+    local distance as number = spriteX(handle) + 16 - spriteLeft(rail)
+    local level as number = round(distance * 100 / max(1, length)) + 25
+    if level > 100 then
+      set level to 0
+    end if
+    set x of sprite to spriteLeft(rail) + round(level * length / 100) - 16
+    send "height" to sprite sun with level
+  end if
+end
+```
+
+The script on **Sun** receives the height as a number from 0 to 100. Stage Y increases downwards, so subtracting the height lifts the sun.
+
+<!-- vn-script: lift-sun v4 -->
+```text
+on spriteMessage
+  if event.message == "height" and event.payloadType == "number" then
+    set y of sprite to 132 - event.numberValue
+    if event.numberValue < 30 then
+      set color of sprite to "#ff8953"
+    else
+      set color of sprite to "#ffce62"
+    end if
+  end if
+end
+```
+
+**Read the Stage.** `spriteX(rail)` and `spriteY(rail)` give the registration point. For bitmaps this is the center. For other artwork it is the transformed top left. `spriteLeft(rail)`, `spriteRight(rail)`, `spriteTop(rail)` and `spriteBottom(rail)` give the edges of the rectangle that encloses the scaled, rotated artwork. Reads use rounded Stage pixels at the start of this handler. A later handler can see its changes. To reuse a new position within the same handler, keep it in a local variable.
+
+**Limit movement.** `constrainH(rail, event.x)` returns a number between the left and right edges. Use `constrainV(rail, event.y)` for the vertical axis. These functions leave the artwork in place until you set its position. For a two-dimensional drag, use `set constraint of sprite to rail` on press, `set position of sprite to event.x, event.y` on drag and `clear constraint of sprite` on release or cancellation. The limit applies to the registration point on assignment and each move. Moving the rail alone does not tow the sprite.
+
+**Check unexpected movement.** Use integer pixels from −1,000,000 to 1,000,000. The target must be active. A physics body, a position binding, a position track or a different script instance can already control movement. Open **Window → Behavior diagnostics → Trace** to see a conflict. Choose **Use event in trial** to inspect and vary the recorded bounds. A trial leaves the live film unchanged. Leaving the span or resetting the run clears its temporary movement.
 
 ## Studio functions and collections
 

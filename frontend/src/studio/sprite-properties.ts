@@ -1,4 +1,8 @@
-import type { StudioSpriteColor, StudioSpriteOpacity } from './behavior-runtime';
+import type {
+  StudioSpriteColor,
+  StudioSpriteOpacity,
+  StudioSpritePositionOverride,
+} from './behavior-runtime';
 import {
   isStudioSpriteColorEditable,
   type CastContent,
@@ -6,9 +10,32 @@ import {
   type StudioTrackProperty,
 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
-import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsPose } from './physics-definition';
 import type { StudioBoundSpriteProperties } from './property-bindings';
+
+export type { StudioSpritePositionOverride };
+
+type Transform = SpriteInstance['transform'];
+
+export function projectStudioBodySprite(
+  transform: Transform,
+  body: StudioPhysicsBody,
+  pose: StudioPhysicsPose,
+  pixelsPerMetre: number,
+): Transform {
+  const { xPx, yPx, widthPx, heightPx } = transform;
+  const angle = body.pose.rotationRad - pose.rotationRad;
+  const offsetX = xPx + widthPx / 2 - body.pose.xM * pixelsPerMetre;
+  const offsetY = yPx + heightPx / 2 + body.pose.yM * pixelsPerMetre;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return {
+    ...transform,
+    xPx: pose.xM * pixelsPerMetre + offsetX * cos - offsetY * sin - widthPx / 2,
+    yPx: -pose.yM * pixelsPerMetre + offsetX * sin + offsetY * cos - heightPx / 2,
+    rotationRad: transform.rotationRad + angle,
+  };
+}
 
 export type StudioSpriteOpacityOverride = StudioSpriteOpacity;
 export type StudioSpriteColorOverride = StudioSpriteColor;
@@ -30,6 +57,7 @@ export interface StudioRenderedSpriteProperties {
 interface SpritePropertyInputs {
   animation?: StudioSpriteKeyframeProjection;
   binding?: StudioBoundSpriteProperties;
+  positionOverride?: StudioSpritePositionOverride;
   opacityOverride?: StudioSpriteOpacityOverride;
   colorOverride?: StudioSpriteColorOverride;
   body?: StudioPhysicsBody;
@@ -53,7 +81,15 @@ function bindingSource(
 export function projectStudioSpriteProperties(
   sprite: SpriteInstance,
   content: CastContent,
-  { animation, binding, opacityOverride, colorOverride, body, physics }: SpritePropertyInputs = {},
+  {
+    animation,
+    binding,
+    positionOverride,
+    opacityOverride,
+    colorOverride,
+    body,
+    physics,
+  }: SpritePropertyInputs = {},
 ): StudioRenderedSpriteProperties | undefined {
   if (body && physics && !physics.bodyPose) return;
   const bodyTransform =
@@ -64,12 +100,14 @@ export function projectStudioSpriteProperties(
     body && bodyTransform ? { kind: 'physics', id: body.id } : undefined;
   const { position, rotation, scale, color, opacity } = animation?.drivers ?? {};
   const spanId = animation?.spanId ?? '';
+  const positionEffect =
+    positionOverride?.spanId === spanId && !position ? positionOverride : undefined;
   const colorEffect = colorOverride?.spanId === spanId && !color ? colorOverride : undefined;
   const opacityEffect =
     opacityOverride?.spanId === spanId && !opacity ? opacityOverride : undefined;
   const { xPx, yPx } = body
     ? (bodyTransform ?? sprite.transform)
-    : (binding?.position?.value ?? animation?.position ?? sprite.transform);
+    : (binding?.position?.value ?? positionEffect ?? animation?.position ?? sprite.transform);
   const { widthPx, heightPx } = bodyTransform ?? sprite.transform;
   const rotationRad = body
     ? (bodyTransform ?? sprite.transform).rotationRad
@@ -91,7 +129,10 @@ export function projectStudioSpriteProperties(
     sources: {
       position: body
         ? (bodySource ?? staticSource)
-        : (bindingSource(binding?.position) ?? animationSource(position)),
+        : (bindingSource(binding?.position) ??
+          (positionEffect
+            ? { kind: 'behavior', id: positionEffect.instanceId }
+            : animationSource(position))),
       rotation: body
         ? (bodySource ?? staticSource)
         : (bindingSource(binding?.rotation) ?? animationSource(rotation)),

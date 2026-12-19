@@ -576,6 +576,8 @@ Check `capabilities.studioLifecycle` for [movie and scene targets](STUDIO_DEV_MC
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+Check `capabilities.studioSpriteMotion` to [try the Daylight slider](STUDIO_DEV_MCP.md#try-a-constrained-drag) with `studio-slider`. Read `state.behaviors.spritePosition` and repeat a captured movement trial with the original or edited `spriteGeometry`. The trial leaves the live positions unchanged.
+
 When `capabilities.studioPointerEvents` is available, [send and inspect a Stage pointer event](STUDIO_DEV_MCP.md#inspect-a-stage-pointer-event). A live `stage-pointer` observation includes a captured sprite ID or the Stage background, a phase, a button, a device, integer Stage coordinates and four modifier flags. A text hit also carries three indices. The accepted tick links the request to replay and isolated trials.
 
 With `capabilities.studioTimers`, [inspect a run clock](STUDIO_DEV_MCP.md#inspect-a-run-clock) through `state.behaviors.timers` and `state.behaviors.inactivity`. Try `timer`, `spriteTimer` and `timeOut` through the same handler trial endpoint used for messages. A `stage-activity` control records keyboard or pointer activity for the live run and its replay.

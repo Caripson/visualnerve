@@ -16,6 +16,7 @@ const keys = [
   'studio-queue',
   'studio-countdown',
   'studio-quiz',
+  'studio-slider',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',

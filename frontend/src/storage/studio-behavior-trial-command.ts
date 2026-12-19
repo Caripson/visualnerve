@@ -45,7 +45,14 @@ export function studioBehaviorTrialCommand(
     event,
     parameters,
     listenerSpriteIds,
-  } = record(input, 'body', ['source', 'event', 'parameters', 'listenerSpriteIds']);
+    spriteGeometry,
+  } = record(input, 'body', [
+    'source',
+    'event',
+    'parameters',
+    'listenerSpriteIds',
+    'spriteGeometry',
+  ]);
   const { kind } = record(selected, 'source');
   if (kind === 'saved' || event !== undefined) record(event, 'event');
   if (parameters !== undefined) record(parameters, 'parameters');
@@ -86,6 +93,7 @@ export function studioBehaviorTrialCommand(
         event,
         parameters,
         listenerSpriteIds,
+        spriteGeometry,
       }),
     };
   }
@@ -154,6 +162,7 @@ export function studioBehaviorTrialCommand(
       parameters: parameters === undefined ? seed.parameters : parameters,
       listenerSpriteIds:
         listenerSpriteIds === undefined ? seed.listenerSpriteIds : listenerSpriteIds,
+      spriteGeometry: spriteGeometry === undefined ? seed.spriteGeometry : spriteGeometry,
     }),
   };
 }

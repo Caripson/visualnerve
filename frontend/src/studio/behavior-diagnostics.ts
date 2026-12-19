@@ -10,6 +10,8 @@ import {
   isStudioMessageListenerList,
   isStudioMessagePayload,
   isStudioPointerData,
+  isStudioSpriteGeometry,
+  isStudioSpriteId,
   runBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
@@ -20,6 +22,7 @@ import {
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
   type StudioMessagePropagation,
+  type StudioSpriteGeometry,
 } from '../behaviors/language';
 import {
   studioBehaviorLanguageContract,
@@ -35,6 +38,8 @@ import {
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
 
 export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
+type TrialSpriteGeometry = StudioSpriteGeometry & { spriteId: string };
+export const trialGeometryFields = ['x', 'y', 'left', 'right', 'top', 'bottom'] as const;
 
 export interface StudioBehaviorTrialInput {
   definitions?: readonly StudioBehaviorSource[];
@@ -43,6 +48,7 @@ export interface StudioBehaviorTrialInput {
   event: unknown;
   parameters?: unknown;
   listenerSpriteIds?: unknown;
+  spriteGeometry?: unknown;
 }
 
 export interface StudioBehaviorTrialSeed {
@@ -53,6 +59,7 @@ export interface StudioBehaviorTrialSeed {
   event: BehaviorStudioEvent;
   parameters: BehaviorBindings;
   listenerSpriteIds?: readonly string[];
+  spriteGeometry?: readonly TrialSpriteGeometry[];
 }
 
 export function studioBehaviorTracePointsToSender(row: StudioBehaviorTrace) {
@@ -78,6 +85,7 @@ export function studioBehaviorTraceTrialSeed(
     event: row.event,
     parameters,
     ...(row.listenerSpriteIds && { listenerSpriteIds: row.listenerSpriteIds }),
+    ...(row.spriteGeometry && { spriteGeometry: row.spriteGeometry }),
   };
 }
 
@@ -87,6 +95,7 @@ export type StudioBehaviorTrialResult =
       event: BehaviorStudioEvent;
       parameters: BehaviorBindings;
       listenerSpriteIds?: readonly string[];
+      spriteGeometry?: readonly TrialSpriteGeometry[];
       propagation?: StudioMessagePropagation;
       initialProperties: BehaviorInstanceState;
       properties: BehaviorInstanceState;
@@ -328,6 +337,40 @@ function listenerList(input: unknown) {
   if (!isStudioMessageListenerList(listeners))
     throw new TrialInputError('listenerSpriteIds', 'Enter one unique sprite UUID per listener.');
   return listeners;
+}
+
+function readSpriteGeometry(input: unknown) {
+  const entries = new Map<string, TrialSpriteGeometry>();
+  if (input === undefined) return entries;
+  const rows = readList(input, 'spriteGeometry', BEHAVIOR_LIMITS.parameters);
+  for (const [index, raw] of rows.entries()) {
+    const path = `spriteGeometry.${index}`;
+    if (!raw || typeof raw !== 'object')
+      throw new TrialInputError(path, 'Enter a sprite geometry object.');
+    const { spriteId, ...geometry } = readObject(raw, path);
+    if (!isStudioSpriteId(spriteId) || entries.has(spriteId))
+      throw new TrialInputError(`${path}.spriteId`, 'Enter one unique sprite UUID per geometry.');
+    for (const key of Object.keys(geometry))
+      if (!trialGeometryFields.some((field) => field === key))
+        throw new TrialInputError(`${path}.${key}`, 'Unknown sprite geometry field.');
+    if (!isStudioSpriteGeometry(geometry)) {
+      const limit = BEHAVIOR_LIMITS.studioPointerCoordinate;
+      for (const field of trialGeometryFields) {
+        const value = geometry[field];
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || Math.abs(value) > limit)
+          throw new TrialInputError(
+            `${path}.${field}`,
+            `Enter whole pixels from -${limit} to ${limit}.`,
+          );
+      }
+      throw new TrialInputError(
+        path,
+        'Left must not exceed right, and top must not exceed bottom.',
+      );
+    }
+    entries.set(spriteId, { spriteId, ...geometry });
+  }
+  return entries;
 }
 
 export function studioBehaviorEventScope(kind: StudioBehaviorTrialEventKind): BehaviorStudioScope {
@@ -577,9 +620,11 @@ export function evaluateStudioBehaviorTrial(
 
   let parameters: BehaviorBindings;
   let listeners: string[];
+  let geometry: Map<string, TrialSpriteGeometry>;
   try {
     parameters = readParameters(input.parameters);
     listeners = listenerList(input.listenerSpriteIds);
+    geometry = readSpriteGeometry(input.spriteGeometry);
   } catch (error) {
     if (!(error instanceof TrialInputError)) throw error;
     return { ok: false, stage: 'parameters', diagnostic: error.diagnostic, path: error.path };
@@ -591,11 +636,17 @@ export function evaluateStudioBehaviorTrial(
   const initialGlobals = program.globals?.length
     ? createBehaviorGlobalState(program.globals)
     : undefined;
+  const observedGeometry = new Map<string, TrialSpriteGeometry>();
   const result = runBehavior(program, resolved.bindings, event, {
     state: initialProperties,
     globals: initialGlobals,
     globalDeclarations: program.globals,
     spriteMessageListeners: () => listeners,
+    spriteGeometry: (spriteId) => {
+      const entry = geometry.get(spriteId);
+      if (entry) observedGeometry.set(spriteId, entry);
+      return entry;
+    },
     budget: createBehaviorBudget(),
   });
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
@@ -604,6 +655,7 @@ export function evaluateStudioBehaviorTrial(
     event,
     parameters: resolved.bindings,
     ...(result.listenerSpriteIds && { listenerSpriteIds: result.listenerSpriteIds }),
+    ...(observedGeometry.size > 0 && { spriteGeometry: [...observedGeometry.values()] }),
     ...(result.propagation && { propagation: result.propagation }),
     initialProperties,
     properties: result.state ?? initialProperties,

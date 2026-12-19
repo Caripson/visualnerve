@@ -40,6 +40,7 @@ import {
   projectStudioSpriteProperties,
   type StudioSpriteColorOverride,
   type StudioSpriteOpacityOverride,
+  type StudioSpritePositionOverride,
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
 import type { StudioStageCollider } from './stage-projection';
@@ -351,6 +352,7 @@ export function StudioStageSprites({
   animation,
   boundProperties,
   media,
+  positionOverrides,
   opacityOverrides,
   colorOverrides,
   spriteHighlights,
@@ -391,6 +393,7 @@ export function StudioStageSprites({
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
+  positionOverrides?: readonly StudioSpritePositionOverride[];
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
   spriteHighlights?: readonly StudioSpriteHighlight[];
@@ -434,6 +437,10 @@ export function StudioStageSprites({
   const nodeTitles = useMemo(
     () => chartTitles ?? new Map(graph.nodes.map(({ id, title }) => [id, title])),
     [chartTitles, graph.nodes],
+  );
+  const behaviorPosition = useMemo(
+    () => new Map(positionOverrides?.map((change) => [change.spriteId, change])),
+    [positionOverrides],
   );
   const behaviorOpacity = useMemo(
     () => new Map(opacityOverrides?.map((change) => [change.spriteId, change])),
@@ -837,6 +844,7 @@ export function StudioStageSprites({
             physics: physics
               ? { bodyPose: bodyState?.pose, pixelsPerMetre: project.physics?.pixelsPerMetre }
               : undefined,
+            positionOverride: behaviorPosition.get(sprite.id),
             opacityOverride: behaviorOpacity.get(sprite.id),
             colorOverride: behaviorColor.get(sprite.id),
           });

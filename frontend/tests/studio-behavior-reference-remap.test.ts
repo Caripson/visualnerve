@@ -458,6 +458,40 @@ end`);
     },
   );
 
+  it('remaps nested geometry readers, validates their IDs and preserves ordinary text', () => {
+    const source = `parameter track as text
+on frameEntered
+  local x as number = constrainH(track, spriteX(track) + 1)
+  if x < spriteRight(track) then
+    signal score "ready"
+  end if
+end`;
+    const graph = boundFrame(source, { track: original });
+    const copy = remapStudioGraph(graph, new Map(), { clone: true });
+    const project = getStudioProject(copy)!;
+    expect(project.sprites[0].id).not.toBe(original);
+    expect(project.frameBehaviors![0].parameters.track).toBe(project.sprites[0].id);
+    expect(() => removeStudioSprite(graph, original)).toThrow(/Copied Behavior/);
+    project.frameBehaviors![0].parameters.track = original;
+    expect(() => validateStudioGraph(copy)).toThrow(/Stage sprite.*track/);
+    const ambiguous = boundFrame(source.replace('"ready"', 'track'), { track: original });
+    expect(() => remapStudioGraph(ambiguous, new Map(), { clone: true })).toThrow(/ordinary text/);
+    const shadowed = boundFrame(
+      `parameter track as text
+function spriteX(name as text) as number
+  return 3
+end function
+on frameEntered
+  local x as number = spriteX(track)
+end`,
+      { track: original },
+    );
+    expect(
+      getStudioProject(remapStudioGraph(shadowed, new Map(), { clone: true }))!.frameBehaviors![0]
+        .parameters.track,
+    ).toBe(original);
+  });
+
   it('retargets a named timer to the copied sprite and preserves its ordinary name', () => {
     const source = `parameter recipient as text
 on frameEntered

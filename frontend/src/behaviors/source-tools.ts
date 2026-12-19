@@ -2,6 +2,7 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
+  studioGeometryReaders,
   studioMessageReaders,
   studioPointerButtons,
   studioPointerPhases,
@@ -477,6 +478,13 @@ function typeChoices(
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (scope.event && Object.hasOwn(studioGeometryReaders, name))
+    return [
+      {
+        args: [...studioGeometryReaders[name as keyof typeof studioGeometryReaders]],
+        result: 'number' as const,
+      },
+    ];
   if (isStudioMessageEvent(scope.event) && Object.hasOwn(studioMessageReaders, name))
     return [
       {
@@ -515,7 +523,12 @@ function argumentTypes(
       .filter(({ args }) => previous.every((type, i) => !type || type === args[i]))
       .flatMap(({ args }) => args.slice(previous.length, previous.length + 1));
     const builtin = !scope.functions.has(name);
-    return { types, builtin, oneBased: builtin && Object.hasOwn(studioMessageReaders, name) };
+    return {
+      types,
+      builtin,
+      oneBased: builtin && Object.hasOwn(studioMessageReaders, name),
+      spriteTarget: builtin && !previous.length && Object.hasOwn(studioGeometryReaders, name),
+    };
   }
 }
 
@@ -822,6 +835,8 @@ function candidateList(
     (name) => !fn || !scope.functions.get(name)?.parent,
   );
   if (studio && (studioScope || prefix || scope.functions.size)) calls.push(...studioBuiltinNames);
+  if (studio && currentEvent && scope.bindingTargets.length && (studioScope || prefix))
+    calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
     ...fields
@@ -891,7 +906,11 @@ function candidateList(
   }
   if (studio && (last === '(' || last === ',')) {
     const args = argumentTypes(tokens, scope, operandType);
-    if (!args) return operands();
+    if (!args)
+      return operands(
+        first === 'set' && second === 'position' && third === 'of' ? 'number' : undefined,
+      );
+    if (args.spriteTarget) return scope.bindingTargets.map((name) => choice(name, 'Stage sprite'));
     return args.types
       .flatMap(operands)
       .map((item) => (args.oneBased && item.label === '0' ? choice('1', 'First argument') : item))
@@ -934,6 +953,12 @@ function candidateList(
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
         if (!argumentAt(parts, index, arguments_)) return part;
+        if (entry === contract.actions.setSpriteConstraint)
+          return {
+            type: 'text',
+            identifier: true,
+            preferred: scope.bindingTargets.map((name) => choice(name, 'Stage sprite')),
+          };
         if (entry === contract.actions.setTimeout && part === 'activity')
           return {
             type: 'text',

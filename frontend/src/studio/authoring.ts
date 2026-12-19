@@ -307,9 +307,10 @@ export function removeStudioSprite(graph: Graph, spriteId: string): Graph {
       : {}),
   };
   const recipientMessage =
-    sender !== undefined
-      ? `“${sender}” sends messages to this sprite. Choose a different recipient or remove the Behavior attachment first.`
-      : undefined;
+    sender &&
+    (sender.role === 'message recipient'
+      ? `“${sender.name}” sends messages to this sprite. Choose a different recipient or remove the Behavior attachment first.`
+      : `“${sender.name}” uses this sprite for ${sender.role === 'timer target' ? 'a timer' : 'movement or geometry'}. Choose a different sprite or remove the Behavior attachment first.`);
   const eventMessage = studioEventComparisonRemovalMessage(graph, project, updated);
   if (recipientMessage || eventMessage)
     throw new StudioDocumentError(

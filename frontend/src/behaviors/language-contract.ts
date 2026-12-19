@@ -11,6 +11,17 @@ export const studioMessageReaders = {
   textArgument: 'text',
   booleanArgument: 'boolean',
 } as const;
+/** Each geometry reader returns a number. The first argument is a saved sprite binding. */
+export const studioGeometryReaders = {
+  spriteX: ['text'],
+  spriteY: ['text'],
+  spriteLeft: ['text'],
+  spriteRight: ['text'],
+  spriteTop: ['text'],
+  spriteBottom: ['text'],
+  constrainH: ['text', 'number'],
+  constrainV: ['text', 'number'],
+} as const;
 export const BEHAVIOR_BINDING_LIMIT = 500;
 export const STUDIO_FUNCTION_LIMITS = {
   imports: 16,
@@ -140,6 +151,11 @@ export type BehaviorActionKind =
   | 'drawRectangle'
   | 'exportVideo'
   | 'setSpriteOpacity'
+  | 'setSpritePosition'
+  | 'setSpriteX'
+  | 'setSpriteY'
+  | 'setSpriteConstraint'
+  | 'clearSpriteConstraint'
   | 'setSpriteColor'
   | 'highlightSprite'
   | 'applyImpulse'
@@ -191,6 +207,11 @@ interface ActionArguments {
   drawRectangle: ActionArguments['drawLine'];
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
+  setSpritePosition: 'x' | 'y';
+  setSpriteX: 'x';
+  setSpriteY: 'y';
+  setSpriteConstraint: 'track';
+  clearSpriteConstraint: never;
   setSpriteColor: 'color';
   highlightSprite: 'color' | 'duration';
   applyImpulse: 'x' | 'y' | 'bodyId';
@@ -499,6 +520,8 @@ const studioEvents = [
   'moviePointer',
 ] as const;
 const timersUnavailable = 'Timers are only available during a Studio event.';
+const positionUnavailable = 'Sprite position can only be changed during a sprite event.';
+const constraintUnavailable = 'A sprite constraint can only be changed during a sprite event.';
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
@@ -642,6 +665,36 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { percent: 'number' },
       unavailable: 'Sprite opacity can only be changed during a sprite event.',
+    },
+    setSpritePosition: {
+      syntax: 'set position of sprite to x, y',
+      events: studioSpriteEvents,
+      arguments: { x: 'number', y: 'number' },
+      unavailable: positionUnavailable,
+    },
+    setSpriteX: {
+      syntax: 'set x of sprite to x',
+      events: studioSpriteEvents,
+      arguments: { x: 'number' },
+      unavailable: positionUnavailable,
+    },
+    setSpriteY: {
+      syntax: 'set y of sprite to y',
+      events: studioSpriteEvents,
+      arguments: { y: 'number' },
+      unavailable: positionUnavailable,
+    },
+    setSpriteConstraint: {
+      syntax: 'set constraint of sprite to track',
+      events: studioSpriteEvents,
+      arguments: { track: 'text' },
+      unavailable: constraintUnavailable,
+    },
+    clearSpriteConstraint: {
+      syntax: 'clear constraint of sprite',
+      events: studioSpriteEvents,
+      arguments: {},
+      unavailable: constraintUnavailable,
     },
     setSpriteColor: {
       syntax: 'set color of sprite to color',

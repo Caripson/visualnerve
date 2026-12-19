@@ -325,6 +325,28 @@ end`,
   ]);
 });
 
+it('lists sprite geometry references in saved Cast scripts and drafts', () => {
+  const definition = {
+    id: 'mover',
+    name: 'Move',
+    version: 4,
+    source: 'parameter track as text\non spriteEntered\n  set constraint of sprite to track\nend',
+    draftSource:
+      'parameter boundary as text\non spriteEntered\n  set x of sprite to spriteLeft(boundary)\nend',
+  };
+  const graph = setBehaviorLibrary(blankGraph('Drawing'), {
+    definitions: [definition],
+    bindings: [],
+  });
+  const selection = { memberIds: [], behaviorIds: [definition.id] };
+  const collection = createStudioCastCollection(graph, 'Movement', selection);
+  const preview = previewStudioCastCollectionImport(graph, collection, selection);
+  expect(preview.behaviors[0].references).toEqual([
+    { kind: 'sprite', name: 'track' },
+    { kind: 'sprite', name: 'boundary', draft: true },
+  ]);
+});
+
 it('distinguishes dynamic message references from explicit recipients in Cast previews', () => {
   const caller = {
     id: 'relay',

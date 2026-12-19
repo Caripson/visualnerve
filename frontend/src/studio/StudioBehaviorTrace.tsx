@@ -1,6 +1,23 @@
 import type { StudioBehaviorTrace as TraceRow } from './behavior-runtime';
 import type { StudioProjectV1 } from './document';
 
+export function GeometryTraceDetails({
+  entries,
+}: {
+  entries: NonNullable<TraceRow['spriteGeometry']>;
+}) {
+  return (
+    <details>
+      <summary>Sprite geometry ({entries.length})</summary>
+      {entries.map(({ spriteId, x, y, left, right, top, bottom }) => (
+        <small key={spriteId}>
+          {spriteId} · Registration ({x}, {y}) px · Bounds ({left}, {top}) to ({right}, {bottom}) px
+        </small>
+      ))}
+    </details>
+  );
+}
+
 export function PointerTraceDetails({
   event,
   target,
@@ -42,7 +59,18 @@ export function StudioBehaviorTrace({
           .slice(-40)
           .map(
             (
-              { event, name, instanceId, outcome, line, column, detail, message, propagation },
+              {
+                event,
+                name,
+                instanceId,
+                outcome,
+                line,
+                column,
+                detail,
+                message,
+                propagation,
+                spriteGeometry,
+              },
               index,
             ) => (
               <li key={index} data-outcome={outcome}>
@@ -64,6 +92,7 @@ export function StudioBehaviorTrace({
                 <small>Instance {instanceId}</small>
                 {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
                 {'phase' in event && <PointerTraceDetails event={event} />}
+                {!!spriteGeometry?.length && <GeometryTraceDetails entries={spriteGeometry} />}
                 {propagation && <small>Propagation · {propagation}</small>}
                 {message && (
                   <small>

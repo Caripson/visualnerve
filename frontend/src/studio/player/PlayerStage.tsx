@@ -99,6 +99,7 @@ export function PlayerStage({
           animation={pose}
           boundProperties={boundProperties}
           media={media}
+          positionOverrides={state?.behaviors?.spritePosition}
           opacityOverrides={state?.behaviors?.spriteOpacity}
           colorOverrides={state?.behaviors?.spriteColor}
           spriteHighlights={state?.behaviors?.spriteHighlights}
