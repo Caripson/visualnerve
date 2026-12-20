@@ -366,6 +366,7 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `resume gif sprite target` | All Studio handlers | Continue a paused GIF from the next image. |
 | `rewind gif sprite target` | All Studio handlers | Return to the first image. A paused sprite stays paused. |
 | `set gifFrame of sprite target to frame` | All Studio handlers | Select a zero-based image in the GIF without changing whether playback is paused. |
+| `set directToStage of member "member name" to enabled` | All Studio handlers | Put every placement of a video or animated GIF in front of other artwork, or return them to their saved layers. |
 | `setTrackEnabled sprite target track enabled` | All Studio handlers | Enable or disable a numbered video, sound or text track on one sprite. |
 | `set movieRate of sprite target to rate` | All Studio handlers | Set video speed from 0.0625 to 16. Use 1 for normal speed or 0 to pause. |
 | `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind to the in point. |
@@ -1141,6 +1142,19 @@ end
 **Which frame?** Inspector numbers images starting at 1. In a script the first image is 0. Use a whole number from 0 to 255 that exists in this member. A required text parameter without a default names a saved sprite. In a handler on the GIF itself, you can use `event.spriteId`.
 
 **Which clock?** GIF delays and fixed-rate playback continue during Score Hold and Wait. One image per Score frame follows the playhead. The global **Pause** suspends every sprite. A finite animation holds its last image when it ends.
+
+### Switch a movie between layers
+
+Place a video or animated GIF named **Ferry** on Stage. Put a text sprite in front of it with part of the text outside the picture. Leave **Direct to Stage** off in Cast. Add this movie script.
+
+<!-- vn-script: direct-to-stage v4 -->
+```text
+on startMovie
+  set directToStage of member "Ferry" to not directToStage("Ferry")
+end
+```
+
+On Play, the picture covers the overlapping part of the text. The rest of the text stays visible. Every placement of **Ferry** follows the change, including placements that appear later. Use the exact name of a single Cast member in quotes. The read returns the current boolean setting, including changes earlier in the handler. Setting it to `false` restores the usual layer order, Ink and Opacity. Playback keeps its position. Stop the run to return to the saved [Cast setting](../studio-templates/#direct-to-stage).
 
 ### Switch narration and subtitles
 

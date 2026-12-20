@@ -713,6 +713,14 @@ The optional `state.score.scriptTempoFps` overrides the captured rate until rele
 
 Look for `tempo` records in `state.trace` when a script changes the override. `fps: 0` releases it. Step arrivals use `step-forward` and `step-backward`. Behavior traces that read the rate preserve the effective `frameTempo` and the underlying `authoredFrameTempo` in fps at handler entry. Both trial inputs accept 1 through 3,000 including fractions. Missing samples default to 30. A trial proposes actions without scheduling them.
 
+### Direct to Stage
+
+`studioDirectToStage` enables [the Cast layer switch](../hugo/content/help/studio-templates.md#direct-to-stage). A video or animated GIF member owns the optional boolean `content.directToStage`. Omit it or use `false` for standard compositing. A direct member's placements appear above ordinary Stage artwork, including runtime sprites, trails and script drawings. Direct placements keep their relative order. Their source transparency and captions remain visible. The renderer bypasses sprite Ink and Opacity, preserves the saved values and still fades the Stage as a whole. A direct picture cannot supply a backdrop to a lower Ink layer or erase trails as it moves.
+
+The editor, Player, Stage stills and recorded frames use this ordering. Changes take effect without restarting the decoder, replacing a sprite, or reordering Score channels. This implements the layer behavior in *Director MX Lingo Dictionary*, p. 194, for digital video and animated GIF members. It does not expose a hardware overlay or reproduce legacy redraw artifacts. Director's separate vector-sprite and 3D settings remain outside this Cast switch.
+
+A VNS 4 [movie script](../hugo/content/help/visual-nerve-script.md#switch-a-movie-between-layers) can override the member for one run. A write to the saved value clears the override. Changes persist across scenes and the completed frame, while resetting the run restores the saved selection. [Inspect or change saved modes](STUDIO_DEV_MCP.md#direct-to-stage).
+
 ### Per-sprite audio, captions and picture
 
 With `studioVideoTracks`, [an authored video](../hugo/content/help/studio-templates.md#choose-audio-and-captions-for-a-video) has two built-in track positions. Position 1 is the picture and 2 is the original soundtrack, including silence if the file lacks audio. The 16 optional `content.tracks` follow in array order. An audio entry points to an existing audio asset. A text entry stores plain cues with millisecond boundaries `[startMs, endMs)`. The member's `audioTrack` defaults to 2, `textTrack` to 0. Zero means off. Saving or copying the member keeps every referenced original and cue.

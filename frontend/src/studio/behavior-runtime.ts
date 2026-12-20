@@ -18,6 +18,7 @@ import {
   type StudioPanoramaState,
 } from './panorama';
 import { isStudioGifCommand } from './behavior-media';
+import { authoredDirectToStage, type StudioDirectToStage } from './behavior-direct-to-stage';
 import {
   mediaTrackReader,
   trackNumberValid,
@@ -517,6 +518,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   detail?: string;
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
+  directToStageSamples?: readonly StudioDirectToStage[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: StudioPanoramaSample[];
@@ -581,6 +583,7 @@ export interface PendingStudioSpriteMessage {
 export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' }>;
 
 export interface StudioBehaviorSnapshot {
+  directToStage?: StudioDirectToStage[];
   panoramas?: StudioPanoramaState[];
   media?: StudioMediaSnapshot;
   drawings?: StudioDrawing[];
@@ -657,6 +660,7 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
 /** Evaluates events and schedules callbacks against the captured Studio clock. */
 export class StudioBehaviorRuntime {
   readonly timers = new StudioTimers();
+  private readonly directToStage = new Map<string, boolean>();
   readonly runtimeSprites: RuntimeSprites;
   private readonly runtimeBitmaps: RuntimeBitmaps;
   private readonly runtimeVectors: RuntimeVectors;
@@ -1232,6 +1236,9 @@ export class StudioBehaviorRuntime {
   /** Trails sample only visible sprite properties, never scripts, timers or bitmap bytes. */
   spriteOverrides() {
     return {
+      ...(this.directToStage.size && {
+        directToStage: Array.from(this.directToStage, ([castId, enabled]) => ({ castId, enabled })),
+      }),
       ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
@@ -2950,6 +2957,10 @@ export class StudioBehaviorRuntime {
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
       let mediaCuePositions: StudioMediaCueSample[] | undefined;
+      const directToStageSamples: StudioDirectToStage[] | undefined = entry.program
+        .usesDirectToStage
+        ? []
+        : undefined;
       let mediaTrackSamples: StudioTrackSample[] | undefined;
       const captureTrack = (spriteId: string) => {
         mediaTrackSamples ??= [];
@@ -3011,6 +3022,7 @@ export class StudioBehaviorRuntime {
           ...(continuation && { resumedFromLine: continuation.line }),
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
+          ...(directToStageSamples && { directToStageSamples }),
           ...(mediaTrackSamples && { mediaTrackSamples }),
           ...(mediaCuePositions && { mediaCuePositions }),
           ...(panoramaSamples && { panoramaSamples }),
@@ -3070,6 +3082,17 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
+        // The evaluator overlays this handler's writes on the sampled entry
+        // values. Only apply them to the shared Cast after evaluation succeeds.
+        directToStage: directToStageSamples
+          ? (name) => {
+              const target = authoredDirectToStage(this.mediaTransport().catalog, name);
+              const { castId } = target;
+              const enabled = this.directToStage.get(castId) ?? target.enabled;
+              directToStageSamples.push({ castId, enabled });
+              return enabled;
+            }
+          : undefined,
         panorama: panoramaReader(this.project, capturePanorama),
         mediaTracks: mediaTrackReader(this.project, captureTrack),
         mediaCues: entry.program.usesMediaCues
@@ -3165,6 +3188,7 @@ export class StudioBehaviorRuntime {
             camera: BehaviorPanorama;
           }[]
         | undefined;
+      let directCommands: Extract<BehaviorStudioAction, { kind: 'setDirectToStage' }>[] | undefined;
       const evaluated = record('handled', continuation ?? handler);
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
@@ -3232,6 +3256,8 @@ export class StudioBehaviorRuntime {
           if (depth >= BEHAVIOR_LIMITS.messageDepth)
             return fail(effect, 'Panorama navigation exceeds the handler depth limit.');
           (cameraCommands ??= []).push({ command: effect, camera });
+        } else if (effect.kind === 'setDirectToStage') {
+          (directCommands ??= []).push(effect);
         } else if (isStudioGifCommand(effect)) {
           if (
             event.sceneId !== this.liveSceneId ||
@@ -3736,6 +3762,17 @@ export class StudioBehaviorRuntime {
       appliedVectors = 0;
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
+      if (directCommands)
+        for (const effect of directCommands) {
+          const target = authoredDirectToStage(this.mediaTransport().catalog, effect.member);
+          if (effect.enabled === target.enabled) this.directToStage.delete(target.castId);
+          else this.directToStage.set(target.castId, effect.enabled);
+          record(
+            'applied',
+            effect,
+            `${effect.member} · Direct to Stage ${effect.enabled ? 'on' : 'off'}`,
+          );
+        }
       // A camera change can synchronously deliver more handlers. They must see
       // the writes above, and the initiating handler must never overwrite theirs.
       if (cameraCommands)

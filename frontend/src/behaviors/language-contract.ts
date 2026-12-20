@@ -501,6 +501,7 @@ export type BehaviorActionKind =
   | 'stepScoreForward'
   | 'stepScoreBackward'
   | 'setMovieRate'
+  | 'setDirectToStage'
   | 'setTrackEnabled'
   | 'pauseGif'
   | 'resumeGif'
@@ -643,6 +644,7 @@ interface ActionArguments {
   signalScore: 'name';
   puppetTempo: 'fps';
   setMovieRate: 'target' | 'rate';
+  setDirectToStage: 'memberName' | 'enabled';
   setTrackEnabled: 'target' | 'track' | 'enabled';
   pauseGif: 'target';
   resumeGif: 'target';
@@ -1783,6 +1785,10 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     setGifFrame: mediaAction('set gifFrame of sprite target to frame', {
       ...mediaTarget,
       frame: 'number',
+    }),
+    setDirectToStage: mediaAction('set directToStage of member "member name" to enabled', {
+      memberName: 'text',
+      enabled: 'boolean',
     }),
     setTrackEnabled: mediaAction('setTrackEnabled sprite target track enabled', {
       ...mediaTarget,

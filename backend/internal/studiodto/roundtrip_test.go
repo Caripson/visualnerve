@@ -1342,3 +1342,21 @@ func TestStudioPanoramaScriptRoundTrip(t *testing.T) {
 		roundTrip(t, []byte(`{"line":2,"column":3,`+effect+`}`), &StudioBehaviorTrialEffect{})
 	}
 }
+
+func TestDirectToStageRoundTrip(t *testing.T) {
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const asset = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	for _, enabled := range []string{"false", "true"} {
+		for _, content := range []string{
+			`{"kind":"media","assetId":` + asset + `,"directToStage":` + enabled + `}`,
+			`{"kind":"animatedGif","frames":[{"assetId":` + asset + `,"delayMs":10}],"directToStage":` + enabled + `}`,
+		} {
+			roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":`+member+`,"name":"Ferry","content":`+content+`}}]}`), &StudioCommandBatch{})
+		}
+		roundTrip(t, []byte(`{"kind":"setDirectToStage","line":2,"column":3,"member":"Ferry","enabled":`+enabled+`}`), &StudioBehaviorTrialEffect{})
+		const event = `{"kind":"frameExited","sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a","frame":0,"tick":3600,"arrivalOrdinal":1}`
+		mode := `[{"castId":` + member + `,"enabled":` + enabled + `}]`
+		trace := `{"instanceId":` + asset + `,"definitionId":"listener","name":"Read mode","event":` + event + `,"outcome":"handled","line":2,"column":3,"directToStageSamples":` + mode + `}`
+		roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[`+trace+`],"directToStage":`+mode+`}`), &StudioBehaviorRunProjection{})
+	}
+}

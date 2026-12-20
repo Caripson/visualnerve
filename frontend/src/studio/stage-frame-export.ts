@@ -8,6 +8,7 @@ import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../exp
 import { svgColor } from '../export/vector-svg';
 import { studioTextRanges, type StudioTextRun } from '../behaviors/text-runs';
 import type { StudioDrawing, StudioSpriteHighlight } from './behavior-runtime';
+import { isStudioDirectToStage } from './direct-to-stage';
 import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { matteClipPath, studioMattePath } from './sprite-matte';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
@@ -200,14 +201,24 @@ function* visibleArtwork(
 // sprites. The same order drives backdrop sampling and the final SVG.
 function* stageArtwork(
   source: StudioStageFrameExportSource,
-  casts?: ReadonlyMap<string, CastMember>,
+  casts: ReadonlyMap<string, CastMember> = new Map(source.project.cast.map((m) => [m.id, m])),
+  direct?: Artwork[],
 ): Generator<Artwork | StudioTrailLayer> {
+  // The ink backdrop contains only composited artwork. Save direct members
+  // for the final pass, after script drawings and before focus highlights.
+  function* composited() {
+    for (const item of visibleArtwork(source, casts)) {
+      const member = casts.get(item.sprite.castId);
+      if (member && isStudioDirectToStage(member.content)) direct?.push(item);
+      else yield item;
+    }
+  }
   if (!source.trails?.length) {
-    yield* visibleArtwork(source, casts);
+    yield* composited();
     return;
   }
   const slots = studioTrailSlots(source.project.sprites, source.trails);
-  const visible = new Map(Array.from(visibleArtwork(source, casts), (a) => [a.sprite.id, a]));
+  const visible = new Map(Array.from(composited(), (a) => [a.sprite.id, a]));
   for (const { id } of source.project.sprites) {
     yield* slots.get(id) ?? [];
     const artwork = visible.get(id);
@@ -710,7 +721,8 @@ function* stageFrameLayers(
       `<image ${attrs({ x, y, width: canvas.width, height: canvas.height, preserveAspectRatio: 'none', href })}/>`,
     );
   };
-  for (const artwork of stageArtwork(source, casts)) {
+  const direct: Artwork[] = [];
+  for (const artwork of stageArtwork(source, casts, direct)) {
     if ('marks' in artwork) {
       drawInkLayer(trailLayerId(artwork.spriteId));
       continue;
@@ -733,6 +745,10 @@ function* stageFrameLayers(
     );
   }
 
+  for (const artwork of direct) {
+    yield* drawArtwork(art, artwork);
+    highlightSprite(artwork);
+  }
   const svg = new SvgWriter();
   svg.add(
     `<svg ${attrs({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, overflow: 'hidden' })}>`,

@@ -1,3 +1,4 @@
+import { isStudioDirectToStage } from './direct-to-stage';
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react';
 import {
   Fragment,
@@ -1286,17 +1287,22 @@ export function StudioStageSprites({
               : undefined;
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
           const bodyState = body && bodyStates.get(body.id);
-          const rendered = projectStudioSpriteProperties(sprite, content, {
-            animation: pose,
-            binding: boundProperties?.get(sprite.id),
-            body,
-            physics: physics
-              ? { bodyPose: bodyState?.pose, pixelsPerMetre: project.physics?.pixelsPerMetre }
-              : undefined,
-            positionOverride: behaviorPosition.get(sprite.id),
-            opacityOverride: behaviorOpacity.get(sprite.id),
-            colorOverride: behaviorColor.get(sprite.id),
-          });
+          const direct = isStudioDirectToStage(member.content);
+          const rendered = projectStudioSpriteProperties(
+            sprite,
+            direct ? member.content : content,
+            {
+              animation: pose,
+              binding: boundProperties?.get(sprite.id),
+              body,
+              physics: physics
+                ? { bodyPose: bodyState?.pose, pixelsPerMetre: project.physics?.pixelsPerMetre }
+                : undefined,
+              positionOverride: behaviorPosition.get(sprite.id),
+              opacityOverride: behaviorOpacity.get(sprite.id),
+              colorOverride: behaviorColor.get(sprite.id),
+            },
+          );
           if (!rendered) return trailSlots.get(sprite.id) ?? null;
           const { transform, color, opacity, scale } = rendered;
           const registration = spriteRegistration(sprite, content);
@@ -1455,7 +1461,7 @@ export function StudioStageSprites({
                 aria-hidden="true"
                 style={{
                   ...geometry,
-                  zIndex: orderedFields ? project.sprites.length : undefined,
+                  zIndex: project.sprites.length + 2,
                   outline: `${stageSpriteHighlightStrokePx}px solid ${highlight.color}`,
                 }}
               />,
@@ -1491,6 +1497,7 @@ export function StudioStageSprites({
                 pointerTarget && content.kind === 'text' ? bounds.skewDeg : undefined
               }
               data-sprite-id={sprite.id}
+              data-direct-to-stage={direct || undefined}
               data-runtime-channel={'runtimeChannel' in sprite ? sprite.runtimeChannel : undefined}
               data-span-id={pose?.spanId || undefined}
               data-film-frame={filmFrame}
@@ -1542,7 +1549,10 @@ export function StudioStageSprites({
                 // Keep media mounted for sound, even when the image is edge-on.
                 display: edgeOn ? 'none' : undefined,
                 opacity,
-                zIndex: orderedFields?.layers.get(sprite.id),
+                // Keep the live video element mounted across mode changes. Within
+                // the direct plane DOM order still follows the Stage layer order.
+                zIndex: direct ? project.sprites.length + 1 : orderedFields?.layers.get(sprite.id),
+                pointerEvents: direct && !interactive && !invisible ? 'auto' : undefined,
                 // In Build, leave resize handles and the selection outline outside the clip.
                 ...(interactive && matteClip
                   ? { '--studio-matte-clip': matteClip }

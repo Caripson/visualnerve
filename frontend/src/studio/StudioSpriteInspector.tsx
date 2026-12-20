@@ -25,6 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
+import { isStudioDirectToStage } from './direct-to-stage';
 import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
 import type { GraphNode } from '../model/types';
@@ -962,7 +963,10 @@ export function StudioSpriteInspector({
             }}
           />
         )}
-        {mode !== 'copy' && (
+        {isStudioDirectToStage(member.content) && (
+          <p>Direct to Stage is on in Cast. Turn it off to see Ink and Opacity changes.</p>
+        )}
+        {mode !== 'copy' && !isStudioDirectToStage(member.content) && (
           <p id={inkHint}>
             {mode === 'matte'
               ? member.content.kind === 'asset'

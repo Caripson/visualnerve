@@ -222,6 +222,8 @@ export function studioFilmLoopCastIds(source: StudioFilmLoopSource): Set<string>
 /** Fully composited frames share the same verified PNG assets as other Cast images. */
 export interface StudioAnimatedGif {
   kind: 'animatedGif';
+  /** Show every placement of this member in the foreground. Defaults to false. */
+  directToStage?: boolean;
   frames: { assetId: UUID; delayMs: number }[];
   /** GIF repeat extension. Omitted plays once, zero forever, positive values repeat after the first play. */
   loopCount?: number;
@@ -277,6 +279,8 @@ export type CastContent =
   | {
       kind: 'media';
       assetId: UUID;
+      /** Video only. A shared foreground setting, independent of the selected tracks. */
+      directToStage?: boolean;
       cuePoints?: StudioMediaCuePoint[];
       /** Video tracks 1 and 2 are the picture and original sound. Added tracks start at 3. */
       tracks?: StudioMediaTrack[];
@@ -1526,12 +1530,24 @@ export function validateStudioCastContent(
     `${path}.regPoint`,
     'Only Cast images and vectors can define a registration point.',
   );
+  if (Object.hasOwn(content, 'directToStage')) {
+    requireValue(
+      content.kind === 'media' || content.kind === 'animatedGif',
+      `${path}.directToStage`,
+      'Only videos and animated GIFs support Direct to Stage.',
+    );
+    requireValue(
+      typeof content.directToStage === 'boolean',
+      `${path}.directToStage`,
+      'Choose true or false for Direct to Stage.',
+    );
+  }
   switch (content.kind) {
     case 'panorama':
       panoramaContent(content, path, fields);
       return;
     case 'animatedGif': {
-      fields(content, path, ['kind', 'frames'], ['loopCount']);
+      fields(content, path, ['kind', 'frames'], ['loopCount', 'directToStage']);
       if (Object.hasOwn(content, 'loopCount')) {
         integer(content.loopCount, 0, path + '.loopCount');
         requireValue(
@@ -1587,7 +1603,7 @@ export function validateStudioCastContent(
         content,
         path,
         ['kind', 'assetId'],
-        ['cuePoints', 'tracks', 'audioTrack', 'textTrack'],
+        ['cuePoints', 'tracks', 'audioTrack', 'textTrack', 'directToStage'],
       );
       identity(content.assetId, `${path}.assetId`);
       if (Object.hasOwn(content, 'cuePoints'))
@@ -3466,6 +3482,11 @@ function readStudioProject(
         );
       const { tracks, audioTrack, textTrack } = member.content;
       const path = `${projectPath}.cast.${index}.content`;
+      requireValue(
+        original.kind === 'video' || member.content.directToStage === undefined,
+        path + '.directToStage',
+        'Only videos and animated GIFs support Direct to Stage.',
+      );
       requireValue(
         original.kind === 'video' ||
           (tracks === undefined && audioTrack === undefined && textTrack === undefined),

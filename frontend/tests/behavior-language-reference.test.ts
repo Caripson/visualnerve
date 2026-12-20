@@ -75,6 +75,7 @@ const exampleVersions = {
   'transport-buttons': 4,
   'panorama-tour': 4,
   'gif-buttons': 4,
+  'direct-to-stage': 4,
   'track-switch': 4,
   'opening-media': 4,
   'media-buttons': 4,
@@ -140,6 +141,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
           : id === 'opening-tempo' ||
+              id === 'direct-to-stage' ||
               id === 'panorama-tour' ||
               id === 'opening-media' ||
               id === 'media-ranges' ||
@@ -1216,6 +1218,25 @@ describe('published Visual Nerve Script reference', () => {
     ]);
     expect(press('Resume')).toMatchObject([{ kind: 'resumeGif', spriteId: light }]);
     expect(press('Rewind')).toMatchObject([{ kind: 'rewindGif', spriteId: light }]);
+  });
+
+  it('toggles the video plane in the documented movie handler', () => {
+    for (const before of [false, true]) {
+      const result = execute(
+        'direct-to-stage',
+        {},
+        defaultStudioBehaviorTrialEvent('movieStarted'),
+        {
+          directToStage(member) {
+            expect(member).toBe('Ferry');
+            return before;
+          },
+        },
+      );
+      expect(result.actions).toMatchObject([
+        { kind: 'setDirectToStage', member: 'Ferry', enabled: !before },
+      ]);
+    }
   });
 
   it('switches narration and subtitles from the documented button', () => {

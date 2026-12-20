@@ -26,6 +26,13 @@ func studioNumber(minimum, maximum float64) object {
 	return object{"type": "number", "minimum": minimum, "maximum": maximum}
 }
 
+func studioDirectToStage() object {
+	return object{
+		"type": "boolean", "default": false,
+		"description": "Video or animated GIF only. Display all placements of this member in front of ordinary sprites, runtime sprites and script drawings, ignoring sprite opacity and ink. Keep relative order among direct members. The whole Stage still follows transitions.",
+	}
+}
+
 func studioScoreChannelNumber() object {
 	return object{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "One-based position among saved Score channels in the current scene. Runtime sprites use a separate channel field numbered from 1 through 128."}
 }
@@ -722,7 +729,7 @@ func addStudioSchemas(schemas object) {
 	})
 	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
-	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
+	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
 	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
@@ -873,6 +880,7 @@ func addStudioSchemas(schemas object) {
 			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
 			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",
 		},
+		"studioDirectToStage":      object{"type": "boolean", "description": "Use content.directToStage on a video or animated GIF. VNS 4 can read and override the shared mode during playback."},
 		"studioVideoTracks":        object{"type": "boolean", "description": "Video Cast members support alternate audio, timed text and per-sprite VNS 4 and stage-track controls."},
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
@@ -1162,9 +1170,13 @@ func addStudioRunSchemas(schemas object, signal object) {
 	delimiter["default"] = ","
 	addStudioPanoramaRuntimeSchemas(schemas)
 	addStudioTrackRuntimeSchemas(schemas)
+	schemas["StudioDirectToStage"] = strictObject([]string{"castId", "enabled"}, object{
+		"castId": id, "enabled": object{"type": "boolean"},
+	})
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"moveableSprites": object{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Sprite UUIDs currently eligible for direct dragging on Stage. Omitted while empty. Read spritePosition for the resulting offsets."},
 		"media":           studioScriptMedia(),
+		"directToStage":   object{"type": "array", "minItems": 1, "items": ref("StudioDirectToStage"), "description": "Live overrides shared by all placements of each video or animated GIF. Use the saved member default for any absent castId."},
 		"panoramas":       behaviorArray(ref("StudioPanoramaState")),
 		"puppetChannels":  object{"type": "array", "minItems": 1, "maxItems": 1000000, "items": ref("StudioPuppetChannel"), "description": "Pinned placements in ascending scoreChannel order. Omitted while empty. Release, scene exit and Reset clear pins. Release resumes the current Score frame, including keyframes and default field editability. Field text edits persist on release."},
 		"spritePosition":  behaviorArray(spritePosition),
@@ -1175,8 +1187,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
 		"spriteHighlights":     behaviorArray(ref("StudioSpriteHighlight")),
-		"drawings":             object{"type": "array", "minItems": 1, "maxItems": 256, "items": ref("StudioDrawing"), "description": "Active drawings above Stage sprites in paint order. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings."},
-		"runtimeSprites":       object{"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioRuntimeSprite"), "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above authored sprites and below script drawings, including in SVG and PNG exports of this run."},
+		"drawings":             object{"type": "array", "minItems": 1, "maxItems": 256, "items": ref("StudioDrawing"), "description": "Active drawings in paint order above composited sprites and below Direct to Stage members. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings."},
+		"runtimeSprites":       object{"type": "array", "minItems": 1, "maxItems": 128, "items": ref("StudioRuntimeSprite"), "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above ordinary authored sprites and below script drawings and Direct to Stage members, including in SVG and PNG exports of this run."},
 		"runtimeVectors":       object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeVector"), "description": "Temporary named vectors, omitted when empty. Up to 256 points per vector and 1,024 points in total. The run allows 65,536 units of vector work per tick. Reset clears the vectors and replay rebuilds them."},
 		"runtimeBitmaps":       object{"type": "array", "minItems": 1, "maxItems": 8, "items": ref("StudioRuntimeBitmap"), "description": "Temporary named RGBA bitmaps, omitted when empty. The run allows 65,536 pixels in total and 262,144 pixel operations per tick. Reset clears them. Replay rebuilds them from source and inputs."},
 		"timers":               object{"type": "array", "maxItems": 128, "items": ref("StudioTimerSnapshot"), "description": "Named timers in deadline order. Due tick and iteration describe the next callback. Persistent timers freeze on Stop. Reset clears every timer."},
@@ -1203,6 +1215,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"resumedFromLine":      object{"type": "integer", "minimum": 1, "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return."},
 			"inputState":           ref("StudioInputState"),
 			"mediaCuePositions":    behaviorArray(ref("StudioMediaCuePosition")),
+			"directToStageSamples": object{"type": "array", "items": ref("StudioDirectToStage"), "description": "Member modes observed at handler entry for captured trials. Replaying a trial uses these values, even when the handler changed the mode."},
 			"mediaTrackSamples":    behaviorArray(ref("StudioMediaTrackSample")),
 			"panoramaSamples":      behaviorArray(ref("StudioPanoramaSample")),
 			"itemDelimiter":        studioItemDelimiterSample(),

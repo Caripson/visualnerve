@@ -844,6 +844,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | StudioGifAction
     | StudioPanoramaAction
     | StudioMediaAction
+    | { kind: 'setDirectToStage'; member: string; enabled: boolean }
     | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
     | { kind: 'flushInputEvents' }
     | StudioDrawingAction
@@ -934,6 +935,8 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
     spriteId: string,
     arg?: number | StudioPoint,
   ) => number | StudioRect;
+  /** Resolve the exact video or animated GIF Cast name at handler entry. */
+  directToStage?: (member: string) => boolean;
   /** Read track state and source time captured at handler entry. */
   mediaTracks?: (
     reader: keyof typeof studioMediaTrackReaders,
@@ -1131,6 +1134,7 @@ type Statement = BehaviorLocation &
     | (GifCommand<Expression> & { target: MovieTarget })
     | (PanoramaCommand<Expression, Expression> & { target: MovieTarget })
     | { kind: 'cancelNavigation' }
+    | { kind: 'setDirectToStage'; member: string; enabled: Expression }
     | { kind: 'setTrackEnabled'; target: MovieTarget; track: Expression; enabled: Expression }
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
@@ -1289,6 +1293,10 @@ export interface StudioMediaCueMember {
   scriptId?: string;
 }
 
+export interface StudioDirectToStageMember extends Omit<StudioMediaCueMember, 'kind'> {
+  kind: 'directToStageMember';
+}
+
 export interface BehaviorProgram {
   readonly version: number;
   readonly scriptKind?: StudioScriptKind;
@@ -1307,6 +1315,8 @@ export interface BehaviorProgram {
   readonly usesBitmaps?: true;
   readonly usesVectors?: true;
   readonly usesTimers?: true;
+  readonly usesDirectToStage?: true;
+  readonly directToStageMembers?: readonly StudioDirectToStageMember[];
   readonly usesMediaCues?: true;
   readonly mediaCueMembers?: readonly StudioMediaCueMember[];
   readonly usesFrameTempo?: true;
@@ -1978,6 +1988,7 @@ class Parser {
   private usesBitmaps = false;
   private usesVectors = false;
   private usesTimers = false;
+  private readonly directToStageMembers: StudioDirectToStageMember[] = [];
   private usesMediaCues = false;
   private readonly mediaCueMembers: StudioMediaCueMember[] = [];
   private usesFrameTempo = false;
@@ -2110,6 +2121,10 @@ class Parser {
     for (const { id, program } of imports) {
       if (dependencies.has(id)) continue;
       // Preserve every literal's position once, even through a diamond of imports.
+      for (const ref of program.directToStageMembers ?? []) {
+        if (ref.scriptId && dependencies.has(ref.scriptId)) continue;
+        this.directToStageMembers.push(ref.scriptId ? ref : { ...ref, scriptId: id });
+      }
       for (const ref of program.mediaCueMembers ?? []) {
         if (ref.scriptId && dependencies.has(ref.scriptId)) continue;
         this.mediaCueMembers.push(ref.scriptId ? ref : { ...ref, scriptId: id });
@@ -2178,6 +2193,10 @@ class Parser {
       }),
       ...((this.usesMediaCues || imports.some(({ program }) => program.usesMediaCues)) && {
         usesMediaCues: true as const,
+      }),
+      ...(this.directToStageMembers.length && {
+        usesDirectToStage: true as const,
+        directToStageMembers: this.directToStageMembers,
       }),
       ...(this.mediaCueMembers.length && { mediaCueMembers: this.mediaCueMembers }),
       ...((this.usesFrameTempo || imports.some(({ program }) => program.usesFrameTempo)) && {
@@ -3851,10 +3870,31 @@ class Parser {
       : this.geometryTarget(sprite, 'Stage sprite');
   }
 
+  private directMember(member: string, token: BehaviorLocation) {
+    this.directToStageMembers.push({
+      kind: 'directToStageMember',
+      member,
+      memberLocation: { ...location(token), kind: 'literal', type: 'text', value: member },
+    });
+  }
+
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
       const property = line.peek().text;
+      if (property === 'directToStage' && line.peek(1).text === 'of') {
+        const args = this.actionArguments('setDirectToStage', event, start);
+        line.take();
+        line.take();
+        line.expect('member');
+        const literal = line.take();
+        const member = memberLiteral(literal);
+        this.directMember(member, literal);
+        line.expect('to');
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...location(start), kind: 'setDirectToStage', member, enabled };
+      }
       if (property === 'pixel' && line.peek(1).text === 'of')
         return this.parseBitmapWrite(line, event, start);
       if (
@@ -4602,6 +4642,24 @@ class Parser {
         callers.add(caller);
         this.localCallers.set(token.text, callers);
       }
+    }
+    if (!definition && token.text === 'directToStage') {
+      if (this.currentFunction)
+        fail('context', token, 'Read Direct to Stage only in a Studio event handler.');
+      if (args.length !== 1 || args[0].type !== 'text')
+        fail('type', token, 'Expected directToStage("member name").');
+      const [target] = args;
+      if (target.kind !== 'literal' || typeof target.value !== 'string' || !target.value.trim())
+        fail('binding', target, 'Use an exact, quoted Cast member name.');
+      this.directMember(target.value, target);
+      return {
+        ...location(token),
+        kind: 'call',
+        builtin: true,
+        name: token.text,
+        type: 'boolean',
+        args,
+      };
     }
     if (!definition && Object.hasOwn(studioMediaReaders, token.text)) {
       const name = token.text as keyof typeof studioMediaReaders;
@@ -5976,6 +6034,29 @@ export function runBehavior(
     fail('binding', where, 'The panorama returned an invalid value.');
   }
 
+  // Resolve each distinct Cast name once. Earlier writes are visible inside this
+  // handler, but no host state changes if a later statement fails.
+  let directModes: Map<string, boolean> | undefined;
+  function directMode(member: string, where: BehaviorLocation) {
+    directModes ??= new Map();
+    const previous = directModes.get(member);
+    if (previous !== undefined) return previous;
+    let enabled;
+    try {
+      enabled = options.directToStage?.(member);
+    } catch (error) {
+      fail(
+        'binding',
+        where,
+        (error instanceof Error && error.message) || 'Direct to Stage lookup failed.',
+      );
+    }
+    if (typeof enabled !== 'boolean')
+      fail('binding', where, 'Expected a video or animated GIF with a Direct to Stage setting.');
+    directModes.set(member, enabled);
+    return enabled;
+  }
+
   function mediaTrackRead(
     reader: keyof typeof studioMediaTrackReaders,
     [target, index]: Expression[],
@@ -6269,6 +6350,8 @@ export function runBehavior(
       }
       return editShortCutsEnabled;
     }
+    if (expression.builtin && expression.name === 'directToStage')
+      return directMode(read(expression.args[0]) as string, expression);
     if (expression.builtin && expression.name === 'itemDelimiter') return currentDelimiter();
     if (expression.builtin && expression.name === 'frameTempo') {
       if (!readFrameTempo) {
@@ -6751,6 +6834,14 @@ export function runBehavior(
               spriteId,
               value: panoramaValue(kind, read(statement.value), statement.value),
             });
+          break;
+        }
+        case 'setDirectToStage': {
+          const { member } = statement;
+          directMode(member, where);
+          const enabled = read(statement.enabled) as boolean;
+          directModes!.set(member, enabled);
+          actions.push({ ...where, kind: statement.kind, member, enabled });
           break;
         }
         case 'pauseGif':

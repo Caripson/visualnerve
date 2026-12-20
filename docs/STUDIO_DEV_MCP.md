@@ -900,6 +900,12 @@ Find channel 1 in `state.behaviors.media.sounds`. Match `castId` to **Theme** an
 
 Pause the run before comparing snapshots. Select a handled activation and request a captured trial. Compare its typed effects with the handler source and confirm that the live position and queue remain unchanged. Replay reproduces the logical media state.
 
+### Direct to Stage
+
+Check `capabilities.studioDirectToStage` and the current `baseVersion` on a fresh Studio read. Use the complete saved member in a `cast.upsert` batch, changing only `member.content.directToStage` to `true`. Preserve its ID, original asset or GIF frames, cues, track choices and other fields. Validate at `POST /studio/commands/validate` before applying the same batch to `POST /studio/commands`. Read back the member. Use a boolean on a video or animated GIF only. Audio and other member types reject this property, including `false`.
+
+[During Play](../hugo/content/help/visual-nerve-script.md#switch-a-movie-between-layers), a handler can change the layer for all placements of the named member. Read `state.behaviors.directToStage` by `castId`. Each override includes `enabled`, which can be false even when the saved choice is true. If absent, use the saved value or false. A captured trial uses the observed `directToStageSamples` from its trace. The host supplies these samples. Trials return proposed effects and leave the live picture unchanged. Verify replay after the switch.
+
 ### Switch video tracks
 
 The editor can [extract embedded soundtracks and captions](../hugo/content/help/studio-templates.md#choose-audio-and-captions-for-a-video). A `cast.media.import` request saves the original video intact. Read the current Cast member before editing. Include any extracted tracks with their saved names, audio asset IDs and text cues. Select by Studio track number in saved order. Stream IDs in an MP4 or WebM do not identify Studio tracks.

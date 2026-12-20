@@ -1068,6 +1068,8 @@ function HandlerTrial({
             ),
             timers,
             timerBindingId: fromCapture?.timerBindingId,
+            directToStageSamples:
+              fromCapture?.event.kind === kind ? fromCapture.directToStageSamples : undefined,
             panoramaSamples:
               fromCapture?.event.kind === kind ? fromCapture.panoramaSamples : undefined,
             mediaTrackSamples:
@@ -1704,6 +1706,11 @@ export function StudioBehaviorDiagnostics({
           key: `${identity}:${occurrence}`,
           row,
           target: traceTarget(event, sprites, members, scenes, spans),
+          directSamples: row.directToStageSamples?.map(({ castId, enabled }) => ({
+            castId,
+            enabled,
+            name: members.get(castId) ?? castId,
+          })),
           mediaName: 'mediaKind' in event ? (members.get(event.castId) ?? event.castId) : undefined,
           inputTarget:
             'phase' in event
@@ -2009,6 +2016,11 @@ export function StudioBehaviorDiagnostics({
                         <small key={'panorama-' + spriteId}>
                           Panorama {spriteId} at handler entry · View {nodeId} · Pan {pan}° · Tilt{' '}
                           {tilt}° · Field of view {fieldOfView}°
+                        </small>
+                      ))}
+                      {entry.directSamples?.map(({ castId, enabled, name }) => (
+                        <small key={'direct-' + castId}>
+                          {name} at handler entry · Direct to Stage {enabled ? 'on' : 'off'}
                         </small>
                       ))}
                       {row.mediaTrackSamples?.map(

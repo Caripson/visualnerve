@@ -17,6 +17,7 @@ import {
 } from './sprite-registration';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioPhysicsBody, StudioPhysicsPose } from './physics-definition';
+import { isStudioDirectToStage } from './direct-to-stage';
 import type { StudioBoundSpriteProperties } from './property-bindings';
 
 export type { StudioSpritePositionOverride };
@@ -117,6 +118,7 @@ export function projectStudioSpriteProperties(
 ) {
   const rendered = resolveStudioSpriteProperties(sprite, content, inputs);
   if (!rendered) return;
+  if (isStudioDirectToStage(content)) rendered.opacity = 1;
   const registration = spriteRegistration(sprite, content);
   if (registration)
     rendered.transform = registeredTransform(rendered.transform, rendered.scale, registration);

@@ -12,6 +12,7 @@ import {
   type StudioTextStyle,
   type StudioTrack,
 } from './document';
+import { isStudioDirectToStage } from './direct-to-stage';
 import { studioGifPlays } from './gif-time';
 import { StudioPanoramaReview } from './StudioPanoramaReview';
 import { isSpriteEdgeOn, registeredTransform, spriteRegistration } from './sprite-registration';
@@ -311,6 +312,9 @@ function StagePlacement({
       </p>
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
+        {artwork &&
+          isStudioDirectToStage(artwork) &&
+          ' · Direct to Stage overrides the layer, Ink and Opacity'}
         {saved.inkLabel && ` · Ink · ${saved.inkLabel}`}
         {sprite.trails && ' · Trails'}
         {registration &&

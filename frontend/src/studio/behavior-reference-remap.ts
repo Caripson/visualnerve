@@ -915,14 +915,19 @@ function remapSource(
   for (const [target, location] of computedComparisons) checkComputed(target, location);
   const edits: SourceEdit[] = [];
   if (maps.soundNames?.size)
-    for (const statement of [...analysis.statements, ...(compiled.program.mediaCueMembers ?? [])]) {
+    for (const statement of [
+      ...analysis.statements,
+      ...(compiled.program.mediaCueMembers ?? []),
+      ...(compiled.program.directToStageMembers ?? []),
+    ]) {
       if (
         statement.kind !== 'mediaCueMember' &&
+        statement.kind !== 'directToStageMember' &&
         statement.kind !== 'playSound' &&
         statement.kind !== 'queueSound'
       )
         continue;
-      if (statement.kind === 'mediaCueMember' && statement.scriptId) continue;
+      if ('scriptId' in statement && statement.scriptId) continue;
       const replacement = maps.soundNames.get(statement.member);
       if (replacement && replacement !== statement.member)
         edits.push({ ...statement.memberLocation, replacement, literal: statement.memberLocation });

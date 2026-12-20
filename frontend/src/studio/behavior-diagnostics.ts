@@ -73,6 +73,7 @@ import {
   validateStudioBehaviorMedia,
 } from './behavior-media';
 import { defaultTrackSample, mediaTrackReader, type StudioTrackSample } from './media-tracks';
+import { authoredDirectToStage, type StudioDirectToStage } from './behavior-direct-to-stage';
 import type { StudioProjectV1 } from './document';
 import { RuntimeVectors } from './runtime-vectors';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
@@ -103,6 +104,7 @@ export interface StudioBehaviorTrialInput {
   authoredFrameTempo?: unknown;
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
+  directToStageSamples?: readonly StudioDirectToStage[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -128,6 +130,7 @@ export interface StudioBehaviorTrialSeed {
   frameTempo?: number;
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
+  directToStageSamples?: readonly StudioDirectToStage[];
   mediaTrackSamples?: readonly StudioTrackSample[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
   panoramaSamples?: readonly StudioPanoramaSample[];
@@ -176,6 +179,7 @@ export function studioBehaviorTraceTrialSeed(
       authoredFrameTempo: row.authoredFrameTempo,
     }),
     ...(row.timers && { timers: row.timers }),
+    ...(row.directToStageSamples && { directToStageSamples: row.directToStageSamples }),
     ...(row.mediaTrackSamples && { mediaTrackSamples: row.mediaTrackSamples }),
     ...(row.mediaCuePositions && { mediaCuePositions: row.mediaCuePositions }),
     ...(row.panoramaSamples && { panoramaSamples: row.panoramaSamples }),
@@ -1185,6 +1189,13 @@ export function evaluateStudioBehaviorTrial(
     return sample;
   };
   const result = runBehavior(program, resolved.bindings, event, {
+    directToStage: (name) => {
+      const target = authoredDirectToStage(catalog, name);
+      if (!input.directToStageSamples) return target.enabled;
+      const sample = input.directToStageSamples.find((s) => s.castId === target.castId);
+      if (!sample) throw new Error(`No captured Direct to Stage value for “${name}”.`);
+      return sample.enabled;
+    },
     mediaTracks: mediaTrackReader(scene, (spriteId) => {
       if (input.mediaTrackSamples)
         return input.mediaTrackSamples.find((p) => p.spriteId === spriteId);

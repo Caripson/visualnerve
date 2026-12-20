@@ -207,6 +207,62 @@ function gifFixture(source: string) {
   return saved;
 }
 
+it('packages name-only video and GIF references, remapping just the Cast operands on import', () => {
+  const source = `on startMovie
+  local label as text = "Title"
+  if directToStage("Movie") then
+    set directToStage of member "Title" to false
+  end if
+end`;
+  const { graph, project, definition, binding, intro, movie, badge } = gifFixture(source);
+  project.sprites = [];
+  project.spans = [];
+  project.movieBehaviors = [{ ...binding, parameters: {} }];
+  const saved = withStudioProject(graph, project);
+  const selection = { memberIds: [], behaviorIds: [definition.id] };
+  const collection = createStudioCastCollection(saved, 'Planes', selection);
+  expect(collection.members.map((m) => m.id)).toEqual([movie.id, badge.id]);
+  expect(collection.assets).toHaveLength(1);
+  expect(collection.mediaAssets).toHaveLength(1);
+  const copy = importStudioCastCollection(saved, collection, selection);
+  const imported = getBehaviorLibrary(copy.graph).definitions.find(
+    (d) => d.id === copy.behaviorIds[0],
+  );
+  expect(imported?.source).toBe(
+    source.replace('("Movie")', '("Movie (2)")').replace('member "Title"', 'member "Title (2)"'),
+  );
+  expect(() => renameStudioCastMember(saved, movie.id, 'Changed')).toThrow(/Movie/);
+  expect(() => deleteStudioCastMember(saved, badge.id)).toThrow(/Title/);
+  const { content, dependencies } = projectStudioPlayer(
+    saved,
+    { sceneIds: [intro.id], controlIds: [], explainStepIds: [] },
+    { seed: 1, durationSeconds: 10 },
+  );
+  expect(dependencies.castIds.sort()).toEqual([movie.id, badge.id].sort());
+  expect(validateStudioPlayerContent(content)).toBeDefined();
+});
+
+it('preflights exact video or animated GIF names, including unreached actions and readers', () => {
+  for (const body of [
+    'set directToStage of member "Theme" to true',
+    'local plane as boolean = directToStage("Theme")',
+  ]) {
+    const { project, definition, binding, badge } = fixture(
+      'on startMovie\n  if false then\n    ' + body + '\n  end if\nend',
+    );
+    project.movieBehaviors = [{ ...binding, parameters: {} }];
+    expect(() => compileStudioBehaviorBindings(project, [definition])).toThrow(
+      /video or animated GIF.*Theme/,
+    );
+    const valid = { ...definition, source: definition.source.replace('Theme', 'Movie') };
+    expect(() => compileStudioBehaviorBindings(project, [valid])).not.toThrow();
+    project.cast.push({ ...badge, id: id(), name: 'Movie' });
+    expect(() => compileStudioBehaviorBindings(project, [valid])).toThrow(
+      /video or animated GIF.*Movie/,
+    );
+  }
+});
+
 it('checks GIF targets and seek bounds only when a trial reaches a GIF command', () => {
   const { project, title, screen, definition } = gifFixture(`on moviePointer
   if event.phase == "up" then

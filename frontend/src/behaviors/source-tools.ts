@@ -376,6 +376,7 @@ export function highlightBehaviorSource(source: string, version: number) {
             command === contract.actions.setFieldOfView ||
             command === contract.actions.setPanoramaNode ||
             command === contract.actions.enableHotspot ||
+            command === contract.actions.setDirectToStage ||
             command === contract.actions.setTrackEnabled ||
             command === contract.actions.setGifFrame ||
             command === contract.actions.setMovieRate ||
@@ -738,6 +739,8 @@ const spriteReaders = {
 function signatures(scope: Scope, name: string) {
   const declared = scope.functions.get(name);
   if (declared) return [{ args: [...declared.args.values()], result: declared.result }];
+  if (scope.event && name === 'directToStage')
+    return [{ args: ['text' as const], result: 'boolean' as const }];
   if (Object.hasOwn(studioMediaReaders, name)) {
     const { args, result } = studioMediaReaders[name as keyof typeof studioMediaReaders];
     return args.map((types) => ({ args: [...types], result }));
@@ -826,7 +829,8 @@ function argumentTypes(
       types,
       index: previous.length,
       builtin,
-      cueMember: builtin && !previous.length && isStudioCastCueReader(name),
+      castMember:
+        builtin && !previous.length && (isStudioCastCueReader(name) || name === 'directToStage'),
       cueTarget:
         builtin && !previous.length && (name === 'mostRecentCuePoint' || name === 'isPastCuePoint'),
       oneBased:
@@ -1347,6 +1351,8 @@ function candidateList(
     calls.push(...Object.keys(studioStateReaders).filter((name) => !scope.functions.has(name)));
     calls.push(...Object.keys(studioMediaReaders).filter((name) => !scope.functions.has(name)));
   }
+  if (studio && currentEvent && (studioScope || prefix) && !scope.functions.has('directToStage'))
+    calls.push('directToStage');
   if (studio && currentEvent && !scope.functions.has('getPixel')) calls.push('getPixel');
   if (studio && currentEvent && (studioScope || prefix || hasGeometry))
     calls.push(...Object.keys(studioVectorReaders).filter((name) => !scope.functions.has(name)));
@@ -1373,9 +1379,11 @@ function candidateList(
       const signature = signatures(scope, name).find(({ result }) => !type || result === type);
       if (!signature) return [];
       const inputs =
-        !scope.functions.has(name) && Object.hasOwn(cueArgs, name)
-          ? cueArgs[name as keyof typeof cueArgs]
-          : signature.args.join(', ');
+        !scope.functions.has(name) && name === 'directToStage'
+          ? '"member name"'
+          : !scope.functions.has(name) && Object.hasOwn(cueArgs, name)
+            ? cueArgs[name as keyof typeof cueArgs]
+            : signature.args.join(', ');
       return [
         {
           label: `${name}()`,
@@ -1516,7 +1524,7 @@ function candidateList(
           ? 'number'
           : undefined,
       );
-    if (args.cueMember) return [{ label: '"name"', detail: 'Exact Cast member name', cursor: 1 }];
+    if (args.castMember) return [{ label: '"name"', detail: 'Exact Cast member name', cursor: 1 }];
     if (args.cueTarget)
       return [
         choice('1', 'Sound channel (1–8)'),
@@ -1659,6 +1667,7 @@ function candidateList(
           return {
             type: 'text',
             quoted:
+              entry === contract.actions.setDirectToStage ||
               entry === contract.actions.placeSprite ||
               entry === contract.actions.playSound ||
               entry === contract.actions.queueSound

@@ -8,7 +8,7 @@ import { compileStudioBehavior } from '../behaviors/language';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { studioSpanRangeEditLimit, withStudioProject } from './authoring';
-import { studioBehaviorMediaCatalog } from './behavior-media';
+import { namedMediaReference, studioBehaviorMediaCatalog } from './behavior-media';
 import {
   remapStudioBehaviorDefinitionReferences,
   remapStudioBehaviorParameter,
@@ -222,10 +222,13 @@ export function scoreClipboardDependencies(
   const commandTargets = new Map(
     [...programs].map(([definitionId, program]) => {
       const actions = new Set<string>();
-      for (const { member } of program.mediaCueMembers ?? []) {
+      for (const reference of [
+        ...(program.mediaCueMembers ?? []),
+        ...(program.directToStageMembers ?? []),
+      ]) {
         media ??= studioBehaviorMediaCatalog(studio.cast, studio.mediaAssets);
-        const original = media.members.get(member);
-        if (original) remember('Cast member', original.id);
+        const { member } = namedMediaReference(media, reference);
+        if (member) remember('Cast member', member.id);
       }
       for (const { body } of program.handlers)
         for (const statement of studioBehaviorStatements(body)) {

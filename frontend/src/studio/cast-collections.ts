@@ -15,7 +15,11 @@ import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
-import { studioBehaviorMediaCatalog, studioBehaviorMediaReferences } from './behavior-media';
+import {
+  namedMediaReference,
+  studioBehaviorMediaCatalog,
+  studioBehaviorMediaReferences,
+} from './behavior-media';
 import {
   copyStudioDefinitions,
   remapStudioBehaviorDefinitionReferences,
@@ -216,13 +220,12 @@ function selectedCastMembers(
       for (const reference of studioBehaviorMediaReferences(result.program)) {
         if (!('member' in reference)) continue;
         media ??= studioBehaviorMediaCatalog(members, mediaAssets);
-        const cue = reference.kind === 'mediaCueMember';
-        const sound = (cue ? media.members : media.sounds).get(reference.member);
+        const { member, description } = namedMediaReference(media, reference);
         requireValue(
-          sound,
-          `“${definition.name}” needs an ${cue ? 'audio or video' : 'audio'} Cast member uniquely named “${reference.member}”.`,
+          member,
+          `“${definition.name}” needs ${description} Cast member uniquely named “${reference.member}”.`,
         );
-        ids.add(sound.id);
+        ids.add(member.id);
       }
     }
   }
@@ -457,6 +460,7 @@ function behaviorReferences(
     for (const { name, type } of program.parameters)
       if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
     for (const { member } of program.mediaCueMembers ?? []) add('cast', member);
+    for (const { member } of program.directToStageMembers ?? []) add('cast', member);
     for (const name of program.mediaTrackParameters ?? []) add('sprite', name);
     for (const name of program.panoramaParameters ?? []) add('sprite', name);
     for (const name of program.spriteGeometryParameters ?? []) add('sprite', name);
@@ -694,7 +698,11 @@ export function importStudioCastCollection(
   );
   const soundNames = new Map<string, string>();
   for (const { source, name } of preview.members)
-    if (source.name !== name && source.content.kind === 'media') soundNames.set(source.name, name);
+    if (
+      source.name !== name &&
+      (source.content.kind === 'media' || source.content.kind === 'animatedGif')
+    )
+      soundNames.set(source.name, name);
   for (const { content } of cast)
     if (content.kind === 'filmLoop') remapFilmLoopCast(content.source, (id) => memberIds.get(id)!);
   const definitions = copyStudioDefinitions(

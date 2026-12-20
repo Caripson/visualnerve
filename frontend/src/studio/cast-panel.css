@@ -284,6 +284,24 @@
   font-size: 0.75rem;
 }
 
+.studio-cast-layer label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.studio-cast-layer input[type='checkbox'] {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+.studio-cast-layer small {
+  display: block;
+  margin-top: 0.25rem;
+  line-height: 1.4;
+}
+
 :is(.studio-cast-usage, .studio-cast-behaviors) summary {
   cursor: pointer;
 }

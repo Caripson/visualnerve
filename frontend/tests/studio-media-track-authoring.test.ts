@@ -83,6 +83,39 @@ function fixture() {
   return { graph, project, sceneId, castId, voiceId, content, video, swedish, english, other };
 }
 
+it('only accepts boolean Direct to Stage settings on videos and animated GIFs', () => {
+  const { graph, castId, voiceId, content, swedish } = fixture();
+  const gif = { kind: 'animatedGif', frames: [{ assetId: id(), delayMs: 100 }] };
+  for (const directToStage of [true, false]) {
+    const next = updateStudioCastContent(graph, castId, { ...content, directToStage });
+    expect(getStudioProject(next)!.cast[0].content).toEqual({ ...content, directToStage });
+    expect(getStudioProject(next)!.mediaAssets).toEqual(getStudioProject(graph)!.mediaAssets);
+    expect(() => validateStudioCastContent({ ...gif, directToStage }, 'content')).not.toThrow();
+    expect(() =>
+      updateStudioCastContent(graph, voiceId, {
+        kind: 'media',
+        assetId: swedish.id,
+        directToStage,
+      }),
+    ).toThrow(/Direct to Stage/);
+    for (const other of [
+      { kind: 'text', text: 'Ferry' },
+      { kind: 'shape', shape: 'rectangle' },
+      { kind: 'asset', assetId: id() },
+    ])
+      expect(() => validateStudioCastContent({ ...other, directToStage }, 'content')).toThrow(
+        /Direct to Stage/,
+      );
+  }
+  for (const sample of [content, gif]) {
+    for (const directToStage of [0, 1, 'true', null, undefined, {}])
+      expect(() => validateStudioCastContent({ ...sample, directToStage }, 'content')).toThrow(
+        /true or false/,
+      );
+  }
+  expect(getStudioProject(graph)!.cast[0].content).not.toHaveProperty('directToStage');
+});
+
 it('validates explicit default track numbers, names and the kind of each referenced original', () => {
   const { graph, castId, voiceId, content, swedish, video } = fixture();
   const save = (next: Partial<typeof content>) =>
@@ -179,7 +212,9 @@ it('retains shared audio through Cast deletion and releases detached originals e
 });
 
 it('remaps track references across graph and Cast copies and carries unselected originals into Player', () => {
-  const { graph, sceneId, castId, video, swedish, english, content } = fixture();
+  const { graph: initial, sceneId, castId, video, swedish, english, content: original } = fixture();
+  const content = { ...original, directToStage: true };
+  const graph = updateStudioCastContent(initial, castId, content);
   const placement = placeStudioMember(graph, castId, { xPx: 0, yPx: 0 });
   const placed = placeStudioSpriteAtPlayhead(placement.graph, placement.spriteId, {
     frame: 0,

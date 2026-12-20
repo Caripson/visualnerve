@@ -21,7 +21,8 @@ func studioGIFContent(schemas object) object {
 			"type": "array", "minItems": 1, "maxItems": studioGIFFrameLimit, "items": ref("StudioGifFrame"),
 			"description": "Ordered composed frames. Each assetId must identify a PNG in the project. Every frame has the same width and height. The total is limited to 16 million pixels including repeated frames.",
 		},
-		"loopCount": object{"type": "integer", "minimum": 0, "maximum": 65535, "description": "File loop extension. Omission plays once, zero repeats indefinitely and a positive value counts repeats after the initial play."},
+		"directToStage": studioDirectToStage(),
+		"loopCount":     object{"type": "integer", "minimum": 0, "maximum": 65535, "description": "File loop extension. Omission plays once, zero repeats indefinitely and a positive value counts repeats after the initial play."},
 	})
 }
 

@@ -898,6 +898,139 @@ end`;
   }
 });
 
+test('REST and MCP switch Direct to Stage for shared Cast members and verify replay', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, decorativeId, futureId } = fixture;
+  const project = getStudioProject(graph)!;
+  const film = mediaAsset(
+    await readFile(new URL('../fixtures/studio/cast-original.webm', import.meta.url)),
+    { kind: 'video', mime: 'video/webm', widthPx: 160, heightPx: 96, durationMs: 1000 },
+  );
+  const wave = mediaAsset(toneWav().buffer, { kind: 'audio', mime: 'audio/wav', durationMs: 1000 });
+  project.mediaAssets = [film, wave];
+  const { castId } = project.sprites.find(({ id }) => id === decorativeId)!;
+  const video = project.cast.find(({ id }) => id === castId)!;
+  video.name = 'Ferry';
+  video.content = { kind: 'media', assetId: film.id };
+  project.sprites.find(({ id }) => id === futureId)!.castId = castId;
+  const narration = {
+    id: randomUUID(),
+    name: 'Narration',
+    content: { kind: 'media' as const, assetId: wave.id },
+  };
+  project.cast.push(narration);
+  fixture.definition.source = `on spriteActivated
+  set directToStage of member "Ferry" to not directToStage("Ferry")
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest'),
+      mcp = client(request, 'mcp');
+    const path = '/diagrams/' + graph.diagram.id + '/studio',
+      commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioDirectToStage).toBe(true);
+    const mode = (member: typeof video, directToStage: unknown) => ({
+      type: 'cast.upsert',
+      member: { ...member, content: { ...member.content, directToStage } },
+    });
+    for (const action of [mode(narration, false), mode(video, 1), mode(project.cast[0], true)]) {
+      const batch = { baseVersion: initial.baseVersion, actions: [action] };
+      const failed = await mcp(commands + '/validate', 'POST', batch, 422);
+      expect(await rest(commands, 'POST', batch, 422)).toEqual(failed);
+    }
+    expect(await mcp(path)).toEqual(initial);
+    const gifId = randomUUID();
+    const gif = (
+      await readFile(new URL('../fixtures/studio/three-colors.gif', import.meta.url))
+    ).toString('base64');
+    const begin = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        mode(video, true),
+        { type: 'cast.gif.import', castId: gifId, name: 'Beacon', data: gif },
+      ],
+    };
+    await rest(commands + '/validate', 'POST', begin);
+    const imported = await mcp<AuthoringResult>(commands, 'POST', begin);
+    const members = (await rest<StudioDocument>(path)).project!.cast;
+    const animation = members.find((m) => m.id === gifId)!;
+    const foreground = mode(animation, true);
+    const replace = {
+      type: 'cast.media.replace',
+      castId,
+      mime: 'video/webm',
+      data: (await readFile(new URL('../fixtures/studio/tracks.webm', import.meta.url))).toString(
+        'base64',
+      ),
+    };
+    const update = { baseVersion: imported.baseVersion, actions: [foreground, replace] };
+    await mcp(commands + '/validate', 'POST', update);
+    const { baseVersion, results } = await rest<AuthoringResult>(commands, 'POST', update);
+    expect(results[1].assetId).not.toEqual(film.id);
+    const saved = await mcp<StudioDocument>(path);
+    expect(saved.project!.cast).toContainEqual(foreground.member);
+    expect(saved.project!.cast.find((m) => m.id === castId)?.content).toEqual({
+      kind: 'media',
+      assetId: results[1].assetId,
+      directToStage: true,
+    });
+    await approveScriptedStageSource(page, fixture);
+    const run = await rest<Run>(path + '/runs', 'POST', { baseVersion, durationSeconds: 60 }, 201);
+    const route = path + '/runs/' + run.id,
+      controls = route + '/controls';
+    await mcp(controls, 'POST', { kind: 'play' });
+    await rest(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect
+      .poll(async () => (await mcp<Run>(route)).state?.behaviors?.directToStage)
+      .toEqual([{ castId, enabled: false }]);
+    // The second handler sees the live override, then restores the saved setting.
+    // Its captured trial must use that false sample even after the override is gone.
+    await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    await expect
+      .poll(async () => (await rest<Run>(route)).state?.behaviors?.directToStage)
+      .toBeUndefined();
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const trace = paused.state!.behaviors!.trace;
+    const traceIndex = trace.findIndex(
+      (row) =>
+        row.event.kind === 'spriteActivated' &&
+        row.outcome === 'handled' &&
+        row.directToStageSamples?.[0]?.enabled === false,
+    );
+    expect(traceIndex).toBeGreaterThanOrEqual(0);
+    expect(trace[traceIndex].directToStageSamples).toEqual([{ castId, enabled: false }]);
+    const source = { kind: 'captured', runId: run.id, snapshotId: paused.snapshotId, traceIndex };
+    const trial = await mcp(path + '/behavior-trials', 'POST', { source });
+    expect(trial).toMatchObject({
+      result: {
+        ok: true,
+        effects: [{ kind: 'setDirectToStage', member: 'Ferry', enabled: true }],
+      },
+    });
+    expect(await rest(path + '/behavior-trials', 'POST', { source })).toEqual(trial);
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({ tick: paused.state?.tick, inputCount: 2 });
+    expect(verified.state).toEqual(paused.state);
+    await rest(controls, 'POST', { kind: 'stop' });
+    expect((await rest<StudioDocument>(path)).project).toEqual(saved.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP edit video cue points and inspect live and captured cue and end events', async ({
   page,
   playwright,

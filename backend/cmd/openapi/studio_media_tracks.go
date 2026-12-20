@@ -42,13 +42,14 @@ func studioMediaContent(schemas, cuePoints object) object {
 	audio, text := studioTrackSelection("audio"), studioTrackSelection("text")
 	audio["default"], text["default"] = 2, 0
 	content := studioShape("media", []string{"assetId"}, object{
-		"assetId": studioUUID(), "cuePoints": cuePoints, "audioTrack": audio, "textTrack": text,
+		"directToStage": studioDirectToStage(),
+		"assetId":       studioUUID(), "cuePoints": cuePoints, "audioTrack": audio, "textTrack": text,
 		"tracks": object{
 			"type": "array", "maxItems": 16, "items": ref("StudioMediaTrack"),
 			"description": "Video only. Added tracks start at number 3. Audio tracks use existing audio asset UUIDs in this project. The complete assets and captions are included when sharing this member, even when off.",
 		},
 	})
-	content["description"] = "Audio or video original. Only video members accept tracks, audioTrack and textTrack. The picture is track 1. Track 2 is the original sound, including on a silent video. When omitted, playback uses original sound and captions are off."
+	content["description"] = "Audio or video original. Only video members accept directToStage, tracks, audioTrack and textTrack. The picture is track 1. Track 2 is the original sound, including on a silent video. When omitted, playback uses original sound and captions are off."
 	return content
 }
 

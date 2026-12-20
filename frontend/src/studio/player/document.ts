@@ -23,7 +23,7 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
-import { studioBehaviorMediaCatalog } from '../behavior-media';
+import { namedMediaReference, studioBehaviorMediaCatalog } from '../behavior-media';
 import { studioFieldDependencies, studioPointTextIds } from '../behavior-reference-remap';
 import {
   studioBehaviorStatements,
@@ -366,11 +366,17 @@ function collectScriptMembers(project: StudioProjectV1, add: (id: string) => voi
   return (program: BehaviorProgram) => {
     if (visited.has(program)) return;
     visited.add(program);
-    for (const { member } of program.mediaCueMembers ?? []) {
+    for (const reference of [
+      ...(program.mediaCueMembers ?? []),
+      ...(program.directToStageMembers ?? []),
+    ]) {
       media ??= studioBehaviorMediaCatalog(project.cast, project.mediaAssets);
-      const original = media.members.get(member);
-      requireValue(original, `Choose an audio or video Cast member uniquely named “${member}”.`);
-      add(original.id);
+      const { member, description } = namedMediaReference(media, reference);
+      requireValue(
+        member,
+        `Choose ${description} Cast member uniquely named “${reference.member}”.`,
+      );
+      add(member.id);
     }
     for (const { body } of program.handlers)
       for (const statement of studioBehaviorStatements(body)) {

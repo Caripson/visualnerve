@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import { studioBehaviorTrialCommand } from '../src/storage/studio-behavior-trial-command';
 import type { StudioRunCapture, StudioRuntimeIntent } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
@@ -885,6 +887,110 @@ end if`,
   });
   verify();
 });
+
+it('keeps Direct to Stage on the shared member through scene changes, replay and reset', () => {
+  const toggle = `set directToStage of member "video" to not directToStage("video")
+set directToStage of member "Signal" to not directToStage("video")`;
+  const capture = film('hold score\n' + toggle, toggle);
+  capture.project.cast.push({
+    id: 'gif',
+    name: 'Signal',
+    content: {
+      kind: 'animatedGif',
+      frames: [{ assetId: 'light', delayMs: 200 }],
+      directToStage: true,
+    },
+  });
+  const saved = structuredClone(capture.project.cast);
+  const { run, input, press, verify } = play(capture);
+  const overrides = [
+    { castId: 'video', enabled: true },
+    { castId: 'gif', enabled: false },
+  ];
+  expect(run.state().behaviors?.directToStage).toEqual(overrides);
+  const first = run.state().behaviors!.directToStage!;
+  first[0].enabled = false;
+  expect(run.state().behaviors?.directToStage).toEqual(overrides);
+  input({ kind: 'goto', markerId: 'end' });
+  expect(run.state().score.position.sceneId).toBe('b');
+  expect(run.state().behaviors?.directToStage).toEqual(overrides);
+  input({ kind: 'goto', markerId: 'again' });
+  press();
+  expect(run.state().behaviors?.directToStage).toBeUndefined();
+  const row = run
+    .state()
+    .behaviors!.trace.filter((r) => r.instanceId === 'button')
+    .at(-1)!;
+  expect(row.directToStageSamples).toEqual(overrides);
+  const seed = studioBehaviorTraceTrialSeed(
+    row,
+    capture.behaviorSources![1],
+    1,
+    { screen },
+    capture.behaviorSources,
+    capture.project,
+  );
+  expect(evaluateStudioBehaviorTrial(seed)).toMatchObject({
+    ok: true,
+    effects: [
+      { kind: 'setDirectToStage', member: 'video', enabled: false },
+      { kind: 'setDirectToStage', member: 'Signal', enabled: true },
+    ],
+  });
+  expect(evaluateStudioBehaviorTrial({ ...seed, directToStageSamples: undefined })).toMatchObject({
+    ok: true,
+    effects: [{ enabled: true }, { enabled: false }],
+  });
+  expect(evaluateStudioBehaviorTrial({ ...seed, directToStageSamples: [] })).toMatchObject({
+    ok: false,
+    stage: 'evaluate',
+  });
+  expect(() =>
+    studioBehaviorTrialCommand(
+      blankGraph('Film'),
+      {
+        source: { kind: 'captured', runId: crypto.randomUUID(), snapshotId: 1, traceIndex: 0 },
+        directToStageSamples: overrides,
+      },
+      () => undefined,
+    ),
+  ).toThrow('Supply a valid trial object.');
+  press();
+  expect(run.state().behaviors?.directToStage).toEqual(overrides);
+  verify();
+  run.finalize();
+  expect(run.state().behaviors?.directToStage).toEqual(overrides);
+  run.reset();
+  expect(run.state().behaviors?.directToStage).toBeUndefined();
+  expect(capture.project.cast).toEqual(saved);
+});
+
+it.each(['set opacity of sprite to event.tick + 101', 'go to marker screen'])(
+  'discards queued member mode changes when a later command fails (%s)',
+  (statement) => {
+    const capture = film('hold score', 'set directToStage of member "video" to true\n' + statement);
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    run.advance(0);
+    run.advance(run.input({ kind: 'sprite-activate', spriteId: 'button', input: 'api' }));
+    const state = run.state();
+    expect(state.behaviorFault).toMatchObject({ instanceId: 'button', line: 4 });
+    expect(state.behaviors?.directToStage).toBeUndefined();
+    expect(state.behaviors?.trace.at(-1)?.directToStageSamples).toEqual([
+      { castId: 'video', enabled: false },
+    ]);
+  },
+);
+
+it.each(['music', 'Button', 'missing', 'video'])(
+  'rejects missing, unsuitable and ambiguous Direct to Stage members at admission (%s)',
+  (name) => {
+    const capture = film(`set directToStage of member "${name}" to true`);
+    if (name === 'video')
+      capture.project.cast.push({ id: 'second', name, content: { kind: 'text', text: '' } });
+    expect(() => new StudioWorkerRun(capture)).toThrow(/video or animated GIF/);
+  },
+);
 
 function waitFilm() {
   const capture = film('');

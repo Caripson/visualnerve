@@ -1,3 +1,5 @@
+import type { StudioDirectToStage } from './behavior-direct-to-stage';
+import { withStageLayerOverrides } from './direct-to-stage';
 import type { StudioPlacementAction } from '../behaviors/language';
 import type { RuntimeBitmap } from './runtime-bitmaps';
 import type { RuntimeVector } from './runtime-vectors';
@@ -207,7 +209,9 @@ export function withRuntimeSprites(
   live?: readonly RuntimeSprite[],
   bitmaps?: readonly RuntimeBitmap[],
   vectors?: readonly RuntimeVector[],
+  directToStage?: readonly StudioDirectToStage[],
 ): StudioProjectV1 {
+  project = withStageLayerOverrides(project, directToStage);
   if (!live?.length) return project;
   const cast = bitmaps?.length || vectors?.length ? [...project.cast] : project.cast;
   const pixels = new Map<string, string>();

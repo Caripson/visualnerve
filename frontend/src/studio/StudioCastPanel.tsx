@@ -85,6 +85,55 @@ const StudioCastMediaPreview = lazy(() => import('./StudioCastMediaPreview'));
 const StudioCastGifPreview = lazy(() => import('./StudioCastGifPreview'));
 const StudioPanoramaEditor = lazy(() => import('./StudioPanoramaEditor'));
 type MediaContent = Extract<CastContent, { kind: 'media' }>;
+type LayeredContent = Extract<CastContent, { kind: 'media' | 'animatedGif' }>;
+
+function CastStageLayer({
+  id,
+  content,
+  disabled,
+  onSave,
+}: {
+  id: string;
+  content: LayeredContent;
+  disabled: boolean;
+  onSave: StudioCastPanelProps['onSaveMedia'];
+}) {
+  const { save, saving, error, alert } = useStudioDraftSave('Could not save the Stage layer.');
+  const hint = useId();
+  return (
+    <div className="studio-cast-usage studio-cast-layer">
+      <label>
+        <input
+          type="checkbox"
+          checked={!!content.directToStage}
+          disabled={!onSave || disabled || saving}
+          aria-describedby={hint}
+          onChange={(event) => {
+            if (!onSave) return;
+            const next = { ...content };
+            if (event.currentTarget.checked) next.directToStage = true;
+            else delete next.directToStage;
+            void save(
+              () => onSave(id, content, next),
+              () => {},
+            );
+          }}
+        />
+        Direct to Stage
+      </label>
+      <small id={hint}>
+        {content.directToStage
+          ? 'All placements appear above other artwork. Ink and opacity are ignored.'
+          : 'Composited with other sprites in layer order.'}
+      </small>
+      {error && (
+        <p role="alert" ref={alert} tabIndex={-1}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export const studioLoopDragType = 'application/x-visual-nerve-film-loop-selection';
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
@@ -229,7 +278,7 @@ interface StudioCastPanelProps {
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
   onAddTracks?: (id: string, original: MediaContent, tracks: EmbeddedTrack[]) => Promise<void>;
-  onSaveMedia?: (id: string, original: MediaContent, edited: MediaContent) => Promise<void>;
+  onSaveMedia?: (id: string, original: LayeredContent, edited: LayeredContent) => Promise<void>;
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
   onDropFilmLoop?: (ids: readonly string[]) => void;
@@ -1171,6 +1220,18 @@ export function StudioCastPanel({
           {cueNotice}
         </small>
       )}
+      {showMembers &&
+        selected &&
+        (selected.content.kind === 'animatedGif' ||
+          (selected.content.kind === 'media' && selectedMedia?.kind === 'video')) && (
+          <CastStageLayer
+            key={documentSession + '/' + selected.id}
+            id={selected.id}
+            content={selected.content}
+            disabled={!!fileControlsDisabled}
+            onSave={onSaveMedia}
+          />
+        )}
       {showMembers && selected?.content.kind === 'animatedGif' && (
         <details
           className="studio-cast-usage"

@@ -435,6 +435,16 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 - **Edit an audio clip in Score.** Click or tap the clip, or focus it and press **Enter**. Adjust its name, timing, source range or volume and choose **Save audio clip**. The trash icon removes the clip from Score. **Escape** closes the editor and returns keyboard focus to the clip.
 - **Edit a video in Score.** Select the video sprite's span. Adjust its source range or volume, then choose **Apply range**.
 
+### Direct to Stage
+
+Select a video or animated GIF in **Cast**. The **Direct to Stage** checkbox applies to every sprite that uses this Cast member.
+
+- Leave it off to layer titles, illustrations and controls over the picture. Studio composites the picture in the usual Stage and Score order.
+- Turn it on to show the picture above regular sprites and script drawings. Studio ignores sprite Ink and Opacity in this mode. If two direct members overlap, their usual order decides which appears on top. Captions stay with the video. A transition still fades the whole Stage.
+- Move controls outside the picture if you need them during direct playback. Turn the option off to reveal the artwork behind the picture and restore each sprite’s settings.
+
+Try putting a title halfway across a video, then switch the checkbox and export a Stage frame. The overlap in the PNG or SVG follows the same layer choice as the Player. You can also [switch layers from a movie script](../visual-nerve-script/#switch-a-movie-between-layers) while playback continues.
+
 ### Choose audio and captions for a video
 
 1. Use **Cast → Add media** to import your video. Select the video, open **Preview media** and expand **Audio & captions**.

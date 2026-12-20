@@ -92,9 +92,17 @@ export function PlayerStage({
   const placements = state?.behaviors?.runtimeSprites;
   const bitmaps = state?.behaviors?.runtimeBitmaps;
   const vectors = state?.behaviors?.runtimeVectors;
+  const directToStage = state?.behaviors?.directToStage;
   const visible = useMemo(
-    () => withRuntimeSprites(projectStudioStage(project, pose), placements, bitmaps, vectors),
-    [project, pose, placements, bitmaps, vectors],
+    () =>
+      withRuntimeSprites(
+        projectStudioStage(project, pose),
+        placements,
+        bitmaps,
+        vectors,
+        directToStage,
+      ),
+    [project, pose, placements, bitmaps, vectors, directToStage],
   );
   const spriteActivationIds = useMemo(
     () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),

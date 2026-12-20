@@ -17,6 +17,7 @@ type MediaReference =
       target: { kind: 'parameter' | 'field'; name: string; line: number; column: number };
     }
   | NonNullable<BehaviorProgram['mediaCueMembers']>[number]
+  | NonNullable<BehaviorProgram['directToStageMembers']>[number]
   | Extract<
       Statement,
       {
@@ -66,6 +67,7 @@ export function studioBehaviorMediaCatalog(
   const kinds = new Map<string, 'video' | 'audio'>();
   for (const asset of assets) kinds.set(asset.id, asset.kind);
   const members = new Map<string, CastMember | undefined>();
+  const directMembers = new Map<string, CastMember | undefined>();
   const byId = new Map<string, CastMember>();
   const sounds = new Map<string, CastMember | undefined>();
   // Include frame counts so trials can check seeks without decoding the images.
@@ -78,6 +80,12 @@ export function studioBehaviorMediaCatalog(
     if (content.kind === 'panorama') panoramaMembers.add(member.id);
     if (content.kind === 'animatedGif') gifMembers.set(member.id, content.frames.length);
     if (kind === 'video') videoMembers.add(member.id);
+    directMembers.set(
+      name,
+      (kind === 'video' || content.kind === 'animatedGif') && !members.has(name)
+        ? member
+        : undefined,
+    );
     members.set(name, kind && !members.has(name) ? member : undefined);
     if (kind) byId.set(member.id, member);
     sounds.set(name, kind === 'audio' && !sounds.has(name) ? member : undefined);
@@ -93,6 +101,7 @@ export function studioBehaviorMediaCatalog(
   }
   return {
     members,
+    directMembers,
     byId,
     sounds,
     videoMembers,
@@ -111,8 +120,24 @@ export function resolveStudioSound(
   return studioBehaviorMediaCatalog(project.cast, project.mediaAssets).sounds.get(name);
 }
 
+export function namedMediaReference(
+  catalog: ReturnType<typeof studioBehaviorMediaCatalog>,
+  reference: Extract<MediaReference, { member: string }>,
+) {
+  const cue = reference.kind === 'mediaCueMember';
+  const direct = reference.kind === 'directToStageMember';
+  const names = direct ? catalog.directMembers : cue ? catalog.members : catalog.sounds;
+  return {
+    member: names.get(reference.member),
+    description: direct ? 'a video or animated GIF' : cue ? 'an audio or video' : 'an audio',
+  };
+}
+
 export function studioBehaviorMediaReferences(program: BehaviorProgram): MediaReference[] {
-  const references: MediaReference[] = [...(program.mediaCueMembers ?? [])];
+  const references: MediaReference[] = [
+    ...(program.mediaCueMembers ?? []),
+    ...(program.directToStageMembers ?? []),
+  ];
   // Readers can occur anywhere in an expression. The compiler indexes both
   // command and reader targets, including branches that did not execute.
   for (const name of program.mediaTrackParameters ?? []) {
@@ -177,14 +202,14 @@ export function validateStudioBehaviorMedia(
 ): { parameter?: string; diagnostic: BehaviorDiagnostic } | undefined {
   for (const statement of references) {
     if ('member' in statement) {
-      const cue = statement.kind === 'mediaCueMember';
-      if ((cue ? catalog.members : catalog.sounds).get(statement.member)) continue;
+      const { member, description } = namedMediaReference(catalog, statement);
+      if (member) continue;
       return {
         diagnostic: {
           code: 'binding',
           line: statement.memberLocation.line,
           column: statement.memberLocation.column,
-          message: `Choose an ${cue ? 'audio or video' : 'audio'} Cast member uniquely named “${statement.member}”.`,
+          message: `Choose ${description} Cast member uniquely named “${statement.member}”.`,
         },
       };
     }

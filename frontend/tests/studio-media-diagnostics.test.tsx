@@ -1,6 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { studioMediaEvents } from '../src/behaviors/language-contract';
+import { blankGraph } from '../src/model/types';
+import type { StudioSimulationView } from '../src/simulation/service';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { studioBehaviorTrialCommand } from '../src/storage/studio-behavior-trial-command';
+import { emptyStudioProject } from '../src/studio/document';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
@@ -8,6 +14,72 @@ import {
   studioBehaviorEventScope,
 } from '../src/studio/behavior-diagnostics';
 import { StudioBehaviorDiagnostics } from '../src/studio/StudioBehaviorDiagnostics';
+
+it('reuses the Direct to Stage entry sample in both the trace panel and bridge trial', () => {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'a', name: 'Opening', frameCount: 30 }];
+  project.cast = [
+    {
+      id: 'gif',
+      name: 'Lamp',
+      content: { kind: 'animatedGif', frames: [{ assetId: 'image', delayMs: 200 }] },
+    },
+  ];
+  project.movieBehaviors = [{ id: 'movie', definitionId: 'script', parameters: {}, enabled: true }];
+  const script = {
+    id: 'script',
+    version: 4,
+    name: 'Light',
+    source: `on moviePrepared
+  set directToStage of member "Lamp" to true
+end
+on startMovie
+  set directToStage of member "Lamp" to not directToStage("Lamp")
+end`,
+  };
+  const options = { runId: crypto.randomUUID(), durationSeconds: 1, seed: 1 };
+  const capture = {
+    project,
+    model: createEmptySimulationModel(),
+    behaviorSources: [script],
+    options,
+  };
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  run.advance(0);
+  const state = run.state();
+  run.dispose();
+  expect(state.behaviorFault).toBeUndefined();
+  expect(state.behaviors?.directToStage).toBeUndefined();
+  const view: StudioSimulationView = {
+    ...capture,
+    id: options.runId,
+    state,
+    diagramId: 'film',
+    diagramVersion: 1,
+    snapshotId: 1,
+    resetRevision: 0,
+    stageChart: { diagramName: 'Film', nodeTitles: new Map() },
+    opening: options,
+  };
+  render(
+    <StudioBehaviorDiagnostics open definitions={[script]} run={view} onOpenTarget={vi.fn()} />,
+  );
+  const row = screen.getAllByText('Lamp at handler entry · Direct to Stage on')[0].closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Use event in trial' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run isolated trial' }));
+  expect(screen.getByRole('region', { name: 'Trial result' })).toHaveTextContent(
+    '"enabled": false',
+  );
+  const traceIndex = state.behaviors!.trace.findIndex((r) => r.event.kind === 'movieStarted');
+  const source = { kind: 'captured', runId: view.id, snapshotId: view.snapshotId, traceIndex };
+  expect(
+    studioBehaviorTrialCommand(blankGraph('Film'), { source }, () => view).result,
+  ).toMatchObject({
+    ok: true,
+    effects: [{ kind: 'setDirectToStage', member: 'Lamp', enabled: false }],
+  });
+});
 
 it('allows sound at Cast, frame and movie level, and video at every media handler', () => {
   for (const kind of studioMediaEvents) {

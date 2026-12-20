@@ -479,6 +479,8 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioRuntimeSprite"].(object)["description"] = "A placement owned by the run. Its castId identifies a saved Cast member or temporary artwork in runtimeBitmaps or runtimeVectors. Placing the same source again on this channel keeps its spriteId, angle, visibility, layer and text. A different source starts with a new spriteId, zero angle, visible and layer equal to channel."
 	member := object{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": `\S`, "description": "A literal quoted name matching exactly one Cast shape, vector, bitmap image or text member. The entire script is limited to 16,384 UTF-16 units."}
+	directMember := clone(member)
+	directMember["description"] = "A literal quoted name identifying exactly one video or animated GIF member."
 	placeSprite := effect("placeSprite", []string{"channel", "member", "x", "y", "width", "height"}, object{
 		"channel": channel, "member": member, "x": coordinate, "y": coordinate, "width": dimension, "height": dimension,
 	})
@@ -535,6 +537,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("stepScoreBackward", nil, object{}),
 		effect("setMovieRate", []string{"spriteId", "rate"}, object{"spriteId": explicitID, "rate": object{"type": "number", "minimum": 0, "maximum": 16, "not": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 0.0625, "exclusiveMaximum": true}}}),
 		effect("setMovieTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": object{"type": "integer", "minimum": 0, "maximum": 36288000, "description": "Sixtieths of a second. Playback clamps to the active source range."}}),
+		effect("setDirectToStage", []string{"member", "enabled"}, object{
+			"member":  directMember,
+			"enabled": boolean,
+		}),
 		effect("setTrackEnabled", []string{"spriteId", "track", "enabled"}, object{"spriteId": explicitID, "track": studioTrackNumber(), "enabled": boolean}),
 		soundEffect("playSound"), soundEffect("queueSound"),
 		effect("pauseSound", []string{"channel"}, object{"channel": studioSoundChannel()}),

@@ -38929,7 +38929,7 @@
         "oneOf": [
           {
             "additionalProperties": false,
-            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
+            "description": "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. For media, supply content.cuePoints with the existing assetId when capabilities.studioMediaCues is true. For videos with capabilities.studioVideoTracks, supply content.tracks, content.audioTrack and content.textTrack. For videos and animated GIFs with capabilities.studioDirectToStage, set content.directToStage to choose the foreground. Preserve the full content on every edit. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action.",
             "properties": {
               "member": {
                 "$ref": "#/components/schemas/StudioCastMember"
@@ -41694,6 +41694,10 @@
             "description": "Use span.upsert with span.castFrames to switch among saved shapes and images on one Score sprite. Preview, frame export and Player use the active artwork.",
             "type": "boolean"
           },
+          "studioDirectToStage": {
+            "description": "Use content.directToStage on a video or animated GIF. VNS 4 can read and override the shared mode during playback.",
+            "type": "boolean"
+          },
           "studioDrawings": {
             "description": "Studio v4 handlers can draw rectangles, ellipses and lines above sprites and erase drawings by name. Use on startMovie as a case-insensitive alias for on movieStarted. Close with end or end startMovie. The event kind remains movieStarted.",
             "type": "boolean"
@@ -42834,8 +42838,16 @@
       "StudioBehaviorRunProjection": {
         "additionalProperties": false,
         "properties": {
+          "directToStage": {
+            "description": "Live overrides shared by all placements of each video or animated GIF. Use the saved member default for any absent castId.",
+            "items": {
+              "$ref": "#/components/schemas/StudioDirectToStage"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
           "drawings": {
-            "description": "Active drawings above Stage sprites in paint order. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings.",
+            "description": "Active drawings in paint order above composited sprites and below Direct to Stage members. Omitted while empty. Drawing an existing name replaces it in place. All handlers in this run share the same layer. Live SVG and PNG exports include these drawings.",
             "items": {
               "$ref": "#/components/schemas/StudioDrawing"
             },
@@ -43223,7 +43235,7 @@
             "type": "array"
           },
           "runtimeSprites": {
-            "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above authored sprites and below script drawings, including in SVG and PNG exports of this run.",
+            "description": "Occupied runtime channels in ascending layer order, then ascending channel order. Omitted while empty. Visible placements appear above ordinary authored sprites and below script drawings and Direct to Stage members, including in SVG and PNG exports of this run.",
             "items": {
               "$ref": "#/components/schemas/StudioRuntimeSprite"
             },
@@ -43440,6 +43452,13 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "directToStageSamples": {
+                  "description": "Member modes observed at handler entry for captured trials. Replaying a trial uses these values, even when the handler changed the mode.",
+                  "items": {
+                    "$ref": "#/components/schemas/StudioDirectToStage"
+                  },
+                  "type": "array"
                 },
                 "editShortCutsEnabled": {
                   "description": "Movie-wide cut, copy and paste permission at handler entry, included when the script reads it.",
@@ -44577,6 +44596,45 @@
               "column",
               "spriteId",
               "time"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "setDirectToStage"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "member": {
+                "description": "A literal quoted name identifying exactly one video or animated GIF member.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "member",
+              "enabled"
             ],
             "type": "object"
           },
@@ -49547,7 +49605,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "Audio or video original. Only video members accept tracks, audioTrack and textTrack. The picture is track 1. Track 2 is the original sound, including on a silent video. When omitted, playback uses original sound and captions are off.",
+                "description": "Audio or video original. Only video members accept directToStage, tracks, audioTrack and textTrack. The picture is track 1. Track 2 is the original sound, including on a silent video. When omitted, playback uses original sound and captions are off.",
                 "properties": {
                   "assetId": {
                     "format": "uuid",
@@ -49573,6 +49631,11 @@
                     "maxItems": 256,
                     "minItems": 0,
                     "type": "array"
+                  },
+                  "directToStage": {
+                    "default": false,
+                    "description": "Video or animated GIF only. Display all placements of this member in front of ordinary sprites, runtime sprites and script drawings, ignoring sprite opacity and ink. Keep relative order among direct members. The whole Stage still follows transitions.",
+                    "type": "boolean"
                   },
                   "kind": {
                     "enum": [
@@ -49821,6 +49884,11 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "directToStage": {
+                    "default": false,
+                    "description": "Video or animated GIF only. Display all placements of this member in front of ordinary sprites, runtime sprites and script drawings, ignoring sprite opacity and ink. Keep relative order among direct members. The whole Stage still follows transitions.",
+                    "type": "boolean"
+                  },
                   "frames": {
                     "description": "Ordered composed frames. Each assetId must identify a PNG in the project. Every frame has the same width and height. The total is limited to 16 million pixels including repeated frames.",
                     "items": {
@@ -50309,6 +50377,23 @@
             }
           }
         ]
+      },
+      "StudioDirectToStage": {
+        "additionalProperties": false,
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "castId",
+          "enabled"
+        ],
+        "type": "object"
       },
       "StudioDocument": {
         "additionalProperties": false,

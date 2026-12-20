@@ -200,6 +200,15 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Kvällslinjen
+
+[Filmskriptet Bildmixer](../frontend/tests/studio-e2e/direct-stage-movie.ts) visar skillnaden mellan vanliga lager och **Direct to Stage**. Öppna **Behavior sources → Bildmixer · v4** i spelaren, välj **Allow Bildmixer** och starta filmen.
+
+1. Välj **I lager**. Skylten *Kaj 4 / Fyrön* ligger i Score. Filmskriptet placerar en LIVE-sprite från Cast och ritar lampan och linjen.
+2. Välj **Direkt på scen**. Färjan fortsätter över sundet medan bilden täcker skylten, LIVE-spriten och grafiken. Markeringen under den aktiva knappen ligger utanför videon och syns fortfarande.
+3. Välj **I lager** igen. Kontrollera att skyltarna kommer tillbaka utan att filmen börjar om. **Från början** spolar tillbaka. Använd **Pause → Verify replay**.
+4. Vill du själv ändra startläget, markera videon i Cast och ändra **Direct to Stage**. Varje placering av samma Cast-medlem följer valet.
+
 ## Läs spår ur filmen
 
 1. Välj **Cast → Add media**. Öppna [MP4-provet](../frontend/tests/fixtures/studio/tracks.mp4) eller [WebM-provet](../frontend/tests/fixtures/studio/tracks.webm). Båda visar en enfärgad yta i 1,6 sekunder.

@@ -612,6 +612,8 @@ Check `capabilities.studioAudioFormats` before [importing or replacing a Cast re
 
 With `capabilities.studioMediaTransport`, [inspect independent playback](STUDIO_DEV_MCP.md#inspect-scripted-media) in `state.behaviors.media`. A saved video sprite and the eight script sound channels can keep playing while Score waits. Read the queue in playback order and compare a captured handler trial with the original trace.
 
+With `capabilities.studioDirectToStage`, use [Direct to Stage](STUDIO_DEV_MCP.md#direct-to-stage) to put all placements of a video or animated GIF over regular sprites and script drawings. Save `content.directToStage` in a full `cast.upsert` via `visual_nerve_request`. Check `state.behaviors.directToStage` for run-only overrides.
+
 With `capabilities.studioVideoTracks`, [switch video tracks](STUDIO_DEV_MCP.md#switch-video-tracks) during Play. Use `cast.upsert` to save a video's `content.tracks`, `content.audioTrack` and `content.textTrack`. Use the saved order after a Cast import. Reading embedded streams is an explicit step in the editor. Track 1 controls the picture, 2 the original sound and 3 onward the attached tracks in order. Send `stage-track` with a video `spriteId`, a one-based `track` and boolean `enabled` through `visual_nerve_request`. Check `state.behaviors.media.tracks` and `acceptedActivationTick`. A captured trial uses its own `mediaTrackSamples`. Review all linked audio files and captions before sharing, even those switched off.
 
 With `capabilities.studioMediaRanges`, [inspect two sections of the same recording](STUDIO_DEV_MCP.md#inspect-media-ranges). Match each `queueRanges` entry to its Cast ID by index. Video in and out points use sixtieths of a second. Sounds use milliseconds.

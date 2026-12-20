@@ -6,6 +6,7 @@ import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { emptyStudioProject } from '../src/studio/document';
 import { studioTrailSlots, visibleStudioTrails } from '../src/studio/sprite-trails';
+import { StudioTrailRecorder } from '../src/studio/trail-recorder';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 
 function capture(): StudioRunCapture {
@@ -144,6 +145,46 @@ it('clears trails on a Stage fade and omits the poses painted while the Stage is
   run.advance(200);
   run.advance(run.input({ kind: 'goto', markerId: 'jump' }));
   expect(positions(run)).toEqual([10, 30, 50]);
+});
+
+it('only a composited video can wipe a trail as it moves through the pen footprint', () => {
+  const score = new StudioWorkerRun(capture()).state().score;
+  function wiped(saved: boolean, override?: boolean) {
+    const { project } = capture();
+    project.cast.push({
+      id: 'film',
+      name: 'Film',
+      content: { kind: 'media', assetId: 'movie', directToStage: saved },
+    });
+    project.sprites.push({ ...project.sprites[0], id: 'screen', castId: 'film', trails: false });
+    project.channels.push({ id: 'screen-channel', sceneId: 'paper', name: 'Film' });
+    project.spans.push({
+      ...project.spans[0],
+      id: 'screen-span',
+      spriteId: 'screen',
+      channelId: 'screen-channel',
+    });
+    project.tracks!.push({ ...project.tracks![0], id: 'second-path', spanId: 'screen-span' });
+    const recorder = new StudioTrailRecorder(project);
+    for (const frame of [0, 1, 2]) {
+      recorder.sample({
+        score: { ...score, started: true, position: { sceneId: 'paper', frame } },
+        behaviors: {
+          spriteOpacity: [],
+          spriteColor: [],
+          directToStage:
+            override === undefined ? undefined : [{ castId: 'film', enabled: override }],
+        },
+      });
+    }
+    const marks = recorder.layers()[0].marks;
+    expect(marks.some((m) => 'sprite' in m)).toBe(true);
+    return marks.some((m) => 'erase' in m);
+  }
+  expect(wiped(false)).toBe(true);
+  expect(wiped(true)).toBe(false);
+  expect(wiped(true, false)).toBe(true);
+  expect(wiped(false, true)).toBe(false);
 });
 
 it('leaves the final stamp in its Score layer after the pen span ends', () => {
