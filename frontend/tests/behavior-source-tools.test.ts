@@ -328,14 +328,15 @@ on spriteActivated
     ).toEqual(['ticks']);
   });
 
-  it('offers play commands at handler exits and only suggests required text marker parameters', () => {
+  it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
     const source = `parameter destination as text
 parameter play as text = "ready"
 on frameEntered
   `;
     expect(suggestions(source + 'play ', 4)).toEqual(['marker', 'done']);
     expect(suggestions(source + 'play marker ', 4)).toEqual(['destination']);
-    expect(suggestions(source + 'repeat 1\n    play ', 4)).toEqual([]);
+    expect(suggestions(source + 'repeat 1\n    play ', 4)).toEqual(['marker']);
+    expect(suggestions(source + 'play marker destination\n  play ', 4)).toEqual(['marker', 'done']);
     expect(suggestions('on spriteEntered\n  play ', 4)).toEqual([]);
     expect(suggestions('on spriteActivated\n  pla', 4)).toEqual(
       expect.arrayContaining(['play marker', 'play done']),
@@ -346,7 +347,7 @@ on frameEntered
     const options = (tail: string) =>
       behaviorCompletions(sibling + tail, 4, cursor.length).map(({ label }) => label);
     expect(options('end')).toEqual(['marker', 'done']);
-    expect(options('  signal score play\nend')).toEqual([]);
+    expect(options('  signal score play\nend')).toEqual(['marker']);
     expect(suggestions(source + 'play done\n  ', 4)).toEqual(['end']);
     expect(suggestions(cursor + 'done\n  ', 4)).toEqual(['end if', 'else']);
     expect(suggestions(cursor + 'done\n  else\n    play ', 4)).toEqual(['marker', 'done']);

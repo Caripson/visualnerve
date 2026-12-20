@@ -383,7 +383,9 @@ test('REST and MCP inspect play and return without mutating the stack in a captu
   fixture.definition.source = `parameter target as text
 on spriteActivated
   if event.frame == 0 then
+    local percent as number = 36
     play marker target
+    set opacity of sprite to percent
   else
     play done
   end if
@@ -401,6 +403,7 @@ end`;
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const { capabilities, baseVersion } = await rest<StudioDocument>(path);
     expect(capabilities.studioPlaySequences).toBe(true);
+    expect(capabilities.studioPlayContinuations).toBe(true);
     const { id } = await mcp<Run>(
       path + '/runs',
       'POST',
@@ -438,8 +441,40 @@ end`;
         ? { kind: 'playScoreMarker', markerId: fixture.markerId }
         : { kind: 'playDone' };
       expect(await mcp(path + '/behavior-trials', 'POST', { source })).toMatchObject({
-        result: { ok: true, effects: [effect] },
+        result: { ok: true, effects: [effect], ...(entering && { suspendedAtLine: 5 }) },
       });
+      if (entering) {
+        expect(behaviors!.spriteOpacity).toHaveLength(0);
+        expect(behaviors!.trace.some((row) => row.resumedFromLine)).toBe(false);
+      } else {
+        expect(behaviors!.spriteOpacity).toMatchObject([
+          { spriteId: fixture.spriteId, percent: 36 },
+        ]);
+        const resumedIndex = behaviors!.trace.findIndex(
+          (row) => row.outcome === 'handled' && row.resumedFromLine === 5,
+        );
+        expect(resumedIndex).toBeGreaterThanOrEqual(0);
+        const trial = await rest(path + '/behavior-trials', 'POST', {
+          source: { ...source, traceIndex: resumedIndex },
+        });
+        expect(trial).toMatchObject({
+          source: { resumedFromLine: 5 },
+          result: { ok: true, suspendedAtLine: 5, effects: [{ kind: 'playScoreMarker' }] },
+        });
+        expect(trial).not.toHaveProperty('result.continuation');
+        await page.getByRole('button', { name: 'Window', exact: true }).click();
+        await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+        const panel = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+        const resumed = panel.locator('[data-outcome="handled"]').filter({
+          hasText: 'Resumed after play on line 5.',
+        });
+        await resumed.getByRole('button', { name: 'Try event from start' }).click();
+        await panel.getByRole('button', { name: 'Run isolated trial', exact: true }).click();
+        await expect(
+          panel.getByRole('region', { name: 'Trial result', exact: true }),
+        ).toContainText('Trial stopped at play on line 5.');
+      }
+      expect(behaviors!.trace.every((row) => !('continuation' in row))).toBe(true);
       expect((await rest<Run>(run)).state?.score).toEqual(score);
       const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
       expect(replay.state?.trace).toEqual(trace);

@@ -90,6 +90,35 @@ end`;
   },
 );
 
+it('preserves stopEvent and does not repeat pointer effects after a play marker return', () => {
+  const code = compile(`parameter destination as text
+on spritePointer
+  stopEvent
+  local originalTick as number = event.tick
+  set opacity of sprite to 10
+  play marker destination
+  signal score asText(originalTick)
+  pass
+  signal score "unreachable"
+end`);
+  const event = { ...target, ...hit, kind: 'spritePointer' } satisfies BehaviorStudioEvent;
+  const bindings = { destination: 'c0bf4708-5cc1-44ed-abff-193068dc6cfe' };
+  const first = runBehavior(code, bindings, event);
+  expect(first).toMatchObject({
+    actions: [{ kind: 'setSpriteOpacity' }, { kind: 'playScoreMarker' }],
+    propagation: 'stopEvent',
+  });
+  if (!first.ok || !first.continuation) throw new Error('Expected to resume the pointer handler.');
+  const resumed = runBehavior(
+    code,
+    bindings,
+    { ...event, tick: 40 },
+    { continuation: first.continuation },
+  );
+  expect(resumed).toMatchObject({ actions: [{ signal: '24' }], propagation: 'stopEvent' });
+  expect(resumed).not.toHaveProperty('continuation');
+});
+
 it('limits browser polling only for explicitly phase-guarded actions', () => {
   const phases = (body: string) =>
     studioPointerPhasesForProgram(compile('on spritePointer\n' + body + '\nend'));

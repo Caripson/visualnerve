@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { openWorkspace } from './fixtures';
@@ -8,7 +8,9 @@ import { button } from './player-preview-fixtures';
 
 test.use({ viewport: { width: 1660, height: 1080 }, actionTimeout: 10_000 });
 
-function fieldNotes() {
+type SequenceMode = 'nested' | 'sequential';
+
+function fieldNotes(mode: SequenceMode) {
   const graph = blankGraph('Field notes', 'freeform');
   const studio = emptyStudioProject();
   studio.stageFrame = { widthPx: 420, heightPx: 240, background: '#f7f6ec' };
@@ -54,17 +56,26 @@ function fieldNotes() {
     });
     return spriteId;
   }
+  const parameters: Record<string, string> =
+    mode === 'nested'
+      ? { target: helpMarker.id }
+      : { target1: helpMarker.id, target2: glossaryMarker.id };
   const open = {
     id: randomUUID(),
     name: 'Open sequence',
     version: 4,
-    source: 'parameter target as text\non spriteActivated\n  play marker target\nend',
-  };
-  const nested = {
-    id: randomUUID(),
-    name: 'Nested sequence',
-    version: 4,
-    source: 'parameter target as text\non frameEntered\n  play marker target\nend',
+    source:
+      mode === 'nested'
+        ? 'parameter target as text\non spriteActivated\n  play marker target\nend'
+        : `parameter target1 as text
+parameter target2 as text
+on spriteActivated
+  local stampLeft as number = event.frame + 16
+  play marker target1
+  draw rectangle "Help read" at stampLeft, 16 size 48, 24 color "#126751"
+  play marker target2
+  draw rectangle "Glossary read" at stampLeft + 320, 16 size 48, 24 color "#db740a"
+end`,
   };
   const done = {
     id: randomUUID(),
@@ -78,7 +89,7 @@ function fieldNotes() {
       spriteId: place('Open help', map.id, 7),
       definitionId: open.id,
       enabled: true,
-      parameters: { target: helpMarker.id },
+      parameters,
     },
     ...[
       place('Go back', map.id, 7, 135),
@@ -92,17 +103,27 @@ function fieldNotes() {
       parameters: {},
     })),
   ];
-  studio.frameBehaviors = [
-    {
+  const definitions = [open];
+  if (mode === 'nested') {
+    const nested = {
       id: randomUUID(),
-      sceneId: help.id,
-      frame: helpMarker.frame,
-      definitionId: nested.id,
-      enabled: true,
-      parameters: { target: glossaryMarker.id },
-    },
-  ];
-  const definitions = [open, nested, done];
+      name: 'Nested sequence',
+      version: 4,
+      source: 'parameter target as text\non frameEntered\n  play marker target\nend',
+    };
+    studio.frameBehaviors = [
+      {
+        id: randomUUID(),
+        sceneId: help.id,
+        frame: helpMarker.frame,
+        definitionId: nested.id,
+        enabled: true,
+        parameters: { target: glossaryMarker.id },
+      },
+    ];
+    definitions.push(nested);
+  }
+  definitions.push(done);
   graph.diagram.settings.behaviors = { definitions, bindings: [] };
   graph.diagram.settings.studio = studio;
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
@@ -116,7 +137,7 @@ async function reviewScripts(
   const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
   for (const { name, source } of definitions) {
     if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
-      await cast.getByText('Behaviors (3)', { exact: true }).click();
+      await cast.getByText(`Behaviors (${definitions.length})`, { exact: true }).click();
     const panel = source.includes('on frameEntered') ? 'Code' : 'Inspector';
     await button(cast, `Open in ${panel} · ${name}`).click();
     const editor = page.getByRole('region', { name: panel + ' panel', exact: true });
@@ -129,7 +150,7 @@ async function reviewScripts(
   }
 }
 
-async function playSequences(stage: Locator, controls: Locator, liveScene?: Locator) {
+function sequenceChecks(stage: Locator, controls: Locator, liveScene?: Locator) {
   async function at(scene: string, frame: number, label: string, depth = 0) {
     await expect(
       controls.getByText(new RegExp(`^Live frame ${frame}(?: · ${scene})?$`)),
@@ -147,6 +168,11 @@ async function playSequences(stage: Locator, controls: Locator, liveScene?: Loca
     await button(controls, 'Verify replay').click();
     await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
   }
+  return { at, pauseAndVerify };
+}
+
+async function playNested(stage: Locator, controls: Locator, liveScene?: Locator) {
+  const { at, pauseAndVerify } = sequenceChecks(stage, controls, liveScene);
   await button(controls, 'Play').click();
   await at('Map', 7, 'Open help');
   await button(stage, 'Open help').click();
@@ -177,12 +203,55 @@ async function playSequences(stage: Locator, controls: Locator, liveScene?: Loca
   await button(controls, 'Pause').click();
 }
 
-test('nested play returns the frame and sprite callers in order in Studio and the offline Player', async ({
-  page,
-  browser,
-}) => {
+async function playSequential(stage: Locator, controls: Locator, liveScene?: Locator) {
+  const { at, pauseAndVerify } = sequenceChecks(stage, controls, liveScene);
+  const stamps = stage.locator('[data-drawing]');
+  const help = stage.locator('[data-drawing="Help read"]');
+  const glossary = stage.locator('[data-drawing="Glossary read"]');
+
+  async function openBoth() {
+    await button(controls, 'Play').click();
+    await at('Map', 7, 'Open help');
+    await expect(stamps).toHaveCount(0);
+    await button(stage, 'Open help').click();
+    await at('Help', 14, 'Close help', 1);
+    await expect(stamps).toHaveCount(0);
+    await button(stage, 'Close help').click();
+    await at('Glossary', 21, 'Close glossary', 1);
+    // Both positions depend on the local saved at the original Map frame (7 + 16).
+    await expect(help).toHaveAttribute('x', '23');
+    await expect(help).toBeVisible();
+    await expect(glossary).toHaveCount(0);
+  }
+
+  await openBoth();
+  await pauseAndVerify();
+  await expect(help).toBeVisible();
+  await expect(glossary).toHaveCount(0);
+  await button(controls, 'Play').click();
+  await button(stage, 'Close glossary').press('Enter');
+  await at('Map', 7, 'Open help');
+  await expect(help).toBeVisible();
+  await expect(glossary).toHaveAttribute('x', '343');
+  await expect(glossary).toBeVisible();
+  await pauseAndVerify();
+
+  // Reset clears the stamps and discards a pending continuation.
+  await button(controls, 'Reset').click();
+  await openBoth();
+  await button(controls, 'Pause').click();
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await at('Map', 7, 'Go back');
+  await button(stage, 'Go back').click();
+  await pauseAndVerify();
+  await expect(stamps).toHaveCount(0);
+}
+
+async function runFieldNotes(page: Page, browser: Browser, mode: SequenceMode) {
   test.setTimeout(110_000);
-  const { envelope, definitions } = fieldNotes();
+  const exercise = mode === 'nested' ? playNested : playSequential;
+  const { envelope, definitions } = fieldNotes(mode);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'field-notes.json',
@@ -196,7 +265,7 @@ test('nested play returns the frame and sprite callers in order in Studio and th
   const stage = page.locator('.studio-dock-stage');
   const controls = page.getByRole('region', { name: 'Score controls', exact: true });
   await button(stage, 'Preview Stage').click();
-  await playSequences(stage, controls);
+  await exercise(stage, controls);
   await button(controls, 'Stop run').click();
   await offlinePackage(page, browser, async (player) => {
     const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
@@ -208,10 +277,24 @@ test('nested play returns the frame and sprite callers in order in Studio and th
       );
       await button(sources, 'Allow ' + name).click();
     }
-    await playSequences(
+    await exercise(
       player.getByRole('region', { name: 'Stage', exact: true }),
       player,
       player.getByLabel('Live scene', { exact: true }),
     );
   });
+}
+
+test('nested play returns the frame and sprite callers in order in Studio and the offline Player', async ({
+  page,
+  browser,
+}) => {
+  await runFieldNotes(page, browser, 'nested');
+});
+
+test('a sprite draws only after each sequential play returns in Studio and the offline Player', async ({
+  page,
+  browser,
+}) => {
+  await runFieldNotes(page, browser, 'sequential');
 });

@@ -397,6 +397,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	schemas["StudioBehaviorTrialSavedSource"] = studioShape("saved", sourceKeys, clone(sourceFields))
 	sourceFields["runId"], sourceFields["snapshotId"], sourceFields["traceIndex"] = id, count, count
 	sourceFields["instanceId"], sourceFields["traceLocation"] = id, location
+	sourceFields["resumedFromLine"] = object{"type": "integer", "minimum": 1, "description": "The captured event came from a resumed handler. Its isolated trial starts at handler entry without saved locals."}
 	schemas["StudioBehaviorTrialCapturedSource"] = studioShape(
 		"captured", append(sourceKeys, "runId", "snapshotId", "traceIndex", "instanceId", "traceLocation"), sourceFields,
 	)
@@ -545,6 +546,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 	})
 	schemas["StudioBehaviorTrialSuccess"] = strictObject([]string{"ok", "event", "parameters", "initialProperties", "properties", "effects", "handler"}, object{
 		"ok": object{"type": "boolean", "enum": []bool{true}}, "event": ref("StudioBehaviorTrialEvent"), "parameters": values,
+		"suspendedAtLine":      object{"type": "integer", "minimum": 1, "description": "The trial proposed a sequence call and stopped before the rest of the handler. Continue in live playback."},
 		"listenerSpriteIds":    ref("StudioMessageListeners"),
 		"fields":               ref("StudioFieldState"),
 		"editShortCutsEnabled": studioEditShortCutsSample(),

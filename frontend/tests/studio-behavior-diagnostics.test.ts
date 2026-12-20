@@ -24,6 +24,30 @@ end`,
 };
 
 describe('isolated Studio Behavior diagnostics', () => {
+  it('ends a trial at the first suspending play and keeps the saved locals private', () => {
+    const trial = evaluateStudioBehaviorTrial({
+      scope: 'sprite',
+      event: defaultStudioBehaviorTrialEvent('spriteActivated'),
+      parameters: { marker },
+      source: {
+        version: 4,
+        source: `parameter marker as text
+on spriteActivated
+  local label as text = "unpublished"
+  play marker marker
+  signal score label
+end`,
+      },
+    });
+    expect(trial).toMatchObject({
+      ok: true,
+      suspendedAtLine: 4,
+      effects: [{ kind: 'playScoreMarker', markerId: marker }],
+    });
+    expect(trial).not.toHaveProperty('continuation');
+    expect(JSON.stringify(trial)).not.toContain('unpublished');
+  });
+
   it('uses the exact handler, reports typed values and never retains state between trials', () => {
     const event = Object.freeze({
       ...defaultStudioBehaviorTrialEvent('spriteActivated'),

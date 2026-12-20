@@ -156,6 +156,7 @@ export type StudioBehaviorTrialResult =
       initialGlobals?: BehaviorInstanceState;
       globals?: BehaviorInstanceState;
       effects: BehaviorStudioAction[];
+      suspendedAtLine?: number;
       handler: BehaviorLocation;
     }
   | {
@@ -1012,6 +1013,7 @@ export function evaluateStudioBehaviorTrial(
     ...(initialGlobals && { initialGlobals, globals: result.globals ?? initialGlobals }),
     // The Studio-only compiler admits only Studio effects in this program.
     effects: result.actions as BehaviorStudioAction[],
+    ...(result.continuation && { suspendedAtLine: result.actions.at(-1)!.line }),
     handler,
   };
 }

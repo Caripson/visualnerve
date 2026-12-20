@@ -4,6 +4,7 @@ import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type {
   StudioBehaviorFault,
   StudioBehaviorScoreIntent,
+  StudioSequenceContinuation,
   StudioPhysicsContactCause,
   StudioPhysicsContactSignal,
   StudioSpriteMessageSignal,
@@ -87,10 +88,14 @@ export function resolveStudioScoreStartPosition(
   return scene && { sceneId: scene.id, frame: 0 };
 }
 
+// Private to the running Score. Never use a return address as a public position:
+// its saved local values belong only to the caller and replay verification.
+type SequenceReturn = StudioScorePosition & { continuation?: StudioSequenceContinuation };
+
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
 export type StudioScoreNavigation =
   | StudioScoreGoto
-  | { kind: 'play'; markerId: string; resumeAt: StudioScorePosition }
+  | { kind: 'play'; markerId: string; resumeAt: SequenceReturn }
   | { kind: 'return' };
 export type StudioScoreBehaviorEffect =
   | StudioPhysicsContactSignal
@@ -197,6 +202,8 @@ export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' 
   previousPosition?: StudioScorePosition;
   activeSpanIds: readonly string[];
   authored?: StudioScoreProjection;
+  continuation?: StudioSequenceContinuation;
+  hasCaller?: boolean;
 };
 
 type ScoreBehaviorCause = {
@@ -264,7 +271,7 @@ export class StudioScoreRuntime {
   private projection: StudioScoreProjection;
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
   private liveWaits: StudioScoreWait[] = [];
-  private readonly returns: StudioScorePosition[] = [];
+  private readonly returns: SequenceReturn[] = [];
   private tick = 0;
   private openingTick = 0;
   private sequence = 0;
@@ -572,6 +579,7 @@ export class StudioScoreRuntime {
     cause: ArrivalCause,
     depth = 0,
     behaviorCause?: ScoreBehaviorCause,
+    continuation?: StudioSequenceContinuation,
   ) {
     this.clearPendingAutomaticBehaviorCause();
     const previous = this.arrivalOrdinal > 0 ? this.liveProjection() : undefined;
@@ -600,6 +608,7 @@ export class StudioScoreRuntime {
     const effects = this.onArrival?.(
       {
         ...arrival,
+        ...(continuation && { continuation, hasCaller: this.returns.length > 0 }),
         previousPosition: previous?.position,
         activeSpanIds: active,
         ...(this.puppets && { authored: this.projection }),
@@ -708,15 +717,24 @@ export class StudioScoreRuntime {
     }
     boundary.cueHops++;
     if (action.kind === 'return') {
-      this.arrive(boundary, this.returns.pop()!, { via: 'return' }, depth, behaviorCause);
+      const { sceneId, frame, continuation } = this.returns.pop()!;
+      this.arrive(
+        boundary,
+        { sceneId, frame },
+        { via: 'return' },
+        depth,
+        behaviorCause,
+        continuation,
+      );
       return;
     }
     const { markerId } = action;
     if (action.kind === 'play') {
-      // A call on the final frame has no following frame. Transfer control
-      // directly and preserve the outer caller, without re-entering this script.
-      const { resumeAt } = action;
-      if (resumeAt.frame !== this.scenes.get(resumeAt.sceneId)) {
+      const { sceneId, frame, continuation } = action.resumeAt;
+      const atEnd = frame === this.scenes.get(sceneId);
+      // A tail call on the final frame inherits the outer return. If the
+      // handler still has work, finish it on that last frame instead.
+      if (!atEnd || continuation) {
         if (this.returns.length >= studioScoreLimits.sequenceDepth) {
           this.fail(boundary, {
             code: 'sequence-limit',
@@ -725,7 +743,10 @@ export class StudioScoreRuntime {
           });
           return;
         }
-        if (this.markers.has(markerId)) this.returns.push(this.checkedPosition(resumeAt));
+        if (this.markers.has(markerId)) {
+          const position = this.checkedPosition({ sceneId, frame: atEnd ? frame - 1 : frame });
+          this.returns.push(continuation ? { ...position, continuation } : position);
+        }
       }
     }
     this.jump(boundary, { via: action.kind, markerId }, depth, behaviorCause);

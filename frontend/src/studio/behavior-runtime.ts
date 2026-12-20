@@ -21,6 +21,7 @@ import {
   studioTimerInstanceReadsKeys,
   validateBehaviorBindings,
   type BehaviorBindings,
+  type BehaviorContinuation,
   type BehaviorDiagnostic,
   type BehaviorInstanceState,
   type BehaviorLocation,
@@ -448,7 +449,15 @@ export interface StudioBehaviorFault extends BehaviorLocation {
   message: string;
 }
 
+/** Kept on the private Score return stack. Bindings and globals remain live. */
+export interface StudioSequenceContinuation extends BehaviorLocation {
+  instanceId: string;
+  event: BehaviorStudioEvent;
+  execution: BehaviorContinuation;
+}
+
 export interface StudioBehaviorTrace extends BehaviorLocation {
+  resumedFromLine?: number;
   instanceId: string;
   definitionId: string;
   name: string;
@@ -659,6 +668,7 @@ export class StudioBehaviorRuntime {
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedProperties: Map<StudioTrackProperty, Set<string>>;
   private readonly modelBoundProperties = new Map<string, string>();
+  private readonly activeById = new Map<string, ActiveBinding>();
   private readonly propertyBindings: ActiveBinding[] = [];
   private readonly globalDeclarations: readonly BehaviorProperty[];
   private globals?: BehaviorInstanceState;
@@ -757,6 +767,7 @@ export class StudioBehaviorRuntime {
         parameters,
         state: createBehaviorInstanceState(program),
       };
+      this.activeById.set(binding.id, active);
       if (entry.scope === 'sprite') {
         const { spriteId } = entry.binding;
         active.spriteId = spriteId;
@@ -1701,21 +1712,42 @@ export class StudioBehaviorRuntime {
         if (fault) return { signals: [], fault };
       }
     }
-    const frame = this.frames.get(key);
-    if (!frame) return { signals };
+    const { continuation } = arrival;
+    let frame = this.frames.get(key);
+    if (!frame && !continuation) return { signals };
     const orderedScore: StudioBehaviorScoreIntent[] = [];
-    const fault = this.dispatch(
-      frame,
-      { ...context, kind: 'frameEntered' },
-      depth,
-      signals,
-      this.liveSpanIds,
-      {
+    if (continuation) {
+      // Resume just this binding. The event keeps its calling frame and hit
+      // data, but actions, timers and limits use this return's logical clock.
+      const owner = this.activeById.get(continuation.instanceId)!;
+      const event = { ...continuation.event, tick, arrivalOrdinal };
+      const fault = this.dispatch([owner], event, depth, signals, this.liveSpanIds, {
         contactCause,
         orderedScore,
-      },
+        continuation,
+      });
+      if (fault) return { signals: [], fault };
+      // A call from the last frame can only finish on that same frame. It
+      // must not immediately launch the same sequence from the top again.
+      if (event.kind === 'frameEntered' && event.frame === position.frame)
+        frame = frame?.filter((binding) => binding !== owner);
+    }
+    // A caller can navigate again before this frame runs. An unmatched
+    // play done has no destination and must still allow frame entry.
+    const leaving = orderedScore.some(
+      ({ kind }) => kind === 'goto' || kind === 'play' || (kind === 'return' && arrival.hasCaller),
     );
-    if (fault) return { signals: [], fault };
+    if (frame && !leaving) {
+      const fault = this.dispatch(
+        frame,
+        { ...context, kind: 'frameEntered' },
+        depth,
+        signals,
+        this.liveSpanIds,
+        { contactCause, orderedScore },
+      );
+      if (fault) return { signals: [], fault };
+    }
     return {
       signals: [
         ...signals,
@@ -2376,10 +2408,12 @@ export class StudioBehaviorRuntime {
       orderedScore,
       contactCause,
       delivery,
+      continuation,
     }: {
       orderedScore?: StudioBehaviorScoreIntent[];
       contactCause?: StudioPhysicsContactCause;
       delivery?: EventDelivery;
+      continuation?: StudioSequenceContinuation;
     } = {},
   ): StudioBehaviorFault | undefined {
     // Sample active children before ordinary handlers can register or retire a timer.
@@ -2454,6 +2488,7 @@ export class StudioBehaviorRuntime {
       ) => {
         const row: StudioBehaviorTrace = {
           ...identity,
+          ...(continuation && { resumedFromLine: continuation.line }),
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
           ...(inputState && { inputState }),
@@ -2498,6 +2533,7 @@ export class StudioBehaviorRuntime {
         return fail(handler, message, message);
       }
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
+        continuation: continuation?.execution,
         bitmap: pixels?.apply,
         vector: vectors?.apply,
         state: entry.state,
@@ -2576,7 +2612,7 @@ export class StudioBehaviorRuntime {
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       listenerSpriteIds = evaluation.listenerSpriteIds;
-      const evaluated = record('handled', handler);
+      const evaluated = record('handled', continuation ?? handler);
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
         event.kind === 'spriteExited' ||
@@ -2873,7 +2909,19 @@ export class StudioBehaviorRuntime {
                 this.applyMarker?.(markerId);
                 if (effect.kind === 'playScoreMarker') {
                   const next = event.kind === 'frameEntered' || event.kind === 'framePointer';
-                  const resumeAt = { sceneId: event.sceneId, frame: event.frame + Number(next) };
+                  const resumeAt = {
+                    sceneId: event.sceneId,
+                    frame: event.frame + Number(next),
+                    ...(evaluation.continuation && {
+                      continuation: {
+                        instanceId: identity.instanceId,
+                        event,
+                        line: effect.line,
+                        column: effect.column,
+                        execution: evaluation.continuation,
+                      },
+                    }),
+                  };
                   orderedScore.push({ kind: 'play', markerId, resumeAt });
                   record('applied', effect, `Play marker: ${markerId}`);
                 } else {

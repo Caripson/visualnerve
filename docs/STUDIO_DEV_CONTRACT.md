@@ -702,11 +702,13 @@ An entry marked `flushed: true` in `state.inputs` still counts toward the journa
 
 ### Sequence calls
 
-The [sequence commands](BEHAVIOR_LANGUAGE_CONTRACT.md#play-a-sequence) run on the Score boundary. Frame scripts enqueue them in source order after authored cues. The return position comes from the calling event. A frame call on the last frame transfers directly, retaining any outer caller. Score displays the current **Sequence depth** only while return positions are pending.
+The [sequence commands](BEHAVIOR_LANGUAGE_CONTRACT.md#play-a-sequence) run on the Score boundary. Frame scripts enqueue them in source order after authored cues. The return position comes from the calling event. On the last frame, a call with no further work transfers directly and retains the outer caller. If there is a continuation, it finishes on that frame without re-entering the calling script. Score displays the current **Sequence depth** only while return positions are pending.
 
 - `play done` consumes the newest pending return. With no caller it leaves the position and schedule unchanged. Like other explicit navigation commands, it takes precedence over a button's default marker.
 - Reaching the end of a scene with a caller automatically returns after the final frame's full tempo interval. Hold, a waiting cue or a local range loop can defer this return. The run duration remains an independent upper bound.
-- Arrivals from calls and returns count toward the shared 64 jumps per tick. The 33rd pending return stops the run with `sequence-limit`. A missing marker cannot add a return. Reset clears all positions. Replay compares the ordered return positions, including while inside a nested sequence.
+- Arrivals from calls and returns count toward the shared 64 jumps per tick. The 33rd pending return stops the run with `sequence-limit`. A missing marker cannot add a return. Reset clears all positions and their saved execution state. Replay compares the ordered return positions, suspended events, local values and execution counters.
+- On return, Stage restores the active spans before running the [suspended binding](BEHAVIOR_LANGUAGE_CONTRACT.md#play-a-sequence). An immediate call to another sequence defers the regular frame entry handler. Each new segment counts toward the handler limit for its return tick. A failure identifies the failing source line. Earlier completed segments keep their effects.
+- A `state.behaviors.trace` row can carry `resumedFromLine`. The row's line and column identify the executed statement for applied effects. A resumed handler entry points at the original call. Script locations are one-based. The private execution state never becomes a trace field or a run control.
 
 ### Stage pointer input
 

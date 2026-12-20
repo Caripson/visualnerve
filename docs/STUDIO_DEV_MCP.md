@@ -890,6 +890,10 @@ Send two `stage-key` observations to the run controls for that sprite. Use `key`
 2. Start the run, send the `play` transport control, then [activate the help sprite](#activate-a-stage-sprite). Check `state.trace` for an arrival with `via: "play"`, the destination marker ID and the accepted tick. Expect `state.score.sequenceDepth` to be 1.
 3. Pause and submit a captured trial of that activation. The proposed effect is `playScoreMarker`. Verify replay and resume. Activate the return sprite. Expect an arrival with `via: "return"` and the original frame. With no remaining returns, `sequenceDepth` is absent. A captured trial of the Back button proposes `playDone`. Neither trial changes the live stack.
 
+For a handler with more work after a call, check `capabilities.studioPlayContinuations` and use the [two-stop example](../hugo/content/help/visual-nerve-script.md#run-two-stops-from-one-button). The first Continue returns from the tower, draws one stamp and enters the lens scene. The pending depth remains 1. The next Continue returns to the opening scene with two stamps and no pending return. Verify replay at both stops.
+
+When an entry in `state.behaviors.trace` has `resumedFromLine`, the line identifies the call that suspended this handler. Send a captured trial of that entry. Expect `source.resumedFromLine` and `result.suspendedAtLine` at the first call reached from handler entry. A trial uses fresh local values and cannot advance the live tour.
+
 ### Try Coast postcards
 
 Create a project with `POST /diagrams` and `{"name":"Two ports","template":"studio-postcards"}`. In Studio, review and allow **Turn card** under **Window → Code → Cast → Visit headland**. Both Cast attachments share this source. Their required text parameter `target` stores a distinct marker ID.

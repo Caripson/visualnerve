@@ -74,6 +74,7 @@ const exampleVersions = {
   'open-help': 4,
   'back-from-help': 4,
   'open-glossary': 4,
+  'two-stops': 4,
   'primary-stamp': 4,
   'pointer-monitor': 4,
   'select-item': 4,
@@ -1146,6 +1147,28 @@ describe('published Visual Nerve Script reference', () => {
     expect(execute('open-help', { target }, button).actions).toMatchObject(play);
     expect(execute('open-glossary', { target }, frame).actions).toMatchObject(play);
     expect(execute('back-from-help', {}, button).actions).toMatchObject([{ kind: 'playDone' }]);
+  });
+
+  it('runs the documented two-stop tour one return at a time', () => {
+    const event = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const tower = '00000000-0000-4000-8000-000000000033';
+    const lens = '00000000-0000-4000-8000-000000000034';
+    const enter = execute('two-stops', { tower, lens }, event);
+    expect(enter.actions).toMatchObject([
+      { kind: 'eraseDrawing' },
+      { kind: 'eraseDrawing' },
+      { kind: 'playScoreMarker', markerId: tower },
+    ]);
+    const first = execute('two-stops', { tower, lens }, event, {
+      continuation: enter.continuation,
+    });
+    expect(first.actions).toMatchObject([
+      { kind: 'drawEllipse', name: 'tower stamp', x: 24 },
+      { kind: 'playScoreMarker', markerId: lens },
+    ]);
+    const last = execute('two-stops', { tower, lens }, event, { continuation: first.continuation });
+    expect(last.actions).toMatchObject([{ kind: 'drawEllipse', name: 'lens stamp', x: 48 }]);
+    expect(last.continuation).toBeUndefined();
   });
 
   it('tries the documented Cast handler with both forwarding and local consumption', () => {

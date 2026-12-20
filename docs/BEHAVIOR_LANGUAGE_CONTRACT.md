@@ -208,14 +208,20 @@ Bind `destination` to a saved Score marker in that attachment. `go to marker` ta
 
 ### Play a sequence
 
-The [help and glossary example](../hugo/content/help/visual-nerve-script.md#call-a-sequence-and-return) uses `play marker target` to open a sequence at a captured marker. Bind a required text parameter without a default, just as for `go to marker`. The interpreter emits `playScoreMarker` with the marker ID. The host saves the calling position. `play done` emits `playDone` and consumes the most recent saved position. A command must finish the handler or a branch of the final `if`. Loops cannot contain either command.
+The [help and glossary example](../hugo/content/help/visual-nerve-script.md#call-a-sequence-and-return) uses `play marker target` to open a sequence at a captured marker. Bind a required text parameter without a default, just as for `go to marker`. The interpreter emits `playScoreMarker` with the marker ID. The host saves the calling position. `play done` emits `playDone` and consumes the most recent saved position. Only `play done` must finish the handler or a branch of the final `if`, outside a loop. A `play marker` can occur in an `if`, a `repeat` or between other statements.
 
 | Handler | Where playback resumes |
 | --- | --- |
 | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer` | Same scene and frame as the event |
-| `frameEntered`, `framePointer` | Next frame of the calling scene, or the outer caller when the final frame had no successor |
+| `frameEntered`, `framePointer` | Next frame of the calling scene. On the final frame the handler finishes there, or a call with no following work inherits the outer return |
 
-Calls stay within the captured project. Only a position is saved. The handler finishes before the called sequence begins. A return is a fresh Score arrival that runs entry handlers and cues. A plain marker jump preserves pending callers. See [runtime limits and scheduling](STUDIO_DEV_CONTRACT.md#sequence-calls).
+Calls stay within the captured project. With `capabilities.studioPlayContinuations`, the interpreter stops after proposing the call. A suspended handler saves its local values, selected branches, remaining loop iterations and work counters. See [Run two stops from one button](../hugo/content/help/visual-nerve-script.md#run-two-stops-from-one-button).
+
+- A handler can save up to 64 KiB of local values measured as UTF-8 JSON with their slot numbers. Exceeding this bound reports a limit error at the call. The action, instruction and function call limits cover the entire handler across returns.
+- A resumed handler sees live properties, globals and Stage values. Its event preserves the caller's frame, input and original target. The tick and arrival ordinal identify the return. The worker resumes only the suspended binding and never redelivers the original click.
+- The next statement runs once, even if the script calls several sequences. A loop continues with the remaining count determined when the loop began. An isolated trial reports `suspendedAtLine` when more code would run after returning.
+
+A return is a fresh Score arrival. A plain marker jump preserves pending callers. See [runtime limits and scheduling](STUDIO_DEV_CONTRACT.md#sequence-calls).
 
 ### Stage keyboard handlers
 

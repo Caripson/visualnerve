@@ -628,7 +628,9 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
   return (
     <section aria-label="Trial result">
       <p role="status">
-        Handler completed at line {result.handler.line}, column {result.handler.column}.
+        {result.suspendedAtLine
+          ? `Trial stopped at play on line ${result.suspendedAtLine}. Use Play to run the sequence and continue this handler.`
+          : `Handler completed at line ${result.handler.line}, column ${result.handler.column}.`}
       </p>
       {result.propagation && <p>Propagation · {result.propagation}</p>}
       {result.effects.length > 0 ? (
@@ -1694,7 +1696,7 @@ export function StudioBehaviorDiagnostics({
             <div className="studio-diagnostics-tabs">
               {!studioBehaviorTracePointsToSender(inspection.row) && (
                 <button type="button" onClick={() => useTrial(inspection.seed)}>
-                  Use event in trial
+                  {inspection.row.resumedFromLine ? 'Try event from start' : 'Use event in trial'}
                 </button>
               )}
               <button type="button" onClick={closeInspection}>
@@ -1810,6 +1812,9 @@ export function StudioBehaviorDiagnostics({
                         {scene} · Frame {event.frame} · Tick {event.tick} · Line {row.line}, column{' '}
                         {row.column}
                       </p>
+                      {row.resumedFromLine && (
+                        <p>Resumed after play on line {row.resumedFromLine}.</p>
+                      )}
                       <small>Binding {row.instanceId}</small>
                       {row.detail && <p>{row.detail}</p>}
                       {row.message && (
@@ -1897,7 +1902,9 @@ export function StudioBehaviorDiagnostics({
                               </button>
                               {!studioBehaviorTracePointsToSender(row) && (
                                 <button type="button" onClick={() => useTrial(seed)}>
-                                  Use event in trial
+                                  {row.resumedFromLine
+                                    ? 'Try event from start'
+                                    : 'Use event in trial'}
                                 </button>
                               )}
                             </>

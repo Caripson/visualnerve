@@ -2,6 +2,7 @@ import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
+  STUDIO_CONTINUATION_LOCAL_BYTES,
   STUDIO_FUNCTION_LIMITS,
   STUDIO_FIELD_LIMIT,
   STUDIO_FIELD_SCROLL_LIMIT,
@@ -790,6 +791,8 @@ export interface BehaviorBindingResolver {
 }
 
 export interface BehaviorRunOptions extends BehaviorBindingResolver {
+  /** Private worker state for the same captured handler. Never accepted as script input. */
+  continuation?: BehaviorContinuation;
   budget?: BehaviorBudget;
   depth?: number;
   timeSeconds?: number;
@@ -1623,20 +1626,19 @@ function returnsOnAllPaths(body: readonly Statement[]): boolean {
   );
 }
 
-// Score calls save a playback position, never a continuation inside a handler.
-function checkPlayPosition(body: readonly Statement[], canFinish = true): void {
+function checkPlayDonePosition(body: readonly Statement[], canFinish = true): void {
   for (const [index, statement] of body.entries()) {
     const last = canFinish && index === body.length - 1;
     if (statement.kind === 'if') {
-      checkPlayPosition(statement.body, last);
-      if (statement.otherwise) checkPlayPosition(statement.otherwise, last);
+      checkPlayDonePosition(statement.body, last);
+      if (statement.otherwise) checkPlayDonePosition(statement.otherwise, last);
     } else if (statement.kind === 'repeat') {
-      checkPlayPosition(statement.body, false);
-    } else if (!last && (statement.kind === 'playScoreMarker' || statement.kind === 'playDone')) {
+      checkPlayDonePosition(statement.body, false);
+    } else if (!last && statement.kind === 'playDone') {
       fail(
         'syntax',
         statement,
-        'Place play marker or play done last in the handler or a final if branch, outside repeat blocks.',
+        'Place play done last in the handler or a final if branch, outside repeat blocks.',
       );
     }
   }
@@ -2125,7 +2127,7 @@ class Parser {
         fail('syntax', event, 'This event already has a handler.');
       }
       const body = this.parseBlock(kind, 0).body;
-      if (this.studio) checkPlayPosition(body);
+      if (this.studio) checkPlayDonePosition(body);
       this.handlers.push({
         ...location(start),
         kind,
@@ -4589,6 +4591,63 @@ function copyInstanceState(
 
 export type StudioMessagePropagation = 'pass' | 'stopEvent';
 
+interface BehaviorCursor {
+  branch: 'handler' | 'then' | 'else' | 'repeat';
+  next: number;
+  /** Iterations after the current one. The count expression runs just once. */
+  remaining?: number;
+}
+
+/** JSON checkpoint owned by the worker. The program and current state stay with the binding. */
+export interface BehaviorContinuation {
+  frames: readonly BehaviorCursor[];
+  locals: readonly [number, StudioValue][];
+  actions: number;
+  instructions: number;
+  calls: number;
+  propagation?: 'stopEvent';
+}
+
+type ExecutionFrame = BehaviorCursor & { body: readonly Statement[]; loop?: BehaviorLocation };
+
+function executionFrames(body: readonly Statement[], resume?: BehaviorContinuation) {
+  const frames: ExecutionFrame[] = [{ branch: 'handler', next: resume?.frames[0].next ?? 0, body }];
+  if (!resume) return frames;
+  // The parent has already advanced past the block. Follow the saved branch
+  // without evaluating the condition, count or any earlier effects again.
+  for (const cursor of resume.frames.slice(1)) {
+    const parent = frames.at(-1)!;
+    const owner = parent.body[parent.next - 1];
+    if (owner.kind === 'repeat') frames.push({ ...cursor, body: owner.body, loop: owner });
+    else if (owner.kind === 'if')
+      frames.push({ ...cursor, body: cursor.branch === 'then' ? owner.body : owner.otherwise! });
+    else fail('context', owner, 'The paused handler no longer matches the script.');
+  }
+  return frames;
+}
+
+function savedLocals(
+  frames: readonly ExecutionFrame[],
+  locals: Map<number, StudioValue>,
+  where: BehaviorLocation,
+) {
+  // Slots from a closed branch or a completed iteration are out of scope.
+  const active = new Set<number>();
+  for (const frame of frames) {
+    if (frame === frames.at(-1) && frame.next === frame.body.length) continue;
+    for (const statement of frame.body.slice(0, frame.next))
+      if (statement.kind === 'writeLocal') active.add(statement.slot);
+  }
+  const values = [...locals].filter(([slot]) => active.has(slot));
+  const serialized = JSON.stringify(values);
+  if (
+    serialized.length > STUDIO_CONTINUATION_LOCAL_BYTES ||
+    new TextEncoder().encode(serialized).length > STUDIO_CONTINUATION_LOCAL_BYTES
+  )
+    fail('limit', where, 'Saved local values exceed 64 KiB for play marker.');
+  return JSON.parse(serialized) as [number, StudioValue][];
+}
+
 export function runBehavior(
   program: BehaviorProgram,
   bindings: BehaviorBindings,
@@ -4596,6 +4655,7 @@ export function runBehavior(
   options: BehaviorRunOptions = {},
 ): Result<{
   actions: BehaviorAction[];
+  continuation?: BehaviorContinuation;
   state?: BehaviorInstanceState;
   globals?: BehaviorInstanceState;
   listenerSpriteIds?: readonly string[];
@@ -4660,12 +4720,13 @@ export function runBehavior(
       );
     return listenerSpriteIds;
   }
-  let propagation: StudioMessagePropagation | undefined;
-  let passed = false;
+  let propagation: StudioMessagePropagation | undefined = options.continuation?.propagation;
+  let continuation: BehaviorContinuation | undefined;
   function success(actions: BehaviorAction[]) {
     return {
       ok: true as const,
       actions,
+      ...(continuation && { continuation }),
       ...(stagedState ? { state: stagedState } : {}),
       ...(stagedGlobals && { globals: stagedGlobals }),
       ...(listenerSpriteIds && { listenerSpriteIds }),
@@ -4724,10 +4785,11 @@ export function runBehavior(
   const messageArgs =
     'message' in event ? (event.args ?? (event.payload ? [event.payload] : [])) : [];
   const fields = eventFields(event, messageArgs);
-  let locals = new Map<number, StudioValue>();
+  let locals = new Map<number, StudioValue>(options.continuation?.locals);
   const depth = options.depth ?? 0;
-  let instructions = 0;
-  let calls = 0;
+  let instructions = options.continuation?.instructions ?? 0;
+  let calls = options.continuation?.calls ?? 0;
+  const priorActions = options.continuation?.actions ?? 0;
   let callDepth = 0;
   let activeProgram = program;
   let instancePrefix = '';
@@ -5405,8 +5467,22 @@ export function runBehavior(
     return compare(condition.operator, left, read(condition.right));
   }
 
-  function execute(body: readonly Statement[]): StudioValue | undefined {
-    for (const statement of body) {
+  function execute(
+    body: readonly Statement[],
+    resume?: BehaviorContinuation,
+  ): StudioValue | undefined {
+    const frames = executionFrames(body, resume);
+    while (frames.length) {
+      const current = frames.at(-1)!;
+      if (current.next === current.body.length) {
+        if (current.remaining) {
+          step(current.loop!);
+          current.remaining--;
+          current.next = 0;
+        } else frames.pop();
+        continue;
+      }
+      const statement = current.body[current.next++];
       step(statement);
       if (statement.kind === 'return') return evaluate(statement.value);
       if (statement.kind === 'stopEvent') {
@@ -5416,13 +5492,13 @@ export function runBehavior(
       if (statement.kind === 'pass') {
         // An earlier stopEvent still suppresses delivery, even inside a nested pass.
         propagation ??= 'pass';
-        passed = true;
         return;
       }
       if (statement.kind === 'if') {
-        const branch = testConditions(statement.conditions) ? statement.body : statement.otherwise;
-        const result = branch && execute(branch);
-        if (result !== undefined || passed) return result;
+        if (testConditions(statement.conditions))
+          frames.push({ branch: 'then', next: 0, body: statement.body });
+        else if (statement.otherwise)
+          frames.push({ branch: 'else', next: 0, body: statement.otherwise });
         continue;
       }
       if (statement.kind === 'writeLocal') {
@@ -5470,15 +5546,20 @@ export function runBehavior(
       }
       if (statement.kind === 'repeat') {
         const count = integerInRange(read(statement.count), repeatCount, statement, 'Repeat count');
-        for (let index = 0; index < count; index += 1) {
+        if (count) {
           step(statement);
-          const result = execute(statement.body);
-          if (result !== undefined || passed) return result;
+          frames.push({
+            branch: 'repeat',
+            next: 0,
+            body: statement.body,
+            remaining: count - 1,
+            loop: statement,
+          });
         }
         continue;
       }
       const where = location(statement);
-      if (actions.length >= limits.actionsPerHandler)
+      if (priorActions + actions.length >= limits.actionsPerHandler)
         fail('limit', where, 'Too many actions in one handler.');
       if ('vector' in statement && statement.kind !== 'placeVector') {
         artworkEffect(vectorWrite(statement, where));
@@ -6021,7 +6102,7 @@ export function runBehavior(
           actions.push({ ...where, kind: 'cancelTimeout' });
           break;
         case 'spriteSend': {
-          if (actions.length + statement.targets.length > limits.actionsPerHandler)
+          if (priorActions + actions.length + statement.targets.length > limits.actionsPerHandler)
             fail('limit', where, 'Too many actions in one handler.');
           // Resolve the group once in source order. The payload and delay may
           // call stateful methods and must run only once, even for repeated targets.
@@ -6085,7 +6166,7 @@ export function runBehavior(
         }
         case 'playDone':
           actions.push({ ...where, kind: 'playDone' });
-          break;
+          return;
         case 'gotoScoreMarker':
         case 'playScoreMarker':
           actions.push({
@@ -6097,6 +6178,24 @@ export function runBehavior(
               'A Score marker target must be a saved marker UUID.',
             ),
           });
+          if (statement.kind === 'playScoreMarker') {
+            // A tail call has no pending work, including in the last loop iteration.
+            while (frames.length) {
+              const frame = frames.at(-1)!;
+              if (frame.remaining || frame.next < frame.body.length) break;
+              frames.pop();
+            }
+            if (frames.length)
+              continuation = {
+                frames: frames.map(({ body, loop, ...cursor }) => cursor),
+                locals: savedLocals(frames, locals, where),
+                actions: priorActions + actions.length,
+                instructions,
+                calls,
+                ...(propagation === 'stopEvent' && { propagation }),
+              };
+            return;
+          }
           break;
       }
     }
@@ -6107,7 +6206,7 @@ export function runBehavior(
     if (!Number.isSafeInteger(depth) || depth < 0 || depth > limits.messageDepth) {
       fail('limit', handler, 'Message chain is too deep.');
     }
-    execute(handler.body);
+    execute(handler.body, options.continuation);
     const sends = actions.filter((action) => action.kind === 'send');
     if (sends.length)
       (options.budget ?? createBehaviorBudget()).chargeSends(

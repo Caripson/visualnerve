@@ -1002,11 +1002,38 @@ on frameEntered
 end
 ```
 
-The first Back press resumes Help at frame 14. The second returns to the original page. Both `frameEntered` and `framePointer` resume on the next frame. Other handlers resume on the calling frame. A frame script on the final frame has no following frame, so the new sequence inherits any earlier return position.
+The first Back press resumes Help at frame 14. The second returns to the original page. Both `frameEntered` and `framePointer` resume on the next frame. Other handlers resume on the calling frame. If a frame script calls from the last frame and has more work, it finishes there. A final call with no following statements inherits any earlier return position.
 
-- Put either command last in the handler or in a final `if` branch, outside a repeat block. Use the next frame to continue a frame script.
+- Put `play done` last in the handler or a final `if` branch, outside a repeat block. You can use `play marker` anywhere in a supported handler, including inside a `repeat`.
 - A plain `go to marker` changes the destination without adding a return position. With no caller, `play done` leaves playback unchanged.
 - Studio can remember 32 positions in the current project. **Reset** clears them. **Verify replay** checks the return positions as well as the visible scene.
+
+#### Run two stops from one button
+
+Place a marker in each of two scenes. Give each scene a **Wait for signal** cue and a Continue button with the `play done` script above. In the opening scene, attach this script to a button in **Inspector → Behaviors**. Choose each destination under **Score marker**. Review and allow the scripts before starting playback.
+
+<!-- vn-script: two-stops v4 -->
+```text
+parameter tower as text
+parameter lens as text
+
+on spriteActivated
+  local x as number = 24
+  erase drawing "tower stamp"
+  erase drawing "lens stamp"
+  play marker tower
+  draw ellipse "tower stamp" at x, 24 size 16, 16 color "#197150"
+  set x to x + 24
+  play marker lens
+  draw ellipse "lens stamp" at x, 24 size 16, 16 color "#197150"
+end
+```
+
+The first stop opens with no stamps. Press Continue. The same script draws one green stamp and opens the second stop. Press Continue again. The opening scene now has two stamps, at x = 24 and x = 48. A second tour clears both stamps before it starts.
+
+Studio remembers the local value of `x` and which lines remain, including the current loop iteration. Properties and movie globals reflect any changes made during the trip. The original handler's work limits still apply across all stops. A suspended handler can keep up to 64 KiB of local values.
+
+**Behavior diagnostics → Trace** shows which `play` line a handler resumed from. A trial runs from the beginning of the handler through its first call. Use live playback to see the rest.
 
 ### Switch primary handlers during playback
 

@@ -382,13 +382,13 @@ interface Scope {
   scriptKind?: StudioScriptKind;
   hasHandler: boolean;
   hasDeclaration: boolean;
-  endsWithPlay?: boolean;
+  endsWithPlayDone?: boolean;
   functions: Map<string, FunctionSignature>;
   currentFunction?: FunctionSignature;
   blocks: {
     kind: 'if' | 'repeat';
     otherwise?: boolean;
-    playedInThen?: boolean;
+    playDoneInThen?: boolean;
     locals: Map<string, SourceType>;
   }[];
   locals: Map<string, SourceType>;
@@ -528,14 +528,14 @@ function readScope(
     ) {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
-      scope.endsWithPlay = false;
+      scope.endsWithPlayDone = false;
       scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals.clear();
     } else if (head === 'end' || endsMovie(scope.event, head, second)) {
       if (second && scope.blocks.at(-1)?.kind === second) {
         const closed = scope.blocks.pop();
-        if (closed?.playedInThen) scope.endsWithPlay = true;
+        if (closed?.playDoneInThen) scope.endsWithPlayDone = true;
       }
       if (
         !second ||
@@ -543,7 +543,7 @@ function readScope(
         (scope.currentFunction && second === 'function')
       ) {
         scope.event = undefined;
-        scope.endsWithPlay = false;
+        scope.endsWithPlayDone = false;
         scope.currentFunction = undefined;
         scope.blocks = [];
         scope.locals.clear();
@@ -552,16 +552,17 @@ function readScope(
       const block = scope.blocks.at(-1);
       if (block?.kind === 'if' && !block.otherwise) {
         block.otherwise = true;
-        block.playedInThen = scope.endsWithPlay;
-        scope.endsWithPlay = false;
+        block.playDoneInThen = scope.endsWithPlayDone;
+        scope.endsWithPlayDone = false;
         block.locals.clear();
       }
     } else if (
       head === 'play' &&
+      second === 'done' &&
       scope.event &&
       contract.actions.playDone?.events.includes(scope.event)
     ) {
-      scope.endsWithPlay = true;
+      scope.endsWithPlayDone = true;
     } else if (
       (scope.event || scope.currentFunction) &&
       (head === 'if' || (head === 'repeat' && contract.repeatCount !== undefined))
@@ -1270,12 +1271,12 @@ function candidateList(
   ];
 
   const block = scope.blocks.at(-1);
-  if (!first && scope.endsWithPlay)
+  if (!first && scope.endsWithPlayDone)
     return [
       choice(block ? `end ${block.kind}` : 'end'),
       ...(block?.kind === 'if' && !block.otherwise ? [choice('else')] : []),
     ];
-  const canPlay =
+  const canPlayDone =
     event &&
     contract.actions.playDone?.events.includes(event) &&
     canFinishHandler(scope, afterLine);
@@ -1283,8 +1284,7 @@ function candidateList(
     (entry) =>
       event &&
       entry.events.includes(event) &&
-      (canPlay ||
-        (entry !== contract.actions.playScoreMarker && entry !== contract.actions.playDone)) &&
+      (entry !== contract.actions.playDone || canPlayDone) &&
       (entry !== contract.actions.setFieldFocus || !variables.has('fieldFocus')) &&
       (entry !== contract.actions.setItemDelimiter || !variables.has('itemDelimiter')) &&
       (entry !== contract.actions.setEditShortCutsEnabled ||

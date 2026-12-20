@@ -174,6 +174,7 @@ export function studioBehaviorTrialCommand(
       traceIndex: index,
       instanceId: row.instanceId,
       traceLocation: { line: row.line, column: row.column },
+      ...(row.resumedFromLine && { resumedFromLine: row.resumedFromLine }),
     },
     result: evaluateStudioBehaviorTrial({
       source: definition,

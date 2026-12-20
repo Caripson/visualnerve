@@ -549,6 +549,25 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	}
 }
 
+func TestStudioPlayContinuationContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	props := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if props("StudioAuthoringCapabilities")["studioPlayContinuations"].(object)["type"] != "boolean" {
+		t.Fatal("Missing sequence continuation capability")
+	}
+	trace := props("StudioBehaviorRunProjection")["trace"].(object)["items"].(object)["properties"].(object)
+	for _, field := range []any{trace["resumedFromLine"], props("StudioBehaviorTrialCapturedSource")["resumedFromLine"], props("StudioBehaviorTrialSuccess")["suspendedAtLine"]} {
+		if field.(object)["type"] != "integer" || field.(object)["minimum"] != float64(1) {
+			t.Error("Sequence call locations must be positive line numbers", field)
+		}
+	}
+	for _, fields := range []object{trace, props("StudioBehaviorTrialSuccess"), props("StudioBehaviorTrialInput")} {
+		if fields["locals"] != nil || fields["continuation"] != nil {
+			t.Error("Handler continuations must stay private to the worker")
+		}
+	}
+}
+
 func TestStudioScoreTransportContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(schema any) object { return schema.(object)["properties"].(object) }

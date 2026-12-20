@@ -41608,6 +41608,10 @@
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
             "type": "boolean"
           },
+          "studioPlayContinuations": {
+            "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat.",
+            "type": "boolean"
+          },
           "studioPlaySequences": {
             "description": "VNS 4 play marker and play done can call and return from sequences within the captured project.",
             "type": "boolean"
@@ -42677,6 +42681,11 @@
                   ],
                   "type": "string"
                 },
+                "resumedFromLine": {
+                  "description": "Source line of the play marker call that suspended this handler. Its event preserves the calling frame and uses the tick and arrival ordinal of the return.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
                 "spriteGeometry": {
                   "$ref": "#/components/schemas/StudioSpriteGeometrySamples"
                 },
@@ -42903,6 +42912,11 @@
           },
           "name": {
             "type": "string"
+          },
+          "resumedFromLine": {
+            "description": "The captured event came from a resumed handler. Its isolated trial starts at handler entry without saved locals.",
+            "minimum": 1,
+            "type": "integer"
           },
           "runId": {
             "format": "uuid",
@@ -46340,6 +46354,11 @@
           },
           "spriteHits": {
             "$ref": "#/components/schemas/StudioSpriteHits"
+          },
+          "suspendedAtLine": {
+            "description": "The trial proposed a sequence call and stopped before the rest of the handler. Continue in live playback.",
+            "minimum": 1,
+            "type": "integer"
           },
           "timers": {
             "$ref": "#/components/schemas/StudioTrialTimers"

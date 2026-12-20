@@ -202,6 +202,202 @@ it('clears pending returns on reset while replay can still resume inside the nes
   }
 });
 
+it('continues once after each call with live globals, saved locals and the new tick', () => {
+  const capture = fixture();
+  const project = capture.project;
+  project.behaviorInstances![1].parameters = { target: chapter, second: detail };
+  capture.behaviorSources![0].source = `parameter target as text
+parameter second as text
+property entries as number = 0
+global progress as number = 0
+on spriteActivated
+  set entries to entries + 1
+  local firstFrame as number = event.frame
+  local secret as text = "private-local"
+  play marker target
+  if secret == "private-local" then
+    set progress to progress + firstFrame
+    play marker second
+  end if
+  set entries to entries + progress
+  set opacity of sprite to entries
+end`;
+  capture.behaviorSources![2].source = `global progress as number = 0
+on spriteActivated
+  set progress to progress + 10
+  play done
+end`;
+  const { run, activate, verify } = setup(capture);
+  const props = () =>
+    run.state().behaviors?.instanceProperties.find(({ instanceId }) => instanceId === 'open')
+      ?.values;
+  const start = activate(open);
+  expect(start).toMatchObject({ sequenceDepth: 1, position: { sceneId: 'chapter', frame: 0 } });
+  expect(props()).toEqual({ entries: 1 });
+  expect(run.state().behaviors?.globals).toEqual({ progress: 0 });
+  expect(JSON.stringify(run.state())).not.toContain('private-local');
+  expect(JSON.stringify(run.replayProjection().sequenceReturns)).toContain('private-local');
+  const first = activate(back);
+  expect(first).toMatchObject({ sequenceDepth: 1, position: { sceneId: 'detail', frame: 0 } });
+  expect(run.state().behaviors?.globals).toEqual({ progress: 11 });
+  expect(props()).toEqual({ entries: 1 });
+  const result = activate(back);
+  expect(result.position).toEqual({ sceneId: 'index', frame: 1 });
+  expect(result).not.toHaveProperty('sequenceDepth');
+  expect(run.state().behaviors?.globals).toEqual({ progress: 21 });
+  expect(props()).toEqual({ entries: 22 });
+  expect(run.state().behaviors?.spriteOpacity).toMatchObject([{ spriteId: open, percent: 22 }]);
+  const trace = run
+    .state()
+    .behaviors!.trace.filter((row) => row.instanceId === 'open' && row.outcome === 'handled');
+  expect(
+    trace.map(({ event, resumedFromLine }) => [event.tick, event.frame, resumedFromLine]),
+  ).toEqual([
+    [start.tick, 1, undefined],
+    [first.tick, 1, 9],
+    [result.tick, 1, 12],
+  ]);
+  expect(JSON.stringify(run.state())).not.toContain('private-local');
+  verify();
+});
+
+it('resumes frame code on the next frame and uses the original call frame for a second return', () => {
+  const capture = fixture();
+  capture.project.frameBehaviors![0].parameters = { target: detail, next: chapter };
+  capture.behaviorSources![1].source = `parameter target as text
+parameter next as text
+global visits as number = 0
+on frameEntered
+  set visits to visits + 1
+  play marker target
+  set visits to visits + 1
+  play marker next
+  set visits to visits + 1
+end`;
+  const { run, activate, advance, verify } = setup(capture);
+  const first = activate(open);
+  const nested = advance(first.tick + frameTicks);
+  expect(nested.sequenceDepth).toBe(2);
+  expect(run.state().behaviors?.globals).toEqual({ visits: 1 });
+  expect(activate(back)).toMatchObject({
+    sequenceDepth: 2,
+    position: { sceneId: 'chapter', frame: 0 },
+  });
+  expect(run.state().behaviors?.globals).toEqual({ visits: 2 });
+  expect(activate(back)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 2 },
+  });
+  expect(run.state().behaviors?.globals).toEqual({ visits: 3 });
+  expect(activate(back).position).toEqual({ sceneId: 'index', frame: 1 });
+  verify();
+});
+
+it('still enters the destination frame when a resumed play done has no caller left', () => {
+  const capture = fixture();
+  const frames = capture.project.frameBehaviors!;
+  frames[0].sceneId = 'index';
+  frames.push({
+    id: 'arrived',
+    sceneId: 'index',
+    frame: 2,
+    definitionId: 'arrived',
+    enabled: true,
+    parameters: {},
+  });
+  capture.project.scenes[2].frameCount = 1;
+  capture.behaviorSources![1].source = `parameter target as text
+on frameEntered
+  play marker target
+  play done
+end`;
+  capture.behaviorSources!.push({
+    id: 'arrived',
+    name: 'Arrival',
+    version: 4,
+    source: `global arrived as number = 0
+on frameEntered
+  set arrived to arrived + 1
+end`,
+  });
+  const { run, activate, verify } = setup(capture);
+  expect(run.state().score).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'detail', frame: 0 },
+  });
+  const returned = activate(back);
+  expect(returned).not.toHaveProperty('sequenceDepth');
+  expect(returned.position).toEqual({ sceneId: 'index', frame: 2 });
+  expect(run.state().behaviors?.globals).toEqual({ arrived: 1 });
+  verify();
+});
+
+it('finishes a suspended final frame once on automatic return and retains its outer caller', () => {
+  const capture = fixture();
+  capture.project.scenes[1].frameCount = 2;
+  capture.behaviorSources![1].source = `parameter target as text
+global visits as number = 0
+on frameEntered
+  play marker target
+  set visits to visits + 1
+end`;
+  const { run, activate, advance, verify } = setup(capture);
+  const first = activate(open);
+  expect(advance(first.tick + frameTicks)).toMatchObject({
+    sequenceDepth: 2,
+    position: { sceneId: 'detail', frame: 0 },
+  });
+  expect(advance(first.tick + 3 * frameTicks)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 1 },
+  });
+  expect(run.state().behaviors?.globals).toEqual({ visits: 1 });
+  expect(advance(first.tick + 4 * frameTicks).position).toEqual({ sceneId: 'index', frame: 1 });
+  verify();
+});
+
+it('restores a Cast pointer continuation inside a repeat without redelivering the press', () => {
+  const capture = fixture('cast');
+  capture.behaviorSources![0].source = `parameter target as text
+global sum as number = 0
+on castPointer
+  if event.phase == "up" then
+    local stamp as number = event.x
+    repeat 2
+      play marker target
+      set sum to sum + stamp
+      set stamp to stamp + 1
+    end repeat
+  end if
+end`;
+  const { run, send, activate, verify } = setup(capture);
+  const first = send({
+    kind: 'stage-pointer',
+    spriteId: open,
+    phase: 'up',
+    button: 'primary',
+    pointerType: 'mouse',
+    x: 22,
+    y: 7,
+    shift: false,
+    ctrl: false,
+    meta: false,
+    alt: false,
+  });
+  expect(first.sequenceDepth).toBe(1);
+  expect(activate(back)).toMatchObject({
+    sequenceDepth: 1,
+    position: { sceneId: 'chapter', frame: 0 },
+  });
+  expect(run.state().behaviors?.globals).toEqual({ sum: 22 });
+  expect(activate(back).position).toEqual({ sceneId: 'index', frame: 1 });
+  expect(run.state().behaviors?.globals).toEqual({ sum: 45 });
+  expect(run.state().inputs.filter(({ intent }) => intent.kind === 'stage-pointer')).toHaveLength(
+    1,
+  );
+  verify();
+});
+
 it('uses a primary Cast release once even when the button has its own marker action', () => {
   const { run, send, activate, verify } = setup(fixture('cast'));
   const before = run.state().score;

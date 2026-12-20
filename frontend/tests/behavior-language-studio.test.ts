@@ -149,7 +149,7 @@ end`,
   });
 
   it.each(['play marker destination', 'play done'])(
-    'limits %s to the end of a supported handler',
+    'accepts %s in supported handlers only',
     (command) => {
       const compile = (event: string, body = command) =>
         compileStudioBehavior(`parameter destination as text\non ${event}\n  ${body}\nend`);
@@ -173,22 +173,6 @@ end`,
         'castKey',
       ])
         expect(compile(event)).toMatchObject({ ok: false, error: { code: 'context', line: 3 } });
-      for (const body of [
-        `${command}\n  signal score "later"`,
-        `if true then\n    ${command}\n  end if\n  play done`,
-        `if true then\n  else\n    ${command}\n    pass\n  end if`,
-        `repeat 1\n    ${command}\n  end repeat`,
-        `repeat 2\n    if true then\n      ${command}\n    end if\n  end repeat`,
-      ]) {
-        expect(compile('spritePointer', body)).toMatchObject({
-          ok: false,
-          error: {
-            code: 'syntax',
-            line: 3 + body.split('\n').findIndex((line) => line.trim() === command),
-            message: expect.stringContaining('last in the handler'),
-          },
-        });
-      }
       expect(compile('frameEntered', command + ' extra')).toMatchObject({
         ok: false,
         error: { code: 'syntax' },
@@ -196,6 +180,26 @@ end`,
       expect(compileBehavior(`on run\n  ${command}\nend`, 3)).toMatchObject({ ok: false });
     },
   );
+
+  it('requires play done to exit the handler even inside a branch', () => {
+    const command = 'play done';
+    for (const body of [
+      `${command}\n  signal score "later"`,
+      `if true then\n    ${command}\n  end if\n  play done`,
+      `if true then\n  else\n    ${command}\n    pass\n  end if`,
+      `repeat 1\n    ${command}\n  end repeat`,
+      `repeat 2\n    if true then\n      ${command}\n    end if\n  end repeat`,
+    ]) {
+      expect(compileStudioBehavior(`on spritePointer\n  ${body}\nend`)).toMatchObject({
+        ok: false,
+        error: {
+          code: 'syntax',
+          line: 2 + body.split('\n').findIndex((line) => line.trim() === command),
+          message: expect.stringContaining('last in the handler'),
+        },
+      });
+    }
+  });
 
   it('keeps Studio admission explicit and ordinary language discovery unchanged', () => {
     const source = 'on frameEntered\n  signal score "rush"\nend';

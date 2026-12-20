@@ -142,6 +142,7 @@ export const studioGeometryReaders = {
   spriteConstraint: { args: ['text'], result: 'text' },
 } as const;
 export const BEHAVIOR_BINDING_LIMIT = 500;
+export const STUDIO_CONTINUATION_LOCAL_BYTES = 64 * 1024;
 export const STUDIO_FUNCTION_LIMITS = {
   imports: 16,
   expressionDepth: 16,

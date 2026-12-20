@@ -1239,6 +1239,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
+	StudioPlayContinuations         *bool    `json:"studioPlayContinuations,omitempty"`
 	StudioPlaySequences             *bool    `json:"studioPlaySequences,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioPrimaryScripts            *bool    `json:"studioPrimaryScripts,omitempty"`
@@ -1602,18 +1603,19 @@ type StudioBehaviorTrialCapturedSelector struct {
 }
 
 type StudioBehaviorTrialCapturedSource struct {
-	BaseVersion   int64                       `json:"baseVersion"`
-	DefinitionID  string                      `json:"definitionId"`
-	InstanceID    string                      `json:"instanceId"`
-	Kind          string                      `json:"kind"`
-	Name          string                      `json:"name"`
-	RunID         string                      `json:"runId"`
-	Scope         string                      `json:"scope"`
-	SnapshotID    int64                       `json:"snapshotId"`
-	Source        string                      `json:"source"`
-	TraceIndex    int64                       `json:"traceIndex"`
-	TraceLocation StudioBehaviorTrialLocation `json:"traceLocation"`
-	Version       int64                       `json:"version"`
+	BaseVersion     int64                       `json:"baseVersion"`
+	DefinitionID    string                      `json:"definitionId"`
+	InstanceID      string                      `json:"instanceId"`
+	Kind            string                      `json:"kind"`
+	Name            string                      `json:"name"`
+	ResumedFromLine *int64                      `json:"resumedFromLine,omitempty"`
+	RunID           string                      `json:"runId"`
+	Scope           string                      `json:"scope"`
+	SnapshotID      int64                       `json:"snapshotId"`
+	Source          string                      `json:"source"`
+	TraceIndex      int64                       `json:"traceIndex"`
+	TraceLocation   StudioBehaviorTrialLocation `json:"traceLocation"`
+	Version         int64                       `json:"version"`
 }
 
 type StudioBehaviorTrialDiagnostic struct {
@@ -2210,6 +2212,7 @@ type StudioBehaviorTrialSuccess struct {
 	Properties           StudioBehaviorProperties                             `json:"properties"`
 	SpriteGeometry       *StudioSpriteGeometrySamples                         `json:"spriteGeometry,omitempty"`
 	SpriteHits           *StudioSpriteHits                                    `json:"spriteHits,omitempty"`
+	SuspendedAtLine      *int64                                               `json:"suspendedAtLine,omitempty"`
 	Timers               *StudioTrialTimers                                   `json:"timers,omitempty"`
 }
 
@@ -5151,6 +5154,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Name                 string                       `json:"name"`
 	Outcome              string                       `json:"outcome"`
 	Propagation          *string                      `json:"propagation,omitempty"`
+	ResumedFromLine      *int64                       `json:"resumedFromLine,omitempty"`
 	SpriteGeometry       *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
 	SpriteHits           *StudioSpriteHits            `json:"spriteHits,omitempty"`
 	TimerOutcome         *string                      `json:"timerOutcome,omitempty"`
