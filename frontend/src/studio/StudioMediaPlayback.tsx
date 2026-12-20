@@ -19,6 +19,15 @@ const MediaContext = createContext<
   { report: ReportIssue; issues: ReadonlyMap<symbol, MediaIssue> } | undefined
 >(undefined);
 
+type MasterVolume = { level: number; muted: boolean };
+const VolumeContext = createContext<
+  { volume: MasterVolume; setVolume: (volume: MasterVolume) => void } | undefined
+>(undefined);
+
+export function useStudioMasterVolume() {
+  return useContext(VolumeContext);
+}
+
 const sources = new Map<string, { url: string; references: number }>();
 
 function localSource(asset: StudioMediaAssetV1) {
@@ -87,10 +96,7 @@ function attachMedia(
       element.pause();
     }
 
-    // Audio permission for a silent video need not be granted.
-    element.muted = clip.volume === 0;
     try {
-      element.volume = clip.volume;
       element.playbackRate = clip.playbackRate;
       if (element.readyState >= 1) {
         const key = `${clip.id}:${clip.seekKey}`;
@@ -137,10 +143,21 @@ function attachMedia(
   element.addEventListener('error', reportFailure);
   element.src = source.url;
   return {
-    update(next: StudioMediaPlayback) {
+    update(next: StudioMediaPlayback, gain: number) {
+      const mixOnly = clip === next;
       const resumed = !clip?.playing && next.playing;
       clip = next;
-      sync(resumed);
+      // Mix at the output so changing the monitor level never seeks or restarts a clip.
+      try {
+        const volume = next.volume * gain;
+        element.volume = volume;
+        element.muted = volume === 0;
+      } catch {
+        element.pause();
+        reportFailure();
+        return;
+      }
+      if (!mixOnly) sync(resumed);
     },
     disconnect() {
       closed = true;
@@ -160,6 +177,8 @@ function useLocalPlayback<Element extends HTMLMediaElement>(clip: StudioMediaPla
   const controller = useRef<ReturnType<typeof attachMedia>>(undefined);
   const key = useRef(Symbol('Studio media element'));
   const report = useContext(MediaContext)?.report;
+  const master = useStudioMasterVolume()?.volume;
+  const gain = master?.muted ? 0 : (master?.level ?? 100) / 100;
   const { asset } = clip;
   useLayoutEffect(() => {
     if (!ref.current) return;
@@ -171,11 +190,15 @@ function useLocalPlayback<Element extends HTMLMediaElement>(clip: StudioMediaPla
       playback.disconnect();
     };
   }, [asset, report]);
-  useLayoutEffect(() => controller.current?.update(clip), [clip]);
+  useLayoutEffect(() => controller.current?.update(clip, gain), [clip, gain]);
   return ref;
 }
 
 export function StudioMediaScope({ children }: { children: ReactNode }) {
+  // Nested Film Loop previews have their own issue reporting but share the workspace mix.
+  const inherited = useStudioMasterVolume();
+  const [volume, setVolume] = useState({ level: 100, muted: false });
+  const master = useMemo(() => inherited ?? { volume, setVolume }, [inherited, volume]);
   const [issues, setIssues] = useState<ReadonlyMap<symbol, MediaIssue>>(() => new Map());
   const report = useCallback<ReportIssue>((id, issue) => {
     setIssues((current) => {
@@ -188,7 +211,11 @@ export function StudioMediaScope({ children }: { children: ReactNode }) {
     });
   }, []);
   const value = useMemo(() => ({ report, issues }), [report, issues]);
-  return <MediaContext.Provider value={value}>{children}</MediaContext.Provider>;
+  return (
+    <VolumeContext.Provider value={master}>
+      <MediaContext.Provider value={value}>{children}</MediaContext.Provider>
+    </VolumeContext.Provider>
+  );
 }
 
 export function StudioMediaStatus({
@@ -251,7 +278,6 @@ export function StudioStageVideo({ clip }: { clip: StudioMediaPlayback }) {
       aria-label={clip.name}
       playsInline
       preload="auto"
-      muted={clip.volume === 0}
       style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
     />
   );

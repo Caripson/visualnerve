@@ -2,6 +2,15 @@
   position: relative;
 }
 
+.studio-score-loop-range {
+  position: absolute;
+  bottom: 0;
+  height: 0.375rem;
+  border-inline: 2px solid var(--accent);
+  border-bottom: 3px solid var(--accent);
+  pointer-events: none;
+}
+
 .studio-score-frame-range {
   position: absolute;
   z-index: 1;

@@ -256,7 +256,12 @@ import { visibleStudioTrails } from './sprite-trails';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { studioPropertyBindingSourceOptions } from './property-bindings';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
-import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
+import {
+  studioScoreTicksPerSecond,
+  validStudioLoopRange,
+  type StudioScoreLoopRange,
+  type StudioScorePosition,
+} from './score-runtime';
 import {
   reviewStudioSavedRemoval,
   studioSavedObjectNouns,
@@ -4408,18 +4413,19 @@ function StudioWorkspaceView({
 
   function playStudio(
     markerId?: string | null,
-    activation?: StudioPreviewActivation,
+    activation?: StudioPreviewActivation | ({ kind: 'loop-range' } & StudioScoreLoopRange),
     leavePreview = false,
   ) {
     const requestSession = playbackSession.current;
     const requestPreview = previewRevision.current;
     const clicked = simulationService.studioView(diagramId);
+    const loop = activation?.kind === 'loop-range' ? activation : undefined;
     const completed =
       !activation && clicked?.state?.status === 'completed' && !clicked.error ? clicked : undefined;
     const clickedScore = markerId === undefined ? undefined : reusableRun(clicked);
     const clickedRun = activation && reusableRun(clicked);
     if (activation && clicked && simulationService.studioResetPending(diagramId, clicked.id))
-      return;
+      return Promise.resolve();
     const clickedActivationScope =
       activation && clicked
         ? simulationService.studioControlSignal(diagramId, clicked.id)
@@ -4432,7 +4438,7 @@ function StudioWorkspaceView({
       !clickedActivationScope?.aborted &&
       (!activation || requestPreview === previewRevision.current) &&
       isPlaybackDocumentCurrent();
-    playbackQueue.current = playbackQueue.current.then(async () => {
+    const work = playbackQueue.current.then(async () => {
       if (!current()) return;
       setRunError('');
       try {
@@ -4456,6 +4462,24 @@ function StudioWorkspaceView({
         )
           return;
         let active = reusableRun(existing);
+        if (loop) {
+          if (clicked?.id !== existing?.id || (existing && !active))
+            throw new StorageError(
+              409,
+              'Stop or reset the current run before looping these frames.',
+            );
+          if (
+            active &&
+            !validStudioLoopRange(
+              loop,
+              active.project.scenes.find(({ id }) => id === loop.sceneId)?.frameCount,
+            )
+          )
+            throw new StorageError(
+              422,
+              'The range is outside the captured Score. Stop the run to use saved edits.',
+            );
+        }
         const start = markerId ? { markerId } : undefined;
         if (
           markerId !== undefined &&
@@ -4475,6 +4499,14 @@ function StudioWorkspaceView({
           const saved = useEditor.getState().graph;
           if (!saved || !current()) return;
           const savedProject = getStudioProject(saved);
+          if (
+            loop &&
+            !validStudioLoopRange(
+              loop,
+              savedProject?.scenes.find(({ id }) => id === loop.sceneId)?.frameCount,
+            )
+          )
+            throw new StorageError(422, 'Choose frames inside the saved Score scene.');
           if (
             activation?.kind === 'chart' &&
             !savedProject?.chartBindings?.some(({ nodeId }) => nodeId === activation.nodeId)
@@ -4512,10 +4544,26 @@ function StudioWorkspaceView({
           automaticPlay = simulationService.studioAutomaticPlaySignal(diagramId, active.id);
         }
         if (leavePreview && active.state?.preview)
-          await simulationService.controlStudio(diagramId, active.id, {
-            kind: 'studio-leave-preview',
-          });
+          await simulationService.controlStudio(
+            diagramId,
+            active.id,
+            {
+              kind: 'studio-leave-preview',
+            },
+            undefined,
+            activationScope,
+            { confirmProjection: !!loop },
+          );
         if (!current()) return;
+        if (loop) {
+          const confirmed = await sendPlaybackInput(
+            active.id,
+            { kind: 'studio-input', intent: loop },
+            activationScope,
+          );
+          if (!confirmed || !current()) return;
+          changeEditorPreview(undefined);
+        }
         if (activation?.kind === 'chart') {
           if (active.state?.preview)
             throw new Error('Return to live Score to use Chart interactions.');
@@ -4567,10 +4615,15 @@ function StudioWorkspaceView({
           current() &&
           !(cause instanceof StudioControlReset) &&
           !(cause instanceof StudioAutomaticPlayInterrupted)
-        )
+        ) {
+          if (loop) throw cause;
           setRunError(cause instanceof Error ? cause.message : String(cause));
+        }
       }
     });
+    // The loop dialog owns retry and focus. A failed submission must not block later playback.
+    playbackQueue.current = work.catch(() => {});
+    return work;
   }
 
   function stageDropKind(dataTransfer: DataTransfer) {
@@ -5947,6 +6000,12 @@ function StudioWorkspaceView({
           }
           frameClipboard={frameClipboard?.info}
           onEditFrames={editable ? editFrames : undefined}
+          loopRange={live?.score.loopRange}
+          onLoopFrames={
+            editable && !resetting && !behaviorFault && !replaying
+              ? (range) => playStudio(undefined, { kind: 'loop-range', ...range }, true)
+              : undefined
+          }
           spriteClipboardAvailable={!!scoreClipboard}
           scoreSequenceSaving={!!activeScoreSequence && !activeScoreSequence.error}
           onCopySprites={editable ? copyScoreSprites : undefined}

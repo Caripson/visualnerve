@@ -22,6 +22,7 @@ import { getStudioProject, validateStudioExploreValue } from '../studio/document
 import { isStudioStageFieldIntent } from '../studio/field-input';
 import { prepareStudioDuplicate } from '../studio/duplicate';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
+import { validStudioLoopRange } from '../studio/score-runtime';
 import { studioBridgeGrant, studioRunVersionConflict } from '../studio/bridge-authority';
 import type { StudioPlayerRunOptions, StudioPlayerSelection } from '../studio/player/document';
 import {
@@ -270,6 +271,9 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'arrivalOrdinal',
       'resetRevision',
       'position',
+      'sceneId',
+      'firstFrame',
+      'endFrame',
       'controlId',
       'value',
       'command',
@@ -288,8 +292,23 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'hold':
     case 'resume':
     case 'next':
+    case 'step-forward':
+    case 'step-backward':
+    case 'clear-loop':
       fields(payload, ['kind'], 'this Score control');
       return { kind: 'studio-input', intent: { kind: input.kind } };
+    case 'loop-range': {
+      fields(payload, ['kind', 'sceneId', 'firstFrame', 'endFrame'], 'a Score loop');
+      const range = {
+        sceneId: entityId(input.sceneId, 'sceneId'),
+        firstFrame: nonnegative(input.firstFrame, 'First frame'),
+        endFrame: nonnegative(input.endFrame, 'End frame'),
+      };
+      const scene = live.project.scenes.find(({ id }) => id === range.sceneId);
+      if (!validStudioLoopRange(range, scene?.frameCount))
+        throw new StorageError(422, 'Choose at least one frame in a scene captured by this run.');
+      return { kind: 'studio-input', intent: { kind: 'loop-range', ...range } };
+    }
     case 'goto': {
       fields(payload, ['kind', 'markerId'], 'a marker control');
       const markerId = entityId(input.markerId, 'markerId');

@@ -166,6 +166,17 @@ Moveable starts off for each new placement. Copies keep the setting. You can ena
 
 **Lock geometry** protects the sprite while you edit. **Moveable** controls dragging during playback. Physics, a position binding or position keyframes can control the position instead. To let the viewer drag a keyframed sprite temporarily, a script can [hold its Score channel](/help/visual-nerve-script/#hold-a-sprite-while-the-score-advances) and release it afterwards. For text, select **Playback editing → Read-only** if you want dragging to move the text instead of selecting characters.
 
+## Step through a movie and loop selected frames
+
+1. Open **Light trails**. In Score, hold **Shift** and drag across frames 30 to 59 on the ruler. You can also choose **Edit Score → Edit Frames…** and enter both frame numbers.
+2. Choose **Loop selected frames** under **Frame action** and confirm. Playback starts at 30 and returns to 30 after 59. Both Score windows highlight the same range. All channels play together.
+3. Choose **Pause**, then **Step backward** or **Step forward**. Each step visits a live frame, including its scripts and cues. A step back from 30 wraps to 59. The model and physics keep their current state and time moves forward.
+4. Choose **Clear loop** to continue past 59. If paused, press **Play** to resume. **Reset** clears the loop and returns to the original opening frame.
+
+A loop follows the movie's tempo, waits, holds and run duration. A jump outside the range clears it. If an action is queued for Play, play it before stepping or changing the loop. Choose **Preview frame** to inspect frames without running their scripts. The step buttons then move only the preview. Choose **Return to live Score** to resume live stepping.
+
+Use the speaker icon (**Master volume**) to adjust all Score audio and video together. Use the arrow keys to fine-tune the level, **Mute** to silence playback and **Escape** to close the slider. Both Score windows use the same level. Clip settings, exported media and Player packages retain their original levels.
+
 ## Move sprites between Score windows
 
 1. Open a scene and choose **Window → New Score Window**. Leave **Score** at the start of the scene. In **Score 2**, scroll to a later part and set **Score zoom** to 200%.

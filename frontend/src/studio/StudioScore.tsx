@@ -71,7 +71,7 @@ import {
   useScoreDraftSave,
 } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
-import { useScoreFrames } from './StudioScoreFrames';
+import { useScoreFrames, type LoopFrames } from './StudioScoreFrames';
 import type { StudioFrameAction, StudioFrameClipboardInfo } from './score-frames';
 import { StudioSpanMoveable } from './StudioSpanMoveable';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
@@ -82,7 +82,12 @@ import {
   type StudioContextMenuItem,
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
-import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import {
+  validStudioLoopRange,
+  type StudioMarker,
+  type StudioScoreCue,
+  type StudioScoreLoopRange,
+} from './score-runtime';
 import { revealScorePlacement, revealScoreRange } from './score-scroll';
 import type { ScoreWindowDrag } from './score-window-drag';
 import type { ScoreWindowId } from './score-windows';
@@ -126,6 +131,8 @@ interface StudioScoreProps {
   scoreSequenceSaving?: boolean;
   frameClipboard?: StudioFrameClipboardInfo;
   onEditFrames?: (action: StudioFrameAction) => Promise<void>;
+  onLoopFrames?: LoopFrames;
+  loopRange?: StudioScoreLoopRange;
   onSelect: (spriteId: string, spanId: string) => void;
   onKeyframeSelectionChange?: (selection: StudioScoreKeyframeSelection | undefined) => void;
   onSpanSelectionChange?: (
@@ -1645,6 +1652,8 @@ export function StudioScore({
   scoreSequenceSaving = false,
   frameClipboard,
   onEditFrames,
+  onLoopFrames,
+  loopRange,
   onSelect,
   onKeyframeSelectionChange,
   onSpanSelectionChange,
@@ -1946,6 +1955,10 @@ export function StudioScore({
   const previewSolo = channels.find(({ id }) => id === soloChannelId)?.id;
   const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
+  const loop =
+    loopRange?.sceneId === sceneId && validStudioLoopRange(loopRange, frameCount)
+      ? loopRange
+      : undefined;
   const openKeyframe: NonNullable<StudioScoreProps['onEditKeyframe']> = (
     spanId,
     property,
@@ -2000,6 +2013,7 @@ export function StudioScore({
     channels,
     pixelsPerFrame,
     edit: onEditFrames,
+    onLoopFrames,
     clipboard: frameClipboard,
   });
   const tickStep = Math.max(5, Math.ceil(frameCount / Math.min(120, timelineWidth / 64) / 5) * 5);
@@ -3779,6 +3793,18 @@ export function StudioScore({
                     {frame}
                   </span>
                 ))}
+                {loop && (
+                  <i
+                    className="studio-score-loop-range"
+                    aria-hidden="true"
+                    data-loop-start={loop.firstFrame}
+                    data-loop-end={loop.endFrame}
+                    style={{
+                      left: loop.firstFrame * pixelsPerFrame,
+                      width: (loop.endFrame - loop.firstFrame) * pixelsPerFrame,
+                    }}
+                  />
+                )}
                 {playheadFrame !== undefined && playheadFrame < scene.frameCount && (
                   <i
                     className="studio-score-playhead"
@@ -3956,10 +3982,12 @@ export function StudioScore({
       )}
       {onPreviewFrame && (
         <span className="studio-score-shortcuts" id={rulerHelp}>
+          {loop && `Loop frames ${loop.firstFrame} through ${loop.endFrame - 1}. `}
           Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
           to preview the first or last frame.
           {onEditFrames &&
             ' Press Enter or double-click the ruler to edit frames. Shift-drag the ruler for whole frames or start on an empty cell to select rows.'}
+          {onEditFrames && onLoopFrames && ' Choose Loop selected frames to repeat that range.'}
           {canUpdateRanges && ' Press Command or Control+B to end selected sprites on this frame.'}
         </span>
       )}

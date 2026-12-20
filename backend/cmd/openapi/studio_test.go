@@ -549,6 +549,25 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	}
 }
 
+func TestStudioScoreTransportContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	score := schemas["StudioScoreState"].(object)
+	loop := properties(score)["loopRange"].(object)
+	if slices.Contains(score["required"].([]any), "loopRange") || loop["additionalProperties"] != false ||
+		!reflect.DeepEqual(loop["required"], []any{"sceneId", "firstFrame", "endFrame"}) ||
+		properties(loop)["firstFrame"].(object)["minimum"] != float64(0) ||
+		properties(loop)["endFrame"].(object)["minimum"] != float64(1) {
+		t.Fatal("Score loop must be optional and bounded by whole frame numbers", loop)
+	}
+	via := properties(schemas["StudioScoreTraceRow"])["via"].(object)["enum"].([]any)
+	for _, cause := range []string{"step-forward", "step-backward", "range-loop"} {
+		if !slices.Contains(via, any(cause)) {
+			t.Error("Missing Score arrival cause", cause)
+		}
+	}
+}
+
 func TestStudioTempoPointContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	tempo := schemas["StudioTempoPoint"].(map[string]any)

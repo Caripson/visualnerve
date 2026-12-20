@@ -5,7 +5,10 @@ import {
   Pause,
   Pencil,
   Play,
+  Repeat,
   RotateCcw,
+  StepBack,
+  StepForward,
   Send,
   SkipForward,
   Square,
@@ -33,6 +36,7 @@ import {
   ScoreMarkerForm,
   useScoreDraftSave,
 } from './StudioScoreEventForms';
+import { StudioMasterVolume } from './StudioMasterVolume';
 import './score-controls.css';
 
 interface ScoreScenarioChoice {
@@ -361,6 +365,21 @@ export function StudioScoreControls({
   const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
   const pausedScore = liveScore && status === 'paused';
   const canControl = !resetting && liveScore && (running || status === 'paused');
+  const loop = snapshot?.loopRange;
+  const stepPosition = preview ?? (pausedScore ? livePosition : undefined);
+  const stepScene = stepPosition && capturedScenes.get(stepPosition.sceneId);
+  const canStep =
+    !resetting &&
+    !replaying &&
+    !running &&
+    stepPosition &&
+    stepScene &&
+    (preview || !pendingInputs);
+  const step = (direction: -1 | 1) => {
+    setDraft(undefined);
+    if (preview) onPreview({ sceneId: preview.sceneId, frame: preview.frame + direction });
+    else onIntent({ kind: direction === 1 ? 'step-forward' : 'step-backward' });
+  };
   const resumeScore = snapshot?.held && !pausedScore;
   const holdLabel = resumeScore ? 'Resume Score' : 'Hold Score';
   const nextFrameLabel = pausedScore ? 'Next frame on Play' : 'Next frame';
@@ -440,6 +459,46 @@ export function StudioScoreControls({
               <Square size={16} aria-hidden="true" />
             </button>
           )}
+          {stepPosition && stepScene && !playbackOnly && (
+            <>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Step backward"
+                title="Step backward"
+                disabled={!canStep || ((!loop || !!preview) && stepPosition.frame === 0)}
+                onClick={() => step(-1)}
+              >
+                <StepBack size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="studio-action-icon"
+                aria-label="Step forward"
+                title="Step forward"
+                disabled={
+                  !canStep ||
+                  ((!loop || !!preview) && stepPosition.frame + 1 >= stepScene.frameCount)
+                }
+                onClick={() => step(1)}
+              >
+                <StepForward size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
+          {loop && (
+            <button
+              type="button"
+              aria-label="Clear loop"
+              title={`Clear loop · ${loop.firstFrame}–${loop.endFrame - 1}`}
+              disabled={!canControl || !!(pausedScore && pendingInputs)}
+              onClick={() => onIntent({ kind: 'clear-loop' })}
+            >
+              <Repeat size={16} aria-hidden="true" />
+              {loop.firstFrame}–{loop.endFrame - 1}
+            </button>
+          )}
+          <StudioMasterVolume />
         </div>
         {scenario && (
           <ScoreScenarioSelect

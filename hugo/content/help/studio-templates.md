@@ -38,6 +38,8 @@ Press **Alt + W** (**Option + W** on Mac) from a canvas or panel header to open 
 
 Open **Window → New Score Window** to see two parts of one scene. **Score 2** opens as a floating panel. Move it by its title bar, resize it from the lower right, or dock it like any other panel. Scroll and zoom each timeline independently. To show more sprite rows, click the chevron beside **Channels** in either view. On a small screen, use **Window** to switch between **Score** and **Score 2**.
 
+To play part of the movie, hold **Shift** and drag across the Score ruler. Choose **Loop selected frames** under **Frame action** and confirm. Pause and use the step buttons to check the first and last frame. [Step through a movie and loop selected frames](/help/presentations/#step-through-a-movie-and-loop-selected-frames)
+
 Both views share the same playhead, selection and edits. When you select a Cast usage, Studio reveals it in the last Score you used if it is still visible. Closing one window keeps the other open. [Move sprites between Score windows](/help/presentations/#move-sprites-between-score-windows)
 
 Choose **Window → Paint** to open a floating bitmap editor. Drag its title bar to dock it beside Stage, or drop it on the **Code** title bar to switch between painting and scripting with tabs. You can hide Paint and reopen it in the same diagram without losing your draft. Choose **Update Cast image** to make the change visible on Stage.

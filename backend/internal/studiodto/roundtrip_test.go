@@ -247,16 +247,35 @@ func TestStudioInkRejectsMissingAndStrayFields(t *testing.T) {
 }
 
 func TestClosedTagOnlyVariantsRoundTrip(t *testing.T) {
-	for _, kind := range []string{"play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview", "replay"} {
+	for _, kind := range []string{"play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview", "replay", "step-forward", "step-backward", "clear-loop"} {
 		roundTrip(t, []byte(`{"kind":"`+kind+`"}`), &StudioRunControl{})
 	}
-	for _, kind := range []string{"hold", "resume", "next"} {
+	for _, kind := range []string{"hold", "resume", "next", "step-forward", "step-backward", "clear-loop"} {
 		roundTrip(t, []byte(`{"kind":"`+kind+`"}`), &StudioRunStateInputsItemIntent{})
 	}
 	for _, fill := range []any{&StudioRuntimeVectorFill{}, &StudioVectorEffectFill{}, &StudioVectorFill{}} {
 		roundTrip(t, []byte(`{"kind":"none"}`), fill)
 	}
 	roundTrip(t, []byte(`{"kind":"chartNode"}`), &StudioCastMemberContent{})
+}
+
+func TestStudioScoreLoopRangeRoundTrip(t *testing.T) {
+	const scene = `"sceneId":"254178ca-7c27-4403-a151-3a7be7459b0a"`
+	const frames = scene + `,"firstFrame":0,"endFrame":1`
+	control := []byte(`{"kind":"loop-range",` + frames + `}`)
+	for _, target := range []any{&StudioRunControl{}, &StudioRunStateInputsItemIntent{}} {
+		roundTrip(t, control, target)
+		for _, invalid := range []string{
+			`{"kind":"loop-range",` + scene + `,"firstFrame":0}`,
+			`{"kind":"clear-loop",` + frames + `}`,
+			`{"kind":"step-forward","frame":1}`,
+		} {
+			if err := json.Unmarshal([]byte(invalid), target); err == nil {
+				t.Errorf("%T accepted malformed Score control %s", target, invalid)
+			}
+		}
+	}
+	roundTrip(t, []byte(`{"position":{`+scene+`,"frame":0},"activeSpanIds":[],"activeSpriteIds":[],"tick":0,"arrivalOrdinal":1,"started":true,"held":false,"waits":[],"loopRange":{`+frames+`}}`), &StudioScoreState{})
 }
 
 func TestStudioSpriteHitsRoundTrip(t *testing.T) {

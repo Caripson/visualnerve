@@ -34,6 +34,7 @@ import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physi
 import {
   StudioScoreRuntime,
   studioScoreTicksPerSecond,
+  validStudioLoopRange,
   type StudioScoreBoundaryIntent,
   type StudioScoreIntent,
   type StudioScorePosition,
@@ -175,6 +176,7 @@ export class StudioWorkerRun {
   private exploreChanges = new BoundedRing<StudioExploreChange>(limits.exploreChanges);
   private exploreSequence = 0;
   private pauseAfterExplore: number | undefined;
+  private pauseAfterTransport: number | undefined;
   private pauseRequested = false;
   private pauseAfterTick: number | undefined;
   private explainMarkerOrdinal = 0;
@@ -231,8 +233,8 @@ export class StudioWorkerRun {
     return Math.max(0, this.completedThrough);
   }
 
-  get pausedExploreTarget() {
-    return this.pauseAfterExplore;
+  get pausedInputTarget() {
+    return this.pauseAfterExplore ?? this.pauseAfterTransport;
   }
 
   private get scoreResumeTick() {
@@ -288,6 +290,7 @@ export class StudioWorkerRun {
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
       pauseAfterTick: this.pauseAfterTick,
+      pauseAfterTransport: this.pauseAfterTransport,
       explainMarkerOrdinal: this.explainMarkerOrdinal,
       pauseAfterExplore: this.pauseAfterExplore,
     };
@@ -344,6 +347,9 @@ export class StudioWorkerRun {
     if (this.status === 'paused') this.status = 'running';
     this.pauseRequested = false;
     this.pauseAfterExplore = undefined;
+    // A later explicit Play supersedes a paused step/loop even when the
+    // opening model boundary needs more than one scheduler slice.
+    this.pauseAfterTransport = undefined;
   }
 
   pause() {
@@ -502,7 +508,39 @@ export class StudioWorkerRun {
       )
         throw new StorageError(422, 'Choose a sprite with a captured Stage activation.');
     }
+    const step = intent.kind === 'step-forward' || intent.kind === 'step-backward';
+    const transport = step || intent.kind === 'loop-range' || intent.kind === 'clear-loop';
+    if (transport) {
+      if (this.previewing || this.pauseAfterExplore !== undefined || this.pauseRequested)
+        throw new StorageError(409, 'Return to live Score and wait for the pause to finish.');
+      if (!this.running && this.pending.some(({ source }) => source === 'user'))
+        throw new StorageError(409, 'Play the queued inputs before changing Score playback.');
+      if (intent.kind === 'loop-range') {
+        const scene = this.capture.project.scenes.find(({ id }) => id === intent.sceneId);
+        if (!validStudioLoopRange(intent, scene?.frameCount))
+          throw new StorageError(422, 'Choose a nonempty loop inside one captured Score scene.');
+      } else {
+        const { loopRange, started, position } = this.score.snapshot();
+        if (intent.kind === 'clear-loop') {
+          if (!loopRange) throw new StorageError(409, 'There is no active Score loop to clear.');
+        } else {
+          if (this.running || !started)
+            throw new StorageError(409, 'Pause a live Score before stepping through frames.');
+          const scene = this.capture.project.scenes.find(({ id }) => id === position.sceneId);
+          const adjacent = position.frame + (intent.kind === 'step-forward' ? 1 : -1);
+          if (!scene || (!loopRange && (adjacent < 0 || adjacent >= scene.frameCount)))
+            throw new StorageError(409, 'There is no adjacent frame in this Score scene.');
+        }
+      }
+    }
     const tick = this.queueInput(intent, 'user', { explainMarkerOrdinal });
+    if (transport && !this.running) {
+      // Visit a real boundary, including the frame lifecycle. Stepping back moves
+      // the Score, never the monotone model/physics clock or its input journal.
+      this.play();
+      this.pauseAfterTransport = tick;
+      this.advance(tick);
+    }
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
       const fromTick = Math.max(this.tick, this.pausedExploreThrough);
       const elapsed = tick - fromTick;
@@ -926,6 +964,7 @@ export class StudioWorkerRun {
     this.deferredQueueSignals = [];
     this.pauseRequested = false;
     this.pauseAfterTick = undefined;
+    this.pauseAfterTransport = undefined;
     this.pauseAfterExplore = undefined;
     this.leavePreview();
   }
@@ -1277,9 +1316,13 @@ export class StudioWorkerRun {
     const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
     const pauseAtExplore =
       this.pauseAfterExplore !== undefined && boundary.tick >= this.pauseAfterExplore;
-    if ((this.pauseRequested || pauseAtMarker) && this.running) this.pauseAtBoundary();
+    const pauseAtTransport =
+      this.pauseAfterTransport !== undefined && boundary.tick >= this.pauseAfterTransport;
+    if ((this.pauseRequested || pauseAtMarker || pauseAtTransport) && this.running)
+      this.pauseAtBoundary();
     else if (pauseAtExplore && this.running) this.status = 'paused';
     if (pauseAtMarker) this.pauseAfterTick = undefined;
+    if (pauseAtTransport) this.pauseAfterTransport = undefined;
     if (pauseAtExplore) this.pauseAfterExplore = undefined;
     this.pauseRequested = false;
     // Sample only committed live poses. A held Score can still move via drag or physics.
@@ -1594,5 +1637,6 @@ export class StudioWorkerRun {
     this.score.clearPendingAutomaticBehaviorCause();
     this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;
+    this.pauseAfterTransport = undefined;
   }
 }

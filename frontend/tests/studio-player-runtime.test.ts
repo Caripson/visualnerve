@@ -51,7 +51,7 @@ function workers() {
               break;
             case 'studio-input':
               run.input(command.intent);
-              if (run.pausedExploreTarget !== undefined) run.advance(run.pausedExploreTarget);
+              if (run.pausedInputTarget !== undefined) run.advance(run.pausedInputTarget);
               break;
             case 'studio-explain-marker':
               run.enterExplainMarker(command.markerId, command.pause);

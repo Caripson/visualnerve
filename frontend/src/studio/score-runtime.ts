@@ -28,6 +28,23 @@ export interface StudioScorePosition {
   frame: number;
 }
 
+export interface StudioScoreLoopRange {
+  sceneId: string;
+  firstFrame: number;
+  endFrame: number;
+}
+
+export function validStudioLoopRange(range: StudioScoreLoopRange, frameCount: number | undefined) {
+  return (
+    frameCount !== undefined &&
+    Number.isSafeInteger(range.firstFrame) &&
+    Number.isSafeInteger(range.endFrame) &&
+    range.firstFrame >= 0 &&
+    range.firstFrame < range.endFrame &&
+    range.endFrame <= frameCount
+  );
+}
+
 export type StudioScoreStart = StudioScorePosition | { markerId: string };
 
 export function sameStudioScoreStart(left?: StudioScoreStart, right?: StudioScoreStart) {
@@ -74,6 +91,10 @@ export type StudioScoreIntent =
   | { kind: 'hold' }
   | { kind: 'resume' }
   | { kind: 'next' }
+  | { kind: 'step-forward' }
+  | { kind: 'step-backward' }
+  | ({ kind: 'loop-range' } & StudioScoreLoopRange)
+  | { kind: 'clear-loop' }
   | StudioScoreGoto
   | { kind: 'signal'; signal: string; arrivalOrdinal?: number };
 
@@ -120,13 +141,14 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
   started: boolean;
   held: boolean;
   waits: StudioScoreWait[];
+  loopRange?: StudioScoreLoopRange;
   nextBoundaryTick?: number;
   fault?: StudioScoreFault;
 }
 
 type ArrivalCause =
   | { via: 'start'; markerId?: string }
-  | { via: 'automatic' | 'next' }
+  | { via: 'automatic' | 'next' | 'step-forward' | 'step-backward' | 'range-loop' }
   | { via: 'goto'; markerId: string; cueId?: string; chartActivation?: StudioChartActivation }
   | { via: 'loop' | 'signal'; markerId: string; cueId: string };
 
@@ -228,6 +250,7 @@ export class StudioScoreRuntime {
   private sequence = 0;
   private arrivalOrdinal = 0;
   private held: boolean;
+  private loopRange?: StudioScoreLoopRange;
   private automaticTick: number | undefined;
   private automaticBehaviorCause: { cause: ScoreBehaviorCause; depth: number } | undefined;
   private fault: StudioScoreFault | undefined;
@@ -343,6 +366,7 @@ export class StudioScoreRuntime {
       started: this.started,
       held: this.held,
       waits: structuredClone(this.liveWaits),
+      ...(this.loopRange && { loopRange: { ...this.loopRange } }),
       ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
       ...(this.fault ? { fault: structuredClone(this.fault) } : {}),
     };
@@ -359,6 +383,7 @@ export class StudioScoreRuntime {
   reset(): StudioScoreSnapshot {
     this.puppets?.clear();
     this.projection = this.initial;
+    this.loopRange = undefined;
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
     this.tick = 0;
@@ -406,17 +431,23 @@ export class StudioScoreRuntime {
       cueHops: 0,
     };
 
+    // Opening directly on a selection dispatches startMovie only once and skips
+    // unrelated frame scripts and cues at the original opening position.
+    const openingLoop = !this.started && intents.find((item) => item.kind === 'loop-range');
     if (!this.started) {
-      const markerId = this.initialMarker;
-      this.arrive(boundary, this.initial.position, {
+      const markerId = !openingLoop && this.initialMarker;
+      const position = openingLoop ? this.setLoop(openingLoop) : this.initial.position;
+      this.arrive(boundary, position, {
         via: 'start',
         ...(markerId ? { markerId } : {}),
       });
     }
     let cursor = 0;
     while (!this.fault) {
-      if (cursor < boundary.work.length) this.apply(boundary, boundary.work[cursor++]);
-      else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
+      if (cursor < boundary.work.length) {
+        const input = boundary.work[cursor++];
+        if (input !== openingLoop) this.apply(boundary, input);
+      } else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
       else break;
     }
     const snapshot = this.snapshot();
@@ -480,10 +511,23 @@ export class StudioScoreRuntime {
     });
   }
 
+  private setLoop({ sceneId, firstFrame, endFrame }: StudioScoreLoopRange) {
+    const range = { sceneId, firstFrame, endFrame };
+    if (!validStudioLoopRange(range, this.scenes.get(sceneId)))
+      throw new RangeError('Choose a nonempty loop inside one Score scene.');
+    this.loopRange = range;
+    return { sceneId, frame: firstFrame };
+  }
+
   private schedule(boundary: Boundary) {
     const { sceneId, frame } = this.projection.position;
     this.automaticTick = undefined;
-    if (this.held || this.liveWaits.length || frame + 1 >= this.scenes.get(sceneId)!) return;
+    if (
+      this.held ||
+      this.liveWaits.length ||
+      (!this.loopRange && frame + 1 >= this.scenes.get(sceneId)!)
+    )
+      return;
     const rate = studioTempoRateAt(this.tempoPoints.get(sceneId), frame);
     const nextTick = this.tick + studioScoreFrameTicks / rate;
     if (Number.isSafeInteger(nextTick)) this.automaticTick = nextTick;
@@ -504,6 +548,15 @@ export class StudioScoreRuntime {
     this.clearPendingAutomaticBehaviorCause();
     const previous = this.arrivalOrdinal > 0 ? this.liveProjection() : undefined;
     const previousSpans = previous?.activeSpanIds ?? [];
+    // Authored cue/marker jumps take precedence over a local playback selection.
+    const loop = this.loopRange;
+    if (
+      loop &&
+      (position.sceneId !== loop.sceneId ||
+        position.frame < loop.firstFrame ||
+        position.frame >= loop.endFrame)
+    )
+      this.loopRange = undefined;
     this.projection = this.project(position);
     this.arrivalOrdinal++;
     this.liveWaits = [];
@@ -573,14 +626,25 @@ export class StudioScoreRuntime {
     this.schedule(boundary);
   }
 
-  private advance(boundary: Boundary, via: 'automatic' | 'next') {
+  private advance(
+    boundary: Boundary,
+    via: 'automatic' | 'next' | 'step-forward' | 'step-backward',
+  ) {
     const { sceneId, frame } = this.projection.position;
-    if (frame + 1 < this.scenes.get(sceneId)!) {
+    const loop = this.loopRange;
+    const adjacent = frame + (via === 'step-backward' ? -1 : 1);
+    const target =
+      loop && adjacent >= loop.endFrame
+        ? loop.firstFrame
+        : loop && adjacent < loop.firstFrame
+          ? loop.endFrame - 1
+          : adjacent;
+    if (target >= 0 && target < this.scenes.get(sceneId)!) {
       const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
       this.arrive(
         boundary,
-        { sceneId, frame: frame + 1 },
-        { via },
+        { sceneId, frame: target },
+        { via: via === 'automatic' && target !== adjacent ? 'range-loop' : via },
         cause?.depth ?? 0,
         cause && { ...cause.cause, automaticArrivalUsed: true },
       );
@@ -618,8 +682,23 @@ export class StudioScoreRuntime {
         break;
       }
       case 'next':
-        this.advance(boundary, 'next');
+      case 'step-forward':
+      case 'step-backward':
+        this.advance(boundary, intent.kind);
         break;
+      case 'loop-range':
+        this.arrive(boundary, this.setLoop(intent), { via: 'range-loop' });
+        break;
+      case 'clear-loop': {
+        this.loopRange = undefined;
+        const { sceneId, frame } = this.projection.position;
+        // Preserve the remaining time on this frame unless there is no successor.
+        if (frame + 1 >= this.scenes.get(sceneId)!) {
+          this.automaticTick = undefined;
+          this.clearPendingAutomaticBehaviorCause();
+        }
+        break;
+      }
       case 'goto':
         this.jump(boundary, {
           via: 'goto',
@@ -703,7 +782,7 @@ export class StudioScoreRuntime {
           if (
             behaviorCause &&
             !behaviorCause.automaticArrivalUsed &&
-            frame + 1 < this.scenes.get(sceneId)!
+            (this.loopRange || frame + 1 < this.scenes.get(sceneId)!)
           )
             this.automaticBehaviorCause = {
               cause: behaviorCause,

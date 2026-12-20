@@ -1212,6 +1212,7 @@ type StudioAuthoringCapabilities struct {
 	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
 	ScheduleAdditionalSpan          *bool    `json:"scheduleAdditionalSpan,omitempty"`
 	ScoreSignalResetRevision        *bool    `json:"scoreSignalResetRevision,omitempty"`
+	ScoreTransport                  *bool    `json:"scoreTransport,omitempty"`
 	SpanBehaviorBindings            bool     `json:"spanBehaviorBindings"`
 	SpriteActivation                bool     `json:"spriteActivation"`
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
@@ -3463,21 +3464,25 @@ type StudioRunControlVariant interface{ isStudioRunControlVariant() }
 
 func (*StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePreview) isStudioRunControlVariant() {
 }
-func (*StudioRunControlReplay) isStudioRunControlVariant()         {}
-func (*StudioRunControlGoto) isStudioRunControlVariant()           {}
-func (*StudioRunControlSignal) isStudioRunControlVariant()         {}
-func (*StudioRunControlStagePointer) isStudioRunControlVariant()   {}
-func (*StudioRunControlStageKey) isStudioRunControlVariant()       {}
-func (*StudioRunControlStageField) isStudioRunControlVariant()     {}
-func (*StudioRunControlSpriteActivate) isStudioRunControlVariant() {}
-func (*StudioRunControlChartActivate) isStudioRunControlVariant()  {}
-func (*StudioRunControlStageActivity) isStudioRunControlVariant()  {}
-func (*StudioRunControlPreview) isStudioRunControlVariant()        {}
-func (*StudioRunControlExploreSet) isStudioRunControlVariant()     {}
-func (*StudioRunControlPhysicsCommand) isStudioRunControlVariant() {}
+func (*StudioRunControlStepForwardOrStepBackwardOrClearLoop) isStudioRunControlVariant() {}
+func (*StudioRunControlLoopRange) isStudioRunControlVariant()                            {}
+func (*StudioRunControlReplay) isStudioRunControlVariant()                               {}
+func (*StudioRunControlGoto) isStudioRunControlVariant()                                 {}
+func (*StudioRunControlSignal) isStudioRunControlVariant()                               {}
+func (*StudioRunControlStagePointer) isStudioRunControlVariant()                         {}
+func (*StudioRunControlStageKey) isStudioRunControlVariant()                             {}
+func (*StudioRunControlStageField) isStudioRunControlVariant()                           {}
+func (*StudioRunControlSpriteActivate) isStudioRunControlVariant()                       {}
+func (*StudioRunControlChartActivate) isStudioRunControlVariant()                        {}
+func (*StudioRunControlStageActivity) isStudioRunControlVariant()                        {}
+func (*StudioRunControlPreview) isStudioRunControlVariant()                              {}
+func (*StudioRunControlExploreSet) isStudioRunControlVariant()                           {}
+func (*StudioRunControlPhysicsCommand) isStudioRunControlVariant()                       {}
 
 var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"step-forward", "step-backward", "clear-loop"}},
+	{token: objectToken, required: []string{"kind", "sceneId", "firstFrame", "endFrame"}, path: []string{"kind"}, values: []string{"loop-range"}},
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"replay"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
@@ -3502,28 +3507,32 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 0:
 		decoded = new(StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePreview)
 	case 1:
-		decoded = new(StudioRunControlReplay)
+		decoded = new(StudioRunControlStepForwardOrStepBackwardOrClearLoop)
 	case 2:
-		decoded = new(StudioRunControlGoto)
+		decoded = new(StudioRunControlLoopRange)
 	case 3:
-		decoded = new(StudioRunControlSignal)
+		decoded = new(StudioRunControlReplay)
 	case 4:
-		decoded = new(StudioRunControlStagePointer)
+		decoded = new(StudioRunControlGoto)
 	case 5:
-		decoded = new(StudioRunControlStageKey)
+		decoded = new(StudioRunControlSignal)
 	case 6:
-		decoded = new(StudioRunControlStageField)
+		decoded = new(StudioRunControlStagePointer)
 	case 7:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStageKey)
 	case 8:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlStageField)
 	case 9:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 10:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlChartActivate)
 	case 11:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlStageActivity)
 	case 12:
+		decoded = new(StudioRunControlPreview)
+	case 13:
+		decoded = new(StudioRunControlExploreSet)
+	case 14:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -3538,30 +3547,34 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 	switch value.Value.(type) {
 	case *StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePreview:
 		expected = 0
-	case *StudioRunControlReplay:
+	case *StudioRunControlStepForwardOrStepBackwardOrClearLoop:
 		expected = 1
-	case *StudioRunControlGoto:
+	case *StudioRunControlLoopRange:
 		expected = 2
-	case *StudioRunControlSignal:
+	case *StudioRunControlReplay:
 		expected = 3
-	case *StudioRunControlStagePointer:
+	case *StudioRunControlGoto:
 		expected = 4
-	case *StudioRunControlStageKey:
+	case *StudioRunControlSignal:
 		expected = 5
-	case *StudioRunControlStageField:
+	case *StudioRunControlStagePointer:
 		expected = 6
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStageKey:
 		expected = 7
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlStageField:
 		expected = 8
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlSpriteActivate:
 		expected = 9
-	case *StudioRunControlPreview:
+	case *StudioRunControlChartActivate:
 		expected = 10
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlStageActivity:
 		expected = 11
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlPreview:
 		expected = 12
+	case *StudioRunControlExploreSet:
+		expected = 13
+	case *StudioRunControlPhysicsCommand:
+		expected = 14
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -3774,6 +3787,7 @@ type StudioScoreState struct {
 	ArrivalOrdinal   int64                       `json:"arrivalOrdinal"`
 	Fault            *StudioScoreFault           `json:"fault,omitempty"`
 	Held             bool                        `json:"held"`
+	LoopRange        *StudioScoreStateLoopRange  `json:"loopRange,omitempty"`
 	NextBoundaryTick *int64                      `json:"nextBoundaryTick,omitempty"`
 	Position         StudioPosition              `json:"position"`
 	Started          bool                        `json:"started"`
@@ -6615,6 +6629,19 @@ type StudioRunControlPlayOrPauseOrResetOrStopOrHoldOrResumeOrNextOrLeavePreview 
 	Kind string `json:"kind"`
 }
 
+// StudioRunControlStepForwardOrStepBackwardOrClearLoop. Step a started, paused Score immediately, wrapping within its active loop. Use clear-loop to release an active playback loop.
+type StudioRunControlStepForwardOrStepBackwardOrClearLoop struct {
+	Kind string `json:"kind"`
+}
+
+// StudioRunControlLoopRange. Enter firstFrame and repeat up to but excluding endFrame in a captured scene. Requires 0 ≤ firstFrame < endFrame ≤ frameCount. Applies to this run only.
+type StudioRunControlLoopRange struct {
+	EndFrame   int64  `json:"endFrame"`
+	FirstFrame int64  `json:"firstFrame"`
+	Kind       string `json:"kind"`
+	SceneID    string `json:"sceneId"`
+}
+
 // StudioRunControlReplay. Rebuild and verify the current paused or completed run in isolation using its original capture and recorded commands. The equivalent runtime takes over only after verification. Close any live Score preview first.
 type StudioRunControlReplay struct {
 	Kind string `json:"kind"`
@@ -6876,6 +6903,13 @@ func (value StudioSceneBindingParametersValue) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("StudioSceneBindingParametersValue variant does not match its JSON discriminator")
 	}
 	return data, nil
+}
+
+// StudioScoreStateLoopRange. Active playback loop in the captured scene. firstFrame is zero-based and inclusive. endFrame is exclusive.
+type StudioScoreStateLoopRange struct {
+	EndFrame   int64  `json:"endFrame"`
+	FirstFrame int64  `json:"firstFrame"`
+	SceneID    string `json:"sceneId"`
 }
 
 type StudioScoreStateWaitsItem struct {
@@ -7862,19 +7896,24 @@ type StudioRunStateInputsItemIntent struct {
 type StudioRunStateInputsItemIntentVariant interface{ isStudioRunStateInputsItemIntentVariant() }
 
 func (*StudioRunStateInputsItemIntentHoldOrResumeOrNext) isStudioRunStateInputsItemIntentVariant() {}
-func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()               {}
-func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()             {}
-func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()      {}
-func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()      {}
-func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()       {}
-func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()           {}
-func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()         {}
-func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()     {}
-func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()         {}
-func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()     {}
+func (*StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop) isStudioRunStateInputsItemIntentVariant() {
+}
+func (*StudioRunStateInputsItemIntentLoopRange) isStudioRunStateInputsItemIntentVariant()      {}
+func (*StudioRunStateInputsItemIntentGoto) isStudioRunStateInputsItemIntentVariant()           {}
+func (*StudioRunStateInputsItemIntentSignal) isStudioRunStateInputsItemIntentVariant()         {}
+func (*StudioRunStateInputsItemIntentChartActivate) isStudioRunStateInputsItemIntentVariant()  {}
+func (*StudioRunStateInputsItemIntentStageActivity) isStudioRunStateInputsItemIntentVariant()  {}
+func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemIntentVariant()   {}
+func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()       {}
+func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()     {}
+func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant() {}
+func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()     {}
+func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant() {}
 
 var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"hold", "resume", "next"}},
+	{token: objectToken, required: []string{"kind"}, exactFields: true, path: []string{"kind"}, values: []string{"step-forward", "step-backward", "clear-loop"}},
+	{token: objectToken, required: []string{"kind", "sceneId", "firstFrame", "endFrame"}, path: []string{"kind"}, values: []string{"loop-range"}},
 	{token: objectToken, required: []string{"kind", "markerId"}, path: []string{"kind"}, values: []string{"goto"}},
 	{token: objectToken, required: []string{"kind", "signal"}, path: []string{"kind"}, values: []string{"signal"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
@@ -7897,24 +7936,28 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 0:
 		decoded = new(StudioRunStateInputsItemIntentHoldOrResumeOrNext)
 	case 1:
-		decoded = new(StudioRunStateInputsItemIntentGoto)
+		decoded = new(StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop)
 	case 2:
-		decoded = new(StudioRunStateInputsItemIntentSignal)
+		decoded = new(StudioRunStateInputsItemIntentLoopRange)
 	case 3:
-		decoded = new(StudioRunStateInputsItemIntentChartActivate)
+		decoded = new(StudioRunStateInputsItemIntentGoto)
 	case 4:
-		decoded = new(StudioRunStateInputsItemIntentStageActivity)
+		decoded = new(StudioRunStateInputsItemIntentSignal)
 	case 5:
-		decoded = new(StudioRunStateInputsItemIntentStagePointer)
+		decoded = new(StudioRunStateInputsItemIntentChartActivate)
 	case 6:
-		decoded = new(StudioRunStateInputsItemIntentStageKey)
+		decoded = new(StudioRunStateInputsItemIntentStageActivity)
 	case 7:
-		decoded = new(StudioRunStateInputsItemIntentStageField)
+		decoded = new(StudioRunStateInputsItemIntentStagePointer)
 	case 8:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStageKey)
 	case 9:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentStageField)
 	case 10:
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+	case 11:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 12:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -7929,26 +7972,30 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 	switch value.Value.(type) {
 	case *StudioRunStateInputsItemIntentHoldOrResumeOrNext:
 		expected = 0
-	case *StudioRunStateInputsItemIntentGoto:
+	case *StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop:
 		expected = 1
-	case *StudioRunStateInputsItemIntentSignal:
+	case *StudioRunStateInputsItemIntentLoopRange:
 		expected = 2
-	case *StudioRunStateInputsItemIntentChartActivate:
+	case *StudioRunStateInputsItemIntentGoto:
 		expected = 3
-	case *StudioRunStateInputsItemIntentStageActivity:
+	case *StudioRunStateInputsItemIntentSignal:
 		expected = 4
-	case *StudioRunStateInputsItemIntentStagePointer:
+	case *StudioRunStateInputsItemIntentChartActivate:
 		expected = 5
-	case *StudioRunStateInputsItemIntentStageKey:
+	case *StudioRunStateInputsItemIntentStageActivity:
 		expected = 6
-	case *StudioRunStateInputsItemIntentStageField:
+	case *StudioRunStateInputsItemIntentStagePointer:
 		expected = 7
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStageKey:
 		expected = 8
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentStageField:
 		expected = 9
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 10
+	case *StudioRunStateInputsItemIntentExploreSet:
+		expected = 11
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 12
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -8149,6 +8196,19 @@ type StudioPhysicsBodyKinematicColliderRectangle struct {
 
 type StudioRunStateInputsItemIntentHoldOrResumeOrNext struct {
 	Kind string `json:"kind"`
+}
+
+// StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop. Step a started, paused Score immediately, wrapping within its active loop. Use clear-loop to release an active playback loop.
+type StudioRunStateInputsItemIntentStepForwardOrStepBackwardOrClearLoop struct {
+	Kind string `json:"kind"`
+}
+
+// StudioRunStateInputsItemIntentLoopRange. Enter firstFrame and repeat up to but excluding endFrame in a captured scene. Requires 0 ≤ firstFrame < endFrame ≤ frameCount. Applies to this run only.
+type StudioRunStateInputsItemIntentLoopRange struct {
+	EndFrame   int64  `json:"endFrame"`
+	FirstFrame int64  `json:"firstFrame"`
+	Kind       string `json:"kind"`
+	SceneID    string `json:"sceneId"`
 }
 
 type StudioRunStateInputsItemIntentGoto struct {

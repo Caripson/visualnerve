@@ -1606,6 +1606,17 @@ For an exact comparison across the editor, REST and MCP, stop that run first. Fo
 
 To try the same run in Player, choose **Window → Export Player package**, select all three viewer controls and review the package with seed 42 and duration 8 seconds. Open the audience preview and apply the same four inputs before choosing **Play**. The completed Charts readout shows the reserve as the last route and the same number of deliveries.
 
+## Step and loop a live Score
+
+Read `capabilities.scoreTransport` on the Studio projection. Use **Read + write** and a run with a captured scene of at least 18 frames. Send each payload to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` through REST or as `data` with `visual_nerve_request`.
+
+1. On a Ready run, send `{"kind":"loop-range","sceneId":"<scene UUID>","firstFrame":12,"endFrame":18}`. The opening runs at frame 12 and pauses there. Check `state.score.loopRange`. The interval includes 12 through 17.
+2. Send `{"kind":"step-backward"}`. The live Score wraps to frame 17. Send `{"kind":"step-forward"}` to return to 12. Confirm both visits in `state.trace` and both controls in `state.inputs`. Each step runs a new Score arrival at the next legal tick. It does not rewind the model or undo script effects.
+3. Send `{"kind":"play"}`. Check the trace for a `range-loop` arrival after the last selected frame. Tempo, waits, Hold, frame scripts and the run duration still apply. Use a range without waits or jumps for this example.
+4. Send `{"kind":"pause"}`, then `{"kind":"clear-loop"}`. The run remains paused. A loop change during playback applies on the next eligible boundary. Reset and a jump outside the selected interval also clear the loop. The controls leave the saved project unchanged.
+
+Use whole frames within a single captured scene. Unknown scenes, empty or reversed intervals, out-of-bounds frames and extra fields return 422. Steps require a started, paused live Score. Stepping beyond the scene without a loop, clearing an absent loop, sending a command from preview or stepping or changing a loop while paused with queued user inputs returns 409. Use Play to apply earlier queued commands before pausing and trying again.
+
 ## Send a Score signal
 
 Read `state.score.waits` and the top-level `resetRevision` from the same live run response. When `GET /studio` reports `capabilities.scoreSignalResetRevision: true`, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3,"resetRevision":0}` to that run's `/controls` endpoint with **Read + write**. The revision is a nonnegative safe integer and requires a positive safe-integer ordinal. A mismatched revision returns 409 before queuing the guarded signal. An ordinal without the revision addresses an occurrence in the current playback. Omit both values to address any live wait with the exact signal name.

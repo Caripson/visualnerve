@@ -94,6 +94,168 @@ function exploreCapture(): StudioRunCapture {
   return value;
 }
 
+describe('Live Score transport', () => {
+  it('steps through real frame arrivals in both directions while the engine stays paused', () => {
+    const run = new StudioWorkerRun(capture([cueAtNormal(1)]));
+    const history = new StudioReplayHistory();
+    const step = (kind: 'step-forward' | 'step-backward') =>
+      history.apply(run, { kind: 'studio-input', intent: { kind } });
+    expect(() => step('step-forward')).toThrow('Pause a live Score');
+    history.apply(run, { kind: 'studio-play' });
+    run.advance(99);
+    expect(() => step('step-forward')).toThrow('Pause a live Score');
+    history.apply(run, { kind: 'studio-pause' });
+    expect(() => step('step-backward')).toThrow('no adjacent frame');
+    // Exactly on a due automatic boundary, only one arrival runs.
+    expect(step('step-forward')).toBe(100);
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 100,
+      pendingInputs: 0,
+      score: { position: normal(1), arrivalOrdinal: 2, waits: [{ cueId: 'arm' }] },
+    });
+    expect(step('step-backward')).toBe(101);
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 101,
+      score: { position: normal(0), arrivalOrdinal: 3, waits: [], nextBoundaryTick: 201 },
+    });
+    expect(step('step-forward')).toBe(102);
+    expect(step('step-forward')).toBe(103);
+    expect(run.state().score).toMatchObject({
+      position: normal(2),
+      waits: [],
+      nextBoundaryTick: 203,
+    });
+    expect(
+      run
+        .state()
+        .trace.filter((e) => e.kind === 'arrival')
+        .map((e) => e.via),
+    ).toEqual(['start', 'step-forward', 'step-backward', 'step-forward', 'step-forward']);
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let i = 0; i < 30 && !verified; i++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  });
+
+  it('honors Play arriving while the selected opening still drains a large model boundary', () => {
+    const config = capture([], 0);
+    config.model = createBasicModel({ particles: 1600, processingSeconds: 0.01 });
+    const run = new StudioWorkerRun(config);
+    const history = new StudioReplayHistory();
+    history.apply(run, {
+      kind: 'studio-input',
+      intent: { kind: 'loop-range', sceneId: 'normal', firstFrame: 3, endFrame: 5 },
+    });
+    expect(run.canPublish).toBe(false);
+    history.apply(run, { kind: 'studio-play' });
+    while (!run.advance(100)) {}
+    expect(run.state()).toMatchObject({
+      status: 'running',
+      tick: 100,
+      score: { position: normal(4) },
+    });
+    history.apply(run, { kind: 'studio-pause' });
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let i = 0; i < 60 && !verified; i++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+  });
+
+  it('starts on the selected frame, follows tempo, wraps at scene end and preserves frame dwell when cleared', () => {
+    const data = capture([cueAtNormal(0)]);
+    data.project.tempoPoints = [{ id: 'twice', ...normal(19), rate: 2 }];
+    const run = new StudioWorkerRun(data);
+    const loopRange = { sceneId: 'normal', firstFrame: 18, endFrame: 20 };
+    expect(run.input({ kind: 'loop-range', ...loopRange })).toBe(0);
+    expect(run.state()).toMatchObject({
+      tick: 0,
+      status: 'paused',
+      pendingInputs: 0,
+      score: { loopRange, position: normal(18), arrivalOrdinal: 1, nextBoundaryTick: 100 },
+      trace: [{ kind: 'arrival', via: 'start', position: normal(18) }],
+    });
+    run.play();
+    run.advance(150);
+    expect(run.state().score).toMatchObject({ position: normal(18), nextBoundaryTick: 250 });
+    expect(run.state().trace.at(-1)).toMatchObject({
+      kind: 'arrival',
+      via: 'range-loop',
+      tick: 150,
+    });
+    run.pause();
+    run.input({ kind: 'step-backward' });
+    expect(run.state().score.position).toEqual(normal(19));
+    run.input({ kind: 'step-forward' });
+    expect(run.state().score.position).toEqual(normal(18));
+    run.input({ kind: 'clear-loop' });
+    expect(run.state().score.loopRange).toBeUndefined();
+    expect(run.state().score.nextBoundaryTick).toBe(252);
+    run.play();
+    run.advance(400);
+    run.pause();
+    expect(run.state().score.position).toEqual(normal(19));
+    expect(() => run.input({ kind: 'step-forward' })).toThrow('no adjacent frame');
+    run.input({ kind: 'loop-range', ...loopRange, firstFrame: 19 });
+    run.input({ kind: 'clear-loop' });
+    expect(run.state().score.nextBoundaryTick).toBeUndefined();
+    run.play();
+    run.advance(500);
+    expect(run.state().score.position).toEqual(normal(19));
+  });
+
+  it('honors waits in the loop, drops the range on an authored exit and resets it with the run', () => {
+    const run = new StudioWorkerRun(capture([cueAtNormal(1)]));
+    const loop = { kind: 'loop-range' as const, sceneId: 'normal', firstFrame: 0, endFrame: 2 };
+    run.input(loop);
+    run.play();
+    run.advance(300);
+    expect(run.state().score).toMatchObject({ position: normal(1), waits: [{ cueId: 'arm' }] });
+    run.input({ kind: 'signal', signal: 'busy' });
+    run.advance(301);
+    expect(run.state().score.position).toEqual(rush(4));
+    expect(run.state().score.loopRange).toBeUndefined();
+    run.input(loop);
+    run.advance(302);
+    expect(run.state().score.loopRange?.firstFrame).toBe(0);
+    run.reset();
+    expect(run.state().score.loopRange).toBeUndefined();
+  });
+
+  it('rejects invalid ranges, preview changes and play-queued input conflicts without advancing', () => {
+    const run = new StudioWorkerRun(capture());
+    const loop = { kind: 'loop-range' as const, sceneId: 'normal', firstFrame: 1, endFrame: 4 };
+    const initial = run.replayProjection();
+    for (const delta of [
+      { sceneId: 'missing' },
+      { firstFrame: -1 },
+      { firstFrame: 0.25 },
+      { endFrame: 21 },
+      { endFrame: 1 },
+      { endFrame: NaN },
+    ])
+      expect(() => run.input({ ...loop, ...delta })).toThrow('nonempty loop');
+    expect(() => run.input({ kind: 'clear-loop' })).toThrow('no active Score loop');
+    expect(run.replayProjection()).toEqual(initial);
+    run.play();
+    run.advance(1);
+    run.seekPreview(normal(10));
+    expect(() => run.input(loop)).toThrow('Return to live Score');
+    run.leavePreview();
+    run.input({ kind: 'next' });
+    const before = run.replayProjection();
+    expect(() => run.input(loop)).toThrow('Play the queued inputs');
+    expect(() => run.input({ kind: 'step-forward' })).toThrow('Play the queued inputs');
+    expect(run.replayProjection()).toEqual(before);
+    run.play();
+    run.advance(2);
+    expect(run.state().score.position).toEqual(normal(1));
+  });
+});
+
 describe('Studio worker boundary adapter', () => {
   it('replays a deferred authored Score opening when Play arrives during a sliced Explore edit', () => {
     const config = capture([cueAtNormal(0)], 0);
@@ -977,6 +1139,30 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     if (update?.kind !== 'studio-state') throw new Error('The Studio worker did not publish state');
     return update.state;
   };
+
+  it('finishes a sliced loop opening while paused and can replay it', async () => {
+    const config = capture([], 0);
+    config.model = createBasicModel({ particles: 1600, processingSeconds: 0.01 });
+    send({ kind: 'studio-start', capture: config });
+    send({
+      kind: 'studio-score-command',
+      requestId: 'range',
+      intent: { kind: 'loop-range', sceneId: 'normal', firstFrame: 3, endFrame: 5 },
+    });
+    await vi.advanceTimersByTimeAsync(15);
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      score: { position: normal(3), arrivalOrdinal: 1 },
+    });
+    send({ kind: 'studio-replay', requestId: 'loop-replay' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      requestId: 'loop-replay',
+      verification: { commandCount: 1, tick: 0 },
+    });
+  });
 
   it('acknowledges pointer motion without publishing the full journal twice per frame', async () => {
     const config = capture([], 1);

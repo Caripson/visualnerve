@@ -14,9 +14,11 @@ import type {
   StudioFrameClipboardInfo,
   StudioFrameEffect,
 } from './score-frames';
+import type { StudioScoreLoopRange } from './score-runtime';
 import './score-frames.css';
 
 type Edit = (action: StudioFrameAction) => Promise<void>;
+export type LoopFrames = (range: StudioScoreLoopRange) => void | Promise<void>;
 type Range = { firstFrame: number; lastFrame: number; firstRow?: number; lastRow?: number };
 interface FrameContext {
   sceneId: string;
@@ -58,10 +60,12 @@ export function useScoreFrames({
   pixelsPerFrame,
   clipboard,
   edit,
+  onLoopFrames,
 }: FrameContext & {
   diagramId?: string;
   documentSession: number;
   pixelsPerFrame: number;
+  onLoopFrames?: LoopFrames;
 }) {
   const [dialog, setDialog] = useState<FrameDraft>();
   const [highlight, setHighlight] = useState<Range & { top: number; height?: number }>();
@@ -226,6 +230,8 @@ export function useScoreFrames({
           <FrameDialog
             effectRows={effectRows}
             initial={dialog}
+            onLoopFrames={onLoopFrames}
+            currentFrameCount={frameCount}
             close={() => setDialog((current) => (current === dialog ? undefined : current))}
           />
         </Suspense>,

@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Modal } from '../components/Modal';
 import type { StudioFrameAction, StudioFrameEffect, StudioFrameSelection } from './score-frames';
-import type { FrameDraft } from './StudioScoreFrames';
+import type { FrameDraft, LoopFrames } from './StudioScoreFrames';
 
-type Action = StudioFrameAction['kind'];
+type Action = StudioFrameAction['kind'] | 'loop';
 const labels: Record<Action, string> = {
   copy: 'Copy Frames',
   cut: 'Cut Frames',
   delete: 'Delete Frames',
   insert: 'Insert Frames',
   paste: 'Paste Frames',
+  loop: 'Loop selected frames',
 };
 
 const effectNames: Record<StudioFrameEffect, string> = {
@@ -23,6 +24,8 @@ const effectNames: Record<StudioFrameEffect, string> = {
 
 function hint(kind: Action, whole: boolean, shift: boolean, truncate: boolean) {
   switch (kind) {
+    case 'loop':
+      return 'Start playback and repeat this range across all rows. The movie stays unchanged.';
     case 'copy':
       return whole
         ? 'Includes hidden channels, sounds, scripts and effects.'
@@ -69,14 +72,21 @@ function frameField(
 export default function StudioScoreFramesDialog({
   initial,
   effectRows,
+  onLoopFrames,
+  currentFrameCount,
   close,
 }: {
   initial: FrameDraft;
   effectRows: readonly StudioFrameEffect[];
+  onLoopFrames?: LoopFrames;
+  currentFrameCount: number;
   close: () => void;
 }) {
-  const { sceneId, frameCount, channels, clipboard, edit } = initial;
+  const { sceneId, channels, clipboard, edit } = initial;
   const [kind, setKind] = useState<Action>('copy');
+  // Edits use the reviewed scene revision. Playback follows the current scene.
+  const loop = kind === 'loop';
+  const frameCount = loop ? currentFrameCount : initial.frameCount;
   const [whole, setWhole] = useState(initial.firstRow === undefined);
   const [first, setFirst] = useState(String(initial.firstFrame));
   const [last, setLast] = useState(String(initial.lastFrame));
@@ -108,12 +118,13 @@ export default function StudioScoreFramesDialog({
   const rowsLabel =
     paste && !clipboard?.whole
       ? 'Copied rows'
-      : paste || whole
+      : paste || whole || loop
         ? 'All rows'
         : totalRows === 1
           ? '1 row'
           : `${totalRows} rows`;
   function issue() {
+    if (loop && !onLoopFrames && !saving) return 'Loop playback is unavailable.';
     if (!first || !Number.isSafeInteger(frame) || frame < 0 || frame > maxFirst)
       return `Choose a frame from 0 to ${maxFirst}.`;
     if (insert && (!Number.isSafeInteger(count) || count <= 0))
@@ -159,7 +170,7 @@ export default function StudioScoreFramesDialog({
       firstFrame: frame,
       endFrame: insert ? frame + 1 : Number(last) + 1,
     };
-    if (!whole && !paste) {
+    if (!whole && !paste && !loop) {
       if (firstRow < effects) selection.effects = effectRows.slice(firstRow, lastRow + 1);
       if (lastRow >= effects)
         selection.channelIds = channels
@@ -169,7 +180,8 @@ export default function StudioScoreFramesDialog({
     setSaving(true);
     setError('');
     try {
-      if (paste)
+      if (loop) await onLoopFrames!(selection);
+      else if (paste)
         await edit({
           kind: 'paste',
           sceneId,
@@ -205,14 +217,16 @@ export default function StudioScoreFramesDialog({
               disabled={saving}
               onChange={(event) => setKind(event.target.value as Action)}
             >
-              {Object.entries(labels).map(([id, label]) => (
-                <option key={id} value={id} disabled={id === 'paste' && !clipboard}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(labels)
+                .filter(([id]) => id !== 'loop' || !!onLoopFrames || loop)
+                .map(([id, label]) => (
+                  <option key={id} value={id} disabled={id === 'paste' && !clipboard}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </label>
-          {!paste && (
+          {!paste && !loop && (
             <label className="field">
               Frame scope
               <select
@@ -255,7 +269,7 @@ export default function StudioScoreFramesDialog({
             </label>
           )}
         </div>
-        {!paste && !whole && (
+        {!paste && !loop && !whole && (
           <div className="field-row">
             <label className="field">
               First row
@@ -287,7 +301,7 @@ export default function StudioScoreFramesDialog({
             </label>
           </div>
         )}
-        {kind !== 'copy' && !insert && (
+        {kind !== 'copy' && !insert && !loop && (
           <label className="check-field">
             <input
               type="checkbox"

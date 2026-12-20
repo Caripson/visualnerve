@@ -143,10 +143,10 @@ function settleStudioProjection(slot: 'pause' | 'preview', message?: string) {
   });
 }
 
-function startStudioPacing(run: StudioWorkerRun, exploreTarget?: number) {
+function startStudioPacing(run: StudioWorkerRun, pausedTarget?: number) {
   const now = performance.now();
-  studioTarget = exploreTarget ?? run.tick;
-  studioCatchup = exploreTarget !== undefined;
+  studioTarget = pausedTarget ?? run.tick;
+  studioCatchup = pausedTarget !== undefined;
   studioPacing = { anchorAt: now, anchorTick: studioTarget, lastWakeAt: now, deadlineAt: now };
 }
 
@@ -263,10 +263,10 @@ function enterStudioExplainMarker(
   markerId: string | undefined,
   pause: boolean,
 ) {
-  const exploreTarget = run.pausedExploreTarget;
-  const wasPlaying = run.running && exploreTarget === undefined;
+  const pausedTarget = run.pausedInputTarget;
+  const wasPlaying = run.running && pausedTarget === undefined;
   const admission = studioHistory.apply(run, { kind: 'studio-explain-marker', markerId, pause });
-  if (!wasPlaying && run.running) startStudioPacing(run, exploreTarget);
+  if (!wasPlaying && run.running) startStudioPacing(run, pausedTarget);
   return admission;
 }
 
@@ -317,8 +317,8 @@ function handleStudioCommand(
     switch (command.kind) {
       case 'studio-play':
       case 'studio-play-command': {
-        const exploreTarget = studio.pausedExploreTarget;
-        const wasPlaying = studio.running && exploreTarget === undefined;
+        const pausedTarget = studio.pausedInputTarget;
+        const wasPlaying = studio.running && pausedTarget === undefined;
         try {
           studioHistory.apply(studio, { kind: 'studio-play' });
         } catch (error) {
@@ -332,7 +332,7 @@ function handleStudioCommand(
           return;
         }
         settleStudioProjection('pause', 'Studio Play interrupted this pause.');
-        if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
+        if (!wasPlaying && studio.running) startStudioPacing(studio, pausedTarget);
         if (command.kind === 'studio-play-command')
           inputResult = { kind: 'studio-play-result', requestId: command.requestId };
         break;
@@ -459,9 +459,9 @@ function handleStudioCommand(
       (command.kind === 'studio-input' ||
         command.kind === 'studio-score-command' ||
         command.kind === 'studio-explore-command') &&
-      studio.pausedExploreTarget !== undefined
+      studio.pausedInputTarget !== undefined
     ) {
-      studioTarget = studio.pausedExploreTarget;
+      studioTarget = studio.pausedInputTarget;
       studioCatchup = true;
     }
   }

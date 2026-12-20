@@ -124,6 +124,16 @@ Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
+## Stega och spela upp en del av filmen
+
+1. Öppna **Light trails**. Håll ned Skift och dra över linjalen i Score. Välj **Loop selected frames** i **Frame action**, ange 30 som **First frame** och 59 som **Last frame** och bekräfta. Kontrollera att filmen börjar på 30 och går tillbaka till 30 efter 59. **Window → New Score Window** ska visa samma intervall.
+2. Välj **Pause** och använd **Step backward** och **Step forward**. Prova att gå bakåt från 30 till 59. Scenen uppdateras direkt. En liveförflyttning kör rutans skript och signaler. Modellens klocka går framåt även vid steg bakåt.
+3. Välj **Preview frame** och stega i förhandsvisningen. Kontrollera att den levande filmens bildruta och klocka står still. Välj **Return to live Score**, följt av **Verify replay**.
+4. Välj **Clear loop** och sedan **Play**. Filmen fortsätter förbi 59. **Reset** tar bort loopen och återställer startläget. En köad åtgärd som **Next frame on Play** måste spelas upp före nästa direkta steg.
+5. Prova högtalarikonen **Master volume** i en film med ljud. Ändra nivån med piltangenterna. Välj **Mute** två gånger och kontrollera att den valda nivån kommer tillbaka. Stäng reglaget med Escape. Jämför ljudklippens sparade nivåer före och efter.
+
+Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manual/389800/Macromedia-Director-Mx-2004-Getting-Started-With-Director.html?page=25) och [s. 26](https://www.manualslib.com/manual/389800/Macromedia-Director-Mx-2004-Getting-Started-With-Director.html?page=26).
+
 ## Arbeta i två Score-fönster
 
 1. Öppna **Blank Studio** och rita en rektangel på Stage. Välj den i Score och ange **First frame** 0 och **End frame (exclusive)** 6. Spara med **Apply range**.

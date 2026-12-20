@@ -14364,6 +14364,118 @@ test('queues paused Score transport commands through Studio, REST and MCP', asyn
   }
 });
 
+test('steps a paused Score and loops captured frames over REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Live Score transport');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 18 };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, { ...emptyStudioProject(), scenes: [scene] }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'live-score-transport.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const saved = await rest<StudioDocument>(studio);
+    expect(saved.capabilities.scoreTransport).toBe(true);
+    const created = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion: saved.baseVersion },
+      201,
+    );
+    const run = `${studio}/runs/${created.id}`;
+    const path = `${run}/controls`;
+    const loopRange = { sceneId: scene.id, firstFrame: 16, endFrame: 18 };
+    const loop = { kind: 'loop-range', ...loopRange };
+    const forward = { kind: 'step-forward' };
+    const backward = { kind: 'step-backward' };
+    const clear = { kind: 'clear-loop' };
+    for (const [write, read] of [
+      [rest, mcp],
+      [mcp, rest],
+    ]) {
+      const current = async () => (await read<Run>(run)).state;
+      await expect.poll(current).toMatchObject({ status: 'paused', score: { started: false } });
+      for (const invalid of [
+        { ...loop, firstFrame: -1 },
+        { ...loop, firstFrame: 0.5 },
+        { ...loop, endFrame: 16 },
+        { ...loop, endFrame: 19 },
+        { ...loop, sceneId: randomUUID() },
+        { ...forward, frame: 2 },
+      ])
+        await write(path, 'POST', invalid, 422);
+      await write(path, 'POST', forward, 409);
+      await write(path, 'POST', clear, 409);
+      await write(path, 'POST', loop);
+      const paused = (frame: number) => ({
+        status: 'paused',
+        pendingInputs: 0,
+        score: { started: true, position: { sceneId: scene.id, frame }, loopRange },
+      });
+      await expect.poll(current).toMatchObject(paused(16));
+      const { operationId } = await write<{ operationId: string }>('/operations', 'POST', {}, 201);
+      const previous = await write<Run>(path, 'POST', backward, 200, operationId);
+      expect(await read<Run>(path, 'POST', backward, 200, operationId)).toEqual(previous);
+      await expect.poll(current).toMatchObject(paused(17));
+      await write(path, 'POST', forward);
+      await expect.poll(current).toMatchObject(paused(16));
+      const stepped = (await current())!;
+      expect(stepped.inputs.map(({ intent }) => intent)).toEqual([loop, backward, forward]);
+      expect(stepped.score.arrivalOrdinal).toBe(3);
+      await write(path, 'POST', { kind: 'preview', position: { sceneId: scene.id, frame: 6 } });
+      for (const input of [clear, backward, forward, loop]) await write(path, 'POST', input, 409);
+      await write(path, 'POST', { kind: 'leave-preview' });
+      expect(await current()).toEqual(stepped);
+
+      await write(path, 'POST', { kind: 'play' });
+      await write(path, 'POST', backward, 409);
+      await expect
+        .poll(async () => (await current())?.trace)
+        .toContainEqual(
+          expect.objectContaining({
+            kind: 'arrival',
+            via: 'range-loop',
+            position: { sceneId: scene.id, frame: 16 },
+          }),
+        );
+      await write(path, 'POST', { kind: 'pause' });
+      const replayed = await write<Run>(path, 'POST', { kind: 'replay' });
+      expect(replayed.lastReplay?.inputCount).toBe(3);
+      expect(replayed.state?.score.loopRange).toEqual(loopRange);
+      await write(path, 'POST', clear);
+      await expect.poll(async () => (await current())?.score.loopRange).toBeUndefined();
+      await write(path, 'POST', { kind: 'next' });
+      await expect.poll(current).toMatchObject({ status: 'paused', pendingInputs: 1 });
+      for (const input of [loop, backward]) await write(path, 'POST', input, 409);
+      expect((await current())!.pendingInputs).toBe(1);
+      await write(path, 'POST', { kind: 'reset' });
+    }
+    await rest(path, 'POST', { kind: 'stop' });
+    expect((await mcp<StudioDocument>(studio)).baseVersion).toBe(saved.baseVersion);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('rejects stale Score wait signals across Reset through REST and MCP', async ({
   page,
   playwright,

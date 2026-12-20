@@ -82,6 +82,7 @@ it('opens whole frames from the playhead with Enter and inserts to its right', a
   expect(dialog().getByLabelText('First frame')).toHaveValue(8);
   expect(dialog().getByLabelText('Last frame')).toHaveValue(8);
   expect(dialog().getByRole('option', { name: 'Paste Frames' })).toBeDisabled();
+  expect(dialog().queryByRole('option', { name: 'Loop selected frames' })).toBeNull();
   change('Frame action', 'insert');
   expect(dialog().getByLabelText('After frame')).toHaveValue(8);
   change('Number of frames', '2.5');
@@ -94,6 +95,96 @@ it('opens whole frames from the playhead with Enter and inserts to its right', a
     count: 4,
   });
   expect(slider).toHaveFocus();
+});
+
+it('loops an inclusive ruler selection without scrubbing or editing and restores keyboard focus', async () => {
+  const score = props();
+  const onLoopFrames = vi.fn();
+  render(<StudioScore {...score} onLoopFrames={onLoopFrames} />);
+  const slider = ruler();
+  fireEvent.pointerDown(slider, { ...pointer(12), shiftKey: true });
+  fireEvent.pointerUp(slider, pointer(5));
+  await waitForDialog();
+  change('Frame action', 'loop');
+  expect(dialog().getByRole('status')).toHaveTextContent('8 frames · All rows');
+  expect(dialog().getByLabelText('Last frame')).toHaveValue(12);
+  expect(dialog().queryByLabelText('Shift later frames')).toBeNull();
+  await submit('Loop selected frames');
+  expect(onLoopFrames).toHaveBeenCalledExactlyOnceWith({ sceneId, firstFrame: 5, endFrame: 13 });
+  expect(score.onEditFrames).not.toHaveBeenCalled();
+  expect(score.onPreviewFrame).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(slider).toHaveFocus();
+});
+
+it('sets a loop across all rows from Edit Score and retains the range after a failed start', async () => {
+  const score = props();
+  const onLoopFrames = vi.fn().mockRejectedValueOnce(new Error('Stop the previous run.'));
+  render(<StudioScore {...score} onLoopFrames={onLoopFrames} />);
+  await openMenu();
+  change('Frame scope', 'rows');
+  change('Frame action', 'loop');
+  expect(dialog().queryByLabelText('Frame scope')).toBeNull();
+  expect(dialog().queryByLabelText('First row')).toBeNull();
+  change('Last frame', '60');
+  expect(dialog().getByRole('button', { name: 'Loop selected frames' })).toBeDisabled();
+  change('Last frame', '59');
+  await submit('Loop selected frames');
+  expect(dialog().getByRole('alert')).toHaveTextContent('Stop the previous run.');
+  expect(dialog().getByLabelText('Last frame')).toHaveValue(59);
+  expect(onLoopFrames).toHaveBeenCalledExactlyOnceWith({ sceneId, firstFrame: 7, endFrame: 60 });
+  change('First frame', '59');
+  await submit('Loop selected frames');
+  expect(onLoopFrames).toHaveBeenLastCalledWith({ sceneId, firstFrame: 59, endFrame: 60 });
+  expect(score.onEditFrames).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Edit Score' })).toHaveFocus();
+});
+
+it('checks loop bounds against the current scene and uses the latest transport', async () => {
+  const score = props();
+  const original = vi.fn();
+  const current = vi.fn();
+  const { rerender } = render(<StudioScore {...score} onLoopFrames={original} />);
+  const slider = ruler();
+  slider.focus();
+  fireEvent.keyDown(slider, { key: 'Enter' });
+  await waitForDialog();
+  change('Frame action', 'loop');
+  change('Last frame', '56');
+  rerender(<StudioScore {...score} />);
+  expect(dialog().getByRole('button', { name: 'Loop selected frames' })).toBeDisabled();
+  const scene = { ...score.project.scenes[0], frameCount: 30 };
+  rerender(
+    <StudioScore
+      {...score}
+      project={{ ...score.project, scenes: [scene] }}
+      onLoopFrames={current}
+    />,
+  );
+  expect(dialog().getByRole('alert')).toHaveTextContent('Choose a last frame from 7 to 29.');
+  change('Last frame', '29');
+  await submit('Loop selected frames');
+  expect(current).toHaveBeenCalledExactlyOnceWith({ sceneId, firstFrame: 7, endFrame: 30 });
+  expect(original).not.toHaveBeenCalled();
+});
+
+it('shows the loop on the right scene ruler at each zoom and hides it on clear', () => {
+  const score = props();
+  const loopRange = { sceneId, firstFrame: 3, endFrame: 10 };
+  const { rerender } = render(<StudioScore {...score} loopRange={loopRange} />);
+  const slider = screen.getByRole('slider', { name: 'Score playhead' });
+  const band = () => slider.querySelector('.studio-score-loop-range');
+  expect(band()).toHaveStyle({ left: '54px', width: '126px' });
+  expect(slider).toHaveAccessibleDescription(/Loop frames 3 through 9\./);
+  fireEvent.change(screen.getByLabelText('Score zoom'), { target: { value: '200' } });
+  expect(band()).toHaveStyle({ left: '108px', width: '252px' });
+  rerender(<StudioScore {...score} loopRange={{ ...loopRange, sceneId: 'next' }} />);
+  expect(band()).toBeNull();
+  rerender(<StudioScore {...score} loopRange={{ ...loopRange, endFrame: 61 }} />);
+  expect(band()).toBeNull();
+  rerender(<StudioScore {...score} />);
+  expect(band()).toBeNull();
+  expect(slider).not.toHaveAccessibleDescription(/Loop frames/);
 });
 
 it('scrubs normally and uses the second mouse-down to select whole frames backwards', async () => {

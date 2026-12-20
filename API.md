@@ -550,6 +550,16 @@ With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `pause
 
 With `capabilities.behaviorTrials`, `POST /diagrams/{diagramId}/studio/behavior-trials` evaluates one handler from a saved revision or from a trace row in an exact published run snapshot. Either read grant is sufficient. The response includes the selected source, test values and proposed effects or a positioned diagnostic. Omit the operation ID. [Trial requests and snapshot selection](docs/STUDIO_DEV_MCP.md#try-a-studio-behavior-handler)
 
+When `capabilities.scoreTransport` is true, send the following commands to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with **Read + write**.
+
+| Command | Effect |
+| --- | --- |
+| `{"kind":"step-forward"}` or `{"kind":"step-backward"}` | On a started, paused run, visit the adjacent live Score frame at the next legal tick and remain paused. Steps wrap inside an active loop. |
+| `{"kind":"loop-range","sceneId":"…","firstFrame":12,"endFrame":18}` | Enter frame 12 and repeat frames 12–17 on Play. Use a scene UUID from the run. The first frame is inclusive and the end is exclusive. A Ready run opens at the selected frame. |
+| `{"kind":"clear-loop"}` | Release the active loop. |
+
+A loop change takes effect on the next eligible boundary and preserves the run's play or pause state. Inspect `state.score.loopRange` and `state.inputs`. Reset and a jump outside the range remove the loop. The saved project stays unchanged. An unknown scene, invalid bounds or extra fields return 422. A preview, pending user inputs during pause, stepping beyond a scene or clearing an inactive loop returns 409. [Score playback example](docs/STUDIO_DEV_MCP.md#step-and-loop-a-live-score)
+
 `hold`, `resume`, `next`, `goto` and `signal` return success after the Worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read `state.pendingInputs` for the queue count and `state.inputs` for executed inputs. A Reset awaiting publication returns 409 before queuing any of these inputs. A pending or active Score preview, terminal run, full input queue or exhausted input boundary returns 409 and preserves the run and its existing queue. A missing confirmation returns 504 after 10 seconds, and the input may have been accepted. An identical retry with the same retained operation ID returns the original response. [Score inputs](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
 
 Send `signal` to a run's `/controls` endpoint with the name and optional `arrivalOrdinal` from `state.score.waits`. When `capabilities.scoreSignalResetRevision` is true, include the run's `resetRevision` from the same response to identify the observed occurrence across Reset. An old generation returns 409 before queuing the guarded signal. If the occurrence has ended in the same generation, the worker records `ignored` and leaves any later wait active. [Send a Score signal](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
