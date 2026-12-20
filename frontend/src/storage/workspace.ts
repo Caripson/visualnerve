@@ -242,6 +242,7 @@ interface StudioGraphEditWorkflow {
   conflict: string;
   availableOutsidePreview?: boolean;
   retainBehaviorApprovals?: boolean;
+  checkReview?: () => void;
 }
 
 type PrepareStudioGraphEdit<Result> = (graph: Graph) => { graph: Graph; result: Result };
@@ -1419,7 +1420,19 @@ export class Workspace {
         historyLabel && graph
           ? [
               ...state.history,
-              diffGraph({ ...graph, diagram: current.diagram }, graph, historyLabel),
+              // Studio commands can append Chart nodes together with the scene.
+              // A manual workflow can also connect them. Keep unchanged
+              // collections (especially source datasets) out of history.
+              diffGraph(
+                {
+                  ...graph,
+                  diagram: current.diagram,
+                  nodes: current.nodes.length === graph.nodes.length ? graph.nodes : current.nodes,
+                  edges: current.edges.length === graph.edges.length ? graph.edges : current.edges,
+                },
+                graph,
+                historyLabel,
+              ),
             ].slice(-100)
           : [];
       useEditor.setState({
@@ -2661,6 +2674,32 @@ export class Workspace {
       }),
     );
   }
+  async applyStudioWorkflow(
+    label: string,
+    original: Graph,
+    planned: Graph,
+    checkReview: () => void,
+  ) {
+    const { documentSession } = useEditor.getState();
+    const recovery = 'Run the workflow again and review its changes.';
+    return this.commitStudioGraphEdit(
+      { diagramId: original.diagram.id, documentSession, workspaceIdentity: this.incarnation },
+      {
+        label,
+        recovery,
+        checkReview,
+        action: 'applying the Studio workflow',
+        conflict:
+          'The workflow was saved during another edit. Your unsaved local edits are preserved.',
+        retainBehaviorApprovals: true,
+      },
+      (graph) => {
+        if (graph.diagram.version !== original.diagram.version)
+          throw new StorageError(409, recovery);
+        return { graph: { ...planned, owners: graph.owners }, result: undefined };
+      },
+    );
+  }
   private async commitStudioGraphEdit<Result>(
     {
       workspaceIdentity,
@@ -2700,6 +2739,7 @@ export class Workspace {
           if (incarnation !== workspaceIdentity || this.incarnation !== workspaceIdentity)
             throw new StorageError(409, `The workspace changed. ${workflow.recovery}`);
           readDestination();
+          workflow.checkReview?.();
         };
         const pending = this.queue.then(async () => {
           const { graph, owners } = readDestination();

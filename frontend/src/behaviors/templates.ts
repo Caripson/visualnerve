@@ -4,6 +4,7 @@ import { behaviorDocumentLimits, type BehaviorDefinition } from './document';
 import {
   BEHAVIOR_DEVELOPMENT_VERSION,
   BEHAVIOR_PREVIEW_VERSION,
+  BEHAVIOR_WORKFLOW_VERSION,
   compileBehavior,
   type BehaviorProgram,
 } from './language';
@@ -11,7 +12,7 @@ import {
 export const BEHAVIOR_TEMPLATE_SETTING = 'behavior-template-library';
 export const behaviorTemplateLimits = { templates: 24, revisions: 8, sourceUnits: 131_072 };
 
-export type BehaviorTemplateCategory = 'connections' | 'simulation' | 'multiple';
+export type BehaviorTemplateCategory = 'connections' | 'simulation' | 'multiple' | 'workflow';
 export interface BehaviorTemplateRevision {
   revision: number;
   languageVersion: number;
@@ -22,6 +23,7 @@ export interface BehaviorTemplate {
   name: string;
   category: BehaviorTemplateCategory;
   guideAnchor?: string;
+  studioOnly?: boolean;
   revisions: readonly BehaviorTemplateRevision[];
 }
 export interface UserBehaviorTemplates {
@@ -153,15 +155,37 @@ end`,
       },
     ],
   },
+  {
+    id: 'builtin:animate-chart-node',
+    name: 'Animate a Chart node',
+    category: 'workflow',
+    guideAnchor: 'animate-a-chart-node',
+    studioOnly: true,
+    revisions: [
+      {
+        revision: 1,
+        languageVersion: BEHAVIOR_WORKFLOW_VERSION,
+        source: `on run
+  create scene "Launch" frames 90
+  create node "note" named "Lift off" at 40 60 as card
+  place node card in scene "Launch" from 10 for 60 frames at 120 160 as "Fly in"
+  keyframe "Fly in" at 0 position 120 160
+  keyframe "Fly in" at 59 position 450 250
+end`,
+      },
+    ],
+  },
 ];
 
 export const behaviorTemplateCategories: Record<BehaviorTemplateCategory, string> = {
   connections: 'Connection rules',
   simulation: 'Simulation rules',
   multiple: 'Combined rules',
+  workflow: 'Manual editor actions',
 };
 
 export function behaviorTemplateCategory(program: BehaviorProgram): BehaviorTemplateCategory {
+  if (program.handlers.every(({ kind }) => kind === 'run')) return 'workflow';
   if (program.contexts.length > 1) return 'multiple';
   return program.contexts.includes('simulation') ? 'simulation' : 'connections';
 }

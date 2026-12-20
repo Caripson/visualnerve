@@ -108,6 +108,7 @@ const exampleVersions = {
   'title-and-status': 2,
   'delayed-counter': 2,
   'counted-batch': 2,
+  'animate-chart-node': 3,
   'connected-note-workflow': 3,
 } as const;
 

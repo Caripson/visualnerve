@@ -8,7 +8,7 @@ import {
   createEditorNode,
   hasEditorConnection,
 } from '../nodes/graph-edits';
-import type { PresentationSource } from '../presentation/storyboard';
+import type { TimedPresentationSource } from '../presentation/storyboard';
 import { getSpatialView } from '../spatial/types';
 import { behaviorDiagramSettings } from './language-contract';
 import type {
@@ -19,7 +19,25 @@ import type {
 } from './language';
 
 type VideoAction = Extract<BehaviorWorkflowAction, { kind: 'exportVideo' }>;
-type GraphAction = Exclude<BehaviorWorkflowAction, VideoAction>;
+export type StudioWorkflowAction = Extract<
+  BehaviorWorkflowAction,
+  {
+    kind: 'createScene' | 'placeNode' | 'keyframePosition';
+  }
+>;
+export type StudioWorkflowPlanner = (
+  graph: Graph,
+  action: StudioWorkflowAction,
+) => { graph: Graph; message: string };
+type GraphAction = Exclude<BehaviorWorkflowAction, VideoAction | StudioWorkflowAction>;
+
+export function isStudioWorkflowAction(action: BehaviorAction): action is StudioWorkflowAction {
+  return (
+    action.kind === 'createScene' ||
+    action.kind === 'placeNode' ||
+    action.kind === 'keyframePosition'
+  );
+}
 
 export interface WorkflowTrace extends BehaviorLocation {
   action: BehaviorWorkflowAction['kind'];
@@ -32,12 +50,13 @@ export type WorkflowPlan =
       ok: true;
       graph: Graph;
       trace: WorkflowTrace[];
-      video?: { source: PresentationSource; line: number; column: number };
+      video?: { source: TimedPresentationSource; line: number; column: number };
     }
   | { ok: false; error: BehaviorDiagnostic; trace: WorkflowTrace[] };
 
 export function isWorkflowAction(action: BehaviorAction): action is BehaviorWorkflowAction {
   return (
+    isStudioWorkflowAction(action) ||
     action.kind === 'setDiagram' ||
     action.kind === 'createNode' ||
     action.kind === 'connectNodes' ||
@@ -95,7 +114,7 @@ function planGraphAction(graph: Graph, action: GraphAction): { graph: Graph; mes
         return { graph, message: `Already connected ${caption}` };
       return {
         graph: { ...graph, edges: [...graph.edges, edge] },
-        message: `Connected ${caption}`,
+        message: `Connection · ${caption}`,
       };
     }
     case 'drawLine':
@@ -141,6 +160,7 @@ function planGraphAction(graph: Graph, action: GraphAction): { graph: Graph; mes
 export function planWorkflow(
   graph: Graph,
   actions: readonly BehaviorWorkflowAction[],
+  studio?: StudioWorkflowPlanner,
 ): WorkflowPlan {
   let next = graph;
   const trace: WorkflowTrace[] = [];
@@ -162,7 +182,11 @@ export function planWorkflow(
           message: `Video source: ${action.source}`,
         });
       } else {
-        const result = planGraphAction(next, action);
+        const result = isStudioWorkflowAction(action)
+          ? studio
+            ? studio(next, action)
+            : invalid('Open Studio to run this manual workflow.')
+          : planGraphAction(next, action);
         const outcome = result.graph === next ? 'unchanged' : 'applied';
         if (outcome === 'applied') validateGraph(result.graph);
         trace.push({ line, column, action: kind, outcome, message: result.message });

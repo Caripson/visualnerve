@@ -9886,6 +9886,128 @@ test('REST and MCP share editable Bézier paths and export a vector gradient on 
   }
 });
 
+test('REST and MCP create and animate a Chart node in one Studio batch', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = withStudioProject(blankGraph('Chart animation'), emptyStudioProject());
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-animation.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Studio', exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const path = `/diagrams/${graph.diagram.id}`;
+    const studio = `${path}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const initial = await mcp<StudioDocument>(studio);
+    const baseVersion = initial.baseVersion;
+    expect(initial.capabilities.authoringActions).toContain('chartNode.create');
+    const nodeId = randomUUID();
+    const create = {
+      type: 'chartNode.create',
+      nodeId,
+      nodeType: 'process',
+      title: 'Pack',
+      x: -12.5,
+      y: 0,
+    };
+    const scene = { id: randomUUID(), name: 'Dispatch', frameCount: 60 };
+    const member = { id: randomUUID(), name: 'Package', content: { kind: 'chartNode' } };
+    const spriteId = randomUUID();
+    const spanId = randomUUID();
+    const position = { xPx: 20, yPx: 30 };
+    const keys = [
+      { id: randomUUID(), frame: 0, value: position },
+      { id: randomUUID(), frame: 20, value: { xPx: 220, yPx: 90 } },
+    ];
+    const actions = [
+      create,
+      { type: 'scene.upsert', scene },
+      { type: 'cast.upsert', member },
+      {
+        type: 'sprite.placeAtPlayhead',
+        spriteId,
+        nodeId,
+        castId: member.id,
+        position,
+        sceneId: scene.id,
+        frame: 5,
+        spanId,
+        stillDurationFrames: 21,
+      },
+      ...keys.map((keyframe) => ({
+        type: 'keyframe.upsert',
+        spanId,
+        property: 'position',
+        keyframe,
+      })),
+    ];
+    const conflict = {
+      baseVersion,
+      actions: [...actions.slice(0, 3), create, ...actions.slice(3)],
+    };
+    const rejected = await rest(validate, 'POST', conflict, 409);
+    expect(rejected).toMatchObject({
+      code: 'STUDIO_ID_CONFLICT',
+      issues: [{ path: 'actions.3.nodeId' }],
+    });
+    expect(await mcp(commands, 'POST', conflict, 409)).toEqual(rejected);
+    const unexpected = { baseVersion, actions: [{ ...create, source: 'on startMovie\nend' }] };
+    expect(await rest(commands, 'POST', unexpected, 422)).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.source' }],
+    });
+    const batch = { baseVersion, actions };
+    expect(await mcp(validate, 'POST', batch)).toEqual({
+      diagramId: graph.diagram.id,
+      baseVersion,
+      actionCount: 6,
+    });
+    expect(await rest(studio)).toEqual(initial);
+    expect((await rest<Graph>(path)).nodes).toEqual([]);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const result = await rest<AuthoringResult>(commands, 'POST', batch, 200, operationId);
+    expect(await mcp(commands, 'POST', batch, 200, operationId)).toEqual(result);
+    expect(result.baseVersion).toBe(baseVersion + 1);
+    expect(result.results[0]).toEqual({ type: create.type, id: nodeId });
+    const node = { id: nodeId, nodeType: 'process', title: 'Pack', x: -12.5, y: 0 };
+    expect((await mcp<Graph>(path)).nodes).toMatchObject([node]);
+    const saved = (await rest<StudioDocument>(studio)).project;
+    expect(saved).toMatchObject({
+      sprites: [{ id: spriteId, castId: member.id, nodeId }],
+      spans: [{ id: spanId, spriteId, firstFrame: 5, endFrame: 26 }],
+      tracks: [{ spanId, property: 'position', keyframes: keys }],
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(initial.project);
+    expect((await mcp<Graph>(path)).nodes).toEqual([]);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect.poll(async () => (await mcp<StudioDocument>(studio)).project).toEqual(saved);
+    expect((await rest<Graph>(path)).nodes).toMatchObject([node]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('places visual Cast at the Score playhead through REST and MCP with exact saved layering', async ({
   page,
   playwright,

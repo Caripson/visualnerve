@@ -131,8 +131,8 @@ function actionPrefix(parts: string[], args: object) {
   return parts.slice(0, index < 0 ? parts.length : index);
 }
 
-/** Stage action syntax can also use identifiers such as width or layer as variables. */
-function highlightStageAction(
+/** Command words such as width, layer and scene can also appear as variables. */
+function highlightAction(
   tokens: BehaviorSourceToken[],
   parts: string[],
   args: object,
@@ -356,13 +356,13 @@ export function highlightBehaviorSource(source: string, version: number) {
         if (vector && head?.text === 'set' && content[2]?.text === 'to') continue;
         if (prefix.every((part, index) => content[index]?.text === part)) {
           if (
-            studio &&
-            (head?.text === 'draw' ||
-              head?.text === 'place' ||
-              vector ||
-              Object.hasOwn(command.arguments, 'bitmapName'))
+            command === contract.actions.createScene ||
+            command === contract.actions.keyframePosition ||
+            head?.text === 'place' ||
+            (studio &&
+              (head?.text === 'draw' || vector || Object.hasOwn(command.arguments, 'bitmapName')))
           )
-            highlightStageAction(content, parts, command.arguments, commandWords);
+            highlightAction(content, parts, command.arguments, commandWords);
           if (
             command === contract.actions.startTimer ||
             command === contract.actions.setTimeout ||
@@ -402,6 +402,7 @@ export interface BehaviorCompletion extends Candidate {
 
 interface Scope {
   event?: BehaviorLanguageEventKind;
+  scoreNames?: { scenes: string[]; placements: string[] };
   scriptKind?: StudioScriptKind;
   hasHandler: boolean;
   hasDeclaration: boolean;
@@ -551,6 +552,7 @@ function readScope(
     ) {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
+      scope.scoreNames = scope.event === 'run' ? { scenes: [], placements: [] } : undefined;
       scope.endsWithPlayDone = false;
       scope.currentFunction = undefined;
       scope.blocks = [];
@@ -621,8 +623,12 @@ function readScope(
         tokens[end + 1]
       )
         (scope.blocks.at(-1)?.locals ?? scope.locals).set(second, type);
+    } else if (scope.scoreNames && head === 'create' && second === 'scene') {
+      if (tokens[2]?.kind === 'string') scope.scoreNames.scenes.push(separator);
     } else if (scope.event && tokens.at(-2)?.text === 'as') {
       const name = tokens.at(-1);
+      if (scope.scoreNames && head === 'place' && second === 'node' && name?.kind === 'string')
+        scope.scoreNames.placements.push(name.text);
       if (name?.kind !== 'word' || name.text.includes('.') || contract.keywords.has(name.text))
         continue;
       const declaration = Object.values(contract.actions).find(
@@ -1585,6 +1591,20 @@ function candidateList(
         }
         if (entry === contract.actions.setExploreControl && part === 'value')
           return { type: 'number', alternatives: ['decimal', 'boolean'] };
+        if (scope.scoreNames && entry === contract.actions.placeNode && part === 'sceneName')
+          return {
+            type: 'text',
+            preferred: scope.scoreNames.scenes.map((name) =>
+              choice(name, 'Scene created in this workflow'),
+            ),
+          };
+        if (scope.scoreNames && entry === contract.actions.keyframePosition && part === 'name')
+          return {
+            type: 'text',
+            preferred: scope.scoreNames.placements.map((name) =>
+              choice(name, 'Placement in this workflow'),
+            ),
+          };
         if (entry === contract.actions.puppetTempo && part === 'fps')
           return {
             type: 'number',
@@ -1679,6 +1699,13 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (
+        (entry === contract.actions.createScene && last === 'frames') ||
+        (entry === contract.actions.placeNode && last === 'for')
+      )
+        return options.map((item) =>
+          item.label === '0' ? choice('30', 'One second at 30 fps') : item,
+        );
       if (entry === contract.actions.puppetTempo && !second)
         return options.map((item) =>
           item.label === '0.5' ? choice('7.5', '7.5 frames per second') : item,

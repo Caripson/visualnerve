@@ -328,6 +328,9 @@ export type BehaviorActionKind =
   | 'openReserve'
   | 'setDiagram'
   | 'createNode'
+  | 'createScene'
+  | 'placeNode'
+  | 'keyframePosition'
   | 'connectNodes'
   | 'drawLine'
   | 'drawRectangle'
@@ -446,6 +449,9 @@ interface ActionArguments {
   openReserve: 'staffing';
   setDiagram: 'setting' | 'enabled';
   createNode: 'type' | 'title' | 'x' | 'y';
+  createScene: 'name' | 'frameCount';
+  placeNode: 'target' | 'sceneName' | 'firstFrame' | 'durationFrames' | 'x' | 'y' | 'name';
+  keyframePosition: 'name' | 'frame' | 'x' | 'y';
   connectNodes: 'source' | 'target';
   drawLine: 'x1' | 'y1' | 'x2' | 'y2' | 'ink' | 'thickness';
   drawRectangle: ActionArguments['drawLine'];
@@ -642,6 +648,7 @@ const developmentContract: BehaviorLanguageContract = {
 };
 
 const workflowEvents = ['run', 'connectionAdded'] as const;
+const scoreAuthoringUnavailable = 'Saving Score edits requires a manually started workflow.';
 const drawingArguments = {
   x1: 'number',
   y1: 'number',
@@ -688,6 +695,33 @@ const workflowContract: BehaviorLanguageContract = {
       arguments: { type: 'text', title: 'text', x: 'number', y: 'number' },
       result: { name: 'result', type: 'node' },
       unavailable: 'Nodes can only be created during an editor workflow.',
+    },
+    createScene: {
+      syntax: 'create scene name frames frameCount',
+      events: ['run'],
+      arguments: { name: 'text', frameCount: 'number' },
+      unavailable: scoreAuthoringUnavailable,
+    },
+    placeNode: {
+      syntax:
+        'place node target in scene sceneName from firstFrame for durationFrames frames at x y as name',
+      events: ['run'],
+      arguments: {
+        target: 'node',
+        sceneName: 'text',
+        firstFrame: 'number',
+        durationFrames: 'number',
+        x: 'number',
+        y: 'number',
+        name: 'text',
+      },
+      unavailable: scoreAuthoringUnavailable,
+    },
+    keyframePosition: {
+      syntax: 'keyframe name at frame position x y',
+      events: ['run'],
+      arguments: { name: 'text', frame: 'number', x: 'number', y: 'number' },
+      unavailable: scoreAuthoringUnavailable,
     },
     connectNodes: {
       syntax: 'connect source to target',

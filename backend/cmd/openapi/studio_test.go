@@ -67,7 +67,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 72 {
+	if len(actions) != 73 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -90,6 +90,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		"explainStep.remove": {"type", "stepId"},
 	}
 	addedActions := map[string][]any{
+		"chartNode.create":           {"type", "nodeId", "nodeType", "title", "x", "y"},
 		"cast.remove":                {"type", "castId"},
 		"sprite.update":              {"type", "spriteId", "changes"},
 		"sprite.group.update":        {"type", "spriteIds", "changes"},
@@ -219,6 +220,16 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if required, ok := addedActions[name]; ok {
 			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
 				t.Fatal("Studio authoring action has unexpected fields", action)
+			}
+			if name == "chartNode.create" {
+				title := props["title"].(object)
+				if props["nodeId"].(object)["format"] != "uuid" ||
+					!reflect.DeepEqual(props["nodeType"].(object)["enum"], schemas["Node"].(object)["properties"].(object)["nodeType"].(object)["enum"]) ||
+					title["minLength"] != float64(1) || title["maxLength"] != float64(1000) || title["pattern"] != `\S` ||
+					!reflect.DeepEqual(props["x"], studioNumber(-1e8, 1e8)) || !reflect.DeepEqual(props["y"], studioNumber(-1e8, 1e8)) ||
+					!strings.Contains(action["description"].(string), "409 STUDIO_ID_CONFLICT") {
+					t.Fatal("Create a Chart node with a fresh UUID, supported node type, title and bounded coordinates", action)
+				}
 			}
 			if name == "sprite.update" && props["changes"].(map[string]any)["$ref"] != "#/components/schemas/StudioSpriteChanges" {
 				t.Fatal("Sprite update must use the strict sprite changes schema", action)

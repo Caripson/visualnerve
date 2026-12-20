@@ -114,6 +114,29 @@
   margin-top: 6px;
 }
 
+.behavior-trace .workflow-review {
+  list-style: none;
+  padding: 0;
+  margin-block: 8px 12px;
+}
+
+.workflow-review li {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px;
+}
+
+.workflow-review span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.workflow-download {
+  margin-block: 8px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--accent);
+}
+
 .behavior-trace-source {
   margin: 8px 0;
   padding: 6px;

@@ -117,6 +117,9 @@ A successful handler returns proposals in source order. The host applies graph v
 | `open reserve slot using resource staffing` | 1–3 | `queueChanged` and quoted message handlers in simulation | The Work node handling the queue change or message. The selected resource must satisfy its staffing configuration. |
 | `set diagram setting to enabled` | 3 | `run` and `connectionAdded` in the editor | Set `"grid"`, `"snap"` or `"rulers"` to a boolean. |
 | `create node type named title at x y as result` | 3 | `run` and `connectionAdded` in the editor | Create an ordinary node using a type such as `"note"`, a text title and diagram coordinates. `result` names a new node local for later statements in the block. |
+| `create scene name frames frameCount` | 3 | `run` in the editor | Add a named Studio scene with a positive whole number of frames. |
+| `place node target in scene sceneName from firstFrame for durationFrames frames at x y as name` | 3 | `run` in the editor | Place a Chart node as a named sprite on its own Score channel in a new scene. |
+| `keyframe name at frame position x y` | 3 | `run` in the editor | Set a position key on a new placement. Count frames from its start. |
 | `connect source to target` | 3 | `run` and `connectionAdded` in the editor | Connect two different nodes from the same diagram. An existing equivalent connection is kept. |
 | `draw line from x1 y1 to x2 y2 color ink width thickness` | 3 | `run` and `connectionAdded` in the editor | Draw a line between two different points on the drawing layer. |
 | `draw rectangle from x1 y1 to x2 y2 color ink width thickness` | 3 | `run` and `connectionAdded` in the editor | Draw a rectangle from opposite corners with nonzero width and height. |
@@ -130,7 +133,7 @@ In a local editable 2D diagram, open **Behavior library**, choose **New behavior
 
 Coordinates are diagram units. Use hex colors such as `"#334455"` and a stroke width from 1 to 32. Created nodes and connections are normal diagram objects. Lines and rectangles are saved in the native drawing layer. The workflow saves diagram changes together as one undoable edit. When a node-bound `connectionAdded` handler adds workflow geometry, it joins the initiating connection edit. Script-created edges do not start more handlers.
 
-Use one `export video` as the last executed action. Set up a node presentation or storyboard before running. The export starts after diagram changes are saved and uses the presentation's existing order and timing, without narration or subtitles. Created nodes do not automatically join that order. Keep the diagram tab visible until the browser finishes the download. **Cancel workflow** can cancel the video. A cancelled or failed video leaves already saved diagram changes available to undo.
+Use one `export video` as the last executed action. Review the numbered nodes or storyboard scenes in order and the local download name. Choose **Apply and export video** to save changes and export, or **Export video** when there are no edits. **Cancel workflow** at review time leaves the diagram unchanged and produces no file. Set up a node presentation or storyboard before running. The export starts after diagram changes are saved and uses the presentation's existing order and timing, without narration or subtitles. Created nodes do not automatically join that order. Keep the diagram tab visible until the browser finishes the download. **Cancel workflow** can cancel the video. A cancelled or failed video leaves already saved diagram changes available to undo.
 
 ## Messages, simulated time and order
 
@@ -1984,6 +1987,28 @@ on "batch ready"
   end repeat
 end
 ```
+
+### Animate a Chart node in Score
+
+**Version 3 · Manual workflow in Studio.** Start in **Blank Studio**. Go to **Cast → Behaviors → Open Behavior library → Reusable templates**. Choose **Animate a Chart node**, then **Copy as editable draft**. Check the code, choose **Activate source**, expand **Manual workflow** and choose **Run workflow**.
+
+<!-- vn-script: animate-chart-node v3 -->
+```text
+on run
+  create scene "Launch" frames 90
+  create node "note" named "Lift off" at 40 60 as card
+  place node card in scene "Launch" from 10 for 60 frames at 120 160 as "Fly in"
+  keyframe "Fly in" at 0 position 120 160
+  keyframe "Fly in" at 59 position 450 250
+end
+```
+
+Check the proposed frames before choosing **Apply changes**. The first position is at scene frame 10 and the second at 69. In Score preview **Launch** at frames 9, 10, 40, 69 and 70. The card appears, moves between the two positions and leaves the Stage. Select **Return to live Score**. The scene, Chart node, Cast member, sprite, channel, span and position keys are ordinary editable objects. Use **Undo** once to remove them all. **Redo** restores them without running the script again.
+
+- Give each new scene a unique name within this run. Use the same spelling later. Existing scenes and earlier runs are left intact.
+- Use a node parameter or a node created in this workflow. Each placement gets its own name, sprite and channel. Placing the same node twice shares one Cast member. The span must fit entirely inside its scene.
+- Give each position key an offset from the placement's first frame. For a 60-frame placement the offsets run from 0 to 59. Stage coordinates are pixels from the top left.
+- **Cancel workflow** before applying leaves the project unchanged. If a line fails, fix the indicated line. If the diagram changed during review, run the workflow again. A movie's `on startMovie` and an exported Player cannot apply saved edits.
 
 ### Add a connected note and export the walkthrough
 

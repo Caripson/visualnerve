@@ -5,7 +5,8 @@ import {
 } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION, isStudioBehaviorScope } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
-import type { Graph } from '../model/types';
+import { isValidNodeTitle, nodeKinds, type Graph } from '../model/types';
+import { createEditorNode } from '../nodes/graph-edits';
 import {
   addStudioKeyframe,
   placeStudioMember,
@@ -240,6 +241,7 @@ const actionFields = {
   'span.recordMotion': ['sceneId', 'firstFrame', 'takes'],
   'stageLayerOrder.set': ['order'],
   'channel.move': ['channelId', 'index'],
+  'chartNode.create': ['nodeId', 'nodeType', 'title', 'x', 'y'],
 } as const;
 
 const spritePlacementFields = ['name', 'nodeId', 'matte', 'ink', 'trails', 'pivot'];
@@ -476,6 +478,12 @@ function number(value: unknown, path: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value))
     invalid(path, 'Provide a finite number.');
   return value;
+}
+
+function chartCoordinate(value: unknown, path: string): number {
+  const coordinate = number(value, path);
+  if (Math.abs(coordinate) > 1e8) invalid(path, 'Choose a chart coordinate within ±100000000.');
+  return coordinate;
 }
 
 function motionTakes(value: unknown, path: string) {
@@ -715,6 +723,28 @@ function applyAction(
   });
 
   switch (type) {
+    case 'chartNode.create': {
+      const id = stableId(input.nodeId, `${path}.nodeId`);
+      if (graph.nodes.some((node) => node.id === id))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.nodeId`,
+          'This chart node ID already exists.',
+        );
+      const nodeType = nodeKinds.find((kind) => kind === input.nodeType);
+      if (!nodeType) invalid(`${path}.nodeType`, 'Choose a supported node type.');
+      if (!isValidNodeTitle(input.title))
+        invalid(`${path}.title`, 'Node title is required and limited to 1000 characters.');
+      const node = createEditorNode(graph, {
+        id,
+        nodeType,
+        title: input.title.trim(),
+        x: chartCoordinate(input.x, `${path}.x`),
+        y: chartCoordinate(input.y, `${path}.y`),
+      });
+      return done({ ...graph, nodes: [...graph.nodes, node] }, id);
+    }
     case 'stageFrame.set': {
       const { frame } = input;
       if (frame !== null) fields(frame, `${path}.frame`, studioStageFrameFields);

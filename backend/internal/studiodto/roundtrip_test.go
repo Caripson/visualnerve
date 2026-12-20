@@ -182,6 +182,31 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }
 
+func TestStudioChartNodeBatchRoundTrip(t *testing.T) {
+	const node = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	const scene = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
+	const member = `"9e41b120-1832-4414-9a5d-fad0392e844e"`
+	const span = `"5046e1bf-19d1-457f-8224-23a5e2896cb0"`
+	const create = `{"type":"chartNode.create","nodeId":` + node + `,"nodeType":"process","title":"Pack","x":-12.5,"y":0}`
+	batch := `{"baseVersion":9,"actions":[` + create + `,
+		{"type":"scene.upsert","scene":{"id":` + scene + `,"name":"Dispatch","frameCount":60}},
+		{"type":"cast.upsert","member":{"id":` + member + `,"name":"Package","content":{"kind":"chartNode"}}},
+		{"type":"sprite.placeAtPlayhead","spriteId":"254178ca-7c27-4403-a151-3a7be7459b0a","castId":` + member + `,"nodeId":` + node + `,
+		  "position":{"xPx":20,"yPx":30},"sceneId":` + scene + `,"frame":5,"spanId":` + span + `,"stillDurationFrames":21},
+		{"type":"keyframe.upsert","spanId":` + span + `,"property":"position","keyframe":{"id":"263af535-54ee-466f-bfa1-d9645030b3d3","frame":0,"value":{"xPx":20,"yPx":30}}},
+		{"type":"keyframe.upsert","spanId":` + span + `,"property":"position","keyframe":{"id":"2d24d674-a8e3-459b-8824-fa35c00767f4","frame":20,"value":{"xPx":220,"yPx":90}}}
+	]}`
+	roundTrip(t, []byte(batch), &StudioCommandBatch{})
+	for _, wire := range []string{
+		`{"type":"chartNode.create","nodeId":` + node + `,"nodeType":"process","title":"Pack","x":0}`,
+		`{"type":"chartNode.create","nodeId":` + node + `,"nodeType":"process","title":"Pack","x":"left","y":0}`,
+	} {
+		if err := json.Unmarshal([]byte(wire), &StudioAction{}); err == nil {
+			t.Errorf("accepted malformed Chart node command %s", wire)
+		}
+	}
+}
+
 func TestStudioSpriteTrailsRoundTrip(t *testing.T) {
 	const sprite = `"254178ca-7c27-4403-a151-3a7be7459b0a"`
 	const member = `"9e41b120-1832-4414-9a5d-fad0392e844e"`

@@ -4,6 +4,7 @@ import { StorageError } from '../model/errors';
 import { videoGraphFingerprint } from '../presentation/video-graph';
 import type { VideoState } from '../presentation/video-types';
 import { useEditor } from '../state/editor';
+import { studioEnabled } from '../studio/feature';
 import { workspace } from '../storage/workspace';
 import { getBehaviorLibrary, type BehaviorParameters } from './document';
 import {
@@ -11,9 +12,11 @@ import {
   compileBehavior,
   runBehavior,
   type BehaviorLocation,
+  type BehaviorWorkflowAction,
 } from './language';
 import { behaviorTrust, canRunBehavior } from './trust';
 import {
+  isStudioWorkflowAction,
   isWorkflowAction,
   planWorkflow,
   workflowGraphAvailable,
@@ -24,16 +27,21 @@ type WorkflowReport = {
   id: string;
   diagramId: string;
   definitionId: string;
-  status: 'preparing' | 'saving' | 'exporting' | 'complete' | 'cancelled' | 'error';
+  status: 'preparing' | 'review' | 'saving' | 'exporting' | 'complete' | 'cancelled' | 'error';
   trace: WorkflowTrace[];
   message?: string;
   location?: BehaviorLocation;
   savedRevision?: number;
   video?: VideoState;
+  review?: {
+    changes: boolean;
+    download?: ReturnType<typeof import('../presentation/video-service').reviewWorkflowVideo>;
+  };
 };
 
 export const workflowRuns = createStore<{ report?: WorkflowReport }>(() => ({}));
-let active: { cancel: () => void } | undefined;
+type WorkflowJob = { cancel: () => void; approve?: () => void };
+let active: WorkflowJob | undefined;
 
 behaviorTrust.subscribe((state, previous) => {
   if (state.scope !== previous.scope) {
@@ -44,6 +52,36 @@ behaviorTrust.subscribe((state, previous) => {
 
 export function cancelWorkflow() {
   active?.cancel();
+}
+
+export function applyWorkflowReview(id: string) {
+  const report = workflowRuns.getState().report;
+  if (report?.id === id && report.status === 'review') active?.approve?.();
+}
+
+export function dismissWorkflowReview(diagramId: string, definitionId: string) {
+  const report = workflowRuns.getState().report;
+  if (
+    report?.diagramId === diagramId &&
+    report.definitionId === definitionId &&
+    (report.status === 'preparing' || report.status === 'review')
+  )
+    active?.cancel();
+}
+
+function reviewEntry(entry: WorkflowTrace, action: BehaviorWorkflowAction): WorkflowTrace {
+  if (entry.outcome !== 'applied') return entry;
+  let message = entry.message;
+  switch (action.kind) {
+    case 'createNode':
+      message = `Add ${action.nodeType} “${action.title.trim()}” at (${action.x}, ${action.y})`;
+      break;
+    case 'drawLine':
+    case 'drawRectangle':
+      message = `Draw ${action.kind === 'drawLine' ? 'line' : 'rectangle'} (${action.from.join(', ')}) → (${action.to.join(', ')}) · ${action.color}, width ${action.width}`;
+      break;
+  }
+  return { ...entry, outcome: 'ready', message };
 }
 
 export async function runApprovedWorkflow(
@@ -65,13 +103,15 @@ export async function runApprovedWorkflow(
     throw new StorageError(409, 'Open a 2D diagram to run this workflow.');
 
   editor.finishEditing();
-  const original = useEditor.getState().graph!;
+  const { graph: initial, editRevision } = useEditor.getState();
+  if (!initial) throw new StorageError(409, 'Open the workflow diagram first.');
   const scope = behaviorTrust.getState().scope;
   const abort = new AbortController();
   let cancelVideo: ((message?: string) => void) | undefined;
-  const job = {
+  const job: WorkflowJob = {
     cancel: () => {
       abort.abort();
+      job.approve?.();
       cancelVideo?.('Workflow video export cancelled.');
     },
   };
@@ -104,6 +144,22 @@ export async function runApprovedWorkflow(
   };
   publish({});
   try {
+    // Finish any pending save of the just-activated source before freezing its revision.
+    if (useEditor.getState().status === 'saving') await workspace.settled();
+    authorize();
+    const before = useEditor.getState();
+    const original = before.graph!;
+    if (
+      before.editRevision !== editRevision ||
+      (original.diagram.settings.behaviors !== initial.diagram.settings.behaviors &&
+        !getBehaviorLibrary(original).definitions.some(
+          (item) =>
+            item.id === definitionId &&
+            item.source === definition.source &&
+            item.version === definition.version,
+        ))
+    )
+      throw new StorageError(409, 'The diagram changed while the workflow was preparing.');
     const compiled = compileBehavior(definition.source, definition.version);
     if (!compiled.ok) {
       publish({ status: 'error', message: compiled.error.message, location: compiled.error });
@@ -120,7 +176,12 @@ export async function runApprovedWorkflow(
       publish({ status: 'error', message: result.error.message, location: result.error });
       return;
     }
-    const plan = planWorkflow(original, result.actions.filter(isWorkflowAction));
+    const actions = result.actions.filter(isWorkflowAction);
+    const studio =
+      studioEnabled && actions.some(isStudioWorkflowAction)
+        ? (await import('./workflow-studio')).createStudioWorkflowPlanner()
+        : undefined;
+    const plan = planWorkflow(original, actions, studio);
     if (!plan.ok) {
       publish({
         status: 'error',
@@ -131,14 +192,52 @@ export async function runApprovedWorkflow(
       return;
     }
     const video = plan.video ? await import('../presentation/video-service') : undefined;
-    authorize();
-    if (useEditor.getState().graph !== original)
-      throw new StorageError(409, 'The diagram changed while the workflow was preparing.');
-    if (video?.isVideoExporting())
-      throw new StorageError(409, 'A video export is already running.');
-    if (video && document.hidden)
-      throw new StorageError(409, 'Keep the diagram tab visible to export video.');
-    if (plan.graph !== original) {
+    const checkPlan = () => {
+      authorize();
+      const current = useEditor.getState();
+      if (
+        current.graph !== original ||
+        current.editRevision !== editRevision ||
+        (video &&
+          (current.owners !== before.owners ||
+            current.theme !== before.theme ||
+            current.filters !== before.filters))
+      )
+        throw new StorageError(
+          409,
+          'The diagram changed. Run the workflow again to review the current revision.',
+        );
+      if (video?.isVideoExporting())
+        throw new StorageError(409, 'A video export is already running.');
+      if (video && document.hidden)
+        throw new StorageError(409, 'Keep the diagram tab visible to export video.');
+    };
+    checkPlan();
+    if (studio || video) {
+      const download =
+        video && plan.video ? video.reviewWorkflowVideo(plan.graph, plan.video.source) : undefined;
+      // Suspend this exact plan. Applying it never evaluates the source or allocates IDs again.
+      await new Promise<void>((resolve) => {
+        job.approve = resolve;
+        publish({
+          status: 'review',
+          review: { changes: plan.graph !== original, download },
+          trace: plan.trace.map((entry, index) => reviewEntry(entry, actions[index])),
+        });
+      });
+      job.approve = undefined;
+      checkPlan();
+    }
+    if (studio) {
+      // As with direct Score edits, publish the graph and its Undo entry only after the encrypted transaction succeeds.
+      publish({ status: 'saving', review: undefined });
+      await workspace.applyStudioWorkflow(
+        `Run ${definition.name}`,
+        original,
+        plan.graph,
+        checkPlan,
+      );
+    } else if (plan.graph !== original) {
       const state = useEditor.getState();
       state.command(`Run ${definition.name}`, () => plan.graph);
       if (useEditor.getState().editRevision === state.editRevision)
@@ -148,14 +247,17 @@ export async function runApprovedWorkflow(
         );
     }
     const staged = useEditor.getState();
-    publish({ status: 'saving', trace: plan.trace });
+    publish({ status: 'saving', review: undefined, trace: plan.trace });
     await workspace.settled();
     authorize();
     const saved = useEditor.getState();
-    const changed = video
-      ? videoGraphFingerprint(saved.graph, saved.owners) !==
-        videoGraphFingerprint(staged.graph, staged.owners)
-      : saved.editRevision !== staged.editRevision;
+    // Placing the first node can trigger an automatic canvas fit. Its persisted
+    // viewport advances editRevision without touching the reviewed content.
+    const changed =
+      video || studio
+        ? videoGraphFingerprint(saved.graph, saved.owners) !==
+          videoGraphFingerprint(plan.graph, before.owners)
+        : saved.editRevision !== staged.editRevision;
     if (changed) throw new StorageError(409, 'The diagram changed while the workflow was saving.');
     publish({ savedRevision: saved.graph!.diagram.version });
     if (!plan.video || !video) {
@@ -182,6 +284,7 @@ export async function runApprovedWorkflow(
     });
   } catch (error) {
     publish({
+      review: undefined,
       status: abort.signal.aborted ? 'cancelled' : 'error',
       message: abort.signal.aborted ? 'Workflow cancelled.' : (error as Error).message,
     });

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { canRunBehavior } from '../src/behaviors/trust';
 import { collaborationPermissions } from '../src/collaboration/access';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
+import { validateGraph } from '../src/model/validation';
 import { withStudioProject } from '../src/studio/authoring';
 import { removeStudioBehaviorDefinition } from '../src/studio/behavior-authoring';
 import { createBitmap, encodeBitmapPng } from '../src/studio/bitmap';
@@ -1705,6 +1706,136 @@ end`,
 );
 
 describe('Studio bridge edits', () => {
+  it('creates a Chart node, places its sprite and animates it in one ordered batch', () => {
+    const graph = blankGraph('Dispatch', 'mindmap');
+    const baseVersion = graph.diagram.version;
+    const nodeId = id();
+    const create = {
+      type: 'chartNode.create',
+      nodeId,
+      nodeType: 'process',
+      title: '  Pack  ',
+      x: -12.5,
+      y: 0,
+    };
+    const scene = { id: id(), name: 'Dispatch', frameCount: 60 };
+    const member = { id: id(), name: 'Package', content: { kind: 'chartNode' } };
+    const spriteId = id();
+    const spanId = id();
+    const newChannelId = id();
+    const position = { xPx: 20, yPx: 30 };
+    const keys = [
+      { id: id(), frame: 0, value: position },
+      { id: id(), frame: 20, value: { xPx: 220, yPx: 90 } },
+    ];
+    const actions = [
+      create,
+      { type: 'scene.upsert', scene },
+      { type: 'cast.upsert', member },
+      {
+        type: 'sprite.placeAtPlayhead',
+        spriteId,
+        nodeId,
+        castId: member.id,
+        position,
+        sceneId: scene.id,
+        frame: 5,
+        spanId,
+        newChannelId,
+        stillDurationFrames: 21,
+      },
+      ...keys.map((keyframe) => ({
+        type: 'keyframe.upsert',
+        spanId,
+        property: 'position',
+        keyframe,
+      })),
+    ];
+    expect(readStudioBridgeProjection(graph).capabilities.authoringActions).toContain(create.type);
+    const { graph: saved, results } = applyStudioBridgeCommands(graph, { baseVersion, actions });
+    validateGraph(saved);
+    expect(saved.nodes).toMatchObject([
+      {
+        id: nodeId,
+        diagramId: graph.diagram.id,
+        title: 'Pack',
+        nodeType: 'process',
+        x: -12.5,
+        y: 0,
+        width: 220,
+        height: 112,
+      },
+    ]);
+    const project = getStudioProject(saved)!;
+    expect(project.sprites).toMatchObject([{ id: spriteId, castId: member.id, nodeId }]);
+    expect(project.spans).toMatchObject([
+      { id: spanId, spriteId, channelId: newChannelId, firstFrame: 5, endFrame: 26 },
+    ]);
+    expect(project.tracks).toMatchObject([{ spanId, property: 'position', keyframes: keys }]);
+    expect(
+      projectStudioKeyframes(project, { sceneId: scene.id, frame: 15 }).get(spriteId)?.position,
+    ).toMatchObject({ xPx: 120, yPx: 60 });
+    expect(results.map(({ id }) => id)).toEqual([
+      nodeId,
+      scene.id,
+      member.id,
+      spriteId,
+      ...keys.map(({ id }) => id),
+    ]);
+    expect(() =>
+      applyStudioBridgeCommands(graph, { baseVersion, actions: [...actions.slice(1), create] }),
+    ).toThrow(expect.objectContaining({ status: 422 }));
+    expect(() =>
+      applyStudioBridgeCommands(graph, { baseVersion, actions: [...actions, create] }),
+    ).toThrow(
+      expect.objectContaining({
+        status: 409,
+        code: 'STUDIO_ID_CONFLICT',
+        issues: [expect.objectContaining({ path: 'actions.6.nodeId' })],
+      }),
+    );
+    expect(graph.nodes).toEqual([]);
+    expect(graph.diagram.settings.studio).toBeUndefined();
+  });
+
+  it('rejects duplicate Chart nodes, malformed fields and script input', () => {
+    const { graph, node } = fixture();
+    const create = {
+      type: 'chartNode.create',
+      nodeId: id(),
+      nodeType: 'process',
+      title: 'Pack',
+      x: 0,
+      y: 10,
+    };
+    const send = (changes: Record<string, unknown>) =>
+      applyStudioBridgeCommands(graph, { baseVersion: 9, actions: [{ ...create, ...changes }] });
+    expect(() => send({ nodeId: node.id })).toThrow(
+      expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }),
+    );
+    for (const changes of [
+      { nodeId: 'Parcel' },
+      { nodeType: 'sprite' },
+      { title: '   ' },
+      { title: 'a'.repeat(1001) },
+      { x: Infinity },
+      { x: -1e8 - 1 },
+      { y: 1e8 + 1 },
+      { y: '0' },
+      { source: 'on startMovie\nend' },
+    ]) {
+      expect(() => send(changes)).toThrow(
+        expect.objectContaining({
+          status: 422,
+          code: 'STUDIO_INVALID_INPUT',
+          issues: [expect.objectContaining({ path: `actions.0.${Object.keys(changes)[0]}` })],
+        }),
+      );
+    }
+    expect(graph.nodes).toEqual([node]);
+    expect(graph.diagram.settings.studio).toBeUndefined();
+  });
+
   it('links or detaches an existing body without altering the body or sprite transform', () => {
     const { graph, actions, chartSprite, second } = fixture();
     const before = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;

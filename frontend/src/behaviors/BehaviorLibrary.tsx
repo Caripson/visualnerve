@@ -222,7 +222,7 @@ export function BehaviorLibrary({
             {library.definitions.length === 0 ? (
               <p>No behaviors in this diagram yet.</p>
             ) : (
-              <p>Drag an active behavior to a compatible card, or select a card to add it.</p>
+              <p>Run a manual workflow here or drag an active behavior to a compatible card.</p>
             )}
             {library.definitions.map((definition) => (
               <BehaviorDefinitionRow

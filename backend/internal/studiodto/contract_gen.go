@@ -771,6 +771,7 @@ func (*StudioActionSpriteFilmLoop) isStudioActionVariant()           {}
 func (*StudioActionFramesInsert) isStudioActionVariant()             {}
 func (*StudioActionFramesDelete) isStudioActionVariant()             {}
 func (*StudioActionFramesCopy) isStudioActionVariant()               {}
+func (*StudioActionChartNodeCreate) isStudioActionVariant()          {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -845,6 +846,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "sceneId", "frame", "count"}, path: []string{"type"}, values: []string{"frames.insert"}},
 	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "endFrame"}, path: []string{"type"}, values: []string{"frames.delete"}},
 	{token: objectToken, required: []string{"type", "sceneId", "firstFrame", "endFrame", "targetSceneId", "targetFrame"}, path: []string{"type"}, values: []string{"frames.copy"}},
+	{token: objectToken, required: []string{"type", "nodeId", "nodeType", "title", "x", "y"}, path: []string{"type"}, values: []string{"chartNode.create"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -998,6 +1000,8 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionFramesDelete)
 	case 71:
 		decoded = new(StudioActionFramesCopy)
+	case 72:
+		decoded = new(StudioActionChartNodeCreate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1153,6 +1157,8 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 70
 	case *StudioActionFramesCopy:
 		expected = 71
+	case *StudioActionChartNodeCreate:
+		expected = 72
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -5142,6 +5148,16 @@ type StudioActionFramesCopy struct {
 	TargetSceneID   string    `json:"targetSceneId"`
 	Truncate        *bool     `json:"truncate,omitempty"`
 	Type            string    `json:"type"`
+}
+
+// StudioActionChartNodeCreate. Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates.
+type StudioActionChartNodeCreate struct {
+	NodeID   string  `json:"nodeId"`
+	NodeType string  `json:"nodeType"`
+	Title    string  `json:"title"`
+	Type     string  `json:"type"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
 }
 
 type StudioBehaviorPropertyValueString string

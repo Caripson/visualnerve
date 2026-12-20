@@ -75,6 +75,36 @@ on run
     expect(suggestions(source + 'end\non connectionAdded\n  connect ', 3)).not.toContain('card');
   });
 
+  it('completes Score authoring only in on run and recalls scene and placement literals', () => {
+    const body = `parameter scene as text
+on run
+  create node "note" named "Card" at 0 0 as card
+  create scene "Launch" frames 90
+  `;
+    const choices = (command: string) => suggestions(body + command, 3);
+    expect(choices('create ')).toEqual(['node', 'scene']);
+    expect(choices('create scene scene ')).toEqual(['frames']);
+    expect(choices('create scene scene frames ')).toEqual(['30']);
+    expect(choices('place node ')).toEqual(['card']);
+    expect(choices('place node card in scene ')).toEqual(['"Launch"', 'scene', '""']);
+    const placed =
+      'place node card in scene "Launch" from 10 for 60 frames at 120 160 as "Fly in"\n  ';
+    expect(choices(placed + 'keyframe ')).toEqual(['"Fly in"', 'scene', '""']);
+    expect(choices(placed + 'keyframe "Fly in" at 1 + 2 ')).toEqual(['position']);
+    expect(suggestions('on connectionAdded\n  create ', 3)).toEqual(['node']);
+    expect(suggestions('on connectionAdded\n  place ', 3)).toEqual([]);
+    expect(suggestions('on frameEntered\n  place ', 4)).not.toContain('node');
+    const lines = highlightBehaviorSource(
+      body + placed + 'keyframe "Fly in" at 0 position 120 160',
+      3,
+    );
+    expect(lines[0]).toContainEqual({ kind: 'word', text: 'scene' });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'scene' });
+    for (const text of ['place', 'in', 'scene', 'for', 'frames'])
+      expect(lines[4]).toContainEqual({ kind: 'keyword', text });
+    expect(lines[5]).toContainEqual({ kind: 'keyword', text: 'position' });
+  });
+
   it('suggests and highlights v4 decimal Explore operands without reserving the identifier', () => {
     const source = `parameter target as text
 parameter decimal as decimal = 0.25

@@ -41233,6 +41233,69 @@
               "targetFrame"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates.",
+            "properties": {
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "nodeType": {
+                "enum": [
+                  "generic",
+                  "process",
+                  "decision",
+                  "start",
+                  "end",
+                  "milestone",
+                  "timeline",
+                  "person",
+                  "team",
+                  "system",
+                  "external",
+                  "input",
+                  "output",
+                  "document",
+                  "database",
+                  "note",
+                  "group"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "chartNode.create"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "maximum": 100000000,
+                "minimum": -100000000,
+                "type": "number"
+              },
+              "y": {
+                "maximum": 100000000,
+                "minimum": -100000000,
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "nodeId",
+              "nodeType",
+              "title",
+              "x",
+              "y"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -41424,7 +41487,8 @@
                 "sprite.filmLoop",
                 "frames.insert",
                 "frames.delete",
-                "frames.copy"
+                "frames.copy",
+                "chartNode.create"
               ],
               "type": "string"
             },

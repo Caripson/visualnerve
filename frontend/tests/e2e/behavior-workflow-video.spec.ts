@@ -77,6 +77,10 @@ test('a reviewed workflow saves its edit before writing a playable video', async
   await installVideoColorProbe(page);
   const downloaded = page.waitForEvent('download', { timeout: 120000 });
   await behavior.getByRole('button', { name: 'Run workflow', exact: true }).click();
+  await expect(behavior).toContainText('Numbered nodes · 2 steps');
+  await expect(behavior).toContainText('Browser download');
+  await expect(checkpointCard(page)).toHaveCount(0);
+  await behavior.getByRole('button', { name: 'Apply and export video' }).click();
   const movie = await downloaded;
   expect(movie.suggestedFilename()).toMatch(/walkthrough\.(mp4|webm)$/);
   await movie.saveAs(testInfo.outputPath(movie.suggestedFilename()));
@@ -117,6 +121,12 @@ test('cancelling an active workflow export keeps its saved edit and publishes no
   page.on('download', (file) => downloads.push(file.suggestedFilename()));
   const run = behavior.getByRole('button', { name: 'Run workflow', exact: true });
   await run.click();
+  await behavior.getByRole('button', { name: 'Cancel workflow' }).click();
+  await expect(behavior).toContainText('Workflow cancelled.');
+  await expect(checkpointCard(page)).toHaveCount(0);
+  expect(downloads).toEqual([]);
+  await run.click();
+  await behavior.getByRole('button', { name: 'Apply and export video' }).click();
   const result = behavior.getByRole('region', { name: 'Workflow result', exact: true });
   await expect(result).toContainText('Video nodes · exporting');
   await expect(result).toContainText(/Saved diagram revision \d+/);

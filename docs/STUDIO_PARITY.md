@@ -6,6 +6,10 @@ Visual Nerve Script version 4 runs reviewed movie, scene, frame, Cast, sprite an
 
 The Go payload types for the Studio endpoints and shared Explain playback are generated from the same OpenAPI document used by MCP endpoint discovery. The browser continues to publish its active capabilities and apply the shared validation. [Go payload types](STUDIO_DEV_MCP.md#go-payload-types)
 
+## Manual editing scripts
+
+**Cast → Behaviors → Open Behavior library → Reusable templates → Animate a Chart node** demonstrates a version 3 `on run` workflow. Review the proposed scene, node, placement and keys before applying them. The editor saves these changes in one transaction with one Undo. The typed bridge equivalent uses `chartNode.create`, `scene.upsert`, `cast.upsert`, `sprite.placeAtPlayhead` and two `keyframe.upsert` actions in one ordered batch. A presentation video request lists the steps and download destination for approval. Playback scripts cannot approve edits or downloads. [Try the workflow](../hugo/content/help/visual-nerve-script.md#animate-a-chart-node-in-score) · [Test the encrypted save and Undo](../frontend/tests/studio-e2e/workflow-authoring.spec.ts)
+
 ## Save and inspect a project
 
 `GET /diagrams/{diagramId}/studio` returns the current `baseVersion`, the supported Studio project or `null`, its version 4 definitions and any `activeRunId`. The response advertises `capabilities.authoringActions`, `capabilities.maxBatchActions` and `capabilities.validateBatch` from the browser's command registry. Use it to discover supported edits in the connected tab. [Read projection and capability discovery](../frontend/src/studio/bridge-commands.ts)

@@ -31,8 +31,8 @@ function activeRecipe(id: string) {
   return { ...copy, source: copy.draftSource!, draftSource: undefined };
 }
 
-it('publishes the five editable, parser-validated recipe copies from the built-in catalog', () => {
-  expect(builtInBehaviorTemplates).toHaveLength(5);
+it('publishes the six editable, parser-validated recipe copies from the built-in catalog', () => {
+  expect(builtInBehaviorTemplates).toHaveLength(6);
   expect(recipes).toEqual(
     builtInBehaviorTemplates.map(({ id, guideAnchor, revisions }) => ({
       id,

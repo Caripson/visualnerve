@@ -617,10 +617,25 @@ export type BehaviorSimulationAction = BehaviorLocation &
     | { kind: 'send'; nodeId: string; message: string; delaySeconds?: number }
     | { kind: 'openReserve'; nodeId: string; resourceId: string }
   );
+type ScoreAuthoringAction<Text, Numeric> =
+  | { kind: 'createScene'; name: Text; frameCount: Numeric }
+  | {
+      kind: 'placeNode';
+      nodeId: Text;
+      scene: Text;
+      firstFrame: Numeric;
+      durationFrames: Numeric;
+      x: Numeric;
+      y: Numeric;
+      name: Text;
+    }
+  | { kind: 'keyframePosition'; name: Text; frame: Numeric; x: Numeric; y: Numeric };
+
 export type BehaviorWorkflowAction = BehaviorLocation &
   (
     | { kind: 'setDiagram'; setting: string; enabled: boolean }
     | { kind: 'createNode'; nodeId: string; nodeType: string; title: string; x: number; y: number }
+    | ScoreAuthoringAction<string, number>
     | { kind: 'connectNodes'; sourceId: string; targetId: string }
     | {
         kind: 'drawLine' | 'drawRectangle';
@@ -983,6 +998,7 @@ type Statement = BehaviorLocation &
         x: Expression;
         y: Expression;
       }
+    | ScoreAuthoringAction<Expression, Expression>
     | { kind: 'connectNodes'; source: Expression; target: Expression }
     | {
         kind: 'drawLine' | 'drawRectangle';
@@ -2446,6 +2462,14 @@ class Parser {
       case 'create': {
         if (this.studio && line.peek().text === 'bitmap')
           return this.parseBitmapWrite(line, event, start);
+        if (line.accept('scene')) {
+          const args = this.actionArguments('createScene', event, start);
+          const name = this.parseExpression(line, event, args.name);
+          line.expect('frames');
+          const frameCount = this.parseExpression(line, event, args.frameCount);
+          line.finish();
+          return { ...where, kind: 'createScene', name, frameCount };
+        }
         const args = this.actionArguments('createNode', event, start);
         line.expect('node');
         const nodeType = this.parseExpression(line, event, args.type);
@@ -2672,9 +2696,48 @@ class Parser {
         line.finish();
         return { ...where, kind: 'puppetSprite', scoreChannel, enabled };
       }
-      case 'place':
-        if (!this.studio) break;
-        return this.parsePlacement(line, event, start);
+      case 'place': {
+        if (this.studio) return this.parsePlacement(line, event, start);
+        const args = this.actionArguments('placeNode', event, start);
+        line.expect('node');
+        const nodeId = this.parseExpression(line, event, args.target);
+        line.expect('in');
+        line.expect('scene');
+        const scene = this.parseExpression(line, event, args.sceneName);
+        line.expect('from');
+        const firstFrame = this.parseExpression(line, event, args.firstFrame);
+        line.expect('for');
+        const durationFrames = this.parseExpression(line, event, args.durationFrames);
+        line.expect('frames');
+        line.expect('at');
+        const x = this.parseExpression(line, event, args.x);
+        const y = this.parseExpression(line, event, args.y);
+        line.expect('as');
+        const name = this.parseExpression(line, event, args.name);
+        line.finish();
+        return {
+          ...where,
+          kind: 'placeNode',
+          nodeId,
+          scene,
+          firstFrame,
+          durationFrames,
+          x,
+          y,
+          name,
+        };
+      }
+      case 'keyframe': {
+        const args = this.actionArguments('keyframePosition', event, start);
+        const name = this.parseExpression(line, event, args.name);
+        line.expect('at');
+        const frame = this.parseExpression(line, event, args.frame);
+        line.expect('position');
+        const x = this.parseExpression(line, event, args.x);
+        const y = this.parseExpression(line, event, args.y);
+        line.finish();
+        return { ...where, kind: 'keyframePosition', name, frame, x, y };
+      }
       case 'add':
       case 'remove': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
@@ -5787,6 +5850,37 @@ export function runBehavior(
           });
           break;
         }
+        case 'createScene':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            name: read(statement.name) as string,
+            frameCount: read(statement.frameCount) as number,
+          });
+          break;
+        case 'placeNode':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            nodeId: read(statement.nodeId) as string,
+            scene: read(statement.scene) as string,
+            firstFrame: read(statement.firstFrame) as number,
+            durationFrames: read(statement.durationFrames) as number,
+            x: read(statement.x) as number,
+            y: read(statement.y) as number,
+            name: read(statement.name) as string,
+          });
+          break;
+        case 'keyframePosition':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            name: read(statement.name) as string,
+            frame: read(statement.frame) as number,
+            x: read(statement.x) as number,
+            y: read(statement.y) as number,
+          });
+          break;
         case 'connectNodes':
           actions.push({
             ...where,

@@ -14,7 +14,9 @@ import {
 } from './service';
 import { speechService } from './speech/service';
 import { normalizeVoiceId, VOICE_SETTING } from './speech/voices';
-import { VideoExporter } from './video-runtime';
+import { VideoExporter, videoName, videoSteps } from './video-runtime';
+import type { Graph } from '../model/types';
+import type { TimedPresentationSource } from './storyboard';
 import { VideoCleanupCoordinator } from './video-lifecycle';
 import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoOptions, type VideoState } from './video-types';
 import { videoGraphFingerprint } from './video-graph';
@@ -144,6 +146,12 @@ export const videoExport = new VideoExporter({
     download(name, blob);
   },
 });
+export function reviewWorkflowVideo(graph: Graph, source: TimedPresentationSource) {
+  const steps = videoSteps(graph, source);
+  for (const step of steps) assertStoryboardViewCompatible(graph, step.view);
+  return { source, steps: steps.map(({ name }) => name), name: videoName(graph) };
+}
+
 export const isVideoExporting = () => videoExport.isBusy() || cleanup.isBusy();
 export function useVideoExport() {
   const state = useSyncExternalStore(

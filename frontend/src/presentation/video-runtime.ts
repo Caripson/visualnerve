@@ -60,6 +60,30 @@ const initial = (): VideoState => ({
   fileName: null,
 });
 /** One clip at a time; encoder backpressure bounds frame/audio queues. No graph edits. */
+export function videoSteps(graph: Graph, source: NonNullable<VideoOptions['source']>) {
+  const steps = presentationSteps(graph, source);
+  if (!steps.length)
+    throw new StorageError(
+      422,
+      source === 'storyboard'
+        ? 'Create storyboard scenes first.'
+        : 'Number walkthrough nodes first.',
+    );
+  if (
+    steps.reduce((sum, step) => sum + step.seconds + step.transitionMs / 1000, 0) >
+    VIDEO_MAX_SECONDS
+  )
+    throw new StorageError(
+      422,
+      'Video export supports up to 30 minutes. Shorten the walkthrough first.',
+    );
+  return steps;
+}
+
+export function videoName(graph: Graph) {
+  return `${safeName(graph.diagram.name)}-walkthrough`;
+}
+
 export class VideoExporter {
   private state = initial();
   private listeners = new Set<() => void>();
@@ -85,22 +109,7 @@ export class VideoExporter {
     const graph = this.deps.graph();
     if (!graph) throw new StorageError(422, 'Open a diagram before exporting video.');
     const source = options.source ?? 'nodes';
-    const steps = presentationSteps(graph, source);
-    if (!steps.length)
-      throw new StorageError(
-        422,
-        source === 'storyboard'
-          ? 'Create storyboard scenes first.'
-          : 'Number walkthrough nodes first.',
-      );
-    if (
-      steps.reduce((sum, step) => sum + step.seconds + step.transitionMs / 1000, 0) >
-      VIDEO_MAX_SECONDS
-    )
-      throw new StorageError(
-        422,
-        'Video export supports up to 30 minutes. Shorten the walkthrough first.',
-      );
+    const steps = videoSteps(graph, source);
     this.deps.stop();
     const abort = (this.abort = new AbortController());
     const revoked = () => this.cancel();
@@ -264,7 +273,7 @@ export class VideoExporter {
       check();
       await checkExportActive(guard);
       check();
-      const name = `${safeName(graph.diagram.name)}-walkthrough.${encoder.format}`;
+      const name = `${videoName(graph)}.${encoder.format}`;
       this.deps.ready(blob, name);
       finished = true;
       this.set({

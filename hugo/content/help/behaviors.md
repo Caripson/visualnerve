@@ -126,6 +126,23 @@ on "open checkout"
 end
 ```
 
+### Animate a Chart node
+
+In Studio open **Cast → Behaviors → Open Behavior library**. Under **Reusable templates**, choose **Animate a Chart node** and **Copy as editable draft**. Read the script, choose **Activate source**, then expand **Manual workflow** and choose **Run workflow**. Check the scene, node, placement and two positions before choosing **Apply changes**. You can try **Cancel workflow** first.
+
+In the Score controls choose **Launch** as the preview scene. Preview frame 9, then 10, 40, 69 and 70. The card appears at (120, 160), travels to (450, 250) and disappears at 70. Choose **Return to live Score**. The **Fly in** layer and both keys are editable. One **Undo** removes this run’s changes and keeps the script.
+
+<!-- vn-recipe: animate-chart-node -->
+```text
+on run
+  create scene "Launch" frames 90
+  create node "note" named "Lift off" at 40 60 as card
+  place node card in scene "Launch" from 10 for 60 frames at 120 160 as "Fly in"
+  keyframe "Fly in" at 0 position 120 160
+  keyframe "Fly in" at 59 position 450 250
+end
+```
+
 ## Troubleshoot a Behavior
 
 | What you see | Check |

@@ -1,3 +1,4 @@
+import { studioEnabled } from '../studio/feature';
 import { useEffect, useMemo, useState } from 'react';
 import { StorageError } from '../model/errors';
 import { useEditor } from '../state/editor';
@@ -193,11 +194,13 @@ export function BehaviorTemplates({
           }}
         >
           <optgroup label="Built-in templates">
-            {builtInBehaviorTemplates.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
+            {builtInBehaviorTemplates
+              .filter((template) => !template.studioOnly || studioEnabled)
+              .map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
           </optgroup>
           {!!currentUser?.length && (
             <optgroup label="My templates">

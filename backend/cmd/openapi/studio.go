@@ -1,5 +1,7 @@
 package main
 
+import "visualnerve/internal/model"
+
 const studioPath = "/diagrams/{diagramId}/studio"
 const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
 const studioDuplicatePath = studioPath + "/duplicate"
@@ -692,6 +694,12 @@ func addStudioSchemas(schemas object) {
 	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
 	setPhysicsLink["description"] = "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links."
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
+	createChartNode := behaviorAction("chartNode.create", []string{"nodeId", "nodeType", "title", "x", "y"}, object{
+		"nodeId": id, "nodeType": behaviorChoice(model.NodeTypes...),
+		"title": object{"type": "string", "minLength": 1, "maxLength": 1000, "pattern": `\S`},
+		"x":     studioNumber(-1e8, 1e8), "y": studioNumber(-1e8, 1e8),
+	})
+	createChartNode["description"] = "Create a Chart node with editor defaults at chart coordinates x and y. The title is trimmed. An existing nodeId returns 409 STUDIO_ID_CONFLICT. Reuse this UUID as nodeId in a later sprite.placeAtPlayhead action with a chartNode Cast member and separate Stage coordinates."
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
 	upsertCast["description"] = "Create or replace shared Cast content by member UUID. For an image or vector, supply content.regPoint to set its registration point. Omitting it restores the center. Use the existing assetId to reuse an image or media original from the saved baseVersion, including after an earlier Cast replacement or removal in the same batch. A superseded original is released if the final Cast has no reference to it. Project size limits are checked per action."
 	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
@@ -765,6 +773,7 @@ func addStudioSchemas(schemas object) {
 	}
 	actions = append(actions, studioFilmLoopActions(schemas, dimensions, layerOrder)...)
 	actions = append(actions, studioScoreFrameActions()...)
+	actions = append(actions, createChartNode)
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))
 	for _, action := range actions {

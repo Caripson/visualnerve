@@ -1697,6 +1697,55 @@ Suppose the base image is blue. Use this action inside a Studio command batch, r
 
 Supply up to 256 strictly increasing whole offsets in the span. With a Matte setting, use only shapes and PNG images. All Ink effects except Blend require static PNGs on every frame. Using `cast.image.replace` to replace a referenced image with JPEG or WebP clears Matte on the affected sprites and preserves the switches. When updating an existing span, omit `castFrames` to preserve the list, send the complete new list to replace it, or send `[]` to clear it. To shorten the example to `endFrame: 8`, send just the amber switch in the same `span.upsert`. Retaining the second switch would put it out of range and reject the batch. Remove all references before deleting a Cast member. [Frame selection and limits](STUDIO_DEV_CONTRACT.md#cast-frames-on-score)
 
+### Create and animate a Chart node
+
+With **Read + write**, call `GET /diagrams/{diagramId}/studio` and check that `capabilities.authoringActions` includes `chartNode.create`. Use the returned `baseVersion` and fresh UUIDs. This JavaScript example prepares a JSON request for REST or the `data` field of `visual_nerve_request`. Only the resulting data goes to the bridge.
+
+```js
+const nodeId = crypto.randomUUID();
+const sceneId = crypto.randomUUID();
+const castId = crypto.randomUUID();
+const spanId = crypto.randomUUID();
+const batch = {
+  baseVersion,
+  actions: [
+    { type: 'chartNode.create', nodeId, nodeType: 'process', title: 'Pack', x: -12.5, y: 0 },
+    { type: 'scene.upsert', scene: { id: sceneId, name: 'Dispatch', frameCount: 60 } },
+    {
+      type: 'cast.upsert',
+      member: { id: castId, name: 'Package', content: { kind: 'chartNode' } },
+    },
+    {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: crypto.randomUUID(),
+      castId,
+      nodeId,
+      position: { xPx: 20, yPx: 30 },
+      sceneId,
+      frame: 5,
+      spanId,
+      stillDurationFrames: 21,
+    },
+    {
+      type: 'keyframe.upsert',
+      spanId,
+      property: 'position',
+      keyframe: { id: crypto.randomUUID(), frame: 0, value: { xPx: 20, yPx: 30 } },
+    },
+    {
+      type: 'keyframe.upsert',
+      spanId,
+      property: 'position',
+      keyframe: { id: crypto.randomUUID(), frame: 20, value: { xPx: 220, yPx: 90 } },
+    },
+  ],
+};
+```
+
+Send `batch` to `POST /diagrams/{diagramId}/studio/commands/validate` and expect `actionCount: 6`. Commit the same data to `POST /diagrams/{diagramId}/studio/commands` with a reserved operation ID. The first result returns the node UUID. The fourth identifies the sprite, span and assigned channel. The sprite moves from scene frame 5 to 25 because keyframe offsets start at the span’s first frame. The Chart node stays at (−12.5, 0). One **Undo** removes the entire edit.
+
+An existing node UUID returns `409 STUDIO_ID_CONFLICT`. To animate a saved node, omit the creation action and pass its UUID directly to the placement. To retry a committed request after losing its response, reuse its exact body and operation ID.
+
 ### Place artwork at the Score playhead
 
 Use `sprite.placeAtPlayhead` with fresh `spriteId` and `spanId`, an existing `castId`, a Stage `position`, and the saved `sceneId` and zero-based `frame` where the sprite should start. An earlier action in the same batch can create the Cast member or scene. `position` takes `xPx`, `yPx` and optional `widthPx` and `heightPx`. `name` and `nodeId` are optional sprite fields.

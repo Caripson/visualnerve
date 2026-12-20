@@ -13,7 +13,11 @@ import {
   type BehaviorEvent,
 } from '../src/behaviors/language';
 import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
-import { runApprovedWorkflow, workflowRuns } from '../src/behaviors/workflow-runner';
+import {
+  applyWorkflowReview,
+  runApprovedWorkflow,
+  workflowRuns,
+} from '../src/behaviors/workflow-runner';
 import { canvasSetting } from '../src/canvas/settings';
 import { collaborationPermissions } from '../src/collaboration/access';
 import { getDrawingLayer } from '../src/drawing/types';
@@ -202,6 +206,14 @@ end`;
 
 function openReviewedVideoWorkflow() {
   const graph = blankGraph('Video workflow');
+  const first = newNode(graph.diagram.id);
+  graph.nodes.push(first);
+  graph.diagram.settings.presentation = {
+    version: 1,
+    nodeIds: [first.id],
+    secondsPerNode: 2,
+    transitionMs: 200,
+  };
   const definition: BehaviorDefinition = {
     id: 'movie',
     name: 'Create a movie',
@@ -242,11 +254,13 @@ it.each(['lock', 'switch', 'edit'] as const)(
     vi.spyOn(videoService, 'isVideoExporting').mockReturnValue(false);
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const start = vi.spyOn(videoService, 'startVideoJob');
+    const running = run();
+    await vi.waitFor(() => expect(workflowRuns.getState().report?.status).toBe('review'));
     let finishSave!: () => void;
     vi.spyOn(workspace, 'settled').mockImplementationOnce(
       () => new Promise<void>((resolve) => (finishSave = resolve)),
     );
-    const running = run();
+    applyWorkflowReview(workflowRuns.getState().report!.id);
     await vi.waitFor(() => expect(workflowRuns.getState().report?.status).toBe('saving'));
     if (change === 'edit')
       useEditor.getState().command('Rename diagram', (current) => ({
