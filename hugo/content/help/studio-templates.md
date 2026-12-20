@@ -125,6 +125,16 @@ Try **Signal yard** at frame 114. Select **East signal**. Click **Flip horizonta
 - Corners follow the sprite through all its spans. Each placement of the Cast artwork keeps its own settings. The click target and Matte follow the picture. The pivot stays in the original box and the physics collider keeps its shape. To edit corners, select one visible sprite at a time without a rotation or scale binding.
 - A downloaded SVG embeds layers that need perspective as PNG images at Stage resolution. Other vectors keep their paths.
 
+### Leave a trail as a sprite moves
+
+Select the sprite and turn on **Inspector → Sprite appearance → Trails**. Choose **Preview Stage → Play** to see it leave its previous poses behind. For a pen you can drag, select the span in Score and turn on **Moveable** too. Try both in [Light trails](#light-trails).
+
+- **Pause** keeps the drawing. A jump within a scene leaves a gap for the skipped positions. **Hold** stops the playhead while dragging and physics can still draw.
+- Pass a moving sprite with Trails off across a mark to clear that area. The eraser uses the sprite’s transformed box. A transition, scene change, reset or **Stop run** clears the Stage history.
+- To keep a picture, pause and export the live Stage as PNG or SVG. SVG stores trails as embedded bitmaps. Scrubbing shows a single pose. Return to the live Score to see the drawing again. Keep **Animate keyframes** on.
+
+Trails work alongside Ink. Other placements of the same Cast member keep their own settings. A Film Loop leaves an imprint of the whole loop at its current frame. Video does not support Trails. Only the live sprite responds to clicks. Studio keeps the latest 4,096 imprints and erasures across all sprites in the run.
+
 ### Control which parts of a sprite show through
 
 Select a sprite on Stage and open **Inspector → Sprite appearance → Ink**. The choice belongs to that placement. **Copy** shows the original artwork. **Blend** uses the existing **Opacity** value. Lower it to see the artwork behind the sprite. Changing Ink preserves Opacity.
@@ -448,6 +458,13 @@ Open **New diagram → Studio examples → Orbit lights** and choose **Preview S
 1. Preview frames 0, 60 and 120 in Score. The center goes from bright to dark and back to bright as the lenses move.
 2. Return to the live Score, stop playback and select **Cobalt** in **Stage sprite**. Under **Inspector → Sprite appearance → Ink**, switch from **Add Pin** to **Add**. Look for dark colors where two bright channels add up to more than 255.
 3. Try **Reverse** or **Subtract Pin**. Use **Undo** to restore the previous effect. The other placements keep their own Ink settings.
+
+### Light trails
+
+1. Open **New diagram → Studio examples → Light trails**. For a larger Stage, choose **Window → Layout sets → Animation → Apply layout**.
+2. Choose **Preview Stage → Play**. Two lights follow the curves on the dial. Drag the green **Light pen** across the grid, then drag the pink **Eraser** across part of your drawing.
+3. At frame 360 the automatic pattern is complete. Score waits while you draw. Pause and choose **Verify replay** to check that the same moves produce the same result.
+4. Choose **Stop run**, select **Aurora** in **Stage sprite** and clear **Trails**. Play again. Aurora moves without leaving a line. The other light still draws.
 
 ### Signal yard
 

@@ -148,7 +148,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			if !reflect.DeepEqual(action["not"], schemas["StudioSprite"].(object)["not"]) {
 				t.Errorf("%s must enforce the same Ink and Matte exclusion as a saved sprite", name)
 			}
-			for _, field := range []string{"matte", "ink", "pivot"} {
+			for _, field := range []string{"matte", "ink", "trails", "pivot"} {
 				saved := schemas["StudioSprite"].(object)["properties"].(object)[field]
 				if !reflect.DeepEqual(props[field], saved) || slices.Contains(action["required"].([]any), any(field)) {
 					t.Errorf("%s must accept the same optional %s as a saved sprite", name, field)
@@ -167,7 +167,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 		if name == "sprite.placeAtPlayhead" {
 			foundTimedPlacement = true
 			duration := props["stillDurationFrames"].(map[string]any)
-			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 16 ||
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 17 ||
 				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
@@ -368,7 +368,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 11 || len(transformChanges["properties"].(map[string]any)) != 9 ||
+	if len(spriteFields) != 12 || len(transformChanges["properties"].(map[string]any)) != 9 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
@@ -885,6 +885,26 @@ func TestStudioSpriteRegistrationContract(t *testing.T) {
 	}
 	if !registered["asset"] || !registered["vector"] {
 		t.Error("Missing image or vector Cast member")
+	}
+}
+
+func TestStudioSpriteTrailsContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
+	if properties("StudioAuthoringCapabilities")["studioSpriteTrails"].(object)["type"] != "boolean" {
+		t.Error("Missing studioSpriteTrails capability")
+	}
+	saved := properties("StudioSprite")["trails"].(object)
+	patch := properties("StudioSpriteChanges")["trails"].(object)
+	if slices.Contains(schemas["StudioSprite"].(object)["required"].([]any), any("trails")) ||
+		saved["type"] != "boolean" || saved["nullable"] == true || saved["default"] != false ||
+		patch["type"] != "boolean" || patch["nullable"] == true || patch["default"] != nil {
+		t.Fatal("Trails must default off on placement and stay unchanged on omission from updates", saved, patch)
+	}
+	for _, name := range []string{"StudioSpan", "StudioSpriteGroupChanges", "StudioPlacement", "StudioRunState"} {
+		if properties(name)["trails"] != nil {
+			t.Errorf("Trails are a sprite setting and do not belong on %s", name)
+		}
 	}
 }
 

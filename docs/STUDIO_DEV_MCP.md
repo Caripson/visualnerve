@@ -89,6 +89,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-matte` | [Try Matte lab](#try-matte-lab). Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. |
 | `studio-semaphore` | [Try Signal yard](#try-signal-yard). Two sizes of the same signal arm rotate around their hinges. |
 | `studio-orbit-lights` | [Try Orbit lights](#try-orbit-lights). Watch three tinted copies of a white image combine and compare Add Pin with Add. |
+| `studio-light-trails` | [Try Light trails](#try-light-trails). Watch two lights trace a pattern, then draw with Light pen and clear part of the drawing with Eraser. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
@@ -409,6 +410,15 @@ Create an editable freeform copy with `POST /diagrams` and `{"name":"Color study
 3. With the latest `baseVersion`, send a [sprite update](#combine-a-sprite-with-its-backdrop) for **Cobalt** with `"changes":{"ink":{"kind":"add"}}`. Export the same frame at the new revision. A channel that exceeded 255 now wraps around. The two other sprites keep Add Pin.
 4. To restore the original appearance, change **Cobalt** back to `{"kind":"addPin"}`. In Studio, select **Cobalt** and choose **Inspector → Sprite appearance → Ink → Add Pin**.
 
+### Try Light trails
+
+Create an editable freeform copy with `POST /diagrams` and `{"name":"Drawing with light","template":"studio-light-trails"}`. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteTrails`. The 960 × 540 Stage uses Score animation and Moveable sprites. The project needs no Chart nodes or scripts.
+
+1. [Start playback](#start-a-studio-run) at frame 0 with `durationSeconds: 60`. **Aurora** and **Ember** draw a pattern on the left. After 12 seconds Score waits on frame 360. Keep playback running while it waits.
+2. Find **Light pen** in `project.sprites`. Drag it from (680, 410) into the drawing area on the right or [send primary pointer observations](#inspect-a-stage-pointer-event) to its UUID. Send `down` at (680, 410), `drag` through several points on the path, then `up` at the last point. Drag **Eraser** from (840, 410) across part of the path. Both sprites are Moveable. Only the pen leaves marks.
+3. Pause and [export the observed run snapshot](#export-a-stage-frame). Compare it with a saved frame at position 360. The run snapshot includes the paths. The saved frame shows the lights at their current positions.
+4. Choose **Verify replay** to check the captured motion, then **Reset** to clear the marks. To change which sprites draw, stop and [edit the Trails setting](#leave-a-sprite-trail) before starting a new run.
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source, full parameter set and known physics and Explore arguments for each enabled Studio v4 attachment. The total is limited to 500 across movies, scenes, frames, sprites and spans. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -601,6 +611,27 @@ Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioSpriteQuad
 On an unrotated 200 × 200 sprite at its default orientation and scale, the top left moves 50 pixels right and 50 down. The top right, bottom right and bottom left keep their initial positions. On an already distorted sprite, read the saved `transform.quad` first and replace only the desired point in that array. Send all four destinations together. Their [local coordinates and order](STUDIO_DEV_CONTRACT.md#sprite-perspective) stay the same even if you flip or rotate the sprite.
 
 To restore the rectangle, send `{"quad":null}` as `changes.transform` with the latest revision. This preserves flips, skew, rotation and the Cast original. In a [complete Film Loop source](#update-or-restore-a-film-loop), remove `quad` from the saved layer's transform to clear perspective for every placement of the loop.
+
+### Leave a sprite trail
+
+Open **Orbit lights** and read `GET /diagrams/{diagramId}/studio`. Check `capabilities.studioSpriteTrails` and find **Cobalt** in `project.sprites`. Substitute its sprite UUID and the current revision. Send this batch to `POST /diagrams/{diagramId}/studio/commands/validate` and then to `POST /diagrams/{diagramId}/studio/commands`.
+
+```json
+{
+  "baseVersion": 12,
+  "actions": [
+    {
+      "type": "sprite.update",
+      "spriteId": "00000000-0000-4000-8000-000000000002",
+      "changes": { "trails": true }
+    }
+  ]
+}
+```
+
+Start playback at frame 0, then pause as the lights separate. Cobalt leaves a trail and keeps its Add Pin effect. [Export a Stage frame](#export-a-stage-frame) with the observed run ID and snapshot ID to include the marks. Compare it with a saved frame at the same Score position. Only the run has the motion history.
+
+Use `"changes":{"trails":false}` with the latest revision to turn Trails off for future runs. To enable Trails on a new sprite, pass `"trails":true` directly on `sprite.place` or `sprite.placeAtPlayhead`. [Supported sprites, clearing and limits](STUDIO_DEV_CONTRACT.md#sprite-trails)
 
 ### Apply sprite ink
 
@@ -985,7 +1016,7 @@ When `GET /studio` shows an empty `project.scenes` array, send `"source":{"kind"
 
 For the state observed in a Studio run, set `source` to `{"kind":"run","baseVersion":12,"runId":"00000000-0000-4000-8000-000000000044","snapshotId":7}`. Read the captured revision and snapshot ID from the same `GET /studio/runs/{runId}` response. The run can publish a newer snapshot before the export request arrives. Read again if the browser reports a conflict. For either source, use `format: "png"` for a raster image. Leaving `transparentBackground` off or setting it to false preserves the authored background.
 
-Run snapshots include visible `state.behaviors.runtimeSprites` above the authored sprites and active `state.behaviors.drawings` above both in SVG and PNG. A saved frame renders the authored artwork without dispatching events.
+Run snapshots include visible `state.behaviors.runtimeSprites` above the authored sprites and active `state.behaviors.drawings` above both in SVG and PNG. A saved frame renders the authored artwork without dispatching events. [Sprite trails](STUDIO_DEV_CONTRACT.md#sprite-trails) appear only on a run snapshot outside Score preview with animations enabled. Run responses omit the marks.
 
 When using [backdrop Ink](STUDIO_DEV_CONTRACT.md#backdrop-ink), choose the export background before comparing pixels. A transparent background removes the Stage color from the calculation. Sprites behind the foreground still contribute. SVG embeds affected layers at Stage resolution. See the [rendering limits](STUDIO_DEV_CONTRACT.md#backdrop-ink) if a job reports that the layers exceed the Stage pixel budget.
 
@@ -1237,7 +1268,7 @@ Each optional segment edit applies from the named key to the next one. Use each 
 
 ### Space to Time
 
-Use `span.spaceToTime` to turn a row of still poses on Stage into one editable Score animation. Check `capabilities.authoringActions` in `GET /diagrams/{diagramId}/studio` and copy the saved `baseVersion`, scene ID and span IDs. Select one unlocked shape or image on each of 2–256 adjacent channels. Start all spans on the same frame and use each sprite only once. [Selection rules and dependency checks](STUDIO_DEV_CONTRACT.md#space-to-time)
+Use `span.spaceToTime` to turn a row of still poses on Stage into one editable Score animation. Check `capabilities.authoringActions` in `GET /diagrams/{diagramId}/studio` and copy the saved `baseVersion`, scene ID and span IDs. Select one unlocked shape or image on each of 2–256 adjacent channels. Start all spans on the same frame, match Trails across poses and use each sprite only once. [Selection rules and dependency checks](STUDIO_DEV_CONTRACT.md#space-to-time)
 
 In this example, the spans on channels 1, 2 and 3 have IDs ending in 001, 002 and 003. They start on frame 3. Add this action to a Studio command batch with the saved IDs. Score channel order determines playback even when the IDs appear in reverse order.
 

@@ -251,6 +251,7 @@ import {
   projectStudioStageEffects,
   type StudioChannelVisibility,
 } from './stage-projection';
+import { visibleStudioTrails } from './sprite-trails';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import { studioPropertyBindingSourceOptions } from './property-bindings';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
@@ -1633,6 +1634,7 @@ function StudioWorkspaceView({
   const stageEffects = useMemo(
     () =>
       projectStudioStageEffects(capture, {
+        animationsEnabled,
         position: renderedStagePosition,
         live,
         preview: !!previewPosition,
@@ -1644,6 +1646,7 @@ function StudioWorkspaceView({
     [
       capture,
       live,
+      animationsEnabled,
       renderedStagePosition,
       previewPosition,
       project,
@@ -1651,6 +1654,16 @@ function StudioWorkspaceView({
       recordingFrame,
     ],
   );
+  const stageTrails = useMemo(() => {
+    const trails = stageEffects.trails;
+    if (!trails?.length || !stageChannelView || !authoredStage || !stageSource) return trails;
+    return visibleStudioTrails(
+      trails,
+      stageChannelView,
+      projectStudioStage(stageSource, stagePose).sprites,
+      authoredStage.sprites,
+    );
+  }, [stageEffects.trails, stageChannelView, authoredStage, stageSource, stagePose]);
   const {
     behavior: stageBehavior,
     physics: stagePhysics,
@@ -4711,6 +4724,7 @@ function StudioWorkspaceView({
                 boundProperties={displayedBindings}
                 media={displayedVideos}
                 transitionOpacity={transitionOpacity}
+                trails={stageTrails}
                 positionOverrides={stageBehavior?.spritePosition}
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}

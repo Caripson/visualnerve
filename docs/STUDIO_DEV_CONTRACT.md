@@ -764,7 +764,7 @@ A `span.recordMotion` action saves ordinary position keys on the selected spans.
 
 When `capabilities.authoringActions` includes `span.spaceToTime`, submit a saved `sceneId`, 2–256 distinct `spanIds`, a nonnegative integer `separation` and an optional positive integer `exposure`. Timing uses whole frames. All input counts and the resulting end frame must be safe integers. [REST and MCP example](STUDIO_DEV_MCP.md#space-to-time)
 
-- **Selection.** Use adjacent channels in one scene with one still pose per channel and a common start frame. Each sprite must have exactly one span. Select unlocked shapes or images without physics bodies, property bindings, animation tracks or previous Cast switches. Match the chart link, Matte, Ink, pivot and Moveable settings across poses. When sprite tints differ, supply a solid color on every pose through its tint or shape fill.
+- **Selection.** Use adjacent channels in one scene with one still pose per channel and a common start frame. Each sprite must have exactly one span. Select unlocked shapes or images without physics bodies, property bindings, animation tracks or previous Cast switches. Match the chart link, Matte, Ink, Trails, pivot and Moveable settings across poses. When sprite tints differ, supply a solid color on every pose through its tint or shape fill.
 - **Timing.** Score channel order determines the sequence. Each pose lasts for its source span duration unless `exposure` sets a common duration. Insert `separation` frames of linear interpolation between consecutive poses. Switch the artwork at the start of the next pose. The last pose ends without a trailing gap.
 - **Animation.** Studio generates an editable position track and adds rotation, opacity or color tracks when those values change. Proportional resizing uses an interpolated scale track when the sprites have no custom pivot or shape stroke. Other size changes use the discrete [Cast frame dimensions](#cast-frames-on-score) at each pose.
 - **Identity.** The first channel retains its span, sprite and their attachments. The result `id` is the retained span UUID. The remaining selected spans and sprites are removed. Studio keeps the channels and Cast members and extends the scene as needed. Read the new project revision for generated track and keyframe IDs.
@@ -845,6 +845,20 @@ A primary [Stage pointer](#stage-pointer-input) `down` preserves the offset from
 
 At handler entry, `moveableSprite(event.spriteId)` reads effective drag eligibility and `spriteConstraint(event.spriteId)` reads the target sprite UUID or an empty string. Trace and trial `spriteGeometry` samples supply the optional `moveable` and `constraintId` fields for those reads. Omission means false and no constraint respectively.
 
+### Sprite trails
+
+With `capabilities.studioSpriteTrails`, set `trails: true` on `sprite.place` or `sprite.placeAtPlayhead`. The setting belongs to one sprite across all its spans. Other placements of the same Cast member keep their own settings. Trails work independently of [Ink](#sprite-ink) and Matte on shapes, images, text, buttons, vectors, Chart sprites and Film Loops. A Film Loop leaves a mark of the whole placement at its current loop frame. Media such as video cannot leave trails. To switch a sprite with Trails on to a video, clear the flag before or alongside the Cast change.
+
+New sprites default to Trails off. On `sprite.update`, `changes.trails: true` turns Trails on and `false` clears the flag. Omitting the field preserves the setting. Use a boolean. Null, strings and numbers fail validation. [Try Light trails](STUDIO_DEV_MCP.md#try-light-trails) · [Enable Trails on another sprite](STUDIO_DEV_MCP.md#leave-a-sprite-trail)
+
+During live playback, a sprite leaves its previous appearance on Stage as it moves or changes. The marks have no click target or collision area. When a sprite with Trails off moves, Studio clears marks inside its old and new transformed quadrilaterals. Studio keeps up to 4,096 marks and erasures combined per run. New entries replace the oldest first.
+
+- Dragging a **Moveable** sprite during **Hold** can leave marks. Pausing keeps the marks in place.
+- Jumping within one scene keeps marks and skips intermediate positions. A scene change, a transition, Reset or stopping the run clears the history.
+- Scrubbing the Score or previewing a position shows the current frame alone. Turning off **Animate keyframes** hides marks in Stage and frame export.
+
+The project and Player package store the sprite setting. Each run builds its own history, which [replay verification](STUDIO_PLAYER_PACKAGE.md#play-and-inspect) checks. REST and MCP run responses omit the marks. To capture them, [export the observed run snapshot](STUDIO_DEV_MCP.md#export-a-stage-frame) with animations enabled. A saved frame has no playback history. SVG embeds each trail as a bitmap at Stage resolution, subject to the [shared pixel limit](#backdrop-ink).
+
 ### Sprite ink
 
 With `capabilities.studioSpriteInk`, `ink` belongs to the sprite. Two placements of the same Cast image can use different effects. Each effect follows that placement across Score exposures, perspective transforms and Film Loop capture. The Cast originals remain unchanged. [Apply sprite ink](STUDIO_DEV_MCP.md#apply-sprite-ink)
@@ -905,7 +919,7 @@ With `D = 20` and `S = 60`, `subtractPin` gives 0 and `subtract` wraps to 216. L
 
 For backdrop alpha byte `A`, use `round(((255 − A) × S + A × B) / 255)` as the straight source channel. Composite this color with ordinary source-over using the source alpha and sprite opacity once. A fully transparent backdrop therefore leaves the source untouched. With a fully opaque backdrop, a fully opaque source and sprite opacity 1, the result is exactly `B`. [Try Orbit lights](STUDIO_DEV_MCP.md#try-orbit-lights) · [Try an overlapping pair](STUDIO_DEV_MCP.md#combine-a-sprite-with-its-backdrop)
 
-For each visible sprite with backdrop Ink, Studio keeps a bitmap of its transformed bounds cropped to the frame. A Film Loop with backdrop Ink counts once per placement using the clipped loop bounds. The combined limit for these bitmaps in one render is 67,108,864 pixels (8,192 × 8,192). Overlapping areas count once for each placement. If the render exceeds this limit, reduce the frame size or the number of visible effects. A downloaded SVG embeds these layers as PNGs at Stage resolution. Changing the background after export cannot recalculate the effect. To use a different backdrop, export the project again with the desired background.
+For each visible sprite with backdrop Ink, Studio keeps a bitmap of its transformed bounds cropped to the frame. A Film Loop with backdrop Ink counts once per placement using the clipped loop bounds. Each sprite trail counts once using the combined bounds of its recorded artwork clipped to the frame. The combined limit for these bitmaps in one render is 67,108,864 pixels (8,192 × 8,192). Overlapping areas count once for each placement. If the render exceeds this limit, reduce the frame size or the number of visible effects. A downloaded SVG embeds these layers as PNGs at Stage resolution. Changing the background after export cannot recalculate the effect. To use a different backdrop, export the project again with the desired background.
 
 ### Sprite hit tests
 

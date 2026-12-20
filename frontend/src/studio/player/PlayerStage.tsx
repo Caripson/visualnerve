@@ -125,6 +125,7 @@ export function PlayerStage({
           drawings={state?.behaviors?.drawings}
           spriteHighlights={state?.behaviors?.spriteHighlights}
           transitionOpacity={transitionOpacity}
+          trails={state?.preview ? undefined : state?.trails}
           physics={physics}
           spriteActivationIds={spriteActivationIds}
           pointerTargets={pointers?.targets}

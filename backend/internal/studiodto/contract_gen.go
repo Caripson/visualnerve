@@ -1229,6 +1229,7 @@ type StudioAuthoringCapabilities struct {
 	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
 	StudioSpriteQuad                *bool    `json:"studioSpriteQuad,omitempty"`
 	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
+	StudioSpriteTrails              *bool    `json:"studioSpriteTrails,omitempty"`
 	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
 	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
 	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
@@ -3411,7 +3412,7 @@ type StudioRegistrationPoint struct {
 	Y float64 `json:"y"`
 }
 
-// StudioReplayVerification. The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history.
+// StudioReplayVerification. The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior, sprite trails and input history.
 type StudioReplayVerification struct {
 	CommandCount int64 `json:"commandCount"`
 	InputCount   int64 `json:"inputCount"`
@@ -3827,6 +3828,7 @@ type StudioSprite struct {
 	NodeID    *string                  `json:"nodeId,omitempty"`
 	Opacity   float64                  `json:"opacity"`
 	Pivot     *StudioRegistrationPoint `json:"pivot,omitempty"`
+	Trails    *bool                    `json:"trails,omitempty"`
 	Transform StudioSpriteTransform    `json:"transform"`
 }
 
@@ -3852,6 +3854,7 @@ type StudioSpriteChanges struct {
 	NodeID    Nullable[string]                   `json:"nodeId,omitzero"`
 	Opacity   *float64                           `json:"opacity,omitempty"`
 	Pivot     Nullable[StudioSpriteChangesPivot] `json:"pivot,omitzero"`
+	Trails    *bool                              `json:"trails,omitempty"`
 	Transform *StudioSpriteChangesTransform      `json:"transform,omitempty"`
 }
 
@@ -4360,14 +4363,14 @@ type StageFrameExportJobError struct {
 	Message string `json:"message"`
 }
 
-// StageFrameExportSourceSaved. Render the saved project revision. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes.
+// StageFrameExportSourceSaved. Render the saved project revision without live sprite trails. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes.
 type StageFrameExportSourceSaved struct {
 	BaseVersion int64           `json:"baseVersion"`
 	Kind        string          `json:"kind"`
 	Position    *StudioPosition `json:"position,omitempty"`
 }
 
-// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings.
+// StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. Live sprite trails are visible with animations enabled outside Score preview. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings.
 type StageFrameExportSourceRun struct {
 	BaseVersion int64  `json:"baseVersion"`
 	Kind        string `json:"kind"`
@@ -4433,6 +4436,7 @@ type StudioActionSpritePlace struct {
 	Pivot    *StudioRegistrationPoint `json:"pivot,omitempty"`
 	Position StudioPlacement          `json:"position"`
 	SpriteID string                   `json:"spriteId"`
+	Trails   *bool                    `json:"trails,omitempty"`
 	Type     string                   `json:"type"`
 }
 
@@ -4453,6 +4457,7 @@ type StudioActionSpritePlaceAtPlayhead struct {
 	SpanID              string                   `json:"spanId"`
 	SpriteID            string                   `json:"spriteId"`
 	StillDurationFrames *int64                   `json:"stillDurationFrames,omitempty"`
+	Trails              *bool                    `json:"trails,omitempty"`
 	Type                string                   `json:"type"`
 }
 
@@ -4777,7 +4782,7 @@ type StudioActionSpanReverse struct {
 	Type    string   `json:"type"`
 }
 
-// StudioActionSpanSpaceToTime. Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, ink, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.
+// StudioActionSpanSpaceToTime. Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, ink, trails, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs.
 type StudioActionSpanSpaceToTime struct {
 	Exposure   *int64   `json:"exposure,omitempty"`
 	SceneID    string   `json:"sceneId"`

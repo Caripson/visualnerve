@@ -1,6 +1,6 @@
 import { SvgWriter } from '../export/svg-native';
 import type { SpriteQuad, StudioStageFrame } from './document';
-import type { projectStudioFilmLoop } from './film-loop-projection';
+import type { filmLoopLayout } from './film-loop-projection';
 import { projectQuad, quadProjection, unitQuad } from './sprite-quad';
 
 export interface StageQuadPlacement {
@@ -19,7 +19,7 @@ export function filmQuadPlacement(
   frame: SpriteQuad,
   w: number,
   h: number,
-  { x, y, scaleX, scaleY }: ReturnType<typeof projectStudioFilmLoop>,
+  { x, y, scaleX, scaleY }: ReturnType<typeof filmLoopLayout>,
   bounds: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>,
 ) {
   const parent = quadProjection(frame);

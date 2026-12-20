@@ -305,6 +305,7 @@ export interface SpriteInstance {
   locked?: boolean;
   editable?: boolean;
   matte?: boolean;
+  trails?: boolean;
   ink?: StudioSpriteInk;
   pivot?: StudioRegistrationPoint;
   filmLoop?: { startFrame?: number; loop?: boolean; audio?: boolean };
@@ -1345,7 +1346,18 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked', 'editable', 'matte', 'ink', 'pivot', 'color', 'filmLoop'],
+    [
+      'nodeId',
+      'bodyId',
+      'locked',
+      'editable',
+      'matte',
+      'ink',
+      'trails',
+      'pivot',
+      'color',
+      'filmLoop',
+    ],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -1369,6 +1381,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${path}.editable`,
       'Sprite playback editing must be a boolean.',
     );
+  if (Object.hasOwn(item, 'trails'))
+    requireValue(typeof item.trails === 'boolean', `${path}.trails`, 'Trails must be a boolean.');
   if (Object.hasOwn(item, 'matte'))
     requireValue(typeof item.matte === 'boolean', `${path}.matte`, 'Matte must be a boolean.');
   if (Object.hasOwn(item, 'ink')) {
@@ -3084,6 +3098,12 @@ function readStudioProject(
         item.filmLoop === undefined,
         path + '.filmLoop',
         'Only Film Loop sprites have playback settings.',
+      );
+    if (item.trails)
+      requireValue(
+        member.content.kind !== 'media',
+        path + '.trails',
+        'Video sprites do not support Trails.',
       );
     checkInk(item.ink, item.castId, member.content, path + '.ink');
     if (item.matte !== undefined) {

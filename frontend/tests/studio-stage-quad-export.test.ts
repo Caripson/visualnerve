@@ -165,7 +165,7 @@ it('keeps partially clipped layers finite past a perspective horizon', () => {
     frame,
     100,
     100,
-    { x: 0, y: 0, scaleX: 1, scaleY: 1, layers: [] },
+    { x: 0, y: 0, scaleX: 1, scaleY: 1 },
     { widthPx: 100, heightPx: 100 },
   );
   const child = unitQuad.map(({ x, y }) => ({ x: x * 100, y: y * 125 })) as SpriteQuad;

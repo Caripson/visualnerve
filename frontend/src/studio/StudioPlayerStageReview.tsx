@@ -285,6 +285,7 @@ function StagePlacement({
       <p>
         Saved layer {layer} · Opacity {opacityPercent.format(sprite.opacity)}
         {saved.inkLabel && ` · Ink · ${saved.inkLabel}`}
+        {sprite.trails && ' · Trails'}
         {registration &&
           ` · ${sprite.pivot ? 'Sprite pivot' : 'Cast registration'} ${opacityPercent.format(registration.point.x)}, ${opacityPercent.format(registration.point.y)}`}
       </p>

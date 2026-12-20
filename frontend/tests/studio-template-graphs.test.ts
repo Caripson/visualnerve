@@ -31,6 +31,7 @@ const keys = [
   'studio-matte',
   'studio-semaphore',
   'studio-orbit-lights',
+  'studio-light-trails',
   'studio-redundancy',
   'studio-bouncing-ball',
   'studio-mass-and-impulse',
@@ -207,6 +208,73 @@ describe('Studio starter projects', () => {
     expect(project.tracks).toEqual(
       expect.arrayContaining([expect.objectContaining({ property: 'position' })]),
     );
+  });
+
+  it('draws the Light trails rosette and keeps both tools active after it closes', () => {
+    const graph = createStudioTemplateGraph('studio-light-trails', 'Drawing machine');
+    const project = getStudioProject(graph)!;
+    expect(getBehaviorLibrary(graph).definitions).toEqual([]);
+    expect(project.assets).toEqual([]);
+    const sprite = (name: string) => project.sprites.find((s) => s.name === name)!;
+    const pen = sprite('Light pen'),
+      eraser = sprite('Eraser');
+    const durationSeconds = suggestedStudioScoreDurationSeconds(project.scenes);
+    const run = new StudioWorkerRun({
+      project,
+      model: createEmptySimulationModel(),
+      options: { durationSeconds, seed: 42, runId: 'trails-template' },
+    });
+    run.play();
+    const start = advance(run, 0);
+    expect(start.trails).toBeUndefined();
+    expect(start.behaviors?.moveableSprites).toEqual([pen.id, eraser.id]);
+    const end = advance(run, 36_000);
+    expect(end.score.waits).toMatchObject([{ signal: 'finish' }]);
+    expect(end.trails?.map((layer) => layer.spriteId)).toEqual([
+      sprite('Aurora').id,
+      sprite('Ember').id,
+    ]);
+    const poses = projectStudioKeyframes(project, end.score.position);
+    for (const { spriteId, marks } of end.trails!) {
+      expect(marks).toHaveLength(360);
+      const { position, color } = poses.get(spriteId)!;
+      expect(marks[0]).toMatchObject({ sprite: { transform: position, color } });
+      expect(marks[90]).not.toMatchObject({ sprite: { color } });
+    }
+
+    function drag(spriteId: string, x: number, y: number) {
+      const { xPx, yPx, widthPx, heightPx } = project.sprites.find(
+        (s) => s.id === spriteId,
+      )!.transform;
+      for (const phase of ['down', 'drag', 'up'] as const) {
+        advance(
+          run,
+          run.input({
+            kind: 'stage-pointer',
+            spriteId,
+            phase,
+            button: 'primary',
+            pointerType: 'mouse',
+            x: phase === 'down' ? xPx + widthPx / 2 : x,
+            y: phase === 'down' ? yPx + heightPx / 2 : y,
+            alt: false,
+            shift: false,
+            ctrl: false,
+            meta: false,
+          }),
+        );
+      }
+    }
+    drag(pen.id, 760, 240);
+    expect(run.state().trails?.at(-1)).toMatchObject({
+      spriteId: pen.id,
+      marks: [{ sprite: { id: pen.id } }],
+    });
+    drag(eraser.id, 680, 410);
+    expect(run.state().trails?.at(-1)?.marks.at(-1)).toHaveProperty('erase');
+    expect(run.state().score.position.frame).toBe(360);
+    run.reset();
+    expect(run.state().trails).toBeUndefined();
   });
 
   it('holds the sun through the gap and hands control back to the second Score span', () => {

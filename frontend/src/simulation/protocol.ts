@@ -17,6 +17,7 @@ import type {
   StudioScoreTraceRow,
   StudioSpriteActivationIntent,
 } from '../studio/score-runtime';
+import type { StudioTrailLayer } from '../studio/sprite-trails';
 import type {
   RunOptions,
   SimulationModel,
@@ -136,6 +137,7 @@ export interface StudioRunState {
   model: SimulationState;
   score: StudioScoreSnapshot;
   trace: StudioScoreTraceRow[];
+  trails?: readonly StudioTrailLayer[];
   behaviors?: StudioBehaviorSnapshot;
   physics?: StudioPhysicsSnapshot & {
     engine: 'planck@1.4.2';

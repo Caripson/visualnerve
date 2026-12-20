@@ -25,6 +25,7 @@ import { matteClipPath, studioMattePath } from './sprite-matte';
 import { isStudioBackdropInk } from './ink-modes';
 import { StageInkCanvas } from './StageInkCanvas';
 import { useStageInkLayers, type LiveInkSource } from './use-stage-ink-layers';
+import { studioTrailSlots, trailLayerId, type StudioTrailLayer } from './sprite-trails';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { studioDrawingShape } from './stage-drawing';
 import { projectStudioFilmLoop } from './film-loop-projection';
@@ -526,6 +527,7 @@ export function StudioStageSprites({
   spriteHighlights,
   drawings,
   transitionOpacity = 1,
+  trails,
   physics,
   colliderOutline,
   physicsInput,
@@ -574,6 +576,7 @@ export function StudioStageSprites({
   spriteHighlights?: readonly StudioSpriteHighlight[];
   drawings?: readonly StudioDrawing[];
   transitionOpacity?: number;
+  trails?: readonly StudioTrailLayer[];
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
   physicsInput?: { scope: string; send: (command: StudioPhysicsCommand) => void };
@@ -1006,15 +1009,16 @@ export function StudioStageSprites({
   const usesBackdrop = useMemo(
     () =>
       hasVisibleArtwork &&
-      project.sprites.some((sprite) => {
-        if (isStudioBackdropInk(sprite.ink)) return true;
-        const content = cast.get(sprite.castId)?.content;
-        return (
-          content?.kind === 'filmLoop' &&
-          content.source.sprites.some((s) => isStudioBackdropInk(s.ink))
-        );
-      }),
-    [project.sprites, cast, hasVisibleArtwork],
+      (!!trails?.length ||
+        project.sprites.some((sprite) => {
+          if (isStudioBackdropInk(sprite.ink)) return true;
+          const content = cast.get(sprite.castId)?.content;
+          return (
+            content?.kind === 'filmLoop' &&
+            content.source.sprites.some((s) => isStudioBackdropInk(s.ink))
+          );
+        })),
+    [project.sprites, cast, hasVisibleArtwork, trails],
   );
   // The Build surface extends past the frame. Only its visible world-space
   // rectangle needs a backdrop, even on an unframed or negative canvas.
@@ -1070,6 +1074,7 @@ export function StudioStageSprites({
       origin,
       chart: { diagramName: graph.diagram.name, nodeTitles },
       project: visible,
+      trails,
       animation: poses,
       boundProperties,
       media,
@@ -1080,6 +1085,7 @@ export function StudioStageSprites({
     };
   }, [
     project,
+    trails,
     usesBackdrop,
     camera,
     viewportW,
@@ -1102,6 +1108,32 @@ export function StudioStageSprites({
   const highlights: ReactNode[] = [];
   let cornerEditor: ReactNode;
   const orderedFields = orderStageFields(project, animation, fields);
+  // A trail is passive artwork. It keeps its slot even when the live
+  // sprite leaves the Score or a physics body is temporarily unavailable.
+  const trailSlots = new Map<string | undefined, ReactNode[]>();
+  for (const [beforeId, bucket] of studioTrailSlots(project.sprites, trails)) {
+    const slot: ReactNode[] = [];
+    for (const { spriteId } of bucket) {
+      const layer = composed.layers.get(trailLayerId(spriteId));
+      if (!layer) continue;
+      slot.push(
+        <StageInkCanvas
+          key={trailLayerId(spriteId)}
+          trail
+          spriteId={spriteId}
+          layer={layer}
+          zIndex={
+            beforeId
+              ? orderedFields?.layers.get(beforeId)
+              : orderedFields
+                ? project.sprites.length
+                : undefined
+          }
+        />,
+      );
+    }
+    trailSlots.set(beforeId, slot);
+  }
   const highlightedNames: string[] = [];
   const actionFocus: { label?: string; outline?: ReactNode } = {};
   const artwork = (
@@ -1154,7 +1186,7 @@ export function StudioStageSprites({
             opacityOverride: behaviorOpacity.get(sprite.id),
             colorOverride: behaviorColor.get(sprite.id),
           });
-          if (!rendered) return null;
+          if (!rendered) return trailSlots.get(sprite.id) ?? null;
           const { transform, color, opacity, scale } = rendered;
           const registration = spriteRegistration(sprite, content);
           const editedQuad =
@@ -1542,6 +1574,7 @@ export function StudioStageSprites({
           );
           return (
             <Fragment key={sprite.id}>
+              {trailSlots.get(sprite.id)}
               {layer && (
                 <StageInkCanvas
                   layer={layer}
@@ -1553,6 +1586,7 @@ export function StudioStageSprites({
             </Fragment>
           );
         })}
+        {trailSlots.get(undefined)}
         {!!drawings?.length && (
           <svg
             role="img"

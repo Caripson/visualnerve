@@ -396,6 +396,11 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   }
 }
 
+// Trail layers are local rendering history. Frame exports use the original snapshot.
+function publicRunState({ trails: _trails, ...state }: NonNullable<StudioSimulationView['state']>) {
+  return state;
+}
+
 function runProjection(live: StudioSimulationView, stopped = false) {
   return {
     id: live.id,
@@ -408,7 +413,7 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
     ...(!stopped && live.state
       ? {
-          state: live.state,
+          state: publicRunState(live.state),
           ...(live.error ? {} : { snapshotId: live.snapshotId, resetRevision: live.resetRevision }),
         }
       : {}),

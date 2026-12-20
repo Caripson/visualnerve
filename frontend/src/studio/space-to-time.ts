@@ -174,6 +174,7 @@ export function spaceToTimeStudioSpans(
       invalid('Match the four sprite corners across all poses.');
     if (stableJson(sprite.ink ?? null) !== stableJson(base.ink ?? null))
       invalid('Match the Ink settings and mask across all poses.');
+    if (!!sprite.trails !== !!base.trails) invalid('Match the Trails setting across all poses.');
     if (
       sprite.nodeId !== base.nodeId ||
       !!sprite.matte !== !!base.matte ||

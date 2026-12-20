@@ -158,10 +158,12 @@ export function projectStudioStageEffects(
     live,
     preview,
     recording,
+    animationsEnabled = true,
   }: {
     position?: StudioScorePosition;
     live?: StudioRunState;
     preview: boolean;
+    animationsEnabled?: boolean;
     recording?: { position: StudioScorePosition; project?: StudioProjectV1 };
   },
 ) {
@@ -180,6 +182,7 @@ export function projectStudioStageEffects(
           .videos
       : media.videos,
     transitionOpacity: recording ? 1 : studioTransitionOpacity(project?.transitionPoints, position),
+    trails: preview || recording || !animationsEnabled ? undefined : live?.trails,
     behavior: preview || recording ? undefined : live?.behaviors,
     physics: preview || recording ? undefined : live?.physics,
   };
@@ -237,6 +240,7 @@ export function captureStudioStageFrameExport(
     boundProperties: effects.boundProperties,
     media: effects.videos,
     transitionOpacity: effects.transitionOpacity,
+    trails: effects.trails,
     positionOverrides: effects.behavior?.spritePosition,
     opacityOverrides: effects.behavior?.spriteOpacity,
     colorOverrides: effects.behavior?.spriteColor,
@@ -292,6 +296,11 @@ export function stageFrameExportAt(
         live?.preview ? undefined : live?.behaviors?.puppetChannels,
         !!live?.score.started && !live.preview,
       ),
-    effects: projectStudioStageEffects(project, { position, live, preview: !!live?.preview }),
+    effects: projectStudioStageEffects(project, {
+      position,
+      live,
+      preview: !!live?.preview,
+      animationsEnabled,
+    }),
   });
 }

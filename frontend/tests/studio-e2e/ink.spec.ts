@@ -12,6 +12,7 @@ import {
 } from './fixtures';
 import { button } from './player-preview-fixtures';
 import { offlinePackage } from './offline-playback';
+import { stageMouse } from './stage-mouse';
 
 // Reference pixels are independent of the production lookup tables.
 // S = cc6633, D = b555f0. Red underflows for subtract; red and blue overflow for add.
@@ -380,4 +381,105 @@ test('Lighten, Darken and a color mask share one original through undo, reload, 
     await button(player, 'Verify replay').click();
     await expect(player.getByText(/^Replay verified at /)).toBeVisible();
   });
+});
+
+test('Trails draw on a held Score, erase only crossed pixels and survive pause, export and offline replay', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(135000);
+  const { graph, studio, block } = interactiveExample('Draw with Trails', 'On hold', frame);
+  const pen = block('Pen', '#ff8844', 40, 120, 40, 40);
+  const eraser = block('Eraser', '#66ffaa', 36, 16, 48, 48);
+  for (const span of studio.spans) span.moveable = true;
+  graph.diagram.settings.studio = studio;
+  const password = await open(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await page.getByRole('combobox', { name: 'Stage sprite', exact: true }).selectOption(pen);
+  const checkbox = inspector.getByRole('checkbox', { name: 'Trails', exact: true });
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.click();
+  await expect(checkbox).toBeChecked();
+  await button(page, 'Undo').click();
+  await expect(checkbox).not.toBeChecked();
+  await button(page, 'Redo').click();
+  await expect(checkbox).toBeChecked();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+  const saved = authored(await exportStudio(page));
+  expect(saved.sprites[0].trails).toBe(true);
+  expect(saved.sprites[1]).not.toHaveProperty('trails');
+  const probes = [60, 180, 300].map((x) => ({ x, y: 140 }));
+  const orange = [255, 136, 68, 255],
+    navy = [23, 67, 97, 255];
+  const expected = [navy, orange, orange];
+  async function draw(stage: Locator, controls: Locator) {
+    const view = stage.page();
+    const sprite = (id: string) => stage.locator('[data-sprite-id="' + id + '"]');
+    const history = stage.locator('[data-stage-trail-layer="' + pen + '"]');
+    await expect(history).toHaveCount(0);
+    await button(controls, 'Play').click();
+    await expect(sprite(pen)).toHaveAttribute('data-stage-moveable', 'true');
+    await sprite(pen).scrollIntoViewIfNeeded();
+    const move = await stageMouse(view, stage, 480, 300);
+    async function drag(id: string, x: number, y: number, points: number[][]) {
+      const start = await move(x, y);
+      const left = await sprite(id).evaluate((el) => parseFloat((el as HTMLElement).style.left));
+      const top = await sprite(id).evaluate((el) => parseFloat((el as HTMLElement).style.top));
+      await view.mouse.down();
+      for (const [x, y] of points) {
+        const at = await move(x, y);
+        await expect(sprite(id)).toHaveCSS('left', left + at.x - start.x + 'px');
+        await expect(sprite(id)).toHaveCSS('top', top + at.y - start.y + 'px');
+      }
+      await view.mouse.up();
+    }
+    const screen = async () =>
+      samples(
+        view,
+        await stage.locator('[data-stage-frame]').screenshot({ scale: 'css' }),
+        'png',
+        probes,
+      );
+    await drag(pen, 60, 140, [
+      [180, 140],
+      [300, 140],
+    ]);
+    await expect(history.locator('canvas')).toBeVisible();
+    await expect(history).toHaveCSS('pointer-events', 'none');
+    await expect(sprite(pen)).toHaveCount(1);
+    await expect.poll(screen).toEqual([orange, orange, orange]);
+    await drag(eraser, 60, 40, [
+      [60, 140],
+      [60, 250],
+    ]);
+    await expect.poll(screen).toEqual(expected);
+    await button(controls, 'Pause').click();
+    await button(controls, 'Verify replay').click();
+    await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+    await expect.poll(screen).toEqual(expected);
+    if (view === page) {
+      for (const format of ['png', 'svg'] as const) {
+        const bytes = await exportFrame(page, format);
+        expect(await samples(page, bytes, format === 'svg' ? 'svg+xml' : format, probes)).toEqual(
+          expected,
+        );
+      }
+      await controls.getByLabel('Preview frame', { exact: true }).fill('30');
+      await button(controls, 'Preview').click();
+      await expect(history).toHaveCount(0);
+      await button(controls, 'Return to live Score').click();
+      await expect.poll(screen).toEqual(expected);
+    }
+    await button(controls, 'Stop run').click();
+    await expect(history).toHaveCount(0);
+  }
+  const stage = page.locator('.studio-dock-stage');
+  await button(stage, 'Preview Stage').click();
+  await draw(stage, page.getByRole('region', { name: 'Score controls', exact: true }));
+  expect(authored(await exportStudio(page))).toEqual(saved);
+  await offlinePackage(page, browser, (player) =>
+    draw(player.getByRole('region', { name: 'Stage', exact: true }), player),
+  );
 });

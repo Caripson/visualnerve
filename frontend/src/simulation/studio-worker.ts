@@ -41,6 +41,7 @@ import {
   type StudioScoreSnapshot,
   type StudioSpriteActivationIntent,
 } from '../studio/score-runtime';
+import { StudioTrailRecorder } from '../studio/trail-recorder';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
 import {
   isStudioRunTerminal,
@@ -147,6 +148,7 @@ export class StudioWorkerRun {
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly markers: ReadonlySet<string>;
   private score: StudioScoreRuntime;
+  private trails: StudioTrailRecorder | undefined;
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
@@ -201,6 +203,7 @@ export class StudioWorkerRun {
     this.physics = this.createPhysics();
     this.score = this.createScore(this.behaviors);
     this.engine = this.createEngine();
+    this.trails = this.createTrails();
     this.horizonTick = nativeTick(this.engine.options.durationSeconds);
   }
 
@@ -261,6 +264,7 @@ export class StudioWorkerRun {
     return {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
+      ...(this.trails && { trails: this.trails.replayProjection() }),
       pending: this.pending,
       ...(this.behaviors?.fields.size && {
         fieldScriptRevisions: this.behaviors.fields.replayProjection(),
@@ -291,6 +295,7 @@ export class StudioWorkerRun {
 
   state(): StudioRunState {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
+    const layers = this.preview ? undefined : this.trails?.layers();
     const score = this.score.snapshot();
     const behaviors = this.behaviors?.snapshot(this.tick, score.started ? undefined : score);
     if (behaviors?.pointerPhases) {
@@ -306,6 +311,7 @@ export class StudioWorkerRun {
       model: this.engine.state(),
       score,
       trace: this.score.trace(),
+      ...(layers?.length && { trails: layers }),
       ...(behaviors && { behaviors }),
       ...(this.physics
         ? {
@@ -850,8 +856,13 @@ export class StudioWorkerRun {
     this.pendingPreview = undefined;
   }
 
-  /** Intentional stop or end of playback. Disposal of a replay candidate must stay inert. */
+  /** Stop clears the Stage. Natural completion keeps its last frame available. */
   finalize() {
+    this.finishPlayback();
+    if (this.status === 'completed') this.trails = undefined;
+  }
+
+  private finishPlayback() {
     if (this.terminal || this.behaviorFault) return;
     this.releaseStageKeys();
     this.behaviors?.cancelDrag();
@@ -875,12 +886,14 @@ export class StudioWorkerRun {
     const score = this.createScore(behaviors);
     const engine = this.createEngine();
     const physics = this.createPhysics();
+    const trails = this.createTrails();
     this.finalize();
     this.dispose();
     this.behaviors = behaviors;
     this.score = score;
     this.engine = engine;
     this.physics = physics;
+    this.trails = trails;
     this.physicsTick = 0;
     this.physicsScene = undefined;
     this.contacts = new BoundedRing(limits.physicsContacts);
@@ -902,6 +915,7 @@ export class StudioWorkerRun {
     this.releaseStageKeys();
     this.engine.stop();
     this.physics = undefined;
+    this.trails = undefined;
     this.addedBodyContactDepths.clear();
     this.score.clearPendingAutomaticBehaviorCause();
     this.boundary = undefined;
@@ -977,6 +991,11 @@ export class StudioWorkerRun {
       if (this.completedThrough === target) return true;
     }
     return !this.running;
+  }
+
+  private createTrails() {
+    const { project } = this.capture;
+    if (project.sprites.some((sprite) => sprite.trails)) return new StudioTrailRecorder(project);
   }
 
   private createScore(behaviors?: StudioBehaviorRuntime) {
@@ -1255,8 +1274,6 @@ export class StudioWorkerRun {
           this.projectedKeys.delete(code);
     }
 
-    if (this.pendingPreview) this.preview = this.pendingPreview;
-    this.pendingPreview = undefined;
     const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
     const pauseAtExplore =
       this.pauseAfterExplore !== undefined && boundary.tick >= this.pauseAfterExplore;
@@ -1265,6 +1282,17 @@ export class StudioWorkerRun {
     if (pauseAtMarker) this.pauseAfterTick = undefined;
     if (pauseAtExplore) this.pauseAfterExplore = undefined;
     this.pauseRequested = false;
+    // Sample only committed live poses. A held Score can still move via drag or physics.
+    if (this.trails && this.score.started && !this.preview) {
+      this.trails.sample({
+        score: this.score.snapshot(),
+        model: this.trails.needsModel ? this.engine.state() : undefined,
+        physics: this.physics?.snapshot(),
+        behaviors: this.behaviors?.spriteOverrides(),
+      });
+    }
+    if (this.pendingPreview) this.preview = this.pendingPreview;
+    this.pendingPreview = undefined;
   }
 
   private takeScoreInputs(
@@ -1509,7 +1537,7 @@ export class StudioWorkerRun {
       }
     }
     // The captured Studio horizon also bounds an unfinished native drain.
-    if (tick === this.horizonTick) this.finalize();
+    if (tick === this.horizonTick) this.finishPlayback();
   }
 
   private keepAppliedInputs(

@@ -619,6 +619,7 @@ export function StudioSpriteInspector({
   const heading = useId();
   const playbackHint = useId();
   const inkHint = useId();
+  const trailsHint = useId();
   const canMatte =
     supportsStudioMatte(member.content, imageAsset) && sequenceInfo?.canMatte !== false;
   const ink = sprite.ink;
@@ -865,7 +866,7 @@ export function StudioSpriteInspector({
                 </button>
               )}
             </div>
-            <label className="studio-mask-tint">
+            <label className="studio-appearance-toggle">
               <input
                 type="checkbox"
                 checked={ink.colorMode === 'rgb'}
@@ -962,6 +963,29 @@ export function StudioSpriteInspector({
         )}
         {propertySaveError('ink')}
         {propertySaveError('matte')}
+        {member.content.kind !== 'media' && (
+          <>
+            <label className="studio-appearance-toggle">
+              <input
+                type="checkbox"
+                checked={!!sprite.trails}
+                disabled={disabled || isSaving('trails') || isSaving('castId')}
+                aria-describedby={sprite.trails ? trailsHint : undefined}
+                onChange={(event) => {
+                  const value = event.currentTarget.checked;
+                  changeProperty('trails', 'Trails', value, !!sprite.trails, value ? 'On' : 'Off');
+                }}
+              />
+              Trails
+            </label>
+            {sprite.trails && (
+              <p id={trailsHint}>
+                Play to leave a trail. Pause to inspect it. Reset or stop the run to clear it.
+              </p>
+            )}
+            {propertySaveError('trails')}
+          </>
+        )}
         {member.content.kind === 'text' && (
           <>
             <Field title="Playback editing">

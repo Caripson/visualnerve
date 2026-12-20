@@ -1078,6 +1078,56 @@ it('counts a hidden preview startup against the worker limit and cancels it when
   }
 });
 
+it('omits local trail history from bridge run snapshots without changing the Stage state', async () => {
+  const { db, service, workers, cleanup, projectOf } = await studioPreviewFixture();
+  const { createStudioOrbitLightsExample } = await import('../src/studio/orbit-lights-example');
+  const { stageFrameExportAt } = await import('../src/studio/stage-projection');
+  const { applyStudioBridgeCommands } = await import('../src/studio/bridge-commands');
+  const { simulationService } = await import('../src/simulation/service');
+  const { studioCommand } = await import('../src/storage/studio-commands');
+  const { Repository } = await import('../src/storage/repository');
+  try {
+    await db.settings.put({ key: 'mcp-access', value: 'write' });
+    const source = createStudioOrbitLightsExample('Trails');
+    const spriteId = projectOf(source)!.sprites.find(({ name }) => name === 'Cobalt')!.id;
+    const { graph } = applyStudioBridgeCommands(source, {
+      baseVersion: source.diagram.version,
+      actions: [{ type: 'sprite.update', spriteId, changes: { trails: true } }],
+    });
+    const diagramId = graph.diagram.id;
+    await db.diagrams.put(graph.diagram);
+    await service.startStudio(graph);
+    workers[0].run!.play();
+    workers[0].run!.advance(200);
+    workers[0].run!.pause();
+    workers[0].ack();
+    const run = service.studioView(diagramId)!;
+    const { trails, ...state } = run.state!;
+    expect(trails).toMatchObject([{ spriteId }]);
+    vi.spyOn(simulationService, 'studioView').mockReturnValue(run);
+    const result = await studioCommand(
+      new Repository(db),
+      diagramId,
+      new URL(`http://browser.local/diagrams/${diagramId}/studio/runs/${run.id}`),
+      'GET',
+      undefined,
+      {},
+      { inspect: vi.fn(), mutate: vi.fn(), transact: vi.fn() },
+    );
+    expect(result).toMatchObject({ snapshotId: run.snapshotId, state });
+    expect(result).not.toHaveProperty('state.trails');
+    const snapshot = { kind: 'run', run } as const;
+    expect(stageFrameExportAt(graph, snapshot).trails).toEqual(trails);
+    expect(stageFrameExportAt(graph, snapshot, false).trails).toBeUndefined();
+    expect(
+      stageFrameExportAt(graph, { kind: 'saved', position: state.score.position }).trails,
+    ).toBeUndefined();
+    expect(run.state!.trails).toBe(trails);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('scopes a bridge signal to the published wait occurrence and keeps unscoped signals compatible', async () => {
   const { db, service, workers, graph, diagramId, position, cleanup, projectOf } =
     await studioPreviewFixture();

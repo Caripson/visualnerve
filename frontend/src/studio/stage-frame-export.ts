@@ -12,6 +12,8 @@ import { runtimeSpriteContent, runtimeSpritePng } from './runtime-sprites';
 import { matteClipPath, studioMattePath } from './sprite-matte';
 import { inkTintMatrix, studioInkArtwork } from './sprite-ink-artwork';
 import { isStudioBackdropInk } from './ink-modes';
+import { studioTrailSlots, trailLayerId, type StudioTrailLayer } from './sprite-trails';
+import { liveTrailRaster } from './trail-raster';
 import {
   renderInkStack,
   type StageInkLayer,
@@ -27,13 +29,14 @@ import {
   filmQuadPlacement,
 } from './stage-quad-export';
 import { studioDrawingShape } from './stage-drawing';
-import { projectStudioFilmLoop } from './film-loop-projection';
+import { filmLoopLayout, projectStudioFilmLoop } from './film-loop-projection';
 import { studioVectorDrawing } from './vector-artwork';
 import {
   studioStageFrameMaxPixels,
   type CastContent,
   type CastMember,
   type SpriteInstance,
+  type SpriteQuad,
   type StudioAssetV1,
   type StudioProjectV1,
   type StudioStageFrame,
@@ -66,6 +69,7 @@ export type { StageInkLayer } from './stage-ink-raster';
 export interface StudioStageFrameExportSource {
   /** Optional top-left world coordinate of a live editing viewport. */
   origin?: { x: number; y: number };
+  trails?: readonly StudioTrailLayer[];
   drawings?: readonly StudioDrawing[];
   frame: StudioStageFrame;
   /** Stage projection whose sprites have already been filtered to the displayed frame. */
@@ -108,8 +112,8 @@ function embeddedAsset(asset: Pick<StudioAssetV1, 'mime' | 'data'>): string {
 function spriteArtwork(
   sprite: SpriteInstance,
   content: CastContent,
-  rendered: StudioRenderedSpriteProperties,
-  pose?: StudioSpriteKeyframeProjection,
+  rendered: Pick<StudioRenderedSpriteProperties, 'transform' | 'scale' | 'opacity' | 'color'>,
+  pose?: Pick<StudioSpriteKeyframeProjection, 'spanId' | 'filmFrame'>,
   place?: ReturnType<typeof filmQuadPlacement>['place'],
 ) {
   const { transform: bounds, scale, opacity } = rendered;
@@ -185,6 +189,26 @@ function* visibleArtwork(
   }
 }
 
+// Insert a history at its Score slot before dropping off-screen or invisible
+// sprites. The same order drives backdrop sampling and the final SVG.
+function* stageArtwork(
+  source: StudioStageFrameExportSource,
+  casts?: ReadonlyMap<string, CastMember>,
+): Generator<Artwork | StudioTrailLayer> {
+  if (!source.trails?.length) {
+    yield* visibleArtwork(source, casts);
+    return;
+  }
+  const slots = studioTrailSlots(source.project.sprites, source.trails);
+  const visible = new Map(Array.from(visibleArtwork(source, casts), (a) => [a.sprite.id, a]));
+  for (const { id } of source.project.sprites) {
+    yield* slots.get(id) ?? [];
+    const artwork = visible.get(id);
+    if (artwork) yield artwork;
+  }
+  yield* slots.get(undefined) ?? [];
+}
+
 /** Keep an entire word together when a style boundary falls in the middle.
  * The line height follows the largest font used on that line. */
 function styledLines(
@@ -255,8 +279,8 @@ export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
 ): string {
-  if (needsInk(source.project))
-    throw new Error('Backdrop Ink needs the asynchronous Stage renderer.');
+  if (needsInk(source))
+    throw new Error('Backdrop Ink and Trails need the asynchronous Stage renderer.');
   const snapshot = stageFrameLayers('snapshot', source, videoFrames);
   let layer = snapshot.next();
   while (!layer.done) layer = snapshot.next(tiledStageQuad(layer.value));
@@ -645,19 +669,25 @@ function* stageFrameLayers(
     svg.add('</svg>');
     return svg.finish();
   }
-  for (const artwork of visibleArtwork(source, casts)) {
-    if (inkLayers && (isStudioBackdropInk(artwork.sprite.ink) || hasFilmInk(artwork.content))) {
-      const layer = inkLayers.get(artwork.sprite.id);
-      if (layer) {
-        const { canvas, x, y } = layer;
-        const href = canvas.toDataURL('image/png');
-        if (!href.startsWith('data:image/png;base64,'))
-          throw new Error('Could not encode the Stage Ink layer.');
-        art.add(
-          `<image ${attrs({ x, y, width: canvas.width, height: canvas.height, preserveAspectRatio: 'none', href })}/>`,
-        );
-      }
-    } else yield* drawArtwork(art, artwork);
+  const drawInkLayer = (id: string) => {
+    const layer = inkLayers?.get(id);
+    if (!layer) return;
+    const { canvas, x, y } = layer;
+    const href = canvas.toDataURL('image/png');
+    if (!href.startsWith('data:image/png;base64,'))
+      throw new Error('Could not encode the Stage Ink layer.');
+    art.add(
+      `<image ${attrs({ x, y, width: canvas.width, height: canvas.height, preserveAspectRatio: 'none', href })}/>`,
+    );
+  };
+  for (const artwork of stageArtwork(source, casts)) {
+    if ('marks' in artwork) {
+      drawInkLayer(trailLayerId(artwork.spriteId));
+      continue;
+    }
+    if (isStudioBackdropInk(artwork.sprite.ink) || hasFilmInk(artwork.content))
+      drawInkLayer(artwork.sprite.id);
+    else yield* drawArtwork(art, artwork);
     highlightSprite(artwork);
   }
 
@@ -814,7 +844,8 @@ function hasFilmInk(content: CastContent) {
   );
 }
 
-function needsInk(project: StudioProjectV1) {
+function needsInk({ project, trails }: StudioStageFrameExportSource) {
+  if (trails?.length) return true;
   if (project.sprites.some((s) => isStudioBackdropInk(s.ink))) return true;
   const loops = new Set(project.cast.filter((m) => hasFilmInk(m.content)).map((m) => m.id));
   return loops.size > 0 && project.sprites.some((s) => loops.has(s.castId));
@@ -837,6 +868,7 @@ async function composeInk(
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
   guard?: ExportGuard,
+  cache?: ReturnType<typeof liveTrailRaster>,
 ) {
   assertExportActive(guard);
   const casts = new Map(source.project.cast.map((m) => [m.id, m]));
@@ -858,18 +890,23 @@ async function composeInk(
       };
     }
     if (content.kind === 'filmLoop' && hasFilmInk(content)) {
-      const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
-      const { clip, place } = filmQuadPlacement(corners, w, h, film, content.bounds);
+      const layout = filmLoopLayout(content, w, h);
+      const { clip, place } = filmQuadPlacement(corners, w, h, layout, content.bounds);
       return {
         type: 'film',
         id: sprite.id,
         clip,
         opacity,
-        layers: film.layers.map((layer) =>
-          prepare(
-            spriteArtwork(layer.sprite, layer.member.content, layer.rendered, undefined, place),
-          ),
-        ),
+        // Bounds only need the clip. Project the local Score when the rasterizer
+        // reaches this stamp so a long trail never retains every frame's layers.
+        get layers() {
+          const film = projectStudioFilmLoop(content, filmFrame, w, h, casts);
+          return film.layers.map((layer) =>
+            prepare(
+              spriteArtwork(layer.sprite, layer.member.content, layer.rendered, undefined, place),
+            ),
+          );
+        },
       };
     }
     const original =
@@ -892,9 +929,46 @@ async function composeInk(
     origin,
     project: { stageFrame },
   } = source;
+  function prepareLayer(artwork: Artwork | StudioTrailLayer): InkEntry<Artwork> {
+    if (!('marks' in artwork)) return prepare(artwork);
+    const { seed, marks } = cache?.reuse(artwork) ?? { seed: undefined, marks: artwork.marks };
+    const layers: InkEntry<Artwork>[] = [];
+    for (const mark of marks) {
+      if ('erase' in mark) {
+        const corners = origin
+          ? (mark.erase.map(({ x, y }) => ({ x: x - origin.x, y: y - origin.y })) as SpriteQuad)
+          : mark.erase;
+        layers.push({ type: 'erase', corners });
+        continue;
+      }
+      // Stamps already include registration, physics, and behavior overrides.
+      // Only shift to viewport coordinates; never mutate recorded world poses.
+      const { sprite, scale, filmFrame } = mark;
+      const { opacity, color } = sprite;
+      const content = casts.get(sprite.castId)?.content;
+      if (!content || opacity <= 0) continue;
+      const transform = { ...sprite.transform };
+      if (origin) {
+        transform.xPx -= origin.x;
+        transform.yPx -= origin.y;
+      }
+      if (!stageSpriteIntersectsFrame(source.frame, transform, scale)) continue;
+      layers.push(
+        prepare(
+          spriteArtwork(
+            sprite,
+            runtimeSpriteContent(sprite, content),
+            { transform, scale, color, opacity },
+            { spanId: '', filmFrame },
+          ),
+        ),
+      );
+    }
+    return { type: 'trail', id: trailLayerId(artwork.spriteId), seed, layers };
+  }
   return renderInkStack(
     source.frame,
-    Array.from(visibleArtwork(source, casts), prepare),
+    Array.from(stageArtwork(source, casts), prepareLayer),
     (layers, bounds) =>
       downloadSVG(
         stageFrameLayers('download', source, videoFrames, undefined, { layers, bounds }),
@@ -919,19 +993,27 @@ export async function renderStudioInkLayers(
 ): Promise<Map<string, StageInkLayer>> {
   assertExportActive(guard);
   frameSize(source.frame);
-  if (!needsInk(source.project)) return new Map();
+  if (!needsInk(source)) return new Map();
   // Videos above the last affected sprite play in their own media elements.
   // Film Loop contents are isolated, so they don't read Stage video either.
   let frames: ReadonlyMap<string, string> | undefined;
   if (source.project.mediaAssets?.length) {
-    const visible = Array.from(visibleArtwork(source));
+    const visible: Artwork[] = [];
     let end = 0;
-    visible.forEach(({ sprite }, i) => {
-      if (isStudioBackdropInk(sprite.ink)) end = i;
-    });
+    for (const item of stageArtwork(source)) {
+      if ('marks' in item) {
+        if (item.marks.some((m) => 'sprite' in m && isStudioBackdropInk(m.sprite.ink)))
+          end = visible.length;
+      } else {
+        if (isStudioBackdropInk(item.sprite.ink)) end = visible.length;
+        visible.push(item);
+      }
+    }
     if (end) frames = await sampleVisibleVideos(source, guard, visible.slice(0, end));
   }
-  const layers = await composeInk(source, frames, guard);
+  const cache = guard && liveTrailRaster(source, guard.signal);
+  const layers = await composeInk(source, frames, guard, cache);
+  cache?.save(layers);
   if (source.origin)
     for (const layer of layers.values()) {
       layer.x += source.origin.x;
@@ -949,9 +1031,7 @@ export async function renderStudioStageFrame(
   const { width, height } = frameSize(source.frame);
   const videoFrames = await sampleVisibleVideos(source, guard);
   assertExportActive(guard);
-  const inkLayers = needsInk(source.project)
-    ? await composeInk(source, videoFrames, guard)
-    : undefined;
+  const inkLayers = needsInk(source) ? await composeInk(source, videoFrames, guard) : undefined;
   let markup: string;
   try {
     markup = await downloadSVG(stageFrameLayers('download', source, videoFrames, inkLayers), guard);

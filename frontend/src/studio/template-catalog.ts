@@ -30,6 +30,7 @@ export type StudioTemplateKey =
   | 'studio-matte'
   | 'studio-semaphore'
   | 'studio-orbit-lights'
+  | 'studio-light-trails'
   | 'studio-redundancy'
   | 'studio-bouncing-ball'
   | 'studio-mass-and-impulse';
@@ -312,6 +313,22 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'Overlaps brighten with Add Pin. Add wraps high color values back to the dark end of the scale.',
     edit: 'Try Subtract or Reverse on one lens. Use Undo to restore the previous effect.',
+  },
+  {
+    key: 'studio-light-trails',
+    name: 'Light trails',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Watch two lights trace a rosette and draw your own pattern.',
+    assumptions:
+      'Aurora and Ember follow position and color keyframes. Light pen and Eraser are Moveable.',
+    steps: [
+      'Choose Preview Stage and Play. Drag Light pen across the grid.',
+      'Drag Eraser over your drawing or the rosette. Choose Reset for a clean Stage.',
+    ],
+    result:
+      'The two lights finish their paths in 12 seconds. Score waits at frame 360 while you keep drawing.',
+    edit: 'Stop the run and turn off Trails on Ember. Play again to see just its moving tip.',
   },
   {
     key: 'studio-redundancy',

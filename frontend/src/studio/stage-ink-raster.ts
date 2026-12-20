@@ -41,6 +41,8 @@ interface Ordinary<T> {
 export type InkEntry<T> =
   | Ordinary<T>
   | Bitmap
+  | { type: 'erase'; corners: SpriteQuad }
+  | { type: 'trail'; id: string; seed?: StageInkLayer; layers: InkEntry<T>[] }
   | { type: 'film'; id: string; clip: SpriteQuad; opacity: number; layers: InkEntry<T>[] };
 
 function crop(corners: SpriteQuad, frame: InkWindow): InkWindow {
@@ -58,6 +60,29 @@ function crop(corners: SpriteQuad, frame: InkWindow): InkWindow {
 
 function visible(rect: InkWindow) {
   return rect.width > 0 && rect.height > 0;
+}
+
+function areaOf<T>(entry: InkEntry<T>, frame: InkWindow): InkWindow {
+  if (entry.type === 'bitmap') return crop(entry.placement.corners, frame);
+  if (entry.type === 'film') return crop(entry.clip, frame);
+  if (entry.type !== 'trail') return crop(entry.corners, frame);
+  // An eraser can only remove old pixels. Never allocate a larger canvas
+  // just because an erase quad extends beyond the edge of a stamp.
+  const { seed } = entry;
+  let x = seed?.x ?? frame.x + frame.width;
+  let y = seed?.y ?? frame.y + frame.height;
+  let right = seed ? seed.x + seed.canvas.width : frame.x;
+  let bottom = seed ? seed.y + seed.canvas.height : frame.y;
+  for (const mark of entry.layers) {
+    if (mark.type === 'erase') continue;
+    const area = areaOf(mark, frame);
+    if (!visible(area)) continue;
+    x = Math.min(x, area.x);
+    y = Math.min(y, area.y);
+    right = Math.max(right, area.x + area.width);
+    bottom = Math.max(bottom, area.y + area.height);
+  }
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 function allocate({ x, y, width, height }: InkWindow): StageInkLayer {
@@ -246,10 +271,15 @@ async function paintBatch(svg: string, target: StageInkLayer, guard?: ExportGuar
   }
 }
 
-function clipFilm(layer: StageInkLayer, clip: SpriteQuad, opacity: number) {
+function maskLayer(
+  layer: StageInkLayer,
+  clip: SpriteQuad,
+  operation: 'destination-in' | 'destination-out',
+  opacity: number,
+) {
   const ctx = context(layer);
   ctx.save();
-  ctx.globalCompositeOperation = 'destination-in';
+  ctx.globalCompositeOperation = operation;
   ctx.globalAlpha = opacity;
   ctx.beginPath();
   for (const p of clip) ctx.lineTo(p.x - layer.x, p.y - layer.y);
@@ -272,22 +302,38 @@ export async function renderInkStack<T>(
   // Bound retained output to one maximum Stage (or many smaller overlays).
   let remaining = 8192 * 8192;
   const viewport = { x: 0, y: 0, width: frame.widthPx, height: frame.heightPx };
+  let lastYield = performance.now();
+  // Cached PNG draws and short Ink readbacks can otherwise occupy a long
+  // chain of microtasks, blocking the very event that cancels a stale frame.
+  const yieldToStage = async () => {
+    await waitForExport(new Promise<void>((done) => setTimeout(done, 0)), guard);
+    lastYield = performance.now();
+  };
 
   // Composite a stack once from back to front. Temporary storage only covers
   // the union of bitmap rectangles that will actually sample earlier sprites.
   let scratch: StageInkLayer | undefined;
-  async function draw(entries: InkEntry<T>[], region: InkWindow, film?: StageInkLayer) {
-    let last = film ? entries.length : -1;
-    let target = film;
+  async function draw(
+    entries: InkEntry<T>[],
+    region: InkWindow,
+    group?: StageInkLayer,
+    trail?: { backdrop?: StageInkLayer },
+  ) {
+    let last = group ? entries.length : -1;
+    let target = group;
     let bounds = region;
-    if (!film) {
+    if (!group) {
       let x = region.width,
         y = region.height,
         right = 0,
         bottom = 0;
       for (const [index, entry] of entries.entries()) {
-        if ((!index && !clipped) || entry.type !== 'bitmap') continue;
-        const area = crop(entry.placement.corners, region);
+        const samplesStage =
+          entry.type === 'trail'
+            ? entry.layers.some((mark) => mark.type === 'bitmap')
+            : entry.type === 'bitmap' && (index > 0 || clipped);
+        if (!samplesStage) continue;
+        const area = areaOf(entry, region);
         if (!visible(area)) continue;
         last = index;
         x = Math.min(x, area.x);
@@ -324,36 +370,60 @@ export async function renderInkStack<T>(
     };
     for (const [index, entry] of entries.entries()) {
       assertExportActive(guard);
+      if (group && index && performance.now() - lastYield >= 16) await yieldToStage();
       if (entry.type === 'ordinary') {
-        if (target && index < last && visible(crop(entry.corners, bounds))) pending.push(entry);
+        if (target && index < last && visible(crop(entry.corners, bounds))) {
+          // Use the same sampling for a plain PNG whether this is a full
+          // history replay or a single new stamp over an existing canvas.
+          if (trail && entry.image) {
+            await flush();
+            await paintOriginal(target, entry.image, entry.corners, guard);
+          } else {
+            pending.push(entry);
+            if (trail && pending.length === 256) await flush();
+          }
+        }
         continue;
       }
-      const area = crop(entry.type === 'film' ? entry.clip : entry.placement.corners, region);
+      const area = areaOf(entry, region);
       if (!visible(area)) continue;
-      if (!film && (remaining -= area.width * area.height) < 0)
+      if (entry.type === 'erase') {
+        await flush();
+        if (group) maskLayer(group, entry.corners, 'destination-out', 1);
+        continue;
+      }
+      if (!group && (remaining -= area.width * area.height) < 0)
         throw new Error(
           'These Ink layers exceed the Stage pixel budget. Reduce the frame size or the number of overlapping sprites.',
         );
       await flush();
       const layer = allocate(area);
       try {
-        if (entry.type === 'film') {
+        if (entry.type === 'trail') {
+          const { seed } = entry;
+          if (seed) context(layer).drawImage(seed.canvas, seed.x - area.x, seed.y - area.y);
+          await draw(entry.layers, area, layer, { backdrop: target });
+        } else if (entry.type === 'film') {
           await draw(entry.layers, area, layer);
-          clipFilm(layer, entry.clip, entry.opacity);
+          maskLayer(layer, entry.clip, 'destination-in', entry.opacity);
         } else {
-          await drawBitmap(
-            entry,
-            layer,
-            index || clipped ? target : undefined,
-            film ? 'transparent' : frame.background,
-            guard,
-          );
+          // A trail's backdrop-dependent stamp reads the Stage plus the
+          // surviving earlier marks. Reuse its destination as the readback
+          // surface: drawBitmap replaces each band after sampling it.
+          let below = index || clipped ? target : undefined;
+          if (group && trail?.backdrop) {
+            const ctx = context(layer);
+            for (const under of [trail.backdrop, group])
+              ctx.drawImage(under.canvas, under.x - area.x, under.y - area.y);
+            below = layer;
+          }
+          await drawBitmap(entry, layer, below, group ? 'transparent' : frame.background, guard);
         }
         if (target && index < last)
           context(target).drawImage(layer.canvas, area.x - target.x, area.y - target.y);
-        if (!film) results.set(entry.id, layer);
+        if (!group) results.set(entry.id, layer);
       } finally {
-        if (film || results.get(entry.id) !== layer) release(layer);
+        if (group || results.get(entry.id) !== layer) release(layer);
       }
     }
     await flush();

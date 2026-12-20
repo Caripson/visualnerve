@@ -2091,6 +2091,7 @@ export class Workspace {
           nodeId: nodeId ?? null,
           editable: editable ?? null,
           matte: !!matte,
+          trails: !!sprite.trails,
           ink: ink ?? null,
           pivot: pivot ?? null,
         };
@@ -2117,6 +2118,7 @@ export class Workspace {
             property === 'editable' ||
             property === 'pivot' ||
             property === 'matte' ||
+            property === 'trails' ||
             property === 'ink') &&
             sprite.castId !== expectedCastId) ||
           (property === 'castId' &&

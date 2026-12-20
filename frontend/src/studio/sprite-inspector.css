@@ -295,7 +295,7 @@
   grid-area: 1 / 2 / 3;
 }
 
-.studio-mask-tint {
+.studio-appearance-toggle {
   display: flex;
   align-items: center;
   gap: 0.375rem;

@@ -232,6 +232,8 @@ const actionFields = {
   'channel.move': ['channelId', 'index'],
 } as const;
 
+const spritePlacementFields = ['name', 'nodeId', 'matte', 'ink', 'trails', 'pivot'];
+
 const timedPlacementFields = [
   'preferredChannelId',
   'newChannelId',
@@ -241,8 +243,8 @@ const timedPlacementFields = [
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'filmLoop.capture': ['audioClipIds', 'loop', 'audio', 'framing'],
-  'sprite.place': ['name', 'nodeId', 'matte', 'ink', 'pivot'],
-  'sprite.placeAtPlayhead': ['name', 'nodeId', 'matte', 'ink', 'pivot', ...timedPlacementFields],
+  'sprite.place': spritePlacementFields,
+  'sprite.placeAtPlayhead': [...spritePlacementFields, ...timedPlacementFields],
   'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'span.spaceToTime': ['exposure'],
@@ -310,6 +312,7 @@ export interface StudioBridgeProjection {
     studioSpriteInk?: boolean;
     studioSpriteBackdropInk?: boolean;
     studioSpriteColorInk?: boolean;
+    studioSpriteTrails?: boolean;
     studioVectorShapes?: boolean;
     studioCastFrames?: boolean;
     studioTextRuns?: boolean;
@@ -602,6 +605,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioSpriteInk: true,
       studioSpriteBackdropInk: true,
       studioSpriteColorInk: true,
+      studioSpriteTrails: true,
       studioVectorShapes: true,
       studioCastFrames: true,
       studioTextRuns: true,
@@ -803,8 +807,10 @@ function applyAction(
           ['xPx', 'yPx'],
           ['widthPx', 'heightPx'],
         );
-        if (Object.hasOwn(input, 'matte') && typeof input.matte !== 'boolean')
-          invalid(`${path}.matte`, 'Choose on or off.');
+        for (const key of ['matte', 'trails'] as const) {
+          if (Object.hasOwn(input, key) && typeof input[key] !== 'boolean')
+            invalid(`${path}.${key}`, 'Choose on or off.');
+        }
         const next = placeStudioMember(
           graph,
           stableId(input.castId, `${path}.castId`),
@@ -822,6 +828,7 @@ function applyAction(
             id,
             ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
             ...(typeof input.matte === 'boolean' && { matte: input.matte }),
+            ...(typeof input.trails === 'boolean' && { trails: input.trails }),
             ...(Object.hasOwn(input, 'ink') && { ink: spriteInk(input, path) }),
             ...(Object.hasOwn(input, 'pivot') && {
               pivot: registrationPoint(input.pivot, `${path}.pivot`),
@@ -912,6 +919,7 @@ function applyAction(
           'editable',
           'matte',
           'ink',
+          'trails',
           'pivot',
           'opacity',
           'color',
@@ -938,13 +946,11 @@ function applyAction(
           invalid(`${changesPath}.color`, 'Use a six-digit hexadecimal color or null to clear it.');
         changes.color = raw.color;
       }
-      if (Object.hasOwn(raw, 'locked')) {
-        if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
-        changes.locked = raw.locked;
-      }
-      if (Object.hasOwn(raw, 'matte')) {
-        if (typeof raw.matte !== 'boolean') invalid(`${changesPath}.matte`, 'Choose on or off.');
-        changes.matte = raw.matte;
+      for (const key of ['locked', 'matte', 'trails'] as const) {
+        if (!Object.hasOwn(raw, key)) continue;
+        const value = raw[key];
+        if (typeof value !== 'boolean') invalid(`${changesPath}.${key}`, 'Choose on or off.');
+        changes[key] = value;
       }
       if (Object.hasOwn(raw, 'ink'))
         changes.ink = raw.ink === null ? null : spriteInk(raw, changesPath);

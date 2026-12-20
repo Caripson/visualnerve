@@ -257,6 +257,7 @@ function newImageSprite(
     nodeId,
     matte,
     ink,
+    trails,
     pivot,
   }: StudioImagePlacement = {},
 ): SpriteInstance {
@@ -267,6 +268,7 @@ function newImageSprite(
     ...(nodeId === undefined ? {} : { nodeId }),
     ...(matte === undefined ? {} : { matte }),
     ...(ink && { ink: { ...ink } }),
+    ...(trails && { trails: true }),
     ...(pivot === undefined ? {} : { pivot: { ...pivot } }),
     opacity: 1,
     transform: studioPlacementTransform(
@@ -316,7 +318,7 @@ export function importStudioImage(
 }
 
 type StudioImagePlacement = Partial<
-  Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'pivot'>
+  Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot'>
 >;
 
 export function placeStudioImage(

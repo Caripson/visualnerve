@@ -82,6 +82,26 @@ export function StudioTemplateCard({
             <circle cx="54" cy="38" r="14" fill="#2148ff" style={{ mixBlendMode: 'screen' }} />
           </svg>
         )}
+        {template.key === 'studio-light-trails' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#071427" />
+            <circle cx="40" cy="33" r="27" stroke="#90afbf" strokeDasharray="1 3" />
+            {Array.from({ length: 7 }, (_, index) => (
+              <g key={index} transform={`rotate(${(360 * index) / 7} 40 33)`}>
+                <ellipse cx="40" cy="19" rx="6" ry="10" stroke="#50ecd9" strokeWidth="1.5" />
+                <path d="M40 33Q31 20 34 19Q41 21 40 33" stroke="#ffa464" strokeWidth="1.5" />
+              </g>
+            ))}
+            <path
+              d="M77 23Q86 7 92 22T107 21"
+              stroke="#97f985"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <circle cx="82" cy="44" r="5" fill="#97f985" stroke="#f1ffe2" />
+            <rect x="96" y="39" width="14" height="10" rx="2" fill="#fcb7b7" />
+          </svg>
+        )}
         {template.key === 'studio-semaphore' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none" aria-hidden="true">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#a2cfd2" />

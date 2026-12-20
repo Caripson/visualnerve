@@ -6,10 +6,12 @@ import type { StageInkLayer } from './stage-frame-export';
 export function StageInkCanvas({
   layer,
   spriteId,
+  trail = false,
   zIndex,
 }: {
   layer: StageInkLayer;
   spriteId: string;
+  trail?: boolean;
   zIndex?: number;
 }) {
   const host = useRef<HTMLSpanElement>(null);
@@ -24,7 +26,8 @@ export function StageInkCanvas({
     <span
       aria-hidden="true"
       ref={host}
-      data-stage-ink-layer={spriteId}
+      data-stage-ink-layer={trail ? undefined : spriteId}
+      data-stage-trail-layer={trail ? spriteId : undefined}
       style={{
         position: 'absolute',
         left: layer.x,

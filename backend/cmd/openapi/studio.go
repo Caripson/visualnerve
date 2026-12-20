@@ -325,9 +325,10 @@ func addStudioSchemas(schemas object) {
 			"ink":   object{"type": "object"},
 		},
 	}
+	trails := object{"type": "boolean", "default": false, "description": "Leave a visual trail behind this sprite during live playback. Applies to every span, independently of Ink and Matte. Supported on shapes, images, text, buttons, vectors, Chart sprites and whole Film Loops. Unavailable for media such as video. Requires capabilities.studioSpriteTrails."}
 	matte := object{"type": "boolean", "default": false, "description": "Shapes and static PNG images only. Use the shape outline or nonwhite PNG pixels with nonzero alpha. A mask supports up to 8192 merged rectangles including holes. When both sprites use Matte, Mask or Background Transparent, intersects and within use the visible contours. Otherwise they compare transformed boxes."}
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
-		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "matte": matte, "ink": ref("StudioSpriteInk"),
+		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"),
 		"pivot":     ref("StudioRegistrationPoint"),
 		"filmLoop":  ref("StudioSpriteFilmLoop"),
 		"editable":  object{"type": "boolean", "description": "Text sprites only. Override the Cast default for field entry during playback. False keeps a read-only field. Omission inherits the Cast setting. This is independent of the geometry lock."},
@@ -355,6 +356,7 @@ func addStudioSchemas(schemas object) {
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
 		"pivot":    pivotChange,
 		"ink":      ink(true),
+		"trails":   object{"type": "boolean", "description": "True enables Trails for this sprite, except on media such as video. False clears the flag. Omit to keep the current setting. Ink and Matte are independent."},
 		"matte":    object{"type": "boolean", "description": "Enable or disable Matte on a shape or PNG placement. True clears Ink. Omission preserves the setting unless the edit selects Ink or unsupported Cast content."},
 		"editable": object{"type": "boolean", "nullable": true, "description": "Set true for an editable text field or false for a read-only field. Null restores the Cast default. Omitting editable preserves the override unless castId changes."},
 		"color":    spriteColorChange, "castId": spriteCastChange, "nodeId": spriteNodeChange,
@@ -600,13 +602,13 @@ func addStudioSchemas(schemas object) {
 	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video and Film Loop placements use their source duration."
 	place := behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID(),
-		"matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
+		"trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	place["not"] = inkConflict
 	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
 		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
-		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
+		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(), "moveable": moveable, "trails": trails, "matte": matte, "ink": ref("StudioSpriteInk"), "pivot": ref("StudioRegistrationPoint"),
 	})
 	placeAtPlayhead["not"] = inkConflict
 	placeAtPlayhead["description"] = "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT."
@@ -651,7 +653,7 @@ func addStudioSchemas(schemas object) {
 	spaceToTime := behaviorAction("span.spaceToTime", []string{"sceneId", "spanIds", "separation"}, object{
 		"sceneId": id, "spanIds": alignedSpanIDs, "separation": separation, "exposure": exposure,
 	})
-	spaceToTime["description"] = "Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, ink, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs."
+	spaceToTime["description"] = "Space to Time converts 2–256 still poses on adjacent channels starting together in one scene into an animation in ascending Score channel order. Choose unlocked shapes or images with one span each, no physics, tracks, Cast changes or property bindings. Match chart links, matte, ink, trails, pivot and moveable settings. The destination must be free of other spans. Resolve Behavior dependencies on placements that would be removed before converting. The first span and sprite keep their IDs. The other selected spans and sprites are removed. Channels and Cast members stay in place. The scene grows as needed. The result id is the retained span UUID. Read the updated project for generated track and keyframe IDs."
 	recordMotion := behaviorAction("span.recordMotion", []string{"sceneId", "firstFrame", "takes"}, object{
 		"sceneId": id, "firstFrame": frame,
 		"keySpacing": object{"type": "integer", "minimum": 1, "maximum": 3600, "default": 1,
@@ -789,6 +791,7 @@ func addStudioSchemas(schemas object) {
 		"studioScorePuppets":       object{"type": "boolean", "description": "Studio v4 handlers can pin the active placement and sampled pose of a saved Score channel. Use puppetSprite 1, true or set puppet of sprite to true for the event sprite. False releases the channel at the live frame."},
 		"studioSpriteRegistration": object{"type": "boolean", "description": "Image and vector Cast members can define content.regPoint. Any visual sprite can set pivot. For images and vectors spriteLoc reports the transform center, where the effective point stays fixed. On other artwork an explicit pivot sets the fixed point within the unrotated coordinate system and spriteLoc reports that point."},
 		"studioSpriteTransforms":   object{"type": "boolean", "description": "Use sprite.update changes.transform with flipH, flipV or skewDeg for an individual sprite. Film Loop layers use the same transform. Physics body poses keep their original rigid format."},
+		"studioSpriteTrails":       object{"type": "boolean", "description": "Set trails on sprite.place or sprite.placeAtPlayhead, or set changes.trails on sprite.update. Export a live run snapshot with animations enabled to include visible trails. Run state responses omit the internal trail history."},
 		"studioSpriteInk":          object{"type": "boolean", "description": "Set per-sprite ink in sprite.place, sprite.placeAtPlayhead and sprite.update. Set changes.ink to null to remove it."},
 		"studioSpriteBackdropInk":  object{"type": "boolean", "description": "The connected browser can combine static PNG sprites with the artwork behind them using per-channel logical, arithmetic and min/max Ink effects."},
 		"studioSpriteColorInk":     object{"type": "boolean", "description": "The connected browser supports Lighten and Darken with explicit foreground and background colors, and Mask with colorMode set to rgb. All require static PNG artwork on every exposure."},
@@ -1118,7 +1121,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"commandCount": object{"type": "integer", "minimum": 1, "maximum": 16384},
 		"inputCount":   object{"type": "integer", "minimum": 0, "maximum": 4096},
 	})
-	schemas["StudioReplayVerification"].(object)["description"] = "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history."
+	schemas["StudioReplayVerification"].(object)["description"] = "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior, sprite trails and input history."
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,

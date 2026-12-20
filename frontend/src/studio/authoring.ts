@@ -102,7 +102,7 @@ export function addStudioChannel(
 }
 
 export type StudioSpriteChanges = Partial<
-  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte'>
+  Pick<SpriteInstance, 'castId' | 'name' | 'transform' | 'locked' | 'opacity' | 'matte' | 'trails'>
 > & {
   color?: string | null;
   nodeId?: string | null;
@@ -116,6 +116,7 @@ export type StudioSpritePropertyValues = Pick<SpriteInstance, 'castId' | 'name' 
     quad: NonNullable<SpriteInstance['transform']['quad']> | null;
     locked: boolean;
     matte: boolean;
+    trails: boolean;
     ink: StudioSpriteInk | null;
     color: string | null;
     nodeId: string | null;
@@ -151,7 +152,7 @@ export function studioSpriteCastMemberChoices(project: StudioProjectV1, sprite: 
 
   return project.cast.filter(({ content }) =>
     content.kind === 'media'
-      ? videoIds.has(content.assetId)
+      ? !sprite.trails && videoIds.has(content.assetId)
       : !hasVideoVolume &&
         (content.kind !== 'chartNode' || !!sprite.nodeId) &&
         (!hasColor || isStudioSpriteColorEditable(content)),
@@ -167,6 +168,7 @@ export function applyStudioSpriteChanges(
   if (current.locked && (changes.transform || pivot !== undefined) && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (changes.trails === false) delete updated.trails;
   if (changes.matte && ink)
     throw new StorageError(422, 'Choose either Matte or another Ink effect.');
   if (changes.matte || ink === null) delete updated.ink;
@@ -398,7 +400,7 @@ export function placeStudioMember(
   castId: string,
   position: StudioImagePosition,
   placement: Partial<
-    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'pivot'>
+    Pick<SpriteInstance, 'id' | 'name' | 'nodeId' | 'matte' | 'ink' | 'trails' | 'pivot'>
   > = {},
 ) {
   const studio = editableProject(graph);
@@ -427,6 +429,7 @@ export function placeStudioMember(
     castId,
     name: placement.name ?? cast.name,
     ...(placement.matte === undefined ? {} : { matte: placement.matte }),
+    ...(placement.trails && { trails: true }),
     ...(placement.ink && { ink: { ...placement.ink } }),
     ...(placement.pivot === undefined ? {} : { pivot: { ...placement.pivot } }),
     ...(nodeId === undefined ? {} : { nodeId }),

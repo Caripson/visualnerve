@@ -430,6 +430,97 @@ function castFrameFixture() {
   return { send, placed, span, write, update, base, replacement, jpeg, shape, text };
 }
 
+it('keeps Trails per sprite across Ink changes and timed or untimed placement', () => {
+  const { send, placed, base, shape, update, write, span } = castFrameFixture();
+  const original = getStudioProject(placed)!;
+  const position = { xPx: 20, yPx: 40 };
+  const ink = { kind: 'addPin' };
+  const saved = send(
+    placed,
+    { type: 'sprite.place', spriteId: id(), castId: base.id, position, trails: true, ink },
+    {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: id(),
+      castId: shape.id,
+      sceneId: original.scenes[0].id,
+      spanId: id(),
+      frame: span.endFrame,
+      position,
+      trails: true,
+      matte: true,
+    },
+    update({ trails: true }),
+    update({ ink }),
+    write({ moveable: true }),
+  );
+  const { project, capabilities } = readStudioBridgeProjection(saved);
+  expect(capabilities.studioSpriteTrails).toBe(true);
+  expect(project?.sprites).toMatchObject([
+    { trails: true, ink },
+    { trails: true, ink },
+    { trails: true, matte: true },
+  ]);
+  const cleared = getStudioProject(send(saved, update({ trails: false })))!;
+  expect(cleared.sprites[0]).toEqual({ ...original.sprites[0], ink });
+  expect(cleared.sprites[0]).not.toHaveProperty('trails');
+  expect(cleared.sprites.slice(1)).toEqual(project!.sprites.slice(1));
+  expect(cleared.spans).toEqual(project!.spans);
+  expect(cleared.cast).toEqual(original.cast);
+});
+
+it('requires Trails off when switching a sprite to video', () => {
+  const { placed, update, send } = castFrameFixture();
+  const project = getStudioProject(placed)!;
+  const assetId = id();
+  const castId = id();
+  const source = withStudioProject(placed, {
+    ...project,
+    mediaAssets: [
+      {
+        id: assetId,
+        formatVersion: 1,
+        mime: 'video/webm',
+        kind: 'video',
+        widthPx: 80,
+        heightPx: 40,
+        durationMs: 200,
+        encoding: 'base64',
+        data: 'AA==',
+        byteLength: 1,
+        sha256: 'a'.repeat(64),
+      },
+    ],
+    cast: [...project.cast, { id: castId, name: 'Clip', content: { kind: 'media', assetId } }],
+  });
+  const marked = send(source, update({ trails: true }));
+  const rejected = expect.objectContaining({ status: 422 });
+  expect(() => send(marked, update({ castId }))).toThrow(rejected);
+  const switched = send(marked, update({ castId, trails: false }));
+  expect(getStudioProject(switched)?.sprites[0]).toMatchObject({ castId });
+  expect(() => send(switched, update({ trails: true }))).toThrow(rejected);
+});
+
+it('rejects invalid Trails flags without applying earlier actions', () => {
+  const { send, placed, base, update, write } = castFrameFixture();
+  const original = structuredClone(placed);
+  const position = { xPx: 0, yPx: 0 };
+  const rejected = expect.objectContaining({ status: 422 });
+  for (const trails of [null, 1, 'false', {}]) {
+    expect(() =>
+      send(placed, { type: 'sprite.place', spriteId: id(), castId: base.id, position, trails }),
+    ).toThrow(rejected);
+    expect(() => send(placed, update({ opacity: 0.2 }), update({ trails }))).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.1.changes.trails' })],
+      }),
+    );
+  }
+  expect(() => send(placed, write({ trails: true }))).toThrow(rejected);
+  expect(() => send(placed, update({ ink: { kind: 'blend', trails: true } }))).toThrow(rejected);
+  expect(placed).toEqual(original);
+});
+
 it('places, replaces and clears sprite Ink without changing Cast artwork or opacity', () => {
   const { send, placed, base, replacement, update, shape } = castFrameFixture();
   const original = getStudioProject(placed)!;
@@ -816,6 +907,24 @@ it('converts aligned spans in channel order, preserving durations or applying a 
   expect(short.spans[0].endFrame).toBe(13);
   expect(short.scenes[0].frameCount).toBe(14);
   expect(getStudioProject(source)?.spans).toEqual(spans);
+});
+
+it('requires matching Trails for Space to Time and keeps that setting on the result', () => {
+  const { source, action, sprites } = spaceToTimeFixture();
+  const changes = sprites.map(({ id: spriteId }) => ({
+    type: 'sprite.update',
+    spriteId,
+    changes: { trails: true },
+  }));
+  const convert = (count: number) =>
+    applyStudioBridgeCommands(source, {
+      baseVersion: source.diagram.version,
+      actions: [...changes.slice(0, count), action],
+    });
+  expect(() => convert(1)).toThrow(expect.objectContaining({ status: 422 }));
+  expect(getStudioProject(convert(sprites.length).graph)?.sprites).toMatchObject([
+    { id: sprites[0].id, trails: true },
+  ]);
 });
 
 it('rejects malformed Space to Time input and preserves the original graph', () => {
@@ -1934,6 +2043,7 @@ describe('Studio bridge edits', () => {
       studioSpriteInk: true,
       studioSpriteBackdropInk: true,
       studioSpriteColorInk: true,
+      studioSpriteTrails: true,
       studioSpriteRegistration: true,
       studioSpriteTransforms: true,
       studioSpriteQuad: true,
@@ -2234,6 +2344,7 @@ describe('Studio bridge edits', () => {
         studioSpriteInk: true,
         studioSpriteBackdropInk: true,
         studioSpriteColorInk: true,
+        studioSpriteTrails: true,
         studioSpriteRegistration: true,
         studioSpriteTransforms: true,
         studioSpriteQuad: true,

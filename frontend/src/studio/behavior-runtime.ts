@@ -978,6 +978,18 @@ export class StudioBehaviorRuntime {
     };
   }
 
+  /** Trails sample only visible sprite properties, never scripts, timers or bitmap bytes. */
+  spriteOverrides() {
+    return {
+      ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
+      spriteOpacity: structuredClone([...this.opacity.values()]),
+      spriteColor: structuredClone([...this.color.values()]),
+      ...(this.positions.size > 0 && {
+        spritePosition: structuredClone([...this.positions.values()]),
+      }),
+    };
+  }
+
   snapshot(tick = this.previousTick, opening?: StudioScoreSnapshot): StudioBehaviorSnapshot {
     const spriteHighlights = this.highlights.size
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
@@ -986,9 +998,8 @@ export class StudioBehaviorRuntime {
       ...(this.runtimeSprites.size && { runtimeSprites: this.runtimeSprites.snapshot() }),
       ...(this.runtimeBitmaps.size && { runtimeBitmaps: this.runtimeBitmaps.snapshot() }),
       ...(this.runtimeVectors.size && { runtimeVectors: this.runtimeVectors.snapshot() }),
-      ...(this.puppets.size && { puppetChannels: this.puppets.snapshot() }),
+      ...this.spriteOverrides(),
       ...(this.drawings.size && { drawings: structuredClone([...this.drawings.values()]) }),
-      spriteOpacity: structuredClone([...this.opacity.values()]),
       ...(this.fields.size || this.fields.state.revision ? { fields: this.fields.state } : {}),
       ...(this.keyboard && {
         keyTargets: this.currentKeyTargets(opening),
@@ -996,10 +1007,6 @@ export class StudioBehaviorRuntime {
       }),
       ...this.pointerSnapshot(opening),
       ...this.timers.snapshot(),
-      spriteColor: structuredClone([...this.color.values()]),
-      ...(this.positions.size > 0 && {
-        spritePosition: structuredClone([...this.positions.values()]),
-      }),
       ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       ...(this.globals && { globals: structuredClone(this.globals) }),
       instanceProperties: this.propertyBindings.flatMap((entry) => {

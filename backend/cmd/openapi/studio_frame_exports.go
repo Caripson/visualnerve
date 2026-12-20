@@ -17,16 +17,16 @@ func addStudioFrameExportSchemas(schemas object) {
 	saved := studioShape("saved", []string{"baseVersion"}, object{
 		"baseVersion": behaviorInteger(1), "position": ref("StudioPosition"),
 	})
-	saved["description"] = "Render the saved project revision. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes."
+	saved["description"] = "Render the saved project revision without live sprite trails. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes."
 	run := studioShape("run", []string{"baseVersion", "runId", "snapshotId"}, object{
 		"baseVersion": behaviorInteger(1), "runId": id, "snapshotId": behaviorInteger(0),
 	})
-	run["description"] = "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings."
+	run["description"] = "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response. Live sprite trails are visible with animations enabled outside Score preview. SVG and PNG include visible runtime sprites above authored sprites, including placements of temporary bitmaps, followed by active script drawings."
 	schemas["StageFrameExportSource"] = object{"oneOf": []any{saved, run}}
 	schemas["StageFrameExportInput"] = strictObject([]string{"format", "source"}, object{
 		"format": format, "source": ref("StageFrameExportSource"),
 		"transparentBackground": object{"type": "boolean", "default": false, "description": "True omits the backdrop and preserves the artwork. Omission or false preserves the authored background."},
-		"animationsEnabled":     object{"type": "boolean", "default": true, "description": "True or omission samples Score keyframes. False uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame, active Cast image and captured run effects still apply."},
+		"animationsEnabled":     object{"type": "boolean", "default": true, "description": "True or omission samples Score keyframes. False hides sprite trails and uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame, active Cast image and captured run effects still apply."},
 	})
 	schemas["StageFrameExportJob"] = strictObject([]string{
 		"jobId", "diagramId", "source", "format", "state", "widthPx", "heightPx", "createdAt", "updatedAt",
