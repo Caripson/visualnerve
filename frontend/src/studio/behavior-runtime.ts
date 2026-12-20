@@ -100,6 +100,7 @@ import type { StudioPhysicsContact } from './physics-runtime';
 import type {
   StudioScoreArrival,
   StudioScoreNavigation,
+  StudioScorePosition,
   StudioScoreSnapshot,
   StudioScoreProjection,
 } from './score-runtime';
@@ -660,6 +661,9 @@ export class StudioBehaviorRuntime {
   private readonly scenes = new Map<string, ActiveBinding[]>();
   private readonly framePreparations = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
+  private readonly navigableExits = new Set<string>();
+  private readonly sceneLengths = new Map<string, number>();
+  private exitedOrdinal?: number;
   private readonly frameExits = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
   private readonly bodyBySprite = new Map<string, string>();
@@ -719,6 +723,7 @@ export class StudioBehaviorRuntime {
     private readonly flushInputEvents?: (tick: number) => number,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
+    for (const scene of project.scenes) this.sceneLengths.set(scene.id, scene.frameCount);
     const plan = compileStudioBehaviorPlan(project, sources);
     this.fields = new StudioFields(
       project,
@@ -792,10 +797,22 @@ export class StudioBehaviorRuntime {
       } else if (entry.scope === 'frame') {
         const { sceneId, frame } = entry.binding;
         const key = frameKey(sceneId, frame);
-        for (const { kind } of program.handlers) {
+        for (const { kind, body } of program.handlers) {
           if (kind === 'framePrepared') register(this.framePreparations, key, active);
           if (kind === 'frameEntered') register(this.frames, key, active);
-          if (kind === 'frameExited') register(this.frameExits, key, active);
+          if (kind === 'frameExited') {
+            register(this.frameExits, key, active);
+            for (const statement of studioBehaviorStatements(body)) {
+              if (
+                statement.kind === 'gotoScoreMarker' ||
+                statement.kind === 'gotoScoreFrame' ||
+                statement.kind === 'loopScoreMarker'
+              ) {
+                this.navigableExits.add(key);
+                break;
+              }
+            }
+          }
           if (kind === 'frameMessage') register(this.frameListeners, key, active);
           if (kind === 'framePointer') register(this.framePointers, key, active);
           if (kind === 'frameKey') register(this.frameKeys, key, active);
@@ -1593,6 +1610,41 @@ export class StudioBehaviorRuntime {
       : `Returned channel ${number} to the Score.`;
   }
 
+  canNavigateOnExit({ sceneId, frame }: StudioScorePosition) {
+    return (
+      this.exitedOrdinal !== this.liveOrdinal && this.navigableExits.has(frameKey(sceneId, frame))
+    );
+  }
+
+  get liveFrameExited() {
+    return this.exitedOrdinal === this.liveOrdinal;
+  }
+
+  // At a timed boundary the outgoing script chooses the destination before
+  // Score changes the projection. A manual step or click already chose one.
+  exitForAdvance(tick: number, depth: number, contactCause?: StudioPhysicsContactCause) {
+    this.startTick(tick);
+    this.exitedOrdinal = this.liveOrdinal;
+    const sceneId = this.liveSceneId;
+    const frame = this.liveFrame;
+    const signals: string[] = [];
+    const orderedScore: StudioBehaviorScoreIntent[] = [];
+    const fault = this.dispatch(
+      this.frameExits.get(frameKey(sceneId, frame)),
+      { kind: 'frameExited', sceneId, frame, tick, arrivalOrdinal: this.liveOrdinal },
+      depth,
+      signals,
+      this.liveSpanIds ?? [],
+      { contactCause, orderedScore },
+    );
+    let navigation: StudioScoreNavigation | undefined;
+    for (const effect of orderedScore) {
+      if (effect.kind === 'signal') signals.push(effect.signal);
+      else navigation = effect;
+    }
+    return { navigation, signals, fault };
+  }
+
   arrive(
     arrival: StudioScoreArrival,
     depth: number,
@@ -1669,7 +1721,7 @@ export class StudioBehaviorRuntime {
     this.reconcileFocus();
     // Outgoing frame/scene handlers see the visit they close at the transition tick.
     // Existing spriteExited handlers continue to see the destination position.
-    if (outgoing && exits) {
+    if (outgoing && exits && this.exitedOrdinal !== outgoing.arrivalOrdinal) {
       const key = frameKey(outgoing.sceneId, outgoing.frame);
       const fault = positionEvent('frameExited', this.frameExits.get(key), outgoing);
       if (fault) return { signals: [], fault };
@@ -1735,7 +1787,7 @@ export class StudioBehaviorRuntime {
     // A caller can navigate again before this frame runs. An unmatched
     // play done has no destination and must still allow frame entry.
     const leaving = orderedScore.some(
-      ({ kind }) => kind === 'goto' || kind === 'play' || (kind === 'return' && arrival.hasCaller),
+      ({ kind }) => kind !== 'signal' && (kind !== 'return' || arrival.hasCaller),
     );
     if (frame && !leaving) {
       const fault = this.dispatch(
@@ -1763,13 +1815,15 @@ export class StudioBehaviorRuntime {
     const { sceneId, frame } = score.position;
     const context = { sceneId, frame, tick, arrivalOrdinal: score.arrivalOrdinal };
     return (
-      this.dispatch(
-        this.frameExits.get(frameKey(sceneId, frame)),
-        { ...context, kind: 'frameExited' },
-        0,
-        [],
-        score.activeSpanIds,
-      ) ??
+      (this.liveFrameExited
+        ? undefined
+        : this.dispatch(
+            this.frameExits.get(frameKey(sceneId, frame)),
+            { ...context, kind: 'frameExited' },
+            0,
+            [],
+            score.activeSpanIds,
+          )) ??
       this.dispatch(
         this.scenes.get(sceneId),
         { ...context, kind: 'sceneExited' },
@@ -2841,6 +2895,8 @@ export class StudioBehaviorRuntime {
           effect.kind === 'setExploreControl' ||
           effect.kind === 'physics' ||
           effect.kind === 'gotoScoreMarker' ||
+          effect.kind === 'gotoScoreFrame' ||
+          effect.kind === 'loopScoreMarker' ||
           effect.kind === 'playScoreMarker' ||
           effect.kind === 'playDone' ||
           effect.kind === 'spriteSend' ||
@@ -2899,9 +2955,31 @@ export class StudioBehaviorRuntime {
                   message,
                 );
             } else {
+              if (event.kind === 'frameExited' && !orderedScore) {
+                evaluated.detail = 'Explicit navigation or stop takes precedence over exitFrame.';
+                continue;
+              }
               if (!orderedScore)
                 throw new Error('Score navigation is unavailable in this handler.');
-              if (effect.kind === 'playDone') {
+              if (effect.kind === 'gotoScoreFrame') {
+                const count = this.sceneLengths.get(event.sceneId);
+                if (
+                  !count ||
+                  !Number.isSafeInteger(effect.frame) ||
+                  effect.frame < 0 ||
+                  effect.frame >= count
+                )
+                  throw new Error('Choose a frame inside the current Score scene.');
+                orderedScore.push({ kind: 'frame', sceneId: event.sceneId, frame: effect.frame });
+                record('applied', effect, 'Score frame: ' + effect.frame);
+              } else if (effect.kind === 'loopScoreMarker') {
+                orderedScore.push({
+                  kind: 'marker-loop',
+                  sceneId: event.sceneId,
+                  frame: event.frame,
+                });
+                record('applied', effect, 'Loop to the current or previous marker.');
+              } else if (effect.kind === 'playDone') {
                 orderedScore.push({ kind: 'return' });
                 record('applied', effect, 'End sequence');
               } else {

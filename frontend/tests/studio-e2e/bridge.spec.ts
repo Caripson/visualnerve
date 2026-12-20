@@ -403,6 +403,7 @@ end`;
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const { capabilities, baseVersion } = await rest<StudioDocument>(path);
     expect(capabilities.studioPlaySequences).toBe(true);
+    expect(capabilities.studioFrameNavigation).toBe(true);
     expect(capabilities.studioPlayContinuations).toBe(true);
     const { id } = await mcp<Run>(
       path + '/runs',
@@ -477,6 +478,102 @@ end`;
       expect(behaviors!.trace.every((row) => !('continuation' in row))).toBe(true);
       expect((await rest<Run>(run)).state?.score).toEqual(score);
       const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+      expect(replay.state?.trace).toEqual(trace);
+      expect(replay.state?.score).toEqual(score);
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP inspect frame jumps and marker loops in live playback and captured trials', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = getStudioProject(graph)!;
+  fixture.definition.source = `parameter destination as number
+on spriteActivated
+  if event.frame == 0 then
+    go to frame destination
+  else
+    go loop
+  end if
+end`;
+  project.behaviorInstances = [{ ...fixture.binding, parameters: { destination: 45 } }];
+  project.cues!.push({
+    id: randomUUID(),
+    sceneId: fixture.sceneId,
+    frame: 45,
+    action: { kind: 'wait', signal: 'finish' },
+  });
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, fixture);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const path = `/diagrams/${graph.diagram.id}/studio`;
+    const { capabilities, baseVersion } = await mcp<StudioDocument>(path);
+    expect(capabilities.studioFrameNavigation).toBe(true);
+    const { id } = await rest<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion, durationSeconds: 60 },
+      201,
+    );
+    const run = path + '/runs/' + id;
+    const controls = run + '/controls';
+    const trials = path + '/behavior-trials';
+    for (const { from, frame, arrival, effect } of [
+      {
+        from: 0,
+        frame: 45,
+        arrival: { via: 'frame' },
+        effect: { kind: 'gotoScoreFrame', frame: 45, line: 4 },
+      },
+      {
+        from: 45,
+        frame: 30,
+        arrival: { via: 'marker-loop', markerId: fixture.markerId },
+        effect: { kind: 'loopScoreMarker', line: 6 },
+      },
+    ]) {
+      await rest(controls, 'POST', { kind: 'play' });
+      const { acceptedActivationTick } = await mcp<Run>(controls, 'POST', {
+        kind: 'sprite-activate',
+        spriteId: fixture.spriteId,
+      });
+      const position = { sceneId: fixture.sceneId, frame };
+      await expect.poll(async () => (await rest<Run>(run)).state?.score.position).toEqual(position);
+      await mcp(controls, 'POST', { kind: 'pause' });
+      const { state, snapshotId } = await rest<Run>(run);
+      const { trace, behaviors, score } = state!;
+      expect(trace.filter((row) => row.kind === 'arrival').at(-1)).toMatchObject({
+        ...arrival,
+        position,
+        tick: acceptedActivationTick,
+      });
+      const traceIndex = behaviors!.trace.findIndex(
+        ({ event, outcome }) =>
+          event.kind === 'spriteActivated' &&
+          event.tick === acceptedActivationTick &&
+          event.frame === from &&
+          outcome === 'handled',
+      );
+      expect(traceIndex).toBeGreaterThanOrEqual(0);
+      const source = { kind: 'captured', runId: id, snapshotId, traceIndex };
+      const trial = await rest(trials, 'POST', { source });
+      expect(trial).toMatchObject({ result: { ok: true, effects: [effect] } });
+      expect(await mcp(trials, 'POST', { source })).toEqual(trial);
+      expect((await rest<Run>(run)).state?.score).toEqual(score);
+      const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
       expect(replay.state?.trace).toEqual(trace);
       expect(replay.state?.score).toEqual(score);
     }

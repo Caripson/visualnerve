@@ -88,7 +88,7 @@ The editor and Player share the [Score arrival and exit order](../hugo/content/h
 
 ### Drawing on Stage at movie start
 
-Studio v4 accepts `on startMovie` as an alias for `on movieStarted` in a movie script. The Director spelling ignores case, including `On startmovie` and the closing `End` or `End startMovie`. The two names share one handler slot, event and dispatch. Declaring both in a script is an error. Other event names, commands and user variables retain their usual casing.
+Studio v4 accepts `on startMovie` as an alias for `on movieStarted` in a movie script. The Director spelling ignores case, including `On startmovie` and the closing `End` or `End startMovie`. The two names share one handler slot, event and dispatch. Declaring both in a script is an error. The same case rules apply to [`exitFrame`](#choose-the-next-frame) in a frame script. Other event names, commands and user variables retain their usual casing.
 
 All Studio event handlers can draw on the same layer above the sprites. The layer belongs to the run. A new name appends a drawing, an existing name replaces it in place and erasing a missing name has no effect. A run can have 256 active drawings. At the limit, replace or erase an existing drawing before creating another one. The runtime keeps these changes separate from the saved Cast, Score and diagram. [Working example](../hugo/content/help/visual-nerve-script.md#draw-on-stage-when-the-movie-starts)
 
@@ -205,6 +205,19 @@ end
 ```
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
+
+### Choose the next frame
+
+Attach [the title and animation scripts](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation) to Score frames 10 and 50 and a button. VNS 4 accepts the case-insensitive alias `on exitFrame` for `on frameExited` with `end` or `end exitFrame`. The two names share one frame handler slot. An active child can still have a separate `function exitFrame()` method.
+
+| Command | Trial effect | Live destination |
+| --- | --- | --- |
+| `go the frame` or `go to the frame` | `gotoScoreFrame` with the event frame | A fresh visit to that frame |
+| `go to frame destination` | `gotoScoreFrame` with a nonnegative safe integer `frame` | That zero-based frame in the event scene. Live playback checks the upper bound. |
+| `go loop` | `loopScoreMarker` | Nearest marker on or before that frame in this scene. The first saved marker wins ties. Without a match, use frame 0. |
+| `go to marker target` | `gotoScoreMarker` with `markerId` | Bound marker in any captured scene |
+
+Use these commands in `frameExited`, `spriteActivated` or any Stage pointer handler. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
 
 ### Play a sequence
 

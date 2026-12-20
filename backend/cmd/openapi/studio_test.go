@@ -591,7 +591,13 @@ func TestStudioScoreTransportContract(t *testing.T) {
 		!reflect.DeepEqual(effects["playDone"]["required"], []any{"kind", "line", "column"}) {
 		t.Fatal("Sequence trial effects require a marker only for play marker")
 	}
-	for _, cause := range []string{"step-forward", "step-backward", "range-loop", "play", "return"} {
+	if properties(schemas["StudioAuthoringCapabilities"])["studioFrameNavigation"].(object)["type"] != "boolean" ||
+		!reflect.DeepEqual(effects["gotoScoreFrame"]["required"], []any{"kind", "line", "column", "frame"}) ||
+		properties(effects["gotoScoreFrame"])["frame"].(object)["minimum"] != float64(0) ||
+		!reflect.DeepEqual(effects["loopScoreMarker"]["required"], []any{"kind", "line", "column"}) {
+		t.Fatal("Only a direct frame jump needs a zero-based frame in a trial")
+	}
+	for _, cause := range []string{"step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop"} {
 		if !slices.Contains(via, any(cause)) {
 			t.Error("Missing Score arrival cause", cause)
 		}

@@ -834,6 +834,7 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioFrameNavigation":    object{"type": "boolean", "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame."},
 		"studioPlayContinuations":  object{"type": "boolean", "description": "VNS 4 play marker can suspend a handler with up to 64 KiB of local values and resume it on return, including inside a repeat."},
 		"studioPlaySequences":      object{"type": "boolean", "description": "VNS 4 play marker and play done can call and return from sequences within the captured project."},
 		"studioPointerEvents":      object{"type": "boolean", "description": "Studio v4 supports stage-pointer observations with Stage coordinates, pointer phases, modifiers, text hits and primary, sprite, Cast, frame and movie handlers."},
@@ -996,7 +997,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
 		"kind": behaviorChoice("arrival", "cue", "signal", "control", "spriteActivation", "error"),
-		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return"), "markerId": id, "cueId": id,
+		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal", "step-forward", "step-backward", "range-loop", "play", "return", "frame", "marker-loop"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
 		"spriteId": id, "input": activationInput,

@@ -2,7 +2,9 @@ import {
   BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
-  isStartMovieAlias,
+  studioHandlerAliases,
+  studioAliasForEvent,
+  studioEventForAlias,
   studioBitmapReaders,
   studioVectorReaders,
   studioGeometryReaders,
@@ -76,22 +78,32 @@ function words(line: string, allowDecimals = false) {
 
 function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceContract) {
   if (token?.kind === 'string' && contract.events.message) return 'message';
-  if (contract.version === BEHAVIOR_STUDIO_VERSION && isStartMovieAlias(token?.text))
-    return 'movieStarted';
+  if (contract.version === BEHAVIOR_STUDIO_VERSION) {
+    const event = studioEventForAlias(token?.text);
+    if (event) return event;
+  }
   if (token && token.text !== 'message' && Object.hasOwn(contract.events, token.text))
     return token.text as BehaviorLanguageEventKind;
 }
 
-function startsMovie(head?: string, second?: string) {
-  return head?.toLowerCase() === 'on' && isStartMovieAlias(second);
+function startsAlias(head?: string, second?: string) {
+  return head?.toLowerCase() === 'on' && !!studioEventForAlias(second);
 }
 
-function endsMovie(event?: BehaviorLanguageEventKind, head?: string, second?: string) {
+function endsAlias(event?: BehaviorLanguageEventKind, head?: string, second?: string) {
   return (
-    event === 'movieStarted' &&
     head?.toLowerCase() === 'end' &&
-    (!second || isStartMovieAlias(second))
+    !!studioAliasForEvent(event) &&
+    (!second || studioEventForAlias(second) === event)
   );
+}
+
+function sourceActions(contract: SourceContract) {
+  const actions = Object.values(contract.actions);
+  const frame = contract.actions.gotoScoreFrame;
+  if (frame)
+    for (const syntax of ['go the frame', 'go to the frame']) actions.push({ ...frame, syntax });
+  return actions;
 }
 
 function actionParts(syntax: string) {
@@ -251,6 +263,7 @@ export function highlightBehaviorSource(source: string, version: number) {
   const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
   const types = new Set<string>(contract.parameterTypes);
+  const actions = sourceActions(contract);
   const studio = version === BEHAVIOR_STUDIO_VERSION;
   const logicalScope =
     studio && /\b(?:not|or)\b/u.test(source) ? readScope([], contract, []) : undefined;
@@ -259,9 +272,9 @@ export function highlightBehaviorSource(source: string, version: number) {
     const tokens = [...scanBehaviorLine(line, studio)];
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
     const [head, second] = content;
-    const opening = head?.text === 'on' || (studio && startsMovie(head?.text, second?.text));
+    const opening = head?.text === 'on' || (studio && startsAlias(head?.text, second?.text));
     if (opening) event = handlerEvent(second, contract);
-    const closing = endsMovie(event, head?.text, second?.text);
+    const closing = endsAlias(event, head?.text, second?.text);
     const context = event ? contract.events[event] : undefined;
     const commandWords = logicalScope
       ? logicalWords(content, logicalScope)
@@ -323,7 +336,7 @@ export function highlightBehaviorSource(source: string, version: number) {
       }
     }
     if (event) {
-      for (const command of Object.values(contract.actions)) {
+      for (const command of actions) {
         if (!command.events.includes(event)) continue;
         const { required, withOptional } = actionParts(command.syntax);
         const parts =
@@ -524,7 +537,7 @@ function readScope(
       scope.blocks = [];
     } else if (
       head === 'on' ||
-      (contract.version === BEHAVIOR_STUDIO_VERSION && startsMovie(head, second))
+      (contract.version === BEHAVIOR_STUDIO_VERSION && startsAlias(head, second))
     ) {
       scope.hasHandler = true;
       scope.event = handlerEvent(tokens[1], contract);
@@ -532,14 +545,14 @@ function readScope(
       scope.currentFunction = undefined;
       scope.blocks = [];
       scope.locals.clear();
-    } else if (head === 'end' || endsMovie(scope.event, head, second)) {
+    } else if (head === 'end' || endsAlias(scope.event, head, second)) {
       if (second && scope.blocks.at(-1)?.kind === second) {
         const closed = scope.blocks.pop();
         if (closed?.playDoneInThen) scope.endsWithPlayDone = true;
       }
       if (
         !second ||
-        endsMovie(scope.event, head, second) ||
+        endsAlias(scope.event, head, second) ||
         (scope.currentFunction && second === 'function')
       ) {
         scope.event = undefined;
@@ -1127,12 +1140,15 @@ function candidateList(
       .map(([event, entry]) =>
         event === 'message' ? messageChoice : choice(event, `${entry.context} event`),
       );
-    if (studio && (!studioScope || studioScope === 'movie')) {
-      const alias = choice('startMovie', 'Alias for movieStarted');
-      if (first !== 'on') return [alias];
-      options.push(alias);
-    }
-    return first === 'on' ? options : [];
+    const aliases = studio
+      ? studioHandlerAliases
+          .filter(
+            ({ event }) =>
+              !studioScope || contract.events[event]?.context === `studio-${studioScope}`,
+          )
+          .map(({ alias, event }) => choice(alias, `Alias for ${event}`))
+      : [];
+    return first === 'on' ? [...options, ...aliases] : aliases;
   }
   if (first === 'function' && studio && !scope.hasHandler && !fn) {
     if (
@@ -1280,7 +1296,7 @@ function candidateList(
     event &&
     contract.actions.playDone?.events.includes(event) &&
     canFinishHandler(scope, afterLine);
-  const actions = Object.values(contract.actions).filter(
+  const actions = sourceActions(contract).filter(
     (entry) =>
       event &&
       entry.events.includes(event) &&
@@ -1290,7 +1306,7 @@ function candidateList(
       (entry !== contract.actions.setEditShortCutsEnabled ||
         !variables.has('editShortCutsEnabled')),
   );
-  if (!block && !second && endsMovie(event, first)) return [choice('startMovie')];
+  if (!block && !second && endsAlias(event, first)) return [choice(studioAliasForEvent(event)!)];
   if (!first) {
     return [
       ...actions.flatMap((entry) => {

@@ -307,6 +307,7 @@ export class StudioWorkerRun {
       physicsDelayTicks: this.physicsDelayTicks,
       addedBodyContactDepths: [...this.addedBodyContactDepths],
       pendingAutomaticBehaviorCause: this.score.pendingAutomaticBehaviorCause,
+      liveFrameExited: this.behaviors?.liveFrameExited,
       physicsSequence: this.physicsSequence,
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
@@ -1222,6 +1223,7 @@ export class StudioWorkerRun {
     return new StudioScoreRuntime(program, {
       start: this.capture.start,
       puppets: behaviors?.puppets,
+      frameNavigation: behaviors,
       onArrival: (arrival, depth, contactCause) => {
         const sceneId = arrival.position.sceneId;
         if (this.physicsScene !== undefined && this.physicsScene !== sceneId)

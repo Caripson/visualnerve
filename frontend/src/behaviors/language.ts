@@ -26,7 +26,8 @@ import {
   type StudioMouseChunk,
   isStudioItemDelimiter,
   isStudioFieldText,
-  isStartMovieAlias,
+  studioAliasForEvent,
+  studioEventForAlias,
   studioKeyPhases,
   isStudioKeyEvent,
   type StudioKeyEventKind,
@@ -776,6 +777,8 @@ export type BehaviorStudioAction = BehaviorLocation &
         delayTicks?: number;
       }
     | { kind: 'gotoScoreMarker'; markerId: string }
+    | { kind: 'gotoScoreFrame'; frame: number }
+    | { kind: 'loopScoreMarker' }
     | { kind: 'playScoreMarker'; markerId: string }
     | { kind: 'playDone' }
   );
@@ -1017,6 +1020,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
     | { kind: 'gotoScoreMarker'; target: StudioBindingTarget }
+    | { kind: 'gotoScoreFrame'; frame: Expression }
+    | { kind: 'loopScoreMarker' }
     | { kind: 'playScoreMarker'; target: StudioBindingTarget }
     | { kind: 'playDone' }
   );
@@ -1522,6 +1527,10 @@ function scoreChannelIndex(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, STUDIO_SCORE_CHANNEL_LIMIT, where, 'Score channel', 1);
 }
 
+function scoreFrame(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, Number.MAX_SAFE_INTEGER, where, 'Score frame');
+}
+
 function spriteLayer(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, STUDIO_PLACEMENT_LIMIT, where, 'Sprite layer', 1);
 }
@@ -1728,7 +1737,7 @@ class Parser {
       const start = line.take();
       const handler =
         start.text === 'on' ||
-        (this.studio && start.text.toLowerCase() === 'on' && isStartMovieAlias(line.peek().text));
+        (this.studio && start.text.toLowerCase() === 'on' && studioEventForAlias(line.peek().text));
       if (this.scriptKind && (start.text === 'parameter' || handler))
         fail(
           'context',
@@ -2113,7 +2122,7 @@ class Parser {
     if (primary && callback === event.text)
       fail('syntax', event, 'Use an unquoted primary handler for the default callback.');
     line.finish();
-    const name = this.studio && isStartMovieAlias(event.text) ? 'movieStarted' : event.text;
+    const name = this.studio ? (studioEventForAlias(event.text) ?? event.text) : event.text;
     if (event.kind === 'word' && name !== 'message' && Object.hasOwn(this.contract.events, name)) {
       const kind = name as NamedEventKind;
       if (
@@ -2166,17 +2175,16 @@ class Parser {
   ): { body: Statement[]; hasElse?: true } {
     const body: Statement[] = [];
     const ending = endKeyword ? `end ${endKeyword}` : 'end';
+    const alias = !endKeyword && this.studio && studioAliasForEvent(event);
     const enclosingLocals = this.locals;
     this.locals = new Map(enclosingLocals);
     try {
       let line = this.nextLine();
       while (line) {
         const start = line.take();
-        const movieEnd =
-          event === 'movieStarted' && !endKeyword && start.text.toLowerCase() === 'end';
-        if (start.text === 'end' || movieEnd) {
+        if (start.text === 'end' || (alias && start.text.toLowerCase() === 'end')) {
           if (endKeyword) line.expect(endKeyword);
-          if (movieEnd && isStartMovieAlias(line.peek().text)) line.take();
+          if (alias && studioEventForAlias(line.peek().text) === event) line.take();
           line.finish();
           return { body };
         }
@@ -2595,25 +2603,9 @@ class Parser {
         return { ...where, kind: 'setSpriteConstraint' };
       }
       case 'go':
-      case 'play': {
-        if (!this.studio) break;
-        const play = start.text === 'play';
-        if (play && line.accept('done')) {
-          this.actionArguments('playDone', event, start);
-          line.finish();
-          return { ...where, kind: 'playDone' };
-        }
-        const kind = play ? 'playScoreMarker' : 'gotoScoreMarker';
-        const args = this.actionArguments(kind, event, start);
-        if (!play) line.expect('to');
-        else if (line.peek().text !== 'marker')
-          fail('syntax', line.peek(), 'Expected marker or done after play.');
-        line.expect('marker');
-        const operand = this.parseExpression(line, event, args.target);
-        line.finish();
-        const target = this.studioBindingTarget(operand, 'marker');
-        return { ...where, kind, target };
-      }
+      case 'play':
+        if (this.studio) return this.parseScoreNavigation(line, start, event);
+        break;
       case 'apply': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const command = line.take();
@@ -2679,11 +2671,64 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go to marker, play marker, play done, apply, add, delete or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
+  }
+
+  private parseScoreNavigation(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+  ): Statement {
+    const where = location(start);
+    const play = start.text === 'play';
+    if (play && line.accept('done')) {
+      this.actionArguments('playDone', event, start);
+      line.finish();
+      return { ...where, kind: 'playDone' };
+    }
+    if (!play) {
+      if (line.accept('loop')) {
+        this.actionArguments('loopScoreMarker', event, start);
+        line.finish();
+        return { ...where, kind: 'loopScoreMarker' };
+      }
+      const to = line.accept('to');
+      if (line.accept('the')) {
+        this.actionArguments('gotoScoreFrame', event, start);
+        const field = line.peek();
+        line.expect('frame');
+        line.finish();
+        return {
+          ...where,
+          kind: 'gotoScoreFrame',
+          frame: { ...location(field), kind: 'field', type: 'number', name: 'event.frame' },
+        };
+      }
+      if (!to) fail('syntax', line.peek(), 'Expected to, the frame or loop after go.');
+      if (line.accept('frame')) {
+        const args = this.actionArguments('gotoScoreFrame', event, start);
+        const frame = this.stageArgument(line, event, args.destination, scoreFrame);
+        line.finish();
+        return { ...where, kind: 'gotoScoreFrame', frame };
+      }
+    }
+    const kind = play ? 'playScoreMarker' : 'gotoScoreMarker';
+    const args = this.actionArguments(kind, event, start);
+    if (!line.accept('marker'))
+      fail(
+        'syntax',
+        line.peek(),
+        play
+          ? 'Expected marker or done after play.'
+          : 'Expected marker, frame or the frame after go to.',
+      );
+    const operand = this.parseExpression(line, event, args.target);
+    line.finish();
+    return { ...where, kind, target: this.studioBindingTarget(operand, 'marker') };
   }
 
   private stageArgument(
@@ -6164,6 +6209,16 @@ export function runBehavior(
           }
           break;
         }
+        case 'gotoScoreFrame':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            frame: scoreFrame(read(statement.frame), statement.frame),
+          });
+          break;
+        case 'loopScoreMarker':
+          actions.push({ ...where, kind: statement.kind });
+          break;
         case 'playDone':
           actions.push({ ...where, kind: 'playDone' });
           return;

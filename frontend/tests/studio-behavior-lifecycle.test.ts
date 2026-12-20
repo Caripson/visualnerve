@@ -272,3 +272,178 @@ end`;
   expect(state.behaviors!.instanceProperties.some((row) => row.spanId === 'long')).toBe(false);
   expect(phases(run, 1)).toEqual(['a0.frameExited']);
 });
+
+function navigationCapture(source: string, key = 'a0'): StudioRunCapture {
+  const capture = lifecycleCapture();
+  capture.project.cues = [];
+  capture.project.frameBehaviors!.find(({ id }) => id === key)!.definitionId = 'exit';
+  capture.behaviorSources.push({ id: 'exit', name: 'Exit', version: 4, source });
+  return capture;
+}
+
+it('repeats a full frame at the authored tempo without ever preparing the next frame', () => {
+  const capture = navigationCapture('on exitFrame\n  go the frame\nend');
+  capture.project.tempoPoints = [{ id: 'slow', sceneId: 'a', frame: 0, rate: 0.5 }];
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(399);
+  expect(run.state().score).toMatchObject({
+    position: { sceneId: 'a', frame: 0 },
+    arrivalOrdinal: 2,
+    nextBoundaryTick: 400,
+    activeSpanIds: ['long'],
+  });
+  const handled = (tick: number) =>
+    run
+      .state()
+      .behaviors!.trace.filter((row) => row.event.tick === tick && row.outcome === 'handled')
+      .map((row) => [row.instanceId, row.event.kind, row.event.arrivalOrdinal]);
+  expect(handled(200)).toEqual([
+    ['a0', 'frameExited', 1],
+    ['back', 'spriteStep', 2],
+    ['caption', 'spriteStep', 2],
+  ]);
+  // An explicit choice arriving on the exact boundary wins, including over go the frame.
+  const tick = history.apply(run, {
+    kind: 'studio-input',
+    intent: { kind: 'goto', markerId: 'finish' },
+  });
+  expect(tick).toBe(400);
+  run.advance(tick);
+  expect(run.state().score.position).toEqual({ sceneId: 'b', frame: 0 });
+  expect(handled(tick).slice(0, 3)).toEqual([
+    ['a0', 'frameExited', 2],
+    ['back', 'spriteExited', 3],
+    ['a', 'sceneExited', 2],
+  ]);
+  expect(
+    run
+      .state()
+      .trace.filter((row) => row.kind === 'arrival')
+      .map((row) => row.via),
+  ).toEqual(['start', 'frame', 'goto']);
+  history.apply(run, { kind: 'studio-pause' });
+  expectReplay(history, run);
+});
+
+it('applies exit signals to waits on the actual destination after a bound marker jump', () => {
+  const capture = navigationCapture(
+    'parameter target as text\non exitFrame\n signal score "open"\n go to marker target\nend',
+  );
+  const target = '52000000-0000-4000-8000-000000000033';
+  capture.project.markers![1].id = target;
+  capture.project.frameBehaviors![0].parameters = { target };
+  capture.project.cues = [
+    { id: 'wait', sceneId: 'b', frame: 0, action: { kind: 'wait', signal: 'open' } },
+  ];
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  run.advance(100);
+  expect(run.state().score).toMatchObject({
+    position: { sceneId: 'b', frame: 0 },
+    waits: [],
+    arrivalOrdinal: 2,
+  });
+  expect(run.state().trace.slice(-3)).toMatchObject([
+    { kind: 'arrival', via: 'goto', markerId: target, exitedSpanIds: ['long'] },
+    { kind: 'cue', cueId: 'wait' },
+    { kind: 'signal', outcome: 'matched', arrivalOrdinal: 2 },
+  ]);
+  expect(phases(run, 100)).not.toContain('a1.framePrepared');
+});
+
+it.each([
+  ['same frame', [1, 2], 2, 'm2'],
+  ['nearest preceding', [1, 0, 1], 1, 'm1'],
+  ['no earlier marker', [], 0, undefined],
+] as const)(
+  'loops from the last frame to the %s in this scene',
+  (_name, frames, target, markerId) => {
+    const capture = navigationCapture('on exitFrame\n go loop\nend exitFrame', 'a2');
+    capture.project.markers = [
+      { id: 'other', name: 'Other', sceneId: 'b', frame: 0 },
+      ...frames.map((frame, i) => ({
+        id: i === 2 ? 'tie' : 'm' + frame,
+        name: 'Marker ' + i,
+        sceneId: 'a',
+        frame,
+      })),
+    ];
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    run.advance(300);
+    expect(run.state().score).toMatchObject({
+      position: { sceneId: 'a', frame: target },
+      arrivalOrdinal: 4,
+      nextBoundaryTick: 400,
+    });
+    const arrival = run.state().trace.at(-1)!;
+    expect(arrival).toMatchObject({ kind: 'arrival', via: 'marker-loop' });
+    expect('markerId' in arrival ? arrival.markerId : undefined).toBe(markerId);
+  },
+);
+
+it('consumes a conditional exit once even when the last frame has no destination', () => {
+  const capture = navigationCapture(
+    'on exitFrame\n if event.frame == 1 then\n go loop\n end if\nend',
+    'b0',
+  );
+  capture.start = { sceneId: 'b', frame: 0 };
+  const run = new StudioWorkerRun(capture);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
+  run.advance(100);
+  expect(run.state().score.nextBoundaryTick).toBeUndefined();
+  expect(phases(run, 100)).toEqual(['b0.frameExited']);
+  history.apply(run, { kind: 'studio-pause' });
+  expectReplay(history, run);
+  run.finalize();
+  expect(
+    run.state().behaviors!.trace.filter((row) => row.event.kind === 'frameExited'),
+  ).toHaveLength(1);
+});
+
+it('keeps the outgoing visit on a dynamic out-of-bounds destination and names the source line', () => {
+  const run = new StudioWorkerRun(
+    navigationCapture('on exitFrame\n go to frame event.frame + 3\nend'),
+  );
+  run.play();
+  run.advance(100);
+  expect(run.state().behaviorFault).toMatchObject({
+    line: 2,
+    event: { kind: 'frameExited', frame: 0 },
+    message: expect.stringContaining('inside the current Score scene'),
+  });
+  expect(run.state().score.position).toEqual({ sceneId: 'a', frame: 0 });
+  expect(run.state().score.arrivalOrdinal).toBe(1);
+});
+
+it('defers a last-frame exit while held, then repeats without advancing early', () => {
+  const capture = navigationCapture('on exitFrame\n go the frame\nend', 'b0');
+  capture.start = { sceneId: 'b', frame: 0 };
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  run.advance(99);
+  run.advance(run.input({ kind: 'hold' }));
+  run.advance(400);
+  expect(run.state().score).toMatchObject({ held: true, arrivalOrdinal: 1 });
+  expect(run.state().behaviors!.trace.some((row) => row.event.kind === 'frameExited')).toBe(false);
+  run.advance(run.input({ kind: 'resume' }));
+  expect(run.state().score.nextBoundaryTick).toBe(501);
+  run.advance(501);
+  expect(run.state().score).toMatchObject({
+    held: false,
+    arrivalOrdinal: 2,
+    nextBoundaryTick: 601,
+  });
+  run.finalize();
+  expect(
+    run
+      .state()
+      .behaviors!.trace.filter(
+        (row) => row.event.kind === 'frameExited' && row.outcome === 'handled',
+      ),
+  ).toHaveLength(2);
+  expect(run.state().score.arrivalOrdinal).toBe(2);
+});

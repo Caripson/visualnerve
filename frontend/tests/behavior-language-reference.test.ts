@@ -71,6 +71,9 @@ const exampleVersions = {
   'child-clock': 4,
   'pointer-release': 4,
   'turn-card': 4,
+  'wait-for-click': 4,
+  'start-animation': 4,
+  'repeat-animation': 4,
   'open-help': 4,
   'back-from-help': 4,
   'open-glossary': 4,
@@ -115,7 +118,8 @@ function compileExample(id: keyof typeof exampleVersions) {
 }
 
 function compileReferenceSource({ source, version, id }: (typeof examples)[number]) {
-  if (id === 'open-glossary') return compileStudioBehavior(source, version, 'frame', examples);
+  if (id === 'open-glossary' || id === 'wait-for-click' || id === 'repeat-animation')
+    return compileStudioBehavior(source, version, 'frame', examples);
   const scope =
     id === 'member-forward' || id === 'turn-badge' || id === 'turn-card'
       ? 'cast'
@@ -1137,6 +1141,20 @@ describe('published Visual Nerve Script reference', () => {
     expect(on('up', 'secondary')).toEqual([]);
     expect(on('upOutside')).toEqual([]);
     expect(on('cancel')).toEqual([]);
+  });
+
+  it('repeats the title, opens the animation and loops from the last frame in the guide', () => {
+    const exit = defaultStudioBehaviorTrialEvent('frameExited');
+    const activate = defaultStudioBehaviorTrialEvent('spriteActivated');
+    expect(execute('wait-for-click', {}, { ...exit, frame: 10 }).actions).toMatchObject([
+      { kind: 'gotoScoreFrame', frame: 10 },
+    ]);
+    expect(execute('start-animation', {}, activate).actions).toMatchObject([
+      { kind: 'gotoScoreFrame', frame: 15 },
+    ]);
+    expect(execute('repeat-animation', {}, { ...exit, frame: 50 }).actions).toMatchObject([
+      { kind: 'loopScoreMarker' },
+    ]);
   });
 
   it('proposes calls and returns in the documented help sequence', () => {

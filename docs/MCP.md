@@ -602,6 +602,8 @@ Check `capabilities.studioScorePuppets` and [try Score handoff](STUDIO_DEV_MCP.m
 
 Check `capabilities.studioFunctions` before using typed functions, lists or maps in Studio v4. The [Multiplication quiz](STUDIO_DEV_MCP.md#create-a-studio-template-copy) template uses a list of integer scores and a map of text answers. Preserve arrays and objects when reading trial or run properties. Attachment parameters remain scalar.
 
+With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DEV_MCP.md#inspect-a-repeating-frame) in a captured trial. Compare `gotoScoreFrame` and `loopScoreMarker` proposals with `frame` and `marker-loop` arrivals.
+
 When `capabilities.studioPlaySequences` is true, [inspect sequence playback](STUDIO_DEV_MCP.md#inspect-sequence-playback) via `visual_nerve_request`. Read `state.score.sequenceDepth` and the `play` and `return` arrivals before and after each activation. With `capabilities.studioPlayContinuations`, follow `resumedFromLine` in the Behavior trace and `suspendedAtLine` in an isolated trial.
 
 Create `studio-postcards` to [try Coast postcards](STUDIO_DEV_MCP.md#try-coast-postcards). Review and allow **Turn card**. Use `visual_nerve_request` to send a primary `stage-pointer` release to **Visit headland** and inspect the `goto` arrival and its bound marker.

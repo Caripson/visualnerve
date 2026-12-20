@@ -884,6 +884,12 @@ When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, rev
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
 
+### Inspect a repeating frame
+
+Read `capabilities.studioFrameNavigation`. Run the [title and animation example](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation). Check `state.trace` for repeated `frame` arrivals on 10 with increasing ticks. Activate the button and look for frame 15, then a `marker-loop` arrival back at 15 after frame 50. The marker ID identifies the loop point. If no earlier or current marker exists in the scene, expect frame 0 and no marker ID.
+
+Pause and try a captured `frameExited` trace row. The trial reports `gotoScoreFrame` with `frame`, `loopScoreMarker` without a destination, or `gotoScoreMarker` with the bound marker ID. It leaves the live playhead alone. Use a single forward step on the paused title to reach frame 11.
+
 ### Inspect sequence playback
 
 1. Read `capabilities.studioPlaySequences` from the Studio document. In Studio, review and allow the two sprite scripts in [Call a sequence and return](../hugo/content/help/visual-nerve-script.md#call-a-sequence-and-return). For a stable page, use a waiting cue at the destination.

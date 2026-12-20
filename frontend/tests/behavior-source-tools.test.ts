@@ -328,6 +328,37 @@ on spriteActivated
     ).toEqual(['ticks']);
   });
 
+  it('scopes exitFrame and its Score actions to handlers without reserving user identifiers', () => {
+    const complete = (text: string) =>
+      behaviorCompletions(text, 4, text.length, 'frame').map(({ label }) => label);
+    const prefix = 'parameter frame as number\nparameter loop as text\nOn EXiTFrame\n  ';
+    expect(complete('On ex')).toEqual(['exitFrame']);
+    expect(complete(prefix + 'End ')).toEqual(['exitFrame']);
+    expect(complete(prefix + 'go ')).toEqual(expect.arrayContaining(['to', 'the', 'loop']));
+    expect(complete(prefix + 'go to ')).toEqual(expect.arrayContaining(['frame', 'marker', 'the']));
+    for (const start of ['go the ', 'go to the '])
+      expect(complete(prefix + start)).toEqual(['frame']);
+    expect(complete(prefix + 'go to frame ')).toEqual(
+      expect.arrayContaining(['frame', 'event.frame', '0']),
+    );
+    expect(complete(prefix + 'go to frame ')).not.toContain('loop');
+    expect(complete(prefix + 'go to marker ')).toEqual(['loop']);
+    expect(complete(prefix + 'End exitFrame\n  go ')).toEqual([]);
+    expect(complete('on frameEntered\n  go ')).toEqual([]);
+    expect(suggestions('parent\nfunction exitFrame() as number\n  go ', 4)).toEqual([]);
+    const lines = highlightBehaviorSource(
+      prefix + 'go to frame frame\n  go the frame\n  go to the frame\n  go loop\nEnd exitFrame',
+      4,
+    );
+    expect(lines[2]).toContainEqual({ kind: 'event', text: 'EXiTFrame' });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'frame' });
+    expect(lines[3]).toContainEqual({ kind: 'word', text: 'frame' });
+    expect(lines[4]).toContainEqual({ kind: 'keyword', text: 'the' });
+    expect(lines[5]).toContainEqual({ kind: 'keyword', text: 'the' });
+    expect(lines[6]).toContainEqual({ kind: 'keyword', text: 'loop' });
+    expect(lines[7]).toContainEqual({ kind: 'event', text: 'exitFrame' });
+  });
+
   it('offers play marker within blocks, play done at exits and only required text marker parameters', () => {
     const source = `parameter destination as text
 parameter play as text = "ready"
@@ -777,6 +808,7 @@ end`;
       'frameMessage',
       'framePointer',
       'frameKey',
+      'exitFrame',
     ]);
     expect(behaviorCompletions('on ', 4, 3, 'movie').map(({ label }) => label)).toEqual([
       'moviePrepared',

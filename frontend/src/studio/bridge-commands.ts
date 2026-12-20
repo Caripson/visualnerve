@@ -310,6 +310,7 @@ export interface StudioBridgeProjection {
     studioTimerObjects?: boolean;
     studioPointerEvents?: boolean;
     studioPlaySequences?: boolean;
+    studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
     studioInputState?: boolean;
     studioPrimaryScripts?: boolean;
@@ -617,6 +618,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioTimerObjects: true,
       studioPointerEvents: true,
       studioPlaySequences: true,
+      studioFrameNavigation: true,
       studioPlayContinuations: true,
       studioInputState: true,
       studioPrimaryScripts: true,

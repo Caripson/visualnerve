@@ -3,6 +3,7 @@ import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type {
   StudioBehaviorFault,
+  StudioBehaviorRuntime,
   StudioBehaviorScoreIntent,
   StudioSequenceContinuation,
   StudioPhysicsContactCause,
@@ -95,6 +96,7 @@ type SequenceReturn = StudioScorePosition & { continuation?: StudioSequenceConti
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
 export type StudioScoreNavigation =
   | StudioScoreGoto
+  | ({ kind: 'frame' | 'marker-loop' } & StudioScorePosition)
   | { kind: 'play'; markerId: string; resumeAt: SequenceReturn }
   | { kind: 'return' };
 export type StudioScoreBehaviorEffect =
@@ -166,7 +168,8 @@ type ArrivalCause =
   | { via: 'start'; markerId?: string }
   | { via: 'automatic' | 'next' | 'step-forward' | 'step-backward' | 'range-loop' }
   | { via: 'play'; markerId: string }
-  | { via: 'return' }
+  | { via: 'return' | 'frame' }
+  | { via: 'marker-loop'; markerId?: string }
   | { via: 'goto'; markerId: string; cueId?: string; chartActivation?: StudioChartActivation }
   | { via: 'loop' | 'signal'; markerId: string; cueId: string };
 
@@ -248,7 +251,10 @@ type BehaviorSignal = {
   behaviorCause?: ScoreBehaviorCause;
 };
 
+type FrameNavigation = Pick<StudioBehaviorRuntime, 'canNavigateOnExit' | 'exitForAdvance'>;
+
 interface Boundary {
+  exitSignals?: string[];
   work: (StudioScoreBoundaryIntent | CueJump | BehaviorSignal | BehaviorJump)[];
   events: StudioScoreTraceRow[];
   cueHops: number;
@@ -266,6 +272,7 @@ export class StudioScoreRuntime {
   private readonly initialHold: boolean;
   private readonly puppets?: ScorePuppets;
   private readonly onArrival: ArrivalHandler | undefined;
+  private readonly frameNavigation?: FrameNavigation;
   private readonly onSpriteActivation: ActivationHandler | undefined;
 
   private projection: StudioScoreProjection;
@@ -289,11 +296,13 @@ export class StudioScoreRuntime {
       held?: boolean;
       puppets?: ScorePuppets;
       onArrival?: ArrivalHandler;
+      frameNavigation?: FrameNavigation;
       onSpriteActivation?: ActivationHandler;
     } = {},
   ) {
     this.puppets = options.puppets;
     this.onArrival = options.onArrival;
+    this.frameNavigation = options.frameNavigation;
     this.onSpriteActivation = options.onSpriteActivation;
     for (const scene of program.scenes) {
       if (!Number.isSafeInteger(scene.frameCount) || scene.frameCount < 1) {
@@ -560,7 +569,10 @@ export class StudioScoreRuntime {
     if (
       this.held ||
       this.liveWaits.length ||
-      (!this.loopRange && !this.returns.length && frame + 1 >= this.scenes.get(sceneId)!)
+      (!this.loopRange &&
+        !this.returns.length &&
+        frame + 1 >= this.scenes.get(sceneId)! &&
+        !this.frameNavigation?.canNavigateOnExit(this.projection.position))
     )
       return;
     const rate = studioTempoRateAt(this.tempoPoints.get(sceneId), frame);
@@ -652,7 +664,13 @@ export class StudioScoreRuntime {
         });
       }
     }
-    for (const effect of effects?.signals ?? []) {
+    // Deliver outgoing signals to the chosen visit, after its cues have opened waits.
+    const signals = effects?.signals ?? [];
+    if (boundary.exitSignals) {
+      signals.unshift(...boundary.exitSignals);
+      boundary.exitSignals = undefined;
+    }
+    for (const effect of signals) {
       const cause = { depth: depth + 1, behaviorCause };
       boundary.work.push(
         typeof effect === 'string'
@@ -682,20 +700,26 @@ export class StudioScoreRuntime {
           ? loop.endFrame - 1
           : adjacent;
     const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
+    const depth = cause?.depth ?? 0;
+    const behaviorCause = cause && { ...cause.cause, automaticArrivalUsed: true as const };
+    if (via === 'automatic' && this.frameNavigation?.canNavigateOnExit(this.projection.position)) {
+      // Consume this boundary even if the last frame's conditional jump falls through.
+      this.automaticTick = undefined;
+      this.clearPendingAutomaticBehaviorCause();
+      const exit = this.frameNavigation.exitForAdvance(this.tick, depth, behaviorCause?.contact);
+      if (exit.fault) return this.failBehavior(boundary, exit.fault);
+      if (exit.signals.length) boundary.exitSignals = exit.signals;
+      if (exit.navigation) return this.scriptJump(boundary, exit.navigation, depth, behaviorCause);
+    }
     if (target === this.scenes.get(sceneId) && this.returns.length) {
-      this.scriptJump(
-        boundary,
-        { kind: 'return' },
-        cause?.depth ?? 0,
-        cause && { ...cause.cause, automaticArrivalUsed: true },
-      );
+      this.scriptJump(boundary, { kind: 'return' }, depth, behaviorCause);
     } else if (target >= 0 && target < this.scenes.get(sceneId)!) {
       this.arrive(
         boundary,
         { sceneId, frame: target },
         { via: via === 'automatic' && target !== adjacent ? 'range-loop' : via },
-        cause?.depth ?? 0,
-        cause && { ...cause.cause, automaticArrivalUsed: true },
+        depth,
+        behaviorCause,
       );
     }
   }
@@ -725,6 +749,30 @@ export class StudioScoreRuntime {
         depth,
         behaviorCause,
         continuation,
+      );
+      return;
+    }
+    if ('sceneId' in action) {
+      const { sceneId, frame } = action;
+      if (action.kind === 'frame') {
+        this.arrive(boundary, { sceneId, frame }, { via: 'frame' }, depth, behaviorCause);
+        return;
+      }
+      // A marker on this very frame wins. Keep the first authored marker on ties.
+      let markerId: string | undefined;
+      let target = -1;
+      for (const [id, marker] of this.markers) {
+        if (marker.sceneId === sceneId && marker.frame <= frame && marker.frame > target) {
+          markerId = id;
+          target = marker.frame;
+        }
+      }
+      this.arrive(
+        boundary,
+        { sceneId, frame: Math.max(target, 0) },
+        { via: 'marker-loop', ...(markerId && { markerId }) },
+        depth,
+        behaviorCause,
       );
       return;
     }
@@ -797,7 +845,11 @@ export class StudioScoreRuntime {
         this.loopRange = undefined;
         const { sceneId, frame } = this.projection.position;
         // Preserve the remaining time on this frame unless there is no successor.
-        if (!this.returns.length && frame + 1 >= this.scenes.get(sceneId)!) {
+        if (
+          !this.returns.length &&
+          frame + 1 >= this.scenes.get(sceneId)! &&
+          !this.frameNavigation?.canNavigateOnExit(this.projection.position)
+        ) {
           this.automaticTick = undefined;
           this.clearPendingAutomaticBehaviorCause();
         }

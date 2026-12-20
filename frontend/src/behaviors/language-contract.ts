@@ -11,9 +11,19 @@ export const STUDIO_PLACEMENT_LIMIT = 128;
 export const STUDIO_BITMAP_SIDE_LIMIT = 256;
 export const STUDIO_SCORE_CHANNEL_LIMIT = 1_000_000;
 
-/** Director spelling for the existing Studio movie start event. */
-export function isStartMovieAlias(name?: string) {
-  return name?.toLowerCase() === 'startmovie';
+/** Director spellings apply to handler headers and endings, never to method names. */
+export const studioHandlerAliases = [
+  { alias: 'startMovie', event: 'movieStarted' },
+  { alias: 'exitFrame', event: 'frameExited' },
+] as const;
+
+export function studioEventForAlias(name?: string) {
+  const key = name?.toLowerCase();
+  return studioHandlerAliases.find(({ alias }) => alias.toLowerCase() === key)?.event;
+}
+
+export function studioAliasForEvent(kind?: string) {
+  return studioHandlerAliases.find(({ event }) => event === kind)?.alias;
 }
 export const studioMessageReaders = {
   argumentType: 'text',
@@ -376,6 +386,8 @@ export type BehaviorActionKind =
   | 'setExploreControl'
   | 'signalScore'
   | 'gotoScoreMarker'
+  | 'gotoScoreFrame'
+  | 'loopScoreMarker'
   | 'playScoreMarker'
   | 'playDone';
 
@@ -485,6 +497,7 @@ interface ActionArguments {
   setExploreControl: 'controlId';
   signalScore: 'name';
   gotoScoreMarker: 'target';
+  gotoScoreFrame: 'destination';
   playScoreMarker: 'target';
 }
 
@@ -908,6 +921,8 @@ const constraintUnavailable = 'A sprite constraint can only be changed during a 
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
 const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
+const goEvents = ['spriteActivated', ...studioPointerEvents, 'frameExited'] as const;
+const goUnavailable = 'Use go in a spriteActivated, Stage pointer or frameExited handler.';
 const playEvents = ['spriteActivated', ...studioPointerEvents, 'frameEntered'] as const;
 const playUnavailable =
   'Use play marker or play done in a spriteActivated, Stage pointer or frameEntered handler.';
@@ -1394,9 +1409,21 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     },
     gotoScoreMarker: {
       syntax: 'go to marker target',
-      events: ['spriteActivated', ...studioPointerEvents],
+      events: goEvents,
       arguments: { target: 'text' },
-      unavailable: 'A marker jump requires sprite activation or a Stage pointer handler.',
+      unavailable: goUnavailable,
+    },
+    gotoScoreFrame: {
+      syntax: 'go to frame destination',
+      events: goEvents,
+      arguments: { destination: 'number' },
+      unavailable: goUnavailable,
+    },
+    loopScoreMarker: {
+      syntax: 'go loop',
+      events: goEvents,
+      arguments: {},
+      unavailable: goUnavailable,
     },
     playScoreMarker: {
       syntax: 'play marker target',

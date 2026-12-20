@@ -330,7 +330,9 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
 | `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
-| `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+| `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+| `go to frame destination` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump within this scene. Use `go the frame` to repeat the current frame. |
+| `go loop` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Return to the nearest marker on or before this frame, or frame 0 if there is none. |
 | `play marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered` | Open a sequence at a bound marker and remember where to resume. |
 | `play done` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameEntered` | Return from the most recent sequence. |
 
@@ -966,6 +968,43 @@ The movie can intercept input first with `on primaryPointer`. Delivery proceeds 
 Pointer scripts observe live playback, including Score holds. A paused or scrubbed preview does not accept pointer events. Replay uses recorded observations and text indices. The browser samples movement and skips unused phases for simple phase guards like the ones above. The journal includes Stage coordinates and modifier flags, without any text from the hit. If you pause during a press, the script can handle `cancel` when you resume.
 
 After 3,840 recorded inputs, Studio and Player stop recording motion and `within` events. A notice appears on Stage. You can still click and release. At 4,032 inputs, only release and cancellation events remain available to pointer scripts. At 4,064, the last 32 slots are reserved for other controls. Choose **Reset** to start a new recording.
+
+### Wait for a click and loop an animation
+
+Give the viewer time to read a title, then let a button start the animation. Create one scene with at least 51 frames. Studio counts from frame 0. Put a marker named **Animation** at frame 15.
+
+1. Select frame **10** in Score. Attach this frame script in **Window → Code**.
+
+<!-- vn-script: wait-for-click v4 -->
+```text
+on exitFrame
+  go the frame
+end
+```
+
+2. Place a button sprite on frame 10. Attach this script to the sprite. A click, tap or keyboard activation moves the playhead straight to the animation.
+
+<!-- vn-script: start-animation v4 -->
+```text
+on spriteActivated
+  go to frame 15
+end
+```
+
+3. Animate a sprite across frames **15 to 50**. On frame **50**, add a second frame script.
+
+<!-- vn-script: repeat-animation v4 -->
+```text
+on exitFrame
+  go loop
+end exitFrame
+```
+
+Review and allow the three scripts, enable their attachments and press **Play**. The title repeats for a full frame interval on each visit. The button skips frames 11 through 14. Frame 50 plays for its full interval before returning to **Animation**. To return to the title, put a second button across the animation and use `go to frame 10` in its activation script.
+
+`exitFrame` is another spelling of `frameExited`. Use one per frame script. `go the frame` and `go to the frame` both repeat the current frame. `go to frame` accepts a whole frame number or a number expression in this scene. `go loop` looks for the closest marker on or before the current frame. Without one it returns to frame 0. You can also [bind a specific marker](#jump-to-a-marker-on-release) to jump across scenes.
+
+An explicit jump or step wins over the outgoing script's choice. **Pause** suspends playback. **Score Hold** and a waiting cue delay the automatic exit. Use a wait instead of a repeating frame if you want to run the entry script only once.
 
 ### Call a sequence and return
 

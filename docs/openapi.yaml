@@ -41556,6 +41556,10 @@
             "description": "VNS 4 scrollTop(target), scrollByLine, scrollByPage and set scrollTop for one field sprite. Observe the rendered layout and manual scrolling with stage-field-scroll when state.behaviors.observeFieldScroll is true.",
             "type": "boolean"
           },
+          "studioFrameNavigation": {
+            "description": "VNS 4 exitFrame, sprite activation and Stage pointer scripts can choose a zero-based frame or loop to the nearest marker at or before the current frame. An explicit step or jump can leave a repeating frame.",
+            "type": "boolean"
+          },
           "studioFunctions": {
             "description": "Studio v4 scripts support typed functions, nested expressions and typed lists and maps. Attachment parameters remain scalar.",
             "type": "boolean"
@@ -43646,6 +43650,66 @@
               "line",
               "column",
               "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "frame": {
+                "description": "Zero-based frame in the event scene. Live playback checks the scene length.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "gotoScoreFrame"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "frame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "loopScoreMarker"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
             ],
             "type": "object"
           },
@@ -54596,7 +54660,9 @@
               "step-backward",
               "range-loop",
               "play",
-              "return"
+              "return",
+              "frame",
+              "marker-loop"
             ],
             "type": "string"
           }

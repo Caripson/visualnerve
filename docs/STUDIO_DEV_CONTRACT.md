@@ -700,6 +700,14 @@ A custom name selects exactly one enabled movie binding in the reviewed capture.
 
 An entry marked `flushed: true` in `state.inputs` still counts toward the journal limit. Authorized run readers can see its original input. Replay preserves input order and repeats the decision. [REST and MCP walkthrough](STUDIO_DEV_MCP.md#switch-primary-input-scripts)
 
+### Frame navigation
+
+With `capabilities.studioFrameNavigation`, a [frame exit script](BEHAVIOR_LANGUAGE_CONTRACT.md#choose-the-next-frame) can choose the next visit. Score waits for the full frame interval, processes queued input and then asks the outgoing frame for a destination before changing spans or dispatching entry events. The exit runs once for that visit. Its signals reach waits at the actual destination after cue setup. Even a jump to the same frame has a new arrival ordinal and a new interval. Spans that remain active receive their next step.
+
+An explicit step, sprite jump or cue destination wins over an exit command. Stop runs cleanup without following jumps. Hold and waiting cues postpone automatic navigation. At the final frame a conditional exit can fall through. Without another destination or a pending return, automatic playback then rests without a second exit on cleanup.
+
+Direct frame arrivals use `via: "frame"`. A marker loop uses `via: "marker-loop"` with the chosen `markerId` when available. Bound marker jumps keep `via: "goto"`. These jumps share the per-tick limit and preserve pending sequence returns.
+
 ### Sequence calls
 
 The [sequence commands](BEHAVIOR_LANGUAGE_CONTRACT.md#play-a-sequence) run on the Score boundary. Frame scripts enqueue them in source order after authored cues. The return position comes from the calling event. On the last frame, a call with no further work transfers directly and retains the outer caller. If there is a continuation, it finishes on that frame without re-entering the calling script. Score displays the current **Sequence depth** only while return positions are pending.
