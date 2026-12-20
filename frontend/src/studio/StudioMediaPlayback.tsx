@@ -120,7 +120,12 @@ function attachMedia(
     if (closed || !clip || failed) return;
     cancelStop();
     const key = `${clip.id}:${clip.seekKey}:${clip.playbackRate}`;
+    // Compressed audio decoders can report encoder padding after the
+    // last sample. End on the same stream boundary as Score and VNS.
+    const streamEnd =
+      asset.kind === 'audio' && asset.mime !== 'audio/wav' ? asset.durationMs / 1000 : undefined;
     const duration = Math.min(
+      streamEnd ?? Infinity,
       Number.isFinite(element.duration) ? element.duration : Infinity,
       clip.endTimeSeconds ?? Infinity,
     );
@@ -168,7 +173,7 @@ function attachMedia(
     }
 
     if (!shouldPlay || (blocked && !force)) return;
-    if (clip.endTimeSeconds !== undefined) {
+    if (clip.endTimeSeconds !== undefined || streamEnd !== undefined) {
       const remaining = duration - position;
       stopTimer = setTimeout(
         () => {

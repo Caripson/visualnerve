@@ -27,7 +27,7 @@ export class StudioSoundMixer {
     void context.close().catch(() => {});
   }
 
-  // A Score clip or a plain WAV needs no Web Audio context. Attach a channel
+  // A Score clip or a plain recording needs no Web Audio context. Attach a channel
   // lazily when the first stereo position or continuous fade reaches the output.
   connect(element: HTMLMediaElement, report: Report) {
     const context = (this.context ??= new AudioContext());

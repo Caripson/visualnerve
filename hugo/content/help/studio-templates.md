@@ -343,7 +343,7 @@ A Film Loop keeps several layers of animation and sound together in one Cast mem
 
 1. Stop playback. In one Score scene, select the visual spans that make up the movement. Choose **Edit Score → Film Loop…** or right-click a selected span and choose **Film Loop…**. You can also click the **Create Film Loop** filmstrip in the Score toolbar or drag it to Cast.
 2. Name the loop. Set **First frame** and **Last frame (inclusive)**. Frames 32 through 36 give you five local frames numbered 0 through 4. Each selected span must overlap the range.
-3. Under **Include Score audio**, select any WAV clips you want to keep. If a clip starts before the selection, Studio skips the corresponding part of the recording. Clear **Play audio** to mute the sound while keeping the clips.
+3. Under **Include Score audio**, select any audio clips you want to keep. If a clip starts before the selection, Studio skips the corresponding part of the recording. Clear **Play audio** to mute the sound while keeping the clips.
 4. Choose **Framing**. **Scale to sprite** fits the animation into the sprite's box. **Crop from top left** and **Crop from center** keep the original size and hide anything outside the box. Use **Play Film Loop** to check the movement.
 5. Choose **Create Film Loop** to keep the original layers on the main Score. To turn the selection into a single sprite there, first check **Replace selection on Score**. This needs complete spans and sounds, unlocked sprites and room on one of the selected channels for the entire range.
 
@@ -367,7 +367,7 @@ Player includes the artwork and sounds used by the loop. Saving a Film Loop in a
 
 ### What fits in a Film Loop?
 
-Use shapes, vector artwork, images, static text and WAV audio. Keep scripts, model bindings, physics, draggable layers, text fields, buttons, linked Chart nodes, video and other Film Loops outside the captured layers. Change colors inside the Film Loop.
+Use shapes, vector artwork, images, static text and audio. Keep scripts, model bindings, physics, draggable layers, text fields, buttons, linked Chart nodes, video and other Film Loops outside the captured layers. Change colors inside the Film Loop.
 
 Capture up to 256 spans, 256 sounds and 3,600 frames. The lengths of all captured spans together can total 20,000 frames. For example, two layers visible for 100 frames each count as 200. Across all Film Loop sprites, the project can play up to 4,096 internal sprites and sounds combined, including at most 256 sounds. Each copy counts separately.
 
@@ -380,6 +380,10 @@ Deleting a Chart node also removes its click action. **Undo** restores both, and
 After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline and keyframe dialogs and shows the restored span ranges at your current zoom. Stage ends position recording. Reopen **Markers and cues**, **Scene settings** or a keyframe to edit the restored values.
 
 In Score, open the **Scene settings** sliders icon beside **Add scene** to change the scene name, length or order. In Code, the **Use playhead** crosshair sets **Frame for code** to the current Score frame.
+
+**Import audio.** In **Cast → Add media**, choose a WAV, MP3, Ogg Vorbis, Ogg Opus or FLAC recording. Studio checks the file contents, including single-stream Ogg files with the extensions `.ogg`, `.oga` or `.opus`. Use up to 8 MiB per original and the combined audio and video within 16 MiB. You can replace a sound with another supported audio format and keep its placements. You can add cues to any recording. Only WAV imports embedded markers.
+
+Try [Color keys](#color-keys) to hear the four compressed formats. The browser must support the recording on each device that opens the project or Player package. If a browser cannot play it, export the recording as PCM WAV and replace the sound in Cast.
 
 A new image, audio clip or video appears in Cast after its encrypted save. During replacement, Cast and Stage continue to show the last saved original. If the save fails, choose **Retry Cast asset save** to try the same file again, or use the **Cancel Cast asset save** icon. If another tab has replaced the same original, select the replacement file again.
 
@@ -655,6 +659,17 @@ Mix two instruments on an editable reel-to-reel player. The eight-second bass an
 Open **Tape start** to see how `on startMovie` places the two reel sprites from the same Cast member. The timer rotates each one. The six buttons share **Mix**. Select a button in Inspector and look at the **choice** parameter. Try [changing the fade duration](/help/visual-nerve-script/#pan-and-fade-a-sound) in **Mix**, then review the saved edit and start a new run.
 
 **Loop just two seconds.** Stop the run. In **Tape start**, replace `play sound 2 member "Bells"` with `play sound 2 member "Bells" from 2000 ms to 4000 ms`. Leave the two loop settings on. Save, review and allow the edit. Start a new run. Listen for the bell pattern to repeat four times over one eight-second bass phrase. [Queue two sections of one recording](/help/visual-nerve-script/#play-part-of-a-recording).
+
+### Color keys
+
+Play an A major arpeggio with four Cast sounds. A single movie script draws the keyboard and places the **Now playing** text sprite.
+
+1. Choose **New diagram → Studio examples → Color keys**. In **Cast → Behaviors**, open **Play keys** in Code. Review the saved source and choose **Allow saved source**.
+2. Choose **Preview Stage → Play**. Watch the colored dots as A4, C♯5, E5 and A5 play in order. The note and file format appear above the keyboard.
+3. Click a colored dot or press **Tab** until Stage has focus, then press **1–4**. Your note takes over the sound channel. The Score stays on the first frame while the sounds play.
+4. Stop the run. In `on startMovie`, swap the last two `queue sound` lines. Save, review and allow the change. Play again to hear the new order.
+
+Open any of the four audio members in Cast. Its cue at zero milliseconds names the note and format. The `on cuePassed` handler uses that name to light the key. If you rename a cue, update the matching comparison in the script.
 
 ### Coast postcards
 

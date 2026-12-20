@@ -1187,7 +1187,7 @@ type StudioAssetMetadata struct {
 	WidthPx       int64  `json:"widthPx"`
 }
 
-// StudioAudioClip. Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames before playback and defaults to zero. The offset plus clip length must fit a safe integer.
+// StudioAudioClip. Named Score audio track for an audio Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames at 30 frames per second before playback and defaults to zero. The offset plus clip length must fit a safe integer.
 type StudioAudioClip struct {
 	CastID       string  `json:"castId"`
 	EndFrame     int64   `json:"endFrame"`
@@ -1200,87 +1200,88 @@ type StudioAudioClip struct {
 }
 
 type StudioAuthoringCapabilities struct {
-	AuthoringActions                []string `json:"authoringActions"`
-	BehaviorFaultPause              *bool    `json:"behaviorFaultPause,omitempty"`
-	BehaviorTrials                  *bool    `json:"behaviorTrials,omitempty"`
-	CastCollections                 *bool    `json:"castCollections,omitempty"`
-	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
-	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
-	DecimalPhysicsVectors           *bool    `json:"decimalPhysicsVectors,omitempty"`
-	DuplicateProject                *bool    `json:"duplicateProject,omitempty"`
-	ExplainPlayback                 *bool    `json:"explainPlayback,omitempty"`
-	ExploreAdmission                *bool    `json:"exploreAdmission,omitempty"`
-	MaxBatchActions                 int64    `json:"maxBatchActions"`
-	PhysicsEnableBodyID             *bool    `json:"physicsEnableBodyId,omitempty"`
-	PreparePlayerPackage            bool     `json:"preparePlayerPackage"`
-	ProjectTransfers                *bool    `json:"projectTransfers,omitempty"`
-	ReplacePreview                  *bool    `json:"replacePreview,omitempty"`
-	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
-	ScheduleAdditionalSpan          *bool    `json:"scheduleAdditionalSpan,omitempty"`
-	ScoreSignalResetRevision        *bool    `json:"scoreSignalResetRevision,omitempty"`
-	ScoreTransport                  *bool    `json:"scoreTransport,omitempty"`
-	SpanBehaviorBindings            bool     `json:"spanBehaviorBindings"`
-	SpriteActivation                bool     `json:"spriteActivation"`
-	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
-	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
-	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
-	StudioBooleanExpressions        *bool    `json:"studioBooleanExpressions,omitempty"`
-	StudioCastFrames                *bool    `json:"studioCastFrames,omitempty"`
-	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
-	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`
-	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
-	StudioFieldFormats              *bool    `json:"studioFieldFormats,omitempty"`
-	StudioFieldMetrics              *bool    `json:"studioFieldMetrics,omitempty"`
-	StudioFieldScroll               *bool    `json:"studioFieldScroll,omitempty"`
-	StudioFrameNavigation           *bool    `json:"studioFrameNavigation,omitempty"`
-	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
-	StudioGeometryValues            *bool    `json:"studioGeometryValues,omitempty"`
-	StudioGlobals                   *bool    `json:"studioGlobals,omitempty"`
-	StudioInputState                *bool    `json:"studioInputState,omitempty"`
-	StudioKeyboardEvents            *bool    `json:"studioKeyboardEvents,omitempty"`
-	StudioLifecycle                 *bool    `json:"studioLifecycle,omitempty"`
-	StudioMediaCueReads             *bool    `json:"studioMediaCueReads,omitempty"`
-	StudioMediaCues                 *bool    `json:"studioMediaCues,omitempty"`
-	StudioMediaRanges               *bool    `json:"studioMediaRanges,omitempty"`
-	StudioMediaTransport            *bool    `json:"studioMediaTransport,omitempty"`
-	StudioMediaWaits                *bool    `json:"studioMediaWaits,omitempty"`
-	StudioMessageArguments          *bool    `json:"studioMessageArguments,omitempty"`
-	StudioMessageBroadcast          *bool    `json:"studioMessageBroadcast,omitempty"`
-	StudioMessageGroups             *bool    `json:"studioMessageGroups,omitempty"`
-	StudioMessagePayloads           *bool    `json:"studioMessagePayloads,omitempty"`
-	StudioMessagePropagation        *bool    `json:"studioMessagePropagation,omitempty"`
-	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
-	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
-	StudioPlayContinuations         *bool    `json:"studioPlayContinuations,omitempty"`
-	StudioPlaySequences             *bool    `json:"studioPlaySequences,omitempty"`
-	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
-	StudioPrimaryScripts            *bool    `json:"studioPrimaryScripts,omitempty"`
-	StudioRichPaste                 *bool    `json:"studioRichPaste,omitempty"`
-	StudioRuntimeBitmaps            *bool    `json:"studioRuntimeBitmaps,omitempty"`
-	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
-	StudioRuntimeVectors            *bool    `json:"studioRuntimeVectors,omitempty"`
-	StudioScorePuppets              *bool    `json:"studioScorePuppets,omitempty"`
-	StudioScoreTransport            *bool    `json:"studioScoreTransport,omitempty"`
-	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
-	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
-	StudioSoundMix                  *bool    `json:"studioSoundMix,omitempty"`
-	StudioSpriteBackdropInk         *bool    `json:"studioSpriteBackdropInk,omitempty"`
-	StudioSpriteColorInk            *bool    `json:"studioSpriteColorInk,omitempty"`
-	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
-	StudioSpriteHits                *bool    `json:"studioSpriteHits,omitempty"`
-	StudioSpriteInk                 *bool    `json:"studioSpriteInk,omitempty"`
-	StudioSpriteMotion              *bool    `json:"studioSpriteMotion,omitempty"`
-	StudioSpriteQuad                *bool    `json:"studioSpriteQuad,omitempty"`
-	StudioSpriteRegistration        *bool    `json:"studioSpriteRegistration,omitempty"`
-	StudioSpriteTrails              *bool    `json:"studioSpriteTrails,omitempty"`
-	StudioSpriteTransforms          *bool    `json:"studioSpriteTransforms,omitempty"`
-	StudioTextHits                  *bool    `json:"studioTextHits,omitempty"`
-	StudioTextPoints                *bool    `json:"studioTextPoints,omitempty"`
-	StudioTextRuns                  *bool    `json:"studioTextRuns,omitempty"`
-	StudioTimerObjects              *bool    `json:"studioTimerObjects,omitempty"`
-	StudioTimers                    *bool    `json:"studioTimers,omitempty"`
-	StudioVectorShapes              *bool    `json:"studioVectorShapes,omitempty"`
-	ValidateBatch                   bool     `json:"validateBatch"`
+	AuthoringActions                []string  `json:"authoringActions"`
+	BehaviorFaultPause              *bool     `json:"behaviorFaultPause,omitempty"`
+	BehaviorTrials                  *bool     `json:"behaviorTrials,omitempty"`
+	CastCollections                 *bool     `json:"castCollections,omitempty"`
+	ChartActivation                 *bool     `json:"chartActivation,omitempty"`
+	DecimalExploreValues            *bool     `json:"decimalExploreValues,omitempty"`
+	DecimalPhysicsVectors           *bool     `json:"decimalPhysicsVectors,omitempty"`
+	DuplicateProject                *bool     `json:"duplicateProject,omitempty"`
+	ExplainPlayback                 *bool     `json:"explainPlayback,omitempty"`
+	ExploreAdmission                *bool     `json:"exploreAdmission,omitempty"`
+	MaxBatchActions                 int64     `json:"maxBatchActions"`
+	PhysicsEnableBodyID             *bool     `json:"physicsEnableBodyId,omitempty"`
+	PreparePlayerPackage            bool      `json:"preparePlayerPackage"`
+	ProjectTransfers                *bool     `json:"projectTransfers,omitempty"`
+	ReplacePreview                  *bool     `json:"replacePreview,omitempty"`
+	ReplaceReady                    *bool     `json:"replaceReady,omitempty"`
+	ScheduleAdditionalSpan          *bool     `json:"scheduleAdditionalSpan,omitempty"`
+	ScoreSignalResetRevision        *bool     `json:"scoreSignalResetRevision,omitempty"`
+	ScoreTransport                  *bool     `json:"scoreTransport,omitempty"`
+	SpanBehaviorBindings            bool      `json:"spanBehaviorBindings"`
+	SpriteActivation                bool      `json:"spriteActivation"`
+	SpriteHighlights                *bool     `json:"spriteHighlights,omitempty"`
+	StageFrameExport                *bool     `json:"stageFrameExport,omitempty"`
+	StageFrameExportAnimationToggle *bool     `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioAudioFormats              *[]string `json:"studioAudioFormats,omitempty"`
+	StudioBooleanExpressions        *bool     `json:"studioBooleanExpressions,omitempty"`
+	StudioCastFrames                *bool     `json:"studioCastFrames,omitempty"`
+	StudioDrawings                  *bool     `json:"studioDrawings,omitempty"`
+	StudioEditShortCuts             *bool     `json:"studioEditShortCuts,omitempty"`
+	StudioEditableFields            *bool     `json:"studioEditableFields,omitempty"`
+	StudioFieldFormats              *bool     `json:"studioFieldFormats,omitempty"`
+	StudioFieldMetrics              *bool     `json:"studioFieldMetrics,omitempty"`
+	StudioFieldScroll               *bool     `json:"studioFieldScroll,omitempty"`
+	StudioFrameNavigation           *bool     `json:"studioFrameNavigation,omitempty"`
+	StudioFunctions                 *bool     `json:"studioFunctions,omitempty"`
+	StudioGeometryValues            *bool     `json:"studioGeometryValues,omitempty"`
+	StudioGlobals                   *bool     `json:"studioGlobals,omitempty"`
+	StudioInputState                *bool     `json:"studioInputState,omitempty"`
+	StudioKeyboardEvents            *bool     `json:"studioKeyboardEvents,omitempty"`
+	StudioLifecycle                 *bool     `json:"studioLifecycle,omitempty"`
+	StudioMediaCueReads             *bool     `json:"studioMediaCueReads,omitempty"`
+	StudioMediaCues                 *bool     `json:"studioMediaCues,omitempty"`
+	StudioMediaRanges               *bool     `json:"studioMediaRanges,omitempty"`
+	StudioMediaTransport            *bool     `json:"studioMediaTransport,omitempty"`
+	StudioMediaWaits                *bool     `json:"studioMediaWaits,omitempty"`
+	StudioMessageArguments          *bool     `json:"studioMessageArguments,omitempty"`
+	StudioMessageBroadcast          *bool     `json:"studioMessageBroadcast,omitempty"`
+	StudioMessageGroups             *bool     `json:"studioMessageGroups,omitempty"`
+	StudioMessagePayloads           *bool     `json:"studioMessagePayloads,omitempty"`
+	StudioMessagePropagation        *bool     `json:"studioMessagePropagation,omitempty"`
+	StudioMessages                  *bool     `json:"studioMessages,omitempty"`
+	StudioMoveableSprites           *bool     `json:"studioMoveableSprites,omitempty"`
+	StudioPlayContinuations         *bool     `json:"studioPlayContinuations,omitempty"`
+	StudioPlaySequences             *bool     `json:"studioPlaySequences,omitempty"`
+	StudioPointerEvents             *bool     `json:"studioPointerEvents,omitempty"`
+	StudioPrimaryScripts            *bool     `json:"studioPrimaryScripts,omitempty"`
+	StudioRichPaste                 *bool     `json:"studioRichPaste,omitempty"`
+	StudioRuntimeBitmaps            *bool     `json:"studioRuntimeBitmaps,omitempty"`
+	StudioRuntimeSprites            *bool     `json:"studioRuntimeSprites,omitempty"`
+	StudioRuntimeVectors            *bool     `json:"studioRuntimeVectors,omitempty"`
+	StudioScorePuppets              *bool     `json:"studioScorePuppets,omitempty"`
+	StudioScoreTransport            *bool     `json:"studioScoreTransport,omitempty"`
+	StudioScriptInheritance         *bool     `json:"studioScriptInheritance,omitempty"`
+	StudioSharedScripts             *bool     `json:"studioSharedScripts,omitempty"`
+	StudioSoundMix                  *bool     `json:"studioSoundMix,omitempty"`
+	StudioSpriteBackdropInk         *bool     `json:"studioSpriteBackdropInk,omitempty"`
+	StudioSpriteColorInk            *bool     `json:"studioSpriteColorInk,omitempty"`
+	StudioSpriteEditability         *bool     `json:"studioSpriteEditability,omitempty"`
+	StudioSpriteHits                *bool     `json:"studioSpriteHits,omitempty"`
+	StudioSpriteInk                 *bool     `json:"studioSpriteInk,omitempty"`
+	StudioSpriteMotion              *bool     `json:"studioSpriteMotion,omitempty"`
+	StudioSpriteQuad                *bool     `json:"studioSpriteQuad,omitempty"`
+	StudioSpriteRegistration        *bool     `json:"studioSpriteRegistration,omitempty"`
+	StudioSpriteTrails              *bool     `json:"studioSpriteTrails,omitempty"`
+	StudioSpriteTransforms          *bool     `json:"studioSpriteTransforms,omitempty"`
+	StudioTextHits                  *bool     `json:"studioTextHits,omitempty"`
+	StudioTextPoints                *bool     `json:"studioTextPoints,omitempty"`
+	StudioTextRuns                  *bool     `json:"studioTextRuns,omitempty"`
+	StudioTimerObjects              *bool     `json:"studioTimerObjects,omitempty"`
+	StudioTimers                    *bool     `json:"studioTimers,omitempty"`
+	StudioVectorShapes              *bool     `json:"studioVectorShapes,omitempty"`
+	ValidateBatch                   bool      `json:"validateBatch"`
 }
 
 type StudioBehaviorEvent struct {
@@ -1529,7 +1530,7 @@ func (value StudioBehaviorScalar) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTarget. Select one sprite, saved Score span, Cast member (castId, including WAV members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
+// StudioBehaviorTarget. Select one sprite, saved Score span, Cast member (castId, including audio members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.
 type StudioBehaviorTarget struct{ Value StudioBehaviorTargetVariant }
 
 type StudioBehaviorTargetVariant interface{ isStudioBehaviorTargetVariant() }
@@ -3012,7 +3013,7 @@ type StudioFilmLoopChanges struct {
 	Source  *StudioFilmLoopSource `json:"source,omitempty"`
 }
 
-// StudioFilmLoopSource. A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or WAV originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.
+// StudioFilmLoopSource. A single Score scene starting at frame zero. IDs are local except for Cast references to shapes, vectors, images, static text or audio originals in the parent project. Each sprite and channel must occur in a span. Maximum 3,600 frames and 20,000 summed span frames. Nested loops, interactive fields, video, chart links, physics and moveable spans are unsupported.
 type StudioFilmLoopSource struct {
 	AudioClips      []StudioAudioClip         `json:"audioClips"`
 	Channels        []StudioChannel           `json:"channels"`
@@ -3156,7 +3157,7 @@ type StudioMediaCuePosition struct {
 	TimeMs   int64   `json:"timeMs"`
 }
 
-// StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. With capabilities.studioMediaCueReads, WAV import copies embedded cue points to the Cast member. Replacement keeps any existing cue points, otherwise it reads the new WAV. The complete batch must fit the separate 32 MiB transport envelope.
+// StudioMediaData. Canonical padded RFC 4648 standard base64 of the original WAV, MP3, single-stream Ogg Vorbis or Opus, native FLAC, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. Check capabilities.studioAudioFormats for recognized audio types. The local browser checks the declared MIME against the original bytes and must be able to decode the recording. With capabilities.studioMediaCueReads, only WAV import copies embedded cue points to the Cast member. Replacement keeps existing cue points or reads them from a new WAV when none are saved. The complete batch must fit the separate 32 MiB transport envelope.
 type StudioMediaData string
 
 // StudioMessageArguments. Ordered arguments. Text values together may use up to 16,384 UTF-16 code units. Use payload for a single argument.

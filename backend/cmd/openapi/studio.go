@@ -208,8 +208,10 @@ func addStudioSchemas(schemas object) {
 	}
 	mediaRequired := []string{"id", "formatVersion", "encoding", "byteLength", "durationMs", "sha256", "mime"}
 	audioMetadata, videoMetadata := clone(mediaMetadata), clone(mediaMetadata)
-	audioMetadata["mime"] = behaviorChoice("audio/wav")
-	videoMetadata["mime"] = behaviorChoice("video/mp4", "video/webm")
+	audioFormats := []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"}
+	videoFormats := []string{"video/mp4", "video/webm"}
+	audioMetadata["mime"] = behaviorChoice(audioFormats...)
+	videoMetadata["mime"] = behaviorChoice(videoFormats...)
 	videoSide := object{"type": "integer", "minimum": 1, "maximum": 4096}
 	videoMetadata["widthPx"], videoMetadata["heightPx"] = videoSide, videoSide
 	schemas["StudioMediaAssetMetadata"] = object{"oneOf": []any{
@@ -218,7 +220,7 @@ func addStudioSchemas(schemas object) {
 	}}
 	mediaData := clone(schemas["StudioImageData"].(object))
 	mediaData["maxLength"] = studioMediaEncodedLimit
-	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. With capabilities.studioMediaCueReads, WAV import copies embedded cue points to the Cast member. Replacement keeps any existing cue points, otherwise it reads the new WAV. The complete batch must fit the separate 32 MiB transport envelope."
+	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP3, single-stream Ogg Vorbis or Opus, native FLAC, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. Check capabilities.studioAudioFormats for recognized audio types. The local browser checks the declared MIME against the original bytes and must be able to decode the recording. With capabilities.studioMediaCueReads, only WAV import copies embedded cue points to the Cast member. Replacement keeps existing cue points or reads them from a new WAV when none are saved. The complete batch must fit the separate 32 MiB transport envelope."
 	schemas["StudioMediaData"] = mediaData
 	schemas["StudioMediaCuePoint"] = strictObject([]string{"name", "timeMs"}, object{
 		"name":   studioCuePointName(),
@@ -408,7 +410,7 @@ func addStudioSchemas(schemas object) {
 		"id": id, "sceneId": id, "castId": id, "name": name, "firstFrame": frame, "endFrame": spanEndFrame, "volume": studioNumber(0, 1),
 		"offsetFrames": behaviorInteger(0),
 	})
-	schemas["StudioAudioClip"].(object)["description"] = "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames before playback and defaults to zero. The offset plus clip length must fit a safe integer."
+	schemas["StudioAudioClip"].(object)["description"] = "Named Score audio track for an audio Cast member. Start is inclusive and end is exclusive. The clip must fit its saved scene. Optional offsetFrames skips that many source frames at 30 frames per second before playback and defaults to zero. The offset plus clip length must fit a safe integer."
 	schemas["StudioSpanRangeEdit"] = strictObject([]string{"spanId", "channelId", "firstFrame", "endFrame"}, object{
 		"spanId": id, "channelId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 	})
@@ -582,7 +584,7 @@ func addStudioSchemas(schemas object) {
 			strictObject([]string{"sceneId"}, object{"sceneId": id}),
 			strictObject([]string{"castId"}, object{"castId": id}),
 		},
-		"description": "Select one sprite, saved Score span, Cast member (castId, including WAV members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
+		"description": "Select one sprite, saved Score span, Cast member (castId, including audio members for scripted media events), absolute scene frame, movie (movie true) or whole scene (sceneId without frame). A span binding derives its sprite from the saved span and follows that span when moved.",
 	}
 	remove := func(kind, key, cleanup string) object {
 		action := behaviorAction(kind, []string{key}, object{key: id})
@@ -703,7 +705,7 @@ func addStudioSchemas(schemas object) {
 	linkedBodyID["nullable"] = true
 	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
 	setPhysicsLink["description"] = "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links."
-	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
+	mediaMime := behaviorChoice(append(audioFormats, videoFormats...)...)
 	createChartNode := behaviorAction("chartNode.create", []string{"nodeId", "nodeType", "title", "x", "y"}, object{
 		"nodeId": id, "nodeType": behaviorChoice(model.NodeTypes...),
 		"title": object{"type": "string", "minLength": 1, "maxLength": 1000, "pattern": `\S`},
@@ -853,6 +855,10 @@ func addStudioSchemas(schemas object) {
 		"studioKeyboardEvents":     object{"type": "boolean", "description": "Studio v4 can capture focused Stage key down and up, repeat, modifiers and cancellation. Read keyTargets, heldCodes and the last press in state.behaviors."},
 		"studioPrimaryScripts":     object{"type": "boolean", "description": "VNS 4 can select or disconnect a reviewed movie handler independently for each pointer and keyboard press and release. Inspect state.behaviors.primaryScripts and state.inputs[].flushed. A trial shows setPrimaryScript and flushInputEvents effects without changing playback."},
 		"studioInputState":         object{"type": "boolean", "description": "Studio v4 can read the last Stage hit, pointer position, held button, press origin and elapsed input ticks from other scripts. Inspect state.behaviors.inputState, observePointer and observeKeyActivity. Captured trials can reuse an inputState snapshot."},
+		"studioAudioFormats": object{
+			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": len(audioFormats), "items": behaviorChoice(audioFormats...),
+			"description": "Canonical audio MIME types recognized for Cast import and replacement. If absent, use audio/wav only. Use audio/mpeg for MP3, audio/ogg for one Vorbis or Opus stream and audio/flac for native FLAC. Playback also depends on the local browser decoder. Try studio-keyboard (Color keys) to hear MP3, Ogg Vorbis, Ogg Opus and FLAC on Stage.",
+		},
 		"studioMediaTransport":     object{"type": "boolean", "description": "VNS 4 controls video sprites and eight independent sound channels. Read state.behaviors.media for logical playback."},
 		"studioMediaRanges":        object{"type": "boolean", "description": "VNS 4 supports source ranges on video sprites in sixtieths of a second and on individual played or queued sounds in milliseconds."},
 		"studioMediaCues":          object{"type": "boolean", "description": "Cast media supports cuePoints. Script-controlled sounds and video sprites emit VNS 4 cue and end events. Use signal score in a handler to release a matching Score wait."},

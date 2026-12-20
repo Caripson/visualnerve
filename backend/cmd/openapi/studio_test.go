@@ -284,7 +284,7 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 			}
 			if (name == "cast.media.import" || name == "cast.media.replace") &&
 				(props["data"].(map[string]any)["$ref"] != "#/components/schemas/StudioMediaData" ||
-					!reflect.DeepEqual(props["mime"].(map[string]any)["enum"], []any{"audio/wav", "video/mp4", "video/webm"})) {
+					!reflect.DeepEqual(props["mime"].(map[string]any)["enum"], []any{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac", "video/mp4", "video/webm"})) {
 				t.Fatal("Local originals must use strict byte encoding and known containers", action)
 			}
 			if name == "audioClip.upsert" && props["clip"].(map[string]any)["$ref"] != "#/components/schemas/StudioAudioClip" {
@@ -496,8 +496,15 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	if assets["data"] != nil || assets["sha256"] == nil {
 		t.Fatal("Studio inspection must expose asset metadata without original bytes", assets)
 	}
+	audioFormats := []any{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"}
 	for _, raw := range schemas["StudioMediaAssetMetadata"].(map[string]any)["oneOf"].([]any) {
 		fields := raw.(map[string]any)["properties"].(map[string]any)
+		kind := fields["kind"].(object)["enum"].([]any)[0]
+		mime := fields["mime"].(object)["enum"]
+		if kind == "audio" && (!reflect.DeepEqual(mime, audioFormats) || fields["widthPx"] != nil || fields["heightPx"] != nil) ||
+			kind == "video" && !reflect.DeepEqual(mime, []any{"video/mp4", "video/webm"}) {
+			t.Fatal("Score audio and video metadata must keep distinct original formats", fields)
+		}
 		if fields["data"] != nil || fields["sha256"] == nil || fields["durationMs"] == nil {
 			t.Fatal("Studio inspection must expose media metadata without original bytes", fields)
 		}
@@ -505,6 +512,11 @@ func TestStudioContractRequiresStudioAndReusesWriteReceipts(t *testing.T) {
 	project := schemas["StudioDocument"].(map[string]any)["properties"].(map[string]any)
 	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)
 	capabilityFields := capabilities["properties"].(map[string]any)
+	formats := capabilityFields["studioAudioFormats"].(object)
+	if formats["type"] != "array" || formats["uniqueItems"] != true || formats["minItems"] != float64(1) ||
+		formats["maxItems"] != float64(len(audioFormats)) || !reflect.DeepEqual(formats["items"].(object)["enum"], audioFormats) {
+		t.Fatal("Studio audio discovery must match the canonical Cast MIME types", formats)
+	}
 	authoringActions := capabilityFields["authoringActions"].(map[string]any)
 	if project["capabilities"].(map[string]any)["$ref"] != "#/components/schemas/StudioAuthoringCapabilities" ||
 		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation", "spanBehaviorBindings"}) ||

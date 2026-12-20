@@ -39,6 +39,7 @@ import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import {
   studioMediaLimits,
+  studioAudioMimes,
   type StudioMediaAssetV1,
   type StudioMediaCuePoint,
 } from './media-definition';
@@ -843,9 +844,9 @@ function mediaAsset(
   requireValue(
     isVideo
       ? item.mime === 'video/mp4' || item.mime === 'video/webm'
-      : item.kind === 'audio' && item.mime === 'audio/wav',
+      : item.kind === 'audio' && studioAudioMimes.some((mime) => mime === item.mime),
     `${path}.mime`,
-    'Choose WAV audio or MP4/WebM video.',
+    'Choose WAV, MP3, Ogg or FLAC audio, or MP4/WebM video.',
   );
   integer(item.byteLength, 1, `${path}.byteLength`);
   if (item.byteLength > studioMediaLimits.assetBytes)

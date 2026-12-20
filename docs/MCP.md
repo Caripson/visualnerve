@@ -546,7 +546,7 @@ Use `channel.move {channelId, index}` to reorder a channel within its own Score 
 
 Check `capabilities.studioCastFrames` before using `span.upsert` with `span.castFrames`. Each entry supplies a span-relative `frame` and the `castId` of a shape or image. Optional positive multipliers `widthScale` and `heightScale` size that entry around the same center. Both default to 1. Sprites with physics bodies keep their base dimensions. Use up to 256 strictly increasing frame offsets. Omit the field to retain existing switches or pass `[]` to clear them. The same sprite changes artwork in Score, preview, export and Player. [Switch Cast images on Score](STUDIO_DEV_MCP.md#switch-cast-images-on-score)
 
-Look for `filmLoop.capture` in `capabilities.authoringActions` to reuse a Score range in Cast. Send the scene, span IDs, frame range and name. Include `audioClipIds` for WAV sound. A trimmed audio clip adds the skipped frames to its `offsetFrames`. Use the returned Cast ID with `sprite.placeAtPlayhead`. Use `filmLoop.update` to change the shared member and `sprite.filmLoop` to set or clear playback overrides for one sprite. Use `filmLoop.restore` to recover editable spans and audio clips on new channels. [Film Loop examples](STUDIO_DEV_MCP.md#capture-and-place-a-film-loop)
+Look for `filmLoop.capture` in `capabilities.authoringActions` to reuse a Score range in Cast. Send the scene, span IDs, frame range and name. Include `audioClipIds` for selected audio clips. A trimmed audio clip adds the skipped frames to its `offsetFrames`. Use the returned Cast ID with `sprite.placeAtPlayhead`. Use `filmLoop.update` to change the shared member and `sprite.filmLoop` to set or clear playback overrides for one sprite. Use `filmLoop.restore` to recover editable spans and audio clips on new channels. [Film Loop examples](STUDIO_DEV_MCP.md#capture-and-place-a-film-loop)
 
 Check `capabilities.authoringActions` for `span.recordMotion` and `track.positionTween`. For [recorded motion](STUDIO_DEV_MCP.md#record-sprite-motion), supply a scene ID, a shared start frame and equally long lists of absolute Stage positions. Keep every input frame even when using `keySpacing` to reduce the number of saved keys. Reread the project for new track and key IDs.
 
@@ -608,11 +608,13 @@ Check `capabilities.studioFunctions` before using typed functions, lists or maps
 
 With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.md#inspect-script-tempo) through `state.score.scriptTempoFps` and `tempo` trace rows. A captured trial can vary the live and saved frame rates without touching playback.
 
+Check `capabilities.studioAudioFormats` before [importing or replacing a Cast recording](STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video). Use `audio/wav` for WAV, `audio/mpeg` for MP3, `audio/ogg` for one Vorbis or Opus stream and `audio/flac` for native FLAC. If the list is absent, use WAV only. The browser must be able to decode the original. Validate the batch first to catch MIME mismatches or unreadable files without changing the project.
+
 With `capabilities.studioMediaTransport`, [inspect independent playback](STUDIO_DEV_MCP.md#inspect-scripted-media) in `state.behaviors.media`. A saved video sprite and the eight script sound channels can keep playing while Score waits. Read the queue in playback order and compare a captured handler trial with the original trace.
 
 With `capabilities.studioMediaRanges`, [inspect two sections of the same recording](STUDIO_DEV_MCP.md#inspect-media-ranges). Match each `queueRanges` entry to its Cast ID by index. Video in and out points use sixtieths of a second. Sounds use milliseconds.
 
-With `capabilities.studioMediaCues`, [release a Score wait at a cue point](STUDIO_DEV_MCP.md#inspect-media-cue-points). Send a full `cast.upsert` with the media member's saved `assetId` and `content.cuePoints`. Start playback from VNS 4 and inspect cue and end events in `state.behaviors.trace`. A WAV accepts a Cast binding by `castId` without a sprite. An ordinary Score clip alone does not dispatch these events.
+With `capabilities.studioMediaCues`, [release a Score wait at a cue point](STUDIO_DEV_MCP.md#inspect-media-cue-points). Send a full `cast.upsert` with the media member's saved `assetId` and `content.cuePoints`. Start playback from VNS 4 and inspect cue and end events in `state.behaviors.trace`. An audio member accepts a Cast binding by `castId` without a sprite. An ordinary Score clip alone does not dispatch these events.
 
 With `capabilities.studioMediaCueReads`, import a marked WAV and [read the cues and playback positions](STUDIO_DEV_MCP.md#read-cast-cues-and-playback-positions). Inspect `project.cast[].content.cuePoints`. VNS 4 reads Cast lists in pages of 64. Use `mostRecentCuePoint` and `isPastCuePoint` for script sound channels or video sprites. Captured trials reuse `state.behaviors.trace[].mediaCuePositions` automatically.
 
@@ -623,6 +625,8 @@ With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DE
 When `capabilities.studioPlaySequences` is true, [inspect sequence playback](STUDIO_DEV_MCP.md#inspect-sequence-playback) via `visual_nerve_request`. Read `state.score.sequenceDepth` and the `play` and `return` arrivals before and after each activation. With `capabilities.studioPlayContinuations`, follow `resumedFromLine` in the Behavior trace and `suspendedAtLine` in an isolated trial.
 
 Create `studio-night-mix` to [try Night mix](STUDIO_DEV_MCP.md#try-night-mix). After reviewing both scripts, follow a crossfade on channels 1 and 2, swap speakers and compare a paused snapshot with replay.
+
+Create `studio-keyboard` to [try Color keys](STUDIO_DEV_MCP.md#try-color-keys). Review **Play keys** and press Play. The movie script draws a keyboard and plays MP3, Ogg Vorbis, Ogg Opus and FLAC notes from Cast in order. Focus Stage and press 1 to 4 or click the colored spots to hear one note at a time.
 
 Create `studio-postcards` to [try Coast postcards](STUDIO_DEV_MCP.md#try-coast-postcards). Review and allow **Turn card**. Use `visual_nerve_request` to send a primary `stage-pointer` release to **Visit headland** and inspect the `goto` arrival and its bound marker.
 

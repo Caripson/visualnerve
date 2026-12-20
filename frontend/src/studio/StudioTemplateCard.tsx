@@ -326,6 +326,28 @@ export function StudioTemplateCard({
             <path d="M11 56H115" stroke="#e1efe6" strokeWidth="6" strokeDasharray="14 4" />
           </svg>
         )}
+        {template.key === 'studio-keyboard' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#13263c" />
+            <path stroke="#527087" d="M11 13h11m80 0h11" />
+            {['#ff9676', '#ffd67b', '#6ddbc0', '#a8a2fc'].map((color, index) => (
+              <circle key={color} cx={32 + index * 20} cy="13" r="4.5" fill={color} />
+            ))}
+            <rect x="8" y="21" width="108" height="39" rx="2" fill="#081620" />
+            {Array.from({ length: 8 }, (_, index) => (
+              <g key={index} transform={`translate(${10.5 + index * 13} 23)`}>
+                <rect width="12" height="35" rx="1.5" fill="#c6bda8" />
+                <rect width="12" height="32" rx="1.5" fill="#fff7e7" />
+              </g>
+            ))}
+            {[23, 49, 62, 88, 101].map((x) => (
+              <g key={x} transform={`translate(${x - 4} 22)`}>
+                <rect width="8" height="21" rx="1.5" fill="#081620" />
+                <rect x="1" width="6" height="18" rx="1" fill={x === 49 ? '#ffd67b' : '#24384c'} />
+              </g>
+            ))}
+          </svg>
+        )}
         {template.key === 'studio-sunrise' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />

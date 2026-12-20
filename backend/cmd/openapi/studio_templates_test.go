@@ -18,6 +18,9 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		if !strings.Contains(op["description"].(string), "studio-night-mix (Night mix)") {
 			t.Fatal("Studio template discovery must name the sound mixer", path)
 		}
+		if !strings.Contains(op["description"].(string), "studio-keyboard (Color keys)") {
+			t.Fatal("Studio template discovery must name the keyboard example", path)
+		}
 	}
 	schemas := doc["components"].(object)["schemas"].(object)
 	input := schemas["DiagramInput"].(object)
@@ -42,6 +45,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		"studio-print-desk":    "freeform",
 		"studio-postcards":     "freeform",
 		"studio-night-mix":     "freeform",
+		"studio-keyboard":      "freeform",
 		"studio-sunrise":       "freeform",
 		"studio-pinwheels":     "freeform",
 		"studio-launch-clock":  "freeform",
@@ -65,6 +69,10 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 	}
 	if slices.Index(enum, "studio-night-mix") != slices.Index(enum, "studio-postcards")+1 {
 		t.Fatal("Night mix must follow Coast postcards in the Studio template catalog")
+	}
+	if slices.Index(enum, "studio-keyboard") != slices.Index(enum, "studio-night-mix")+1 ||
+		slices.Index(enum, "studio-sunrise") != slices.Index(enum, "studio-keyboard")+1 {
+		t.Fatal("Color keys must sit between Night mix and Scripted sunrise")
 	}
 	constraints := input["allOf"].([]any)
 	var found map[string]string

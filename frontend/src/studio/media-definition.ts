@@ -1,6 +1,8 @@
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 
-export const studioMediaMimes = ['audio/wav', 'video/mp4', 'video/webm'] as const;
+export const studioAudioMimes = ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'] as const;
+export type StudioAudioMime = (typeof studioAudioMimes)[number];
+export const studioMediaMimes = [...studioAudioMimes, 'video/mp4', 'video/webm'] as const;
 export type StudioMediaMime = (typeof studioMediaMimes)[number];
 
 export const studioMediaLimits = {
@@ -18,7 +20,7 @@ export interface StudioMediaCuePoint {
 }
 
 export type StudioMediaMetadata = { durationMs: number } & (
-  | { kind: 'audio'; mime: 'audio/wav' }
+  | { kind: 'audio'; mime: StudioAudioMime }
   | { kind: 'video'; mime: 'video/mp4' | 'video/webm'; widthPx: number; heightPx: number }
 );
 

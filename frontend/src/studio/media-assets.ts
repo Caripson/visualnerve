@@ -11,6 +11,7 @@ import {
   type StudioMediaAssetV1,
   type StudioMediaMetadata,
 } from './media-definition';
+import type { StudioAudioInfo } from './compressed-audio';
 import type { StudioMediaCueReport } from './wav-cue-points';
 
 export { studioMediaLimits, studioMediaMimes, type StudioMediaAssetV1 } from './media-definition';
@@ -33,6 +34,7 @@ export function studioMediaCueReport(media: PreparedStudioMedia): StudioMediaCue
 
 type MediaFormat =
   | { kind: 'audio'; mime: 'audio/wav' }
+  | ({ kind: 'audio' } & StudioAudioInfo)
   | { kind: 'video'; mime: 'video/mp4' | 'video/webm' };
 
 function ascii(bytes: Uint8Array, from: number, length: number) {
@@ -95,7 +97,7 @@ function webm(bytes: Uint8Array, view: DataView): boolean {
   return false;
 }
 
-function mediaFormat(buffer: ArrayBuffer): MediaFormat {
+async function mediaFormat(buffer: ArrayBuffer): Promise<MediaFormat> {
   const bytes = new Uint8Array(buffer);
   if (bytes.length >= 12) {
     const view = new DataView(buffer);
@@ -108,14 +110,33 @@ function mediaFormat(buffer: ArrayBuffer): MediaFormat {
     if (mpeg4(bytes, view)) return { kind: 'video', mime: 'video/mp4' };
     if (webm(bytes, view)) return { kind: 'video', mime: 'video/webm' };
   }
-  throw new StorageError(422, 'Choose a local WAV audio, MP4 video or WebM video file.');
+  const { inspectStudioAudio } = await import('./compressed-audio');
+  const audio = inspectStudioAudio(buffer);
+  if (audio) return { kind: 'audio', ...audio };
+  throw new StorageError(
+    422,
+    'Choose a local WAV, MP3, Ogg Vorbis, Ogg Opus or FLAC audio file, or MP4/WebM video.',
+  );
 }
 
 function readMetadata(element: HTMLMediaElement, format: MediaFormat): StudioMediaMetadata {
   const durationMs = Math.round(element.duration * 1000);
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0)
     throw new StorageError(422, 'The media file needs a finite, positive duration.');
-  if (format.kind === 'audio') return { ...format, durationMs };
+  if (format.kind === 'audio') {
+    // Browsers include different amounts of encoder priming and final packet
+    // padding in duration. Use the same stream clock on import and reopen.
+    if ('codec' in format) {
+      const tolerance = 1 + format.paddingMs;
+      if (Math.abs(format.durationMs - durationMs) > tolerance)
+        throw new StorageError(
+          422,
+          `The decoded ${format.codec} duration does not match the audio stream. Export the recording again as WAV or FLAC.`,
+        );
+      return { kind: 'audio', mime: format.mime, durationMs: format.durationMs };
+    }
+    return { ...format, durationMs };
+  }
   const { videoWidth: widthPx, videoHeight: heightPx } = element as HTMLVideoElement;
   if (!widthPx || !heightPx) throw new StorageError(422, 'The file has no playable video track.');
   if (
@@ -137,8 +158,18 @@ async function decodeMedia(
 ): Promise<StudioMediaMetadata> {
   signal?.throwIfAborted();
   const element = document.createElement(format.kind);
-  if (!element.canPlayType(format.mime))
-    throw new StorageError(422, 'This browser cannot decode the selected media format.');
+  const failed = () =>
+    new StorageError(
+      422,
+      'codec' in format
+        ? `This browser could not decode the ${format.codec} recording. Try another browser or export it as a PCM WAV.`
+        : 'The browser could not decode the selected media.',
+    );
+  const type =
+    format.mime === 'audio/ogg'
+      ? `audio/ogg; codecs="${format.codec === 'Ogg Opus' ? 'opus' : 'vorbis'}"`
+      : format.mime;
+  if (!element.canPlayType(type)) throw failed();
   element.preload = 'auto';
   element.muted = true;
   const objectUrl = URL.createObjectURL(new Blob([buffer], { type: format.mime }));
@@ -164,11 +195,7 @@ async function decodeMedia(
         },
         options,
       );
-      element.addEventListener(
-        'error',
-        () => reject(new StorageError(422, 'The browser could not decode the selected media.')),
-        options,
-      );
+      element.addEventListener('error', () => reject(failed()), options);
       timer = setTimeout(
         () => reject(new StorageError(422, 'The browser did not finish reading the media file.')),
         decodeTimeoutMs,
@@ -208,7 +235,7 @@ export async function prepareStudioMedia(
   signal?: AbortSignal,
 ): Promise<PreparedStudioMedia> {
   const buffer = await mediaBuffer(file, signal);
-  const metadata = await decodeMedia(buffer, mediaFormat(buffer), signal);
+  const metadata = await decodeMedia(buffer, await mediaFormat(buffer), signal);
   const sha256 = await mediaDigest(buffer, signal);
   const unpadded = base64url(new Uint8Array(buffer)).replaceAll('-', '+').replaceAll('_', '/');
   const prepared: PreparedStudioMedia = Object.freeze({
@@ -221,7 +248,7 @@ export async function prepareStudioMedia(
     byteLength: buffer.byteLength,
     sha256,
   });
-  if (metadata.kind === 'audio') {
+  if (metadata.mime === 'audio/wav') {
     const { readWavCuePoints } = await import('./wav-cue-points');
     signal?.throwIfAborted();
     const report = readWavCuePoints(buffer, metadata.durationMs);
@@ -252,7 +279,7 @@ export async function verifyStudioMediaAssets(
     const buffer = await mediaBuffer(studioMediaBlob(asset), signal);
     if (buffer.byteLength !== asset.byteLength || (await mediaDigest(buffer, signal)) !== digest)
       throw mismatch();
-    const format = mediaFormat(buffer);
+    const format = await mediaFormat(buffer);
     if (format.mime !== asset.mime) throw mismatch();
     const decoded = await decodeMedia(buffer, format, signal);
     if (!studioMediaMetadataMatches(decoded, asset)) throw mismatch();
@@ -343,6 +370,9 @@ export function replaceStudioCastMedia(
   if (!project || member?.content.kind !== 'media')
     throw new StorageError(422, 'Choose a Cast audio or video member to replace.');
   const previous = member.content.assetId;
+  const prior = project.mediaAssets?.find((asset) => asset.id === previous);
+  if (prior && prior.kind !== media.kind)
+    throw new StorageError(422, `Choose another ${prior.kind} file to replace this Cast member.`);
   const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
   const cuePoints = member.content.cuePoints?.length
     ? undefined

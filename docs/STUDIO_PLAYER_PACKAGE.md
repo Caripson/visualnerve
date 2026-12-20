@@ -198,7 +198,7 @@ Allow the reviewed [transport scripts](../hugo/content/help/visual-nerve-script.
 
 Score clips follow the live tempo relative to 30 fps. Some browsers mute audio at extreme rates. If the browser rejects or clamps a requested speed, Player pauses continuous playback and seeks the medium to the current Score position. It retries playback on a supported rate change.
 
-A reviewed [video and soundtrack script](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) can start a video and queue WAV members during Score Hold. The eight script channels and controlled video sprites follow the run clock. Their positions stay fixed during global Pause. Leaving the scene releases them. A read-only seek previews the authored video silently.
+A reviewed [video and soundtrack script](../hugo/content/help/visual-nerve-script.md#play-a-video-and-queue-a-soundtrack) can start a video and queue audio members during Score Hold. The eight script channels and controlled video sprites follow the run clock. Their positions stay fixed during global Pause. Leaving the scene releases them. A read-only seek previews the authored video silently.
 
 Try [playing two sections of one WAV](../hugo/content/help/visual-nerve-script.md#play-part-of-a-recording) with a video excerpt. The script selects the parts to play. The ZIP still contains the full originals, including material outside those in and out points. Review **Included audio and video originals** before sharing. Each scheduled use lists the frames in Score, the volume and the first and last source frames played. Scripts can select other parts of the same original.
 
@@ -210,7 +210,7 @@ An included script that [reads a Cast cue list](BEHAVIOR_LANGUAGE_CONTRACT.md#in
 
 Try the [stereo fade example](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound) with headphones. A pan change during a fade waits until the fade ends. The master control scales the result. If the browser suspends audio output, choose **Enable media playback**. Browsers without Web Audio keep the mix centered and apply volume at the run update rate.
 
-The package includes WAV and MP4/WebM originals referenced by retained clips, sprites and scripts. A WAV played only by name needs no Score placement. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
+The package includes WAV, MP3, Ogg Vorbis, Ogg Opus, FLAC and MP4/WebM originals referenced by retained clips, sprites and scripts. A sound played only by name needs no Score placement. Try [Color keys](../hugo/content/help/studio-templates.md#color-keys) to check all four compressed audio formats on a target device. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
 
 If **Enable media playback** is focused when permission is confirmed, focus moves to **Playback**. Press Tab to reach the next available playback control.
 

@@ -110,7 +110,13 @@ import {
   replaceStudioCastMedia,
   type PreparedStudioMedia,
 } from './media-assets';
-import { studioMediaLimits, studioMediaMimes, type StudioMediaMime } from './media-definition';
+import {
+  studioAudioMimes,
+  studioMediaLimits,
+  studioMediaMimes,
+  type StudioMediaMime,
+  type StudioAudioMime,
+} from './media-definition';
 import {
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
@@ -318,6 +324,7 @@ export interface StudioBridgeProjection {
     studioMediaCues?: boolean;
     studioMediaWaits?: boolean;
     studioMediaCueReads?: boolean;
+    studioAudioFormats?: StudioAudioMime[];
     studioScoreTransport?: boolean;
     studioFrameNavigation?: boolean;
     studioPlayContinuations?: boolean;
@@ -639,6 +646,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMediaCues: true,
       studioMediaWaits: true,
       studioMediaCueReads: true,
+      studioAudioFormats: [...studioAudioMimes],
       studioScoreTransport: true,
       studioFrameNavigation: true,
       studioPlayContinuations: true,
@@ -1822,7 +1830,10 @@ export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
       invalid(`${path}.data`, 'Provide original bytes as base64.');
     const mime = studioMediaMimes.find((value) => value === input.mime);
     if (type.startsWith('cast.media.') && !mime)
-      invalid(`${path}.mime`, 'Choose audio/wav, video/mp4 or video/webm.');
+      invalid(
+        `${path}.mime`,
+        'Choose audio/wav, audio/mpeg, audio/ogg, audio/flac, video/mp4 or video/webm.',
+      );
     requests.push({ index, data: input.data, mime });
   }
   return requests;
@@ -1887,6 +1898,11 @@ export async function prepareStudioBridgeOriginals(
               kind: 'image',
               asset: await prepareStudioImage(new File([bytes], 'Studio image'), signal),
             };
+        if (mime && original.kind === 'media' && original.asset.mime !== mime)
+          invalid(
+            `actions.${index}.mime`,
+            `The original is ${original.asset.mime}. Set mime to match the file.`,
+          );
         byData.set(data, original);
       } catch (error) {
         signal.throwIfAborted();

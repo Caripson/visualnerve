@@ -114,6 +114,19 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestStudioAudioFormatsRoundTrip(t *testing.T) {
+	const capabilities = `{"authoringActions":["cast.media.import","cast.media.replace"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"spanBehaviorBindings":true,"studioAudioFormats":["audio/wav","audio/mpeg","audio/ogg","audio/flac"]}`
+	roundTrip(t, []byte(capabilities), &StudioAuthoringCapabilities{})
+	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`
+	for _, mime := range []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"} {
+		const fields = `"kind":"audio","id":"0cb33c81-b159-49ee-9cfc-2252b6765be0","formatVersion":1,"encoding":"base64","byteLength":4096,"durationMs":1524,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`
+		roundTrip(t, []byte(`{`+fields+`,"mime":"`+mime+`"}`), &StudioMediaAssetMetadata{})
+		args := `"castId":` + member + `,"mime":"` + mime + `","data":"AA=="`
+		batch := `{"baseVersion":7,"actions":[{"type":"cast.media.import","name":"Theme",` + args + `},{"type":"cast.media.replace",` + args + `}]}`
+		roundTrip(t, []byte(batch), &StudioCommandBatch{})
+	}
+}
+
 func TestStudioMediaRangeRoundTrip(t *testing.T) {
 	const sprite = `"0cb33c81-b159-49ee-9cfc-2252b6765be0"`
 	const member = `"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"`

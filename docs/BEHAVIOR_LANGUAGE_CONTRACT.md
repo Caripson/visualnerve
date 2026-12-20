@@ -251,7 +251,7 @@ All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointe
 
 All fades accept an optional `over duration ms`. The default is 1,000 ms. Use a whole number from 1 through 604,800,000. A fresh fade samples the current level. A pan change waits for the active fade to finish. Replacing the fade or writing volume directly applies any waiting pan first. To restore sound after a complete fade out, use `fade sound 1 to 0.6` or set the level and fade in together. See [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound).
 
-Bind a required text parameter to a saved video sprite UUID or use `event.spriteId` on a video. A command for a sprite outside its span records a conflict. An audio name is a quoted literal and must identify exactly one WAV member across the whole Cast. Sound channel numbers are integers from 1 to 8, separate from Score tracks and runtime sprites.
+Bind a required text parameter to a saved video sprite UUID or use `event.spriteId` on a video. A command for a sprite outside its span records a conflict. An audio name is a quoted literal and must identify exactly one audio member across the whole Cast. WAV, MP3, Ogg Vorbis, Ogg Opus and native FLAC share the same channel, cue and range operations. Sound channel numbers are integers from 1 to 8, separate from Score tracks and runtime sprites.
 
 The [run clock](STUDIO_DEV_CONTRACT.md#scripted-media-playback) advances these media during Hold and waits. The initial sound level is 1 with mute and loop off. Scene changes and Reset clear all settings. A read-only scrub shows the authored video frame silently.
 

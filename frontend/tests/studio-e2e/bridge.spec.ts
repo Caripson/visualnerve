@@ -655,6 +655,7 @@ end`;
       studioMediaCues: true,
       studioMediaWaits: true,
       studioMediaCueReads: true,
+      studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
     });
     expect((await mcp<StudioDocument>(path)).capabilities).toEqual(capabilities);
     const { id } = await mcp<Run>(
@@ -19016,6 +19017,104 @@ test('revoking the bridge grant during Explain camera movement prevents a run fr
   }
 });
 
+test('REST and MCP preserve compressed Cast audio across import and replacement', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const graphPath = '/diagrams/' + graph.diagram.id;
+    const path = graphPath + '/studio';
+    const commands = path + '/commands';
+    const initial = await rest<StudioDocument>(path);
+    expect(initial.capabilities.studioAudioFormats).toEqual([
+      'audio/wav',
+      'audio/mpeg',
+      'audio/ogg',
+      'audio/flac',
+    ]);
+    const actions = await Promise.all(
+      [
+        ['chime.mp3', 'audio/mpeg'],
+        ['chime-vorbis.ogg', 'audio/ogg'],
+        ['chime-opus.ogg', 'audio/ogg'],
+        ['chime.flac', 'audio/flac'],
+      ].map(async ([name, mime]) => ({
+        type: 'cast.media.import',
+        name,
+        mime,
+        castId: randomUUID(),
+        data: (
+          await readFile(new URL('../../src/studio/template-fixtures/' + name, import.meta.url))
+        ).toString('base64'),
+      })),
+    );
+    const batch = { baseVersion: initial.baseVersion, actions };
+    for (const bad of [
+      { ...actions[0], mime: 'audio/flac' },
+      { ...actions[1], mime: 'audio/opus' },
+      { ...actions[2], data: actions[2].data.slice(0, 128) },
+    ]) {
+      const wrong = { ...batch, actions: [actions[3], bad] };
+      const expected = await mcp(commands + '/validate', 'POST', wrong, 422);
+      expect(await rest(commands, 'POST', wrong, 422)).toEqual(expected);
+    }
+    expect(await mcp(path)).toEqual(initial);
+    const receipt = await mcp<AuthoringResult>(commands, 'POST', batch);
+    const saved = await rest<StudioDocument>(path);
+    const originals = getStudioProject(await rest<Graph>(graphPath))!.mediaAssets!;
+    expect(originals).toHaveLength(4);
+    for (const [index, action] of actions.entries()) {
+      const asset = {
+        id: receipt.results[index].assetId,
+        kind: 'audio',
+        mime: action.mime,
+        durationMs: 2000,
+      };
+      expect(originals[index]).toMatchObject({ ...asset, data: action.data });
+      expect(saved.project!.mediaAssets![index]).toMatchObject(asset);
+      expect(saved.project!.mediaAssets![index]).not.toHaveProperty('data');
+    }
+    const original = saved.project!.cast.find((m) => m.id === actions[0].castId)!;
+    const cuePoints = [{ name: 'Start', timeMs: 1200 }];
+    const changed = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: receipt.baseVersion,
+      actions: [
+        {
+          type: 'cast.upsert',
+          member: { ...original, content: { ...original.content, cuePoints } },
+        },
+        {
+          type: 'cast.media.replace',
+          castId: original.id,
+          mime: actions[3].mime,
+          data: actions[3].data,
+        },
+      ],
+    });
+    const after = await mcp<StudioDocument>(path);
+    expect(after.baseVersion).toBe(changed.baseVersion);
+    expect(after.project!.cast.find((m) => m.id === original.id)?.content).toEqual({
+      kind: 'media',
+      assetId: receipt.results[3].assetId,
+      cuePoints,
+    });
+    expect(after.project!.mediaAssets).toHaveLength(3);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP keep exact Score media originals and leave native run state unchanged', async ({
   page,
   playwright,
@@ -20375,6 +20474,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-fields',
       'studio-handoff',
       'studio-headline',
+      'studio-keyboard',
       'studio-launch-clock',
       'studio-light-trails',
       'studio-mass-and-impulse',
@@ -20404,6 +20504,15 @@ test('REST and MCP discover Studio templates and make independent editable copie
     const desk = await mcp<TemplateRecord>('/templates/studio-print-desk');
     expect(desk).toMatchObject({ id: 'studio-print-desk', name: 'Print desk', builtin: true });
     expect(desk.graph.nodes).toHaveLength(0);
+    const keyboard = await mcp<TemplateRecord>('/templates/studio-keyboard');
+    expect(keyboard).toMatchObject({ name: 'Color keys', builtin: true, graph: { nodes: [] } });
+    const sounds = getStudioProject(keyboard.graph)!.mediaAssets!;
+    expect(sounds.map(({ mime }) => mime)).toEqual([
+      'audio/mpeg',
+      'audio/ogg',
+      'audio/ogg',
+      'audio/flac',
+    ]);
     const night = await mcp<TemplateRecord>('/templates/studio-night-mix');
     expect(night).toMatchObject({
       id: 'studio-night-mix',
@@ -20503,6 +20612,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-print-desk', 'freeform'],
       ['studio-postcards', 'freeform'],
       ['studio-night-mix', 'freeform'],
+      ['studio-keyboard', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-launch-clock', 'freeform'],
@@ -20568,6 +20678,19 @@ test('REST and MCP discover Studio templates and make independent editable copie
           );
         }
       }
+      if (templateKey === 'studio-keyboard') {
+        const { mediaAssets, movieBehaviors } = document.project!;
+        const play = document.definitions.find(({ name }) => name === 'Play keys')!;
+        expect(play.source).toContain('on startMovie');
+        expect(movieBehaviors).toMatchObject([{ definitionId: play.id, enabled: true }]);
+        expect(mediaAssets).toHaveLength(4);
+        for (const original of sounds) {
+          const clip = mediaAssets!.find(({ sha256 }) => sha256 === original.sha256)!;
+          expect(clip).toMatchObject({ durationMs: 2000, mime: original.mime });
+          expect(clip.id).not.toBe(original.id);
+          expect(clip).not.toHaveProperty('data');
+        }
+      }
       if (templateKey === 'studio-night-mix') {
         expect(created.id).not.toBe(night.graph.diagram.id);
         expect(document.capabilities).toMatchObject({
@@ -20577,6 +20700,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
           studioMediaCues: true,
           studioMediaWaits: true,
           studioMediaCueReads: true,
+          studioAudioFormats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/flac'],
         });
         const { cast, sprites, mediaAssets, movieBehaviors, behaviorInstances } = document.project!;
         const tape = document.definitions.find(({ name }) => name === 'Tape start')!;

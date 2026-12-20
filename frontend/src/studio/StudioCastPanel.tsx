@@ -94,7 +94,10 @@ export type StudioCastUsageTarget =
   | { kind: 'audio'; clipId: string };
 
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
-const mediaFiles = 'audio/wav,audio/x-wav,video/mp4,video/webm,.wav,.mp4,.webm';
+const audioFiles =
+  'audio/wav,audio/x-wav,audio/mpeg,audio/ogg,audio/flac,audio/x-flac,.wav,.mp3,.ogg,.oga,.opus,.flac';
+const videoFiles = 'video/mp4,video/webm,.mp4,.webm';
+const mediaFiles = audioFiles + ',' + videoFiles;
 type CastFilePicker = 'image' | 'media' | 'replace';
 type CastFileRequest = { documentSession: number; castId?: string; originalKey?: string };
 
@@ -654,7 +657,10 @@ export function StudioCastPanel({
         }
         setDropError('');
         const file = files[0];
-        if (/^(audio|video)\//.test(file.type) || /\.(wav|mp4|webm)$/i.test(file.name))
+        if (
+          /^(audio|video)\//.test(file.type) ||
+          /\.(wav|mp3|ogg|oga|opus|flac|mp4|webm)$/i.test(file.name)
+        )
           onImport(file, true);
         else importImages([file]);
       }}
@@ -811,7 +817,7 @@ export function StudioCastPanel({
         </div>
       )}
       {showMembers && (!compact || !members.length) && (
-        <p className="studio-cast-drop">Drop an image, WAV, MP4 or WebM here</p>
+        <p className="studio-cast-drop">Drop an image, WAV, MP3, Ogg, FLAC, MP4 or WebM here</p>
       )}
       {showMembers && (visibleMembers.length > 0 || !searchShowsBehaviors) && (
         <ul className="studio-cast-list" aria-label="Cast members" aria-busy={busy}>
@@ -1355,13 +1361,7 @@ export function StudioCastPanel({
           </button>
           <input
             aria-label={selectedMedia ? 'Replacement Cast media' : 'Replacement Cast image'}
-            accept={
-              selectedMedia
-                ? isAudio
-                  ? 'audio/wav,.wav'
-                  : 'video/mp4,video/webm,.mp4,.webm'
-                : rasterImages
-            }
+            accept={selectedMedia ? (isAudio ? audioFiles : videoFiles) : rasterImages}
             ref={replaceInput}
             type="file"
             disabled={fileControlsDisabled}

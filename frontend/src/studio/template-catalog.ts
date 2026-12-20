@@ -23,6 +23,7 @@ export type StudioTemplateKey =
   | 'studio-print-desk'
   | 'studio-postcards'
   | 'studio-night-mix'
+  | 'studio-keyboard'
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-launch-clock'
@@ -213,6 +214,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'The mix changes over two seconds. The instruments switch sides when the fade ends.',
     edit: 'In Cast, edit the pan values in Tape start or the fade durations in Mix.',
+  },
+  {
+    key: 'studio-keyboard',
+    name: 'Color keys',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Play a piano with MP3, Ogg Vorbis, Opus and FLAC notes.',
+    assumptions: 'Cast holds four sounds. Score waits for 60 seconds so you can play along.',
+    steps: [
+      'Open Window → Code and choose Movie. Under Saved Behavior, select Play keys, then review and allow it.',
+      'Choose Preview Stage and Play. Listen to the four notes. Click a dot or tab to Stage and press 1–4.',
+    ],
+    result:
+      'The keyboard appears and plays A4, C♯5, E5 and A5. Each note lights its dot and shows its format.',
+    edit: 'Open Play keys in Cast. Change a color in on startMovie, then save and review the new source.',
   },
   {
     key: 'studio-sunrise',

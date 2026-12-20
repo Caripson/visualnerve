@@ -75,11 +75,14 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
+| `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
+| `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
-| `studio-night-mix` | [Try Night mix](#try-night-mix). Crossfade two WAV loops and swap their stereo positions from six buttons. |
-| `studio-postcards` | [Try Coast postcards](#try-coast-postcards). Follow a Cast pointer release to a different scene and inspect the captured marker. |
 | `studio-print-desk` | [Try Print desk](#try-print-desk). Edit **Draft** and compare independent HTML and RTF copies of the formatted text. |
+| `studio-postcards` | [Try Coast postcards](#try-coast-postcards). Follow a Cast pointer release to a different scene and inspect the captured marker. |
+| `studio-night-mix` | [Try Night mix](#try-night-mix). Crossfade two WAV loops and swap their stereo positions from six buttons. |
+| `studio-keyboard` | [Try Color keys](#try-color-keys). Hear four audio formats in sequence, then play the notes with the keyboard or pointer. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
 | `studio-launch-clock` | [Inspect timer objects](#inspect-timer-objects) and change which handler fires during a countdown. |
@@ -87,8 +90,6 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-pixel-arcade` | [Try Pixel arcade](#try-pixel-arcade). Click Stage to repaint the eyes of both robots in one shared bitmap. |
 | `studio-vector-wings` | [Try Vector wings](#try-vector-wings). Draw two butterfly wings from one script and reshape only the right wing. |
 | `studio-handoff` | [Try Score handoff](#try-score-handoff). Keep the sun in place as Score crosses a gap, then release it to the current frame. |
-| `studio-fields` | Allow **Digits only** on **Postal code**. [Try editable text](#try-editable-text) in the two fields. |
-| `studio-slider` | Allow the two scripts on **Handle** and **Sun**. [Try a constrained drag](#try-a-constrained-drag), inspect the live positions, then reset. |
 | `studio-moveable` | [Try Parcel sorting](#try-parcel-sorting). Drag one parcel freely and keep another within a scripted boundary. |
 | `studio-minimap` | [Try Map explorer](#try-map-explorer). Map points and rectangles between views. |
 | `studio-matte` | [Try Matte lab](#try-matte-lab). Drag a disc across a notched tile. Its color shows whether it is clear, touching or fully inside the tile. |
@@ -1004,7 +1005,7 @@ end
 
 Enable both bindings, review and allow their sources in Studio, and start a fresh run. The playhead waits while the sound plays. At the second cue, check `state.behaviors.trace[].event` for `cuePointNumber: 2`, `cuePointName: "Release"` and `timeMs: 1200`. The signal clears the matching entry in `state.score.waits`. Pause and [try the captured handler](#try-a-studio-behavior-handler). The trial proposes a `signalScore` effect with `signal: "release"` and leaves the live playhead alone.
 
-Only playback under explicit VNS 4 media commands emits these events. A WAV placed on Score or a video following its authored span alone emits none. Delivery visits the following scopes in order, skipping missing handlers. Use `pass` to forward a handled event or `stopEvent` to end delivery immediately.
+Only playback under explicit VNS 4 media commands emits these events. An audio clip placed on Score or a video following its authored span alone emits none. Delivery visits the following scopes in order, skipping missing handlers. Use `pass` to forward a handled event or `stopEvent` to end delivery immediately.
 
 | Scope | Cue reached | Playback ended |
 | --- | --- | --- |
@@ -1074,6 +1075,39 @@ Create a freeform copy with `POST /diagrams` and `{"name":"Stereo session","temp
 1. Play the run. The two eight-second WAV originals loop while Score stays at frame 0. Read channels 1 and 2 in `state.behaviors.media.sounds`. Each has volume 0.6. Their initial pan positions are −100 and 100.
 2. Find the sprite binding whose `choice` parameter is `Bells`. Send a `sprite-activate` control for that sprite. Activate **Swap** before the two-second crossfade finishes. Read `pendingPan` on each channel. After 6,000 ticks channel 1 has volume 0 on the right and channel 2 has volume 1 on the left.
 3. Activate **Both** and listen for both instruments again. Pause and replay. Compare the mix and the script-created reel sprites. For shorter examples see [Inspect a stereo fade](#inspect-a-stereo-fade).
+
+### Try Color keys
+
+Create the freeform keyboard through `visual_nerve_request` with **Read + write**.
+
+```json
+{
+  "method": "POST",
+  "path": "/diagrams",
+  "data": { "name": "My keyboard", "template": "studio-keyboard" }
+}
+```
+
+1. Read `GET /diagrams/{diagramId}/studio`. Match each audio member’s `content.assetId` to `project.mediaAssets[].id`. Both Ogg recordings use the same MIME type.
+2. In Studio, open **Window → Code**, choose **Movie** and select **Play keys** under **Saved Behavior**. Review and allow the script. Start playback with **Preview Stage → Play**. The `on startMovie` handler draws the keyboard and starts the four notes in the order shown below.
+3. Focus Stage and press a number key or click the corresponding colored spot. Inspect `state.behaviors.media.sounds` to match the playing `castId` to its Cast member.
+
+| Key | Note | Original | MIME |
+| --- | --- | --- | --- |
+| 1 | A4 | MP3 | `audio/mpeg` |
+| 2 | C♯5 | Ogg Vorbis | `audio/ogg` |
+| 3 | E5 | Ogg Opus | `audio/ogg` |
+| 4 | A5 | FLAC | `audio/flac` |
+
+For a [keyboard observation](#try-simultaneous-keys) during Play, check that `state.behaviors.keyTargets` includes the Stage background (`""`). Send the following body to `POST /diagrams/{diagramId}/studio/runs/{runId}/controls`. Send the same observation with `phase` set to `up` to release the key.
+
+```json
+{
+  "kind": "stage-key", "spriteId": "",
+  "phase": "down", "key": "3", "code": "Digit3", "repeat": false,
+  "shift": false, "ctrl": false, "alt": false, "meta": false
+}
+```
 
 ### Try Coast postcards
 
@@ -1624,21 +1658,36 @@ To repeat frames 10–19 at frame 30, substitute the saved scene ID and revision
 
 In this example, the old frame 30 moves to 40. The action result returns the destination scene UUID as `id`. Read the saved project again before addressing new spans or attachments. Invalid ranges and unresolved references reject the entire batch. An edit that trims complex curves can create up to 20,000 sampled keyframes.
 
-When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records how many Score frames of source time to skip. For example, starting a copy ten frames into a span with an offset of five gives the copy an offset of fifteen. This optional nonnegative integer defaults to zero. On `span.upsert`, omit it to keep a saved offset or send zero to clear it. WAV clips use `clip.offsetFrames`.
+When a cut splits a video or Film Loop span, `span.sourceOffsetFrames` records how many Score frames of source time to skip. For example, starting a copy ten frames into a span with an offset of five gives the copy an offset of fifteen. This optional nonnegative integer defaults to zero. On `span.upsert`, omit it to keep a saved offset or send zero to clear it. Audio clips use `clip.offsetFrames`.
 
 ### Import and place Cast audio and video
 
-Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Supported MIME values are `audio/wav`, `video/mp4` and `video/webm`. Send the original as canonical padded standard base64. The browser verifies the declared type and decodes the original before saving. One file can contain up to 8 MiB and one project can hold up to 16 MiB of original audio and video. One batch still fits the 32 MiB transport envelope. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding or unsupported file returns 422. Replacement stays within the media kind and preserves placements and volume. The result gives `{type,id,assetId}`, and `GET /studio` returns the metadata under `project.mediaAssets` without `data`.
+Use `cast.media.import {castId, name, mime, data}` with a new Cast ID, or `cast.media.replace {castId, mime, data}` with an existing media member. Read `capabilities.studioAudioFormats` in `GET /studio` to discover recognized audio types. Older workspaces that omit this field accept WAV audio.
+
+| File | Exact `mime` |
+| --- | --- |
+| WAV | `audio/wav` |
+| MP3 (MPEG Layer III) | `audio/mpeg` |
+| Ogg, one Vorbis or Opus stream | `audio/ogg` |
+| Native FLAC | `audio/flac` |
+| MP4 or WebM video | `video/mp4` or `video/webm` |
+
+Send the exact file in `data` as canonical padded standard base64 without a data URL. Keep each file within 8 MiB, total project audio and video originals within 16 MiB and the complete batch within the 32 MiB transport envelope.
+
+1. For an MP3, use `"mime":"audio/mpeg"`. Submit the batch to `POST /studio/commands/validate`. The browser checks the container against the declared type and decodes the recording locally. A recognized type can still fail if the browser lacks a decoder.
+2. An oversized file returns 413 `STUDIO_MEDIA_TOO_LARGE`. A malformed encoding, unsupported file or MIME mismatch returns 422. Check `issues[].path` and the message. For example, submitting MP3 bytes as `audio/ogg` points to the action's `mime` field.
+3. Save the verified batch with `POST /studio/commands`. Use the returned `{type,id,assetId}` to find the original under `project.mediaAssets` in `GET /studio`. Inspection returns `mime`, `byteLength`, `sha256` and whole milliseconds in `durationMs`. Original bytes stay private.
+4. You can replace an audio member with a recording in another supported audio format. Its placements, volume and existing cues remain. Keep the same media kind when replacing a file. To switch between video and audio, import a new Cast member instead. A replacement must cover every saved cue time. All media support manual Cast cue points. Only WAV imports read embedded markers.
 
 With `capabilities.studioMediaCueReads`, check `project.cast[].content.cuePoints` after importing a WAV. Studio converts sample offsets in a single data chunk to the nearest millisecond. It keeps the first 256 valid, distinct cue IDs and times in file order, then sorts the points by time. It reads `LIST/adtl` labels by cue ID, falls back to notes and leaves unnamed points empty. Labels use UTF-8 with a Windows-1252 fallback. Control characters become spaces and names are trimmed and limited to 80 UTF-16 units. Each member has an editable copy independent of the original bytes. Replacement reads embedded cues only if the member has none. [Read these cues from VNS 4](#read-cast-cues-and-playback-positions).
 
-Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. Include an optional nonnegative integer `clip.offsetFrames` to skip that many WAV source frames at 30 frames per second. The default is zero. Retain the saved offset when editing an existing clip to preserve its start in the recording. These ranges include the first frame and exclude the end frame. They must fit the scene. These authored clips follow Score until a video script takes control. See [scripted media](#inspect-scripted-media) for independent sound channels. Read-only seek samples video silently.
+Place video by its Cast ID using `sprite.place` or `sprite.placeAtPlayhead`. An omitted position dimension uses the video's saved original dimensions, scaled proportionally to fit within 480 × 480 pixels. An explicit width or height takes precedence on that axis. Use `span.upsert` to set `span.mediaVolume` from 0 to 1. A span defaults to volume 1 and retains its saved volume when later range changes omit the field. For audio use `audioClip.upsert` with `clip:{id,sceneId,castId,name,firstFrame,endFrame,volume}` and remove it with `audioClip.remove {clipId}`. Include an optional nonnegative integer `clip.offsetFrames` to skip that many audio source frames at 30 frames per second. The default is zero. Retain the saved offset when editing an existing clip to preserve its start in the recording. These ranges include the first frame and exclude the end frame. They must fit the scene. These authored clips follow Score until a video script takes control. See [scripted media](#inspect-scripted-media) for independent sound channels. Read-only seek samples video silently.
 
 To reproduce a [Score source edit](../hugo/content/help/studio-templates.md#edit-on-score-stage-and-cast), use `clip.offsetFrames` for audio or `span.sourceOffsetFrames` for video. Each second of the original is 30 frames. Changing **Source in (frames)** keeps the same `firstFrame` and `endFrame`. For **Source out (exclusive)**, set `endFrame` to `firstFrame + (source out − source in)`. For example, a placement at frame 120 with an offset of 30 and an out point of 90 ends at frame 180.
 
 Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing the last key deletes its track.
 
-`behavior.binding.upsert` takes a `binding` with `id`, `definitionId`, `enabled` and `parameters`. Use a `target` shaped as `{spriteId}` for the whole sprite, `{spanId}` for an individual Score span, or `{sceneId, frame}` for absolute frame code. With `capabilities.studioLifecycle`, use `{movie: true}` for the whole movie or `{sceneId}` for a scene. Include `frame: 0` to target the first frame specifically. For a shared Cast member, use `{castId}` with a `cast` definition. With `capabilities.studioMediaCues`, this includes [WAV members without sprites](#inspect-media-cue-points). Check `capabilities.spanBehaviorBindings` to discover span support. A span binding derives its `spriteId` from the saved span and preserves both IDs when the span moves. Reusing an attachment ID on a different target returns 409. Use `behavior.binding.remove` with the exact `target` and `bindingId` to detach it. The saved definition remains available for reuse. Source approval stays in Studio or Player. [Studio parity matrix](STUDIO_PARITY.md)
+`behavior.binding.upsert` takes a `binding` with `id`, `definitionId`, `enabled` and `parameters`. Use a `target` shaped as `{spriteId}` for the whole sprite, `{spanId}` for an individual Score span, or `{sceneId, frame}` for absolute frame code. With `capabilities.studioLifecycle`, use `{movie: true}` for the whole movie or `{sceneId}` for a scene. Include `frame: 0` to target the first frame specifically. For a shared Cast member, use `{castId}` with a `cast` definition. With `capabilities.studioMediaCues`, this includes [audio members without sprites](#inspect-media-cue-points). Check `capabilities.spanBehaviorBindings` to discover span support. A span binding derives its `spriteId` from the saved span and preserves both IDs when the span moves. Reusing an attachment ID on a different target returns 409. Use `behavior.binding.remove` with the exact `target` and `bindingId` to detach it. The saved definition remains available for reuse. Source approval stays in Studio or Player. [Studio parity matrix](STUDIO_PARITY.md)
 
 To match a new attachment from Cast, submit a fresh binding ID with `enabled: false` and `parameters: {}` against the saved `baseVersion` you used to choose the source and target.
 

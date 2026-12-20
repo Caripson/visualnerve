@@ -404,3 +404,35 @@ it('parks a finished WAV before EOF so the same decoder can start a new excerpt'
   expect(audio.paused).toBe(false);
   unmount();
 });
+
+it('stops MP3 playback before native decoder padding and restarts the same Cast original', async () => {
+  vi.useFakeTimers();
+  try {
+    mediaBrowser();
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(2.029);
+    const sound: StudioMediaPlayback = {
+      ...clip,
+      asset: { ...audio, kind: 'audio', mime: 'audio/mpeg' },
+      playbackRate: 1,
+      timeSeconds: 1.75,
+    };
+    const view = (value: StudioMediaPlayback) => (
+      <StudioMediaScope>
+        <StudioScoreAudio clips={[value]} />
+      </StudioMediaScope>
+    );
+    const { container, rerender, unmount } = render(view(sound));
+    const element = container.querySelector('audio')!;
+    await vi.advanceTimersByTimeAsync(249);
+    expect(element.paused).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(element.paused).toBe(true);
+    expect(element.currentTime).toBe(2);
+    rerender(view({ ...sound, timeSeconds: 0, seekKey: 'loop 2' }));
+    expect(element.currentTime).toBe(0);
+    expect(element.paused).toBe(false);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});

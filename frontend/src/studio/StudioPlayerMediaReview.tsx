@@ -9,6 +9,9 @@ import { useStudioMediaUrl } from './StudioMediaPlayback';
 
 const mediaFormats: Record<StudioMediaMime, string> = {
   'audio/wav': 'WAV audio',
+  'audio/mpeg': 'MP3 audio',
+  'audio/ogg': 'Ogg audio',
+  'audio/flac': 'FLAC audio',
   'video/mp4': 'MP4 video',
   'video/webm': 'WebM video',
 };

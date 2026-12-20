@@ -350,8 +350,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set movieTime of sprite target to time` | All Studio handlers | Seek in whole sixtieths of a second. Use 0 to rewind to the in point. |
 | `set startTime of sprite target to time` | All Studio handlers | Set the video in point in whole sixtieths of a second and seek there. |
 | `set stopTime of sprite target to time` | All Studio handlers | Set the video out point in whole sixtieths of a second. Playback ends there. |
-| `play sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]` | All Studio handlers | Play a WAV or a section of it on channel 1–8. Use whole milliseconds. |
-| `queue sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]` | All Studio handlers | Queue a WAV or a section of it in whole milliseconds. Start immediately on an idle, stopped or finished channel. |
+| `play sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]` | All Studio handlers | Play a sound or a section of it on channel 1–8. Use whole milliseconds. |
+| `queue sound channel member "member name" [from startTimeMs ms] [to endTimeMs ms]` | All Studio handlers | Queue a sound or a section of it in whole milliseconds. Start immediately on an idle, stopped or finished channel. |
 | `pause sound channel` | All Studio handlers | Keep the current position and queue while paused. |
 | `resume sound channel` | All Studio handlers | Continue a paused sound or restart a stopped sound. |
 | `stop sound channel` | All Studio handlers | Return to the current sound's in point and clear the queue. Keep the clip and channel settings. |
@@ -1053,6 +1053,8 @@ Review and allow both sources. Enable the attachments and choose **Preview Stage
 ### Play a video and queue a soundtrack
 
 Build a small video player on one Score frame. The video starts three seconds in. Two sounds play in order while the playhead stays still.
+
+Sound channels can play WAV, MP3, Ogg Vorbis, Ogg Opus and FLAC from Cast. The [Color keys example](/help/studio-templates/#color-keys) shows how a movie script can queue different formats and draw a keyboard that responds to their cues.
 
 1. In **Cast → Add media**, import a silent MP4 or WebM longer than six seconds and two short WAV files. Name the audio members **Theme** and **Outro**. Each quoted name must match exactly one member in the whole Cast, including capitalization.
 2. Place the video on Stage at frame 0 of the first scene. Keep the WAV files in Cast. The script plays them directly.

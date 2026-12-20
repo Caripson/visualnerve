@@ -1,5 +1,7 @@
 import { Blob, File } from 'node:buffer';
 import { createHash, webcrypto } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
 import { blankGraph } from '../src/model/types';
@@ -535,5 +537,91 @@ it('opens verified Player media and rejects substituted bytes even with a rewrit
   ]) as unknown as globalThis.Blob;
   await expect(openStudioPlayerPackage(tampered, runtime)).rejects.toThrow(
     'does not match its saved original',
+  );
+});
+
+async function recording(name: string) {
+  return Uint8Array.from(await readFile(resolve('src/studio/template-fixtures', name))).buffer;
+}
+
+it.each([
+  ['chime.mp3', 'audio/mpeg', 2.028979],
+  ['chime-vorbis.ogg', 'audio/ogg', 2.021333],
+  ['chime-opus.ogg', 'audio/ogg', 2.0065],
+  ['chime.flac', 'audio/flac', 2],
+] as const)(
+  'uses the original stream clock for %s across decoders, imports and duplicate assets',
+  async (name, mime, decoderDuration) => {
+    const bytes = await recording(name);
+    decodedSeconds = decoderDuration;
+    const prepared = await prepareStudioMedia(file(bytes));
+    expect(prepared).toMatchObject({
+      kind: 'audio',
+      mime,
+      durationMs: 2000,
+      byteLength: bytes.byteLength,
+      data: Buffer.from(bytes).toString('base64'),
+      sha256: sha(bytes),
+    });
+    expect(prepared).not.toHaveProperty('codec');
+    expect(prepared).not.toHaveProperty('paddingMs');
+    expect(studioMediaCueReport(prepared)).toBeUndefined();
+    const first = importStudioMedia(blankGraph('Cast'), prepared);
+    decodedSeconds = 2;
+    const second = importStudioMedia(first.graph, await prepareStudioMedia(file(bytes, name)));
+    expect(first.assetId).toBe(second.assetId);
+    const assets = getStudioProject(second.graph)!.mediaAssets!;
+    expect(assets).toHaveLength(1);
+    await verifyStudioMediaAssets(assets);
+    await expect(verifyStudioMediaAssets([{ ...assets[0], durationMs: 2001 }])).rejects.toThrow(
+      'does not match its saved original',
+    );
+    await expect(
+      verifyStudioMediaAssets([{ ...assets[0], kind: 'audio', mime: 'audio/wav' }]),
+    ).rejects.toThrow('does not match its saved original');
+    decodedSeconds = 9;
+    await expect(verifyStudioMediaAssets(assets)).rejects.toThrow('duration does not match');
+  },
+);
+
+it('names the specific audio codec on browser rejection and releases the failed element', async () => {
+  const unsupported = await recording('chime-opus.ogg');
+  const support = vi.mocked(HTMLMediaElement.prototype.canPlayType);
+  support.mockReturnValue('');
+  await expect(prepareStudioMedia(file(unsupported))).rejects.toThrow(
+    'This browser could not decode the Ogg Opus recording',
+  );
+  expect(support).toHaveBeenCalledWith('audio/ogg; codecs="opus"');
+  expect(createObjectUrl).not.toHaveBeenCalled();
+  support.mockReturnValue('maybe');
+  const failed = await recording('chime-vorbis.ogg');
+  vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    this.dispatchEvent(new Event('error'));
+  });
+  await expect(prepareStudioMedia(file(failed))).rejects.toThrow('could not decode the Ogg Vorbis');
+  expect(revokeObjectUrl).toHaveBeenCalledOnce();
+});
+
+it('keeps Cast cues through audio replacements, and rejects an audio/video kind change even for an unused member', async () => {
+  const wav = await prepareStudioMedia(file(markedWave(chunk('cue ', dword(1), marker(1, 80)))));
+  const item = importStudioMedia(blankGraph('Sound'), wav);
+  decodedSeconds = 2;
+  const mp3 = await prepareStudioMedia(file(await recording('chime.mp3')));
+  const video = await prepareStudioMedia(file(mp4Header(), 'video.mp4'));
+  const change = replaceStudioCastMedia(item.graph, item.castId, mp3);
+  const project = getStudioProject(change.graph)!;
+  expect(project.mediaAssets).toMatchObject([{ mime: 'audio/mpeg' }]);
+  expect(project.cast[0].content).toMatchObject({
+    assetId: change.assetId,
+    cuePoints: [{ timeMs: 10, name: '' }],
+  });
+  expect(() => replaceStudioCastMedia(change.graph, item.castId, video)).toThrow(
+    'another audio file',
+  );
+  const other = importStudioMedia(change.graph, video);
+  expect(() => replaceStudioCastMedia(other.graph, other.castId, mp3)).toThrow(
+    'another video file',
   );
 });

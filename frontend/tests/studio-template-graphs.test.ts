@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { getBehaviorLibrary } from '../src/behaviors/document';
 import type { Graph } from '../src/model/types';
@@ -8,7 +9,11 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { getStudioProject } from '../src/studio/document';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
-import { suggestedStudioScoreDurationSeconds } from '../src/studio/score-tempo';
+import {
+  studioScoreTicksPerSecond,
+  suggestedStudioScoreDurationSeconds,
+} from '../src/studio/score-tempo';
+import { studioTemplates } from '../src/studio/template-catalog';
 import { createStudioTemplateGraph } from '../src/studio/template-graphs';
 
 const keys = [
@@ -24,6 +29,7 @@ const keys = [
   'studio-print-desk',
   'studio-postcards',
   'studio-night-mix',
+  'studio-keyboard',
   'studio-sunrise',
   'studio-pinwheels',
   'studio-launch-clock',
@@ -77,6 +83,10 @@ function advance(run: StudioWorkerRun, tick: number) {
 }
 
 describe('Studio starter projects', () => {
+  it('lists every starter project in gallery order', () => {
+    expect(studioTemplates.map(({ key }) => key)).toEqual(keys);
+  });
+
   it.each(keys)('creates independent validated copies of %s', (key) => {
     const first = createStudioTemplateGraph(key, 'My first example');
     const second = createStudioTemplateGraph(key, 'Another copy');
@@ -183,6 +193,73 @@ describe('Studio starter projects', () => {
     expect(end.behaviorFault).toBeUndefined();
     expect(end.tick).toBe(180000);
     expect(end.behaviors?.media?.sounds.map((s) => s.timeSeconds)).toEqual([4, 4]);
+  });
+
+  it('draws Color keys at movie start and queues four original Cast sounds in pitch order', () => {
+    const graph = createStudioTemplateGraph('studio-keyboard', 'Piano');
+    const project = getStudioProject(graph)!;
+    expect(project.mediaAssets).toHaveLength(4);
+    const notes = [
+      ['A4', 'chime.mp3', 'audio/mpeg', 'MP3'],
+      ['C♯5', 'chime-vorbis.ogg', 'audio/ogg', 'Ogg Vorbis'],
+      ['E5', 'chime-opus.ogg', 'audio/ogg', 'Ogg Opus'],
+      ['A5', 'chime.flac', 'audio/flac', 'FLAC'],
+    ];
+    const ids = notes.map(([pitch, file, mime]) => {
+      const { id, content } = project.cast.find(({ name }) => name === pitch)!;
+      if (content.kind !== 'media') throw new Error(`Missing sound for ${pitch}`);
+      const asset = project.mediaAssets!.find((item) => item.id === content.assetId)!;
+      const bytes = readFileSync(
+        new URL('../src/studio/template-fixtures/' + file, import.meta.url),
+      );
+      expect(asset).toMatchObject({
+        kind: 'audio',
+        mime,
+        byteLength: bytes.length,
+        durationMs: 2000,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      });
+      expect(asset.data).toBe(bytes.toString('base64'));
+      return id;
+    });
+    const behaviorSources = getBehaviorLibrary(graph).definitions;
+    expect(behaviorSources.map((d) => d.name)).toEqual(['Play keys']);
+    const run = new StudioWorkerRun({
+      project,
+      behaviorSources,
+      model: createEmptySimulationModel(),
+      options: { durationSeconds: 60, seed: 1, runId: 'piano' },
+    });
+    run.play();
+    const start = advance(run, 0);
+    expect(start.behaviorFault).toBeUndefined();
+    expect(start.score.held).toBe(true);
+    const keyboard = start.behaviors!.drawings!;
+    expect(keyboard.filter((shape) => shape.kind === 'drawRectangle')).toHaveLength(13);
+    const dots = keyboard.filter((shape) => shape.kind === 'drawEllipse');
+    expect(dots).toHaveLength(4);
+    // Sample just inside each two-second clip, after its opening cue has fired.
+    const afterCue = (index: number) => advance(run, index * 2 * studioScoreTicksPerSecond + 100);
+    notes.forEach(([pitch, , , codec], index) => {
+      const state = afterCue(index);
+      expect(state.behaviorFault).toBeUndefined();
+      expect(state.behaviors?.media?.sounds).toMatchObject([
+        { castId: ids[index], queue: ids.slice(index + 1), status: 'playing' },
+      ]);
+      const text = state.behaviors?.runtimeSprites?.[0].text;
+      expect(text).toContain(pitch);
+      expect(text).toContain(codec);
+      const pulse = state.behaviors!.drawings!.find((d) => d.name === 'Pulse');
+      if (pulse?.kind !== 'drawEllipse') throw new Error(`Missing highlight for ${pitch}`);
+      const dot = dots[index];
+      expect(pulse.color).toBe(dot.color);
+      expect(pulse.x + pulse.width / 2).toBe(dot.x + dot.width / 2);
+      expect(pulse.y + pulse.height / 2).toBe(dot.y + dot.height / 2);
+    });
+    const end = afterCue(notes.length);
+    expect(end.behaviorFault).toBeUndefined();
+    expect(end.behaviors?.runtimeSprites?.[0].text).toBe('Ready to play');
+    expect(end.behaviors?.drawings).toEqual(keyboard);
   });
 
   it('turns the two postcards using one Cast script and opposite marker bindings', () => {
