@@ -313,6 +313,18 @@ export function StudioTemplateCard({
             <path stroke="#99a9a8" d="M12 54h100" />
           </svg>
         )}
+        {template.key === 'studio-print-desk' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#f9f6ec" stroke="#92b6ac" />
+            <circle cx="18" cy="12" r="4" fill="#f17443" />
+            <path stroke="#152e41" strokeWidth="2" d="M11 14h14m-11 3h8M11 21h102M87 13h26" />
+            <path stroke="#152e41" strokeWidth="5" d="M30 13h33" />
+            <path fill="white" d="M11 26h102v10H11zM11 43h48v12H11zM65 43h48v12H65z" />
+            <path stroke="#12685e" strokeWidth="2" d="M11 36h102M11 55h48m6 0h48" />
+            <path stroke="#b34324" strokeWidth="4" d="M16 31h17M18 49h10m44 0h10" />
+            <path stroke="#12685e" strokeWidth="4" d="M36 31h27M31 49h20m34 0h20" />
+          </svg>
+        )}
         {template.key === 'studio-fields' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="3" width="118" height="60" rx="4" fill="#fffdf8" stroke="#92b6ac" />

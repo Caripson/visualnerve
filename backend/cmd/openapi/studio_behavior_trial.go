@@ -127,12 +127,17 @@ func studioFieldControl() object {
 		"start": studioFieldOffset(), "end": studioFieldOffset(), "observedRevision": revision,
 		"input": behaviorChoice("paste", "composition"),
 		"text":  object{"type": "string", "minLength": 1, "maxLength": 64, "description": "Printable text, LF or Tab, up to 64 UTF-16 units. Each character passes through the key handlers before insertion."},
+		"runs": object{
+			"type": "array", "minItems": 1, "maxItems": 64, "items": ref("StudioTextRun"),
+			"description": "Only for insert with input paste. Use sorted, non-overlapping ranges within the pasted text. Accepted characters keep their own inline styles and links. Uncovered characters use the field base style without a link. Omit runs to inherit formatting at the destination. A default rich paste exceeding 16,384 UTF-16 units or 128 runs in the destination returns 422.",
+		},
 	})
 	control["maxProperties"] = 6
 	control["oneOf"] = []any{
 		object{"maxProperties": 5, "required": []string{"start", "end"}, "properties": object{"action": behaviorChoice("focus", "select", "blur", "cut")}},
 		object{"maxProperties": 5, "required": []string{"text", "input"}, "properties": object{"action": behaviorChoice("insert")}},
 		object{"required": []string{"start", "end", "observedRevision"}, "properties": object{"action": behaviorChoice("cut")}},
+		object{"required": []string{"text", "input", "runs"}, "properties": object{"action": behaviorChoice("insert"), "input": behaviorChoice("paste")}},
 	}
 	control["description"] = "Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard."
 	return control
@@ -417,6 +422,10 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"spriteId": explicitID, "start": studioFieldOffset(), "end": studioFieldOffset(),
 	})
 	selection["description"] = "Select a range on the event sprite's text field, including a read-only field. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret."
+	replaceField := effect("setFieldText", []string{"spriteId", "text"}, object{
+		"spriteId": explicitID, "text": fieldText, "runs": ref("StudioTextRuns"),
+	})
+	replaceField["description"] = "Replace the event sprite's field text. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. Plain text omits runs. The field keeps its base style. No raw markup is applied."
 	replaceSelection := effect("setSelectedText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText})
 	replaceSelection["description"] = "Replace just the selection, preserving surrounding formatting. Empty text deletes a selection. An empty selection inserts at the caret."
 	spriteEditable := effect("setSpriteEditable", []string{"spriteId", "editable"}, object{"spriteId": explicitID, "editable": boolean})
@@ -494,8 +503,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		move, constraint,
 		effect("setSpriteOpacity", []string{"spriteId", "percent"}, object{"spriteId": explicitID, "percent": object{"type": "integer", "minimum": 0, "maximum": 100}}),
 		effect("setFieldFocus", []string{"targetId"}, object{"targetId": explicitID}),
-		effect("setFieldText", []string{"spriteId", "text"}, object{"spriteId": explicitID, "text": fieldText}),
-		selection, replaceSelection,
+		replaceField, selection, replaceSelection,
 		effect("setSpriteColor", []string{"spriteId", "color"}, object{"spriteId": explicitID, "color": text}),
 		effect("highlightSprite", []string{"spriteId", "color", "durationTicks"}, object{"spriteId": explicitID, "color": text, "durationTicks": ordinal}),
 		effect("physics", []string{"command"}, object{"command": ref("StudioBehaviorTrialPhysics")}),

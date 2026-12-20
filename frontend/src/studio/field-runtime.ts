@@ -6,15 +6,13 @@ import {
   type StudioFieldValue,
 } from '../behaviors/language';
 import { isStudioFieldText, STUDIO_FIELD_LIMIT } from '../behaviors/language-contract';
+import { studioTextRunLimit } from '../behaviors/text-runs';
+import { studioFieldInsertKeys, type FieldKey } from './field-input';
 import { layoutMatchesField } from '../behaviors/field-layout';
 import { StorageError } from '../model/errors';
 import { initialFieldValue, replaceFieldRange } from '../behaviors/field-text';
 import { FieldViewport, type FieldScrollAction } from './field-scroll';
-import type {
-  StudioFieldScrollIntent,
-  StudioStageFieldIntent,
-  StudioStageKeyIntent,
-} from '../simulation/protocol';
+import type { StudioFieldScrollIntent, StudioStageFieldIntent } from '../simulation/protocol';
 import { studioFieldCastIds, type StudioProjectV1 } from './document';
 
 export interface StudioFieldSnapshot extends StudioFieldState {
@@ -29,7 +27,7 @@ export interface StudioFieldSnapshot extends StudioFieldState {
 /** Apply the Stage's default key action after the script chain has passed. */
 export function editStudioField(
   field: StudioFieldValue,
-  intent: StudioStageKeyIntent,
+  intent: FieldKey,
   autoTab: boolean,
 ): StudioFieldValue | undefined {
   if (
@@ -62,7 +60,23 @@ export function editStudioField(
   else if (isStudioKeyValue(key) && [...key].length === 1) insert = key;
   else return;
   if (text.length + insert.length - (end - start) > BEHAVIOR_LIMITS.sourceLength) return;
-  return replaceFieldRange(field, start, end, insert);
+  const next = replaceFieldRange(field, start, end, insert, intent.pasteRuns);
+  if ((next.runs?.length ?? 0) > studioTextRunLimit) return;
+  return next;
+}
+
+/** Check every prefix, since validation handlers may stop at any character. */
+export function fitsStudioPaste(
+  field: StudioFieldValue,
+  input: Extract<StudioStageFieldIntent, { action: 'insert' }>,
+) {
+  for (const key of studioFieldInsertKeys(input)) {
+    if (key.phase !== 'down') continue;
+    const next = editStudioField(field, key, false);
+    if (!next) return false;
+    field = next;
+  }
+  return true;
 }
 
 type FieldSelection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
@@ -207,7 +221,8 @@ export class StudioFields {
       const next = values.slice();
       const placement = this.placements.get(value.spriteId)!;
       const previous = next[placement.index];
-      if (previous.text !== value.text) placement.textRevision = this.snapshot.revision + 1;
+      if (previous.text !== value.text || previous.runs !== value.runs)
+        placement.textRevision = this.snapshot.revision + 1;
       const view = placement.viewport;
       if (view) {
         if (previous.text !== value.text || previous.runs !== value.runs) {
@@ -287,11 +302,12 @@ export class StudioFields {
     this.publish(this.focus, value);
   }
 
-  setText(spriteId: string, text: string) {
+  setText(spriteId: string, text: string, runs?: StudioFieldValue['runs']) {
     const { style, editable } = this.get(spriteId)!;
     this.scriptEdit({
       spriteId,
       text,
+      ...(runs && { runs }),
       start: text.length,
       end: text.length,
       ...(style && { style }),
@@ -372,7 +388,7 @@ export class StudioFields {
     return true;
   }
 
-  key(input: StudioStageKeyIntent, allowed: boolean, inserting: boolean) {
+  key(input: FieldKey, allowed: boolean, inserting: boolean) {
     const value = this.get(input.spriteId);
     if (!value || value.editable === false) return;
     const change = editStudioField(value, input, !inserting && this.autoTab(input.spriteId));

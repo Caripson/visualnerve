@@ -50,6 +50,8 @@ export const studioFieldReaders = {
   ...studioTextPointReaders,
   ...studioFieldLayoutReaders,
   fieldText: { args: ['text'], result: 'text' },
+  fieldHTML: { args: ['text'], result: 'text' },
+  fieldRTF: { args: ['text'], result: 'text' },
   scrollTop: { args: ['text'], result: 'number' },
   fieldEditable: { args: ['text'], result: 'boolean' },
   selectedText: { args: ['text'], result: 'text' },
@@ -360,6 +362,8 @@ export type BehaviorActionKind =
   | 'setSpriteEditable'
   | 'setMemberEditable'
   | 'setFieldText'
+  | 'setFieldHTML'
+  | 'setFieldRTF'
   | 'setFieldSelection'
   | 'setSelectedText'
   | 'highlightSprite'
@@ -465,6 +469,8 @@ interface ActionArguments {
   setSpriteEditable: 'enabled';
   setMemberEditable: 'enabled';
   setFieldText: 'text';
+  setFieldHTML: 'text';
+  setFieldRTF: 'text';
   setFieldSelection: 'start' | 'end';
   setSelectedText: 'text';
   highlightSprite: 'color' | 'duration';
@@ -1311,6 +1317,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     },
     setFieldText: {
       syntax: 'set fieldText of sprite to text',
+      events: studioSpriteEvents,
+      arguments: { text: 'text' },
+      unavailable: 'Field text can only be changed during a sprite event.',
+    },
+    setFieldHTML: {
+      syntax: 'set fieldHTML of sprite to text',
+      events: studioSpriteEvents,
+      arguments: { text: 'text' },
+      unavailable: 'Field text can only be changed during a sprite event.',
+    },
+    setFieldRTF: {
+      syntax: 'set fieldRTF of sprite to text',
       events: studioSpriteEvents,
       arguments: { text: 'text' },
       unavailable: 'Field text can only be changed during a sprite event.',

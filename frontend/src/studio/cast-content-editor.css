@@ -109,6 +109,13 @@
   border-color: var(--accent);
 }
 
+.studio-cast-format select {
+  max-width: 100%;
+  width: 6.25rem;
+  min-height: 2rem;
+  font-size: 0.75rem;
+}
+
 .studio-cast-format input[type='number'] {
   flex: 1 0 3.75rem;
   width: 3.75rem;

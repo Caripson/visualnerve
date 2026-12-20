@@ -360,3 +360,69 @@ it('resets the size control after clearing formatting and preserves adjacent run
     screen.getByRole('group', { name: 'Formatted text preview' }).querySelectorAll('span'),
   ).toHaveLength(127);
 });
+
+it('moves formatted text to a new caret through a Cast cut and paste without losing the link', async () => {
+  const save = vi.fn();
+  const member: CastMember = {
+    ...text,
+    content: {
+      kind: 'text',
+      text: 'Hi 🏝',
+      runs: [{ start: 0, end: 2, link: 'Port', fontStyle: 'italic' }],
+    },
+  };
+  render(<StudioCastContentEditor member={member} onSave={save} />);
+  const field = screen.getByRole('textbox', { name: 'Text' }) as HTMLTextAreaElement;
+  const formats = new Map<string, string>();
+  const clipboardData = {
+    get types() {
+      return [...formats.keys()];
+    },
+    setData(mime: string, value: string) {
+      formats.set(mime, value);
+    },
+    getData(mime: string) {
+      return formats.get(mime) ?? '';
+    },
+  };
+  field.focus();
+  field.setSelectionRange(0, 2);
+  expect(fireEvent.cut(field, { clipboardData })).toBe(false);
+  expect(field).toHaveValue(' 🏝');
+  expect(field.selectionStart).toBe(0);
+  expect(formats.get('text/plain')).toBe('Hi');
+  field.setSelectionRange(3, 3);
+  expect(fireEvent.paste(field, { clipboardData })).toBe(false);
+  expect(field).toHaveValue(' 🏝Hi');
+  expect(field.selectionStart).toBe(5);
+  fireEvent.click(screen.getByRole('button', { name: 'Save content' }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      kind: 'text',
+      text: ' 🏝Hi',
+      runs: [{ start: 3, end: 5, link: 'Port', fontStyle: 'italic' }],
+    }),
+  );
+});
+
+it('keeps the Cast draft when adding a rich paste would exceed the formatting limit', () => {
+  const member: CastMember = {
+    ...text,
+    content: {
+      kind: 'text',
+      text: 'ab'.repeat(128),
+      runs: Array.from({ length: 128 }, (_, i) => ({ start: i * 2, end: i * 2 + 1, link: 'X' })),
+    },
+  };
+  render(<StudioCastContentEditor member={member} onSave={vi.fn()} />);
+  const field = screen.getByRole('textbox', { name: 'Text' }) as HTMLTextAreaElement;
+  field.setSelectionRange(256, 256);
+  const clipboardData = {
+    types: ['text/html'],
+    getData: (type: string) => (type === 'text/html' ? '<i>Å</i>' : ''),
+  };
+  fireEvent.paste(field, { clipboardData });
+  expect(screen.getByRole('alert')).toHaveTextContent('128 formatted ranges');
+  expect(field).toHaveValue('ab'.repeat(128));
+  expect(screen.getByRole('button', { name: 'Save content' })).toBeDisabled();
+});

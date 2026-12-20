@@ -2,8 +2,7 @@ import type { CsvDataset } from '../data/types';
 import { asWorkspaceStorage } from '../storage/adapter';
 import type { WorkspaceStorage } from '../storage/contracts';
 import type { WorkspaceDatabase } from '../storage/database';
-import { historyStoreNames } from './store';
-import type { HistoryBackup } from './types';
+import { historyStoreNames, type HistoryBackup } from './types';
 
 export async function exportHistoryBackup(
   input: WorkspaceStorage | WorkspaceDatabase,

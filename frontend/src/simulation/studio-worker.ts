@@ -18,7 +18,7 @@ import {
   studioFieldCutKeys,
   studioFieldInsertKeys,
 } from '../studio/field-input';
-import { editStudioField } from '../studio/field-runtime';
+import { editStudioField, fitsStudioPaste } from '../studio/field-runtime';
 import { isStudioFieldScrollIntent } from '../studio/field-scroll';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
@@ -451,6 +451,11 @@ export class StudioWorkerRun {
       )
         throw new StorageError(409, 'Review the current Stage text before cutting the selection.');
       if (intent.action !== 'insert') this.checkFieldRange(intent);
+      else if (intent.runs && !fitsStudioPaste(this.projectedField(intent.spriteId), intent))
+        throw new StorageError(
+          422,
+          'Paste fits up to 16,384 text units and 128 formatted ranges per field.',
+        );
       if (intent.action === 'insert' || intent.action === 'cut') {
         const code =
           intent.action === 'cut' ? 'Cut' : intent.input === 'paste' ? 'Paste' : 'Convert';
@@ -657,20 +662,38 @@ export class StudioWorkerRun {
     return intent.kind === 'physics-command' ? tick - this.physicsDelayTicks : tick;
   }
 
+  private isFieldInput(intent: StudioRuntimeIntent) {
+    return (
+      intent.kind === 'stage-field' ||
+      (intent.kind === 'stage-key' && this.behaviors?.fields.has(intent.spriteId))
+    );
+  }
+
   private deferPausedInputs(through: number, elapsed: number) {
     // Applying a paused Explore edit can advance the model. Other inputs still wait for Play.
+    let resume = through + 1;
+    let activationTick: number | undefined;
     for (const queued of this.pending) {
-      if (queued.intent.kind === 'physics-command') queued.tick += elapsed;
-      else if (
+      if (queued.intent.kind === 'physics-command') {
+        queued.tick += elapsed;
+        continue;
+      }
+      if (queued.intent.kind === 'explore-set') continue;
+      if (
         (queued.intent.kind === 'stage-pointer' ||
           queued.intent.kind === 'stage-key' ||
           queued.intent.kind === 'stage-field-scroll' ||
           queued.intent.kind === 'stage-field') &&
         !this.score.started
       )
-        queued.tick = Math.max(queued.tick, through + 2);
-      else if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
-        queued.tick = through + 1;
+        resume = Math.max(resume, through + 2);
+      // Preserve the separation between a queued activation and the next field edit.
+      resume = Math.max(resume, queued.tick);
+      if (activationTick === resume && this.isFieldInput(queued.intent)) resume++;
+      if (queued.explainMarkerOrdinal !== undefined && this.pauseAfterTick === queued.tick)
+        this.pauseAfterTick = resume;
+      queued.tick = resume;
+      if (queued.intent.kind === 'sprite-activate') activationTick = resume;
     }
     // The Explain pause follows its deferred navigation (or markerless resume boundary).
     if (this.pauseAfterTick !== undefined && this.pauseAfterTick <= through)
@@ -742,6 +765,13 @@ export class StudioWorkerRun {
         !this.score.started
       )
         tick = Math.max(tick, this.scoreResumeTick + 1);
+      // Stage edits run before Score activations at a boundary. A later edit must
+      // not change the text an already queued click is about to read.
+      if (
+        this.isFieldInput(intent) &&
+        pending.some((item) => item.tick === tick && item.intent.kind === 'sprite-activate')
+      )
+        tick++;
     }
     if (
       intent.kind === 'stage-activity' &&
@@ -848,9 +878,8 @@ export class StudioWorkerRun {
 
   // The DOM may already have advanced the caret after keys queued for this tick.
   // Model default editing only. Actual selection is checked again after handlers run.
-  private checkFieldRange(input: Exclude<StudioStageFieldIntent, { action: 'insert' }>) {
+  private projectedField(spriteId: string) {
     const fields = this.behaviors!.fields;
-    const { spriteId, start, end } = input;
     let field = fields.get(spriteId)!;
     const autoTab = fields.autoTab(spriteId);
     for (const { intent } of this.pending) {
@@ -873,6 +902,12 @@ export class StudioWorkerRun {
       )
         field = { ...field, start: intent.start, end: intent.end };
     }
+    return field;
+  }
+
+  private checkFieldRange(input: Exclude<StudioStageFieldIntent, { action: 'insert' }>) {
+    const { spriteId, start, end } = input;
+    const field = this.projectedField(spriteId);
     if (!isStudioFieldOffset(field.text, start) || !isStudioFieldOffset(field.text, end))
       throw new StorageError(
         422,

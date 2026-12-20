@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { authored, exportStudio, openWorkspace } from './fixtures';
-import { button, openExport, review, servePackage } from './player-preview-fixtures';
+import { button, openExport, review, servePackage, windowMenu } from './player-preview-fixtures';
 import { approveScriptedStageSource } from './scripted-stage';
 
 async function editLabel(page: Page, stage: Locator, controls: Locator) {
@@ -144,10 +144,54 @@ async function editProof(page: Page, stage: Locator, controls: Locator) {
   await button(controls, 'Pause').click();
 }
 
+async function editPrintDesk(page: Page, stage: Locator, controls: Locator) {
+  const draft = stage.getByRole('textbox', { name: 'Draft', exact: true });
+  const html = stage
+    .locator('[data-sprite-id]')
+    .filter({ has: page.getByRole('button', { name: 'Activate HTML proof', exact: true }) });
+  const rtf = stage
+    .locator('[data-sprite-id]')
+    .filter({ has: page.getByRole('button', { name: 'Activate RTF proof', exact: true }) });
+  await button(controls, 'Play').click();
+  await expect(draft).toHaveText('A quiet harbour');
+  await button(stage, 'Activate HTML proof').click();
+  await expect(html).toHaveText('A quiet harbour');
+  await expect(html.getByText('quiet', { exact: true })).toHaveCSS('font-style', 'italic');
+  await expect(rtf).toHaveText('Click to print');
+  await draft.evaluate((element) => {
+    element.focus();
+    const range = document.createRange();
+    range.selectNodeContents(element.querySelector('span')!);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.type('busy');
+  await expect(draft).toHaveText('A busy harbour');
+  await button(stage, 'Activate RTF proof').press('Enter');
+  await expect(rtf).toHaveText('A busy harbour');
+  await expect(rtf.getByText('busy', { exact: true })).toHaveCSS('font-weight', '700');
+  await expect(rtf.getByText('harbour', { exact: true })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+  await expect(html).toHaveText('A quiet harbour');
+  await button(controls, 'Pause').click();
+  await button(controls, 'Verify replay').click();
+  await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await button(controls, 'Reset').click();
+  await button(controls, 'Play').click();
+  await expect(draft).toHaveText('A quiet harbour');
+  await expect(html).toHaveText('Click to print');
+  await expect(rtf).toHaveText('Click to print');
+  await button(controls, 'Pause').click();
+}
+
 for (const [title, templateKey, edit] of [
   ['Parcel label', 'studio-fields', editLabel],
   ['Headline editor', 'studio-headline', editHeadline],
   ['Proof sheet', 'studio-proof', editProof],
+  ['Print desk', 'studio-print-desk', editPrintDesk],
 ] as const)
   test(`edits the ${title} in Studio and the exported offline Player and verifies both replays`, async ({
     page,
@@ -180,6 +224,24 @@ for (const [title, templateKey, edit] of [
         project.sprites.find((item) => item.id === spriteId)!.name,
       );
     }
+    if (templateKey === 'studio-print-desk') {
+      const stageBox = await page.locator('.studio-dock-stage').boundingBox();
+      expect(stageBox!.width).toBeGreaterThan(500);
+      await windowMenu(page).click();
+      await button(page, 'Open Code').click();
+      const code = page.getByRole('region', { name: 'Code panel', exact: true });
+      await code.getByRole('combobox', { name: 'Code scope', exact: true }).selectOption('movie');
+      const movie = code.getByRole('region', { name: 'Movie Behaviors', exact: true });
+      await movie
+        .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+        .selectOption({ label: 'Masthead' });
+      await button(movie, 'Review saved source').click();
+      await button(
+        movie.getByRole('group', { name: 'Review Masthead', exact: true }),
+        'Allow saved source',
+      ).click();
+      await button(code, 'Close Code panel').click();
+    }
     const stage = page.locator('.studio-dock-stage');
     const controls = page.getByRole('region', { name: 'Score controls', exact: true });
     await button(stage, 'Preview Stage').click();
@@ -211,7 +273,13 @@ for (const [title, templateKey, edit] of [
     const buffer = await readFile(await archive.path());
     const content = JSON.parse(new TextDecoder().decode(unzipSync(buffer)['content.json']));
     expect(JSON.stringify(content)).not.toContain(
-      title === 'Parcel label' ? 'Lund' : title === 'Proof sheet' ? 'Evening tide' : 'cold',
+      title === 'Parcel label'
+        ? 'Lund'
+        : title === 'Proof sheet'
+          ? 'Evening tide'
+          : title === 'Print desk'
+            ? 'A busy harbour'
+            : 'cold',
     );
     const hosting = await servePackage(unzipSync(buffer), false);
     const viewer = await browser.newContext({ serviceWorkers: 'block' });

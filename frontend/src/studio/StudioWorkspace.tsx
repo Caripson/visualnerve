@@ -691,6 +691,14 @@ function initialLayout(graph: Graph): StudioPanelLayoutV1 {
   const project = getStudioProject(graph);
   const layout = defaultStudioPanelLayout();
   layout.stageOpen = !!project;
+  // Give an artwork-only example the canvas on first open. Saved workspace
+  // layouts still take precedence and Window can bring Charts back at any time.
+  if (
+    project &&
+    !graph.nodes.length &&
+    studioTemplateInfo(graph.diagram.metadata.studioTemplate)?.type === 'freeform'
+  )
+    layout.chartsOpen = false;
   layout.panels.cast.open = !!project;
   layout.panels.inspector.open = !!project;
   layout.panels.score.open = !!project?.scenes.length;

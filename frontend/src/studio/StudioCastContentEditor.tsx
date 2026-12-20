@@ -1,6 +1,11 @@
 import { Bold, Italic, Link2, RemoveFormatting, Unlink } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ClipboardEvent } from 'react';
+import { isStudioFieldText } from '../behaviors/language-contract';
+import { StudioTextFiles } from './StudioTextFiles';
+import { formattedSelection, type StudioTextFragment } from '../behaviors/text-fragment';
+import { readStudioClipboard, writeStudioClipboard } from './text-transfer';
 import {
+  editTextRuns,
   editTextRunsForChange,
   isStudioLinkTarget,
   isStudioTextOffset,
@@ -198,10 +203,14 @@ export function StudioCastContentEditor(props: StudioCastContentEditorProps) {
 type TextDraft = Extract<Draft, { kind: 'text' }>;
 
 function CastText({
+  name,
+  pending,
   draft,
   update,
   warn,
 }: {
+  name: string;
+  pending: (busy: boolean) => void;
   draft: TextDraft;
   update: (next: TextDraft) => void;
   warn: (error: string) => void;
@@ -235,6 +244,77 @@ function CastText({
     update({ ...draft, text, runs });
     return true;
   };
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (caret.current === undefined) return;
+    editor.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = undefined;
+  });
+  const replace = (value: StudioTextFragment, position: number) => {
+    caret.current = position;
+    setPartialSize(undefined);
+    setPartialLink(undefined);
+    setSelection({ start: position, end: position, text: value.text });
+    update({ ...draft, text: value.text, runs: value.runs });
+  };
+  const formatted = (from = 0, to = text.length) =>
+    formattedSelection(
+      {
+        text,
+        runs: draft.runs,
+        style: {
+          color: draft.color,
+          fontWeight: draft.fontWeight,
+          fontStyle: draft.fontStyle,
+          fontSizePx: pixels(draft.fontSize, 'Font size', minFontSizePx, maxFontSizePx),
+        },
+      },
+      from,
+      to,
+    );
+  const transfer = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const { selectionStart: from, selectionEnd: to } = event.currentTarget;
+    if (from === to || !event.clipboardData) return;
+    event.preventDefault();
+    try {
+      writeStudioClipboard(event.clipboardData, formatted(from, to));
+    } catch (error) {
+      return warn(error instanceof RangeError ? error.message : 'Could not copy the selection.');
+    }
+    if (event.type === 'cut')
+      replace(
+        {
+          text: text.slice(0, from) + text.slice(to),
+          runs: editTextRuns(draft.runs, from, to, 0),
+        },
+        from,
+      );
+  };
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!event.clipboardData) return;
+    let fragment: StudioTextFragment;
+    try {
+      fragment = readStudioClipboard(event.clipboardData);
+    } catch {
+      return; // Let the browser handle a plain-text paste.
+    }
+    if (
+      !fragment.text ||
+      (!fragment.runs && Array.from(event.clipboardData.types ?? []).includes('text/plain'))
+    )
+      return;
+    event.preventDefault();
+    const { selectionStart: from, selectionEnd: to } = event.currentTarget;
+    if (!isStudioTextOffset(text, from) || !isStudioTextOffset(text, to))
+      return warn('Select whole characters before pasting.');
+    const next = text.slice(0, from) + fragment.text + text.slice(to);
+    const runs = editTextRuns(draft.runs, from, to, fragment.text.length, fragment.runs);
+    if (!isStudioFieldText(next) || (runs && runs.length > studioTextRunLimit))
+      return warn('Paste up to 16,384 text units and 128 formatted ranges per text member.');
+    replace({ text: next, runs }, from + fragment.text.length);
+  };
+
   const toggleBold = () => {
     const weight = bold === true ? 'normal' : 'bold';
     apply({ fontWeight: weight === (draft.fontWeight ?? 'normal') ? undefined : weight });
@@ -249,6 +329,10 @@ function CastText({
       <Field title="Text">
         <textarea
           rows={3}
+          ref={editor}
+          onCopy={transfer}
+          onCut={transfer}
+          onPaste={paste}
           value={text}
           onSelect={({ currentTarget: field }) => {
             setPartialSize(undefined);
@@ -345,6 +429,13 @@ function CastText({
         >
           <RemoveFormatting size={16} aria-hidden="true" />
         </button>
+        <StudioTextFiles
+          name={name}
+          pending={pending}
+          content={formatted}
+          replace={(value) => replace(value, value.text.length)}
+          warn={warn}
+        />
       </div>
       {selected && (
         <div className="studio-cast-format studio-cast-link">
@@ -493,7 +584,13 @@ function CastContentForm({
       <fieldset disabled={busy}>
         {draft.kind === 'text' && (
           <>
-            <CastText draft={draft} update={update} warn={setError} />
+            <CastText
+              name={member.name}
+              pending={setPending}
+              draft={draft}
+              update={update}
+              warn={setError}
+            />
             <label className="studio-cast-field-option">
               <input
                 type="checkbox"

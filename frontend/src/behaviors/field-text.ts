@@ -113,9 +113,10 @@ export function replaceFieldRange(
   start: number,
   end: number,
   insert: string,
+  insertedRuns?: readonly StudioTextRun[],
 ): StudioFieldValue {
   const caret = start + insert.length;
-  const runs = editTextRuns(field.runs, start, end, insert.length);
+  const runs = editTextRuns(field.runs, start, end, insert.length, insertedRuns);
   return {
     spriteId: field.spriteId,
     ...(field.editable === false && { editable: false }),

@@ -512,6 +512,11 @@ func TestStudioTextHitMCPGuide(t *testing.T) {
 func TestStudioEditShortCutsMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioEditShortCuts", "state.behaviors.editShortCutsEnabled",
+		"capabilities.studioRichPaste", "1–64 sorted, non-overlapping StudioTextRun ranges",
+		"studio-print-desk (Print desk)", "Masthead", "Print controls", "HTML proof", "RTF proof",
+		"capabilities.studioFieldFormats", "fieldHTML(id)", "fieldRTF(id)", "set fieldHTML of sprite to",
+		"set fieldRTF of sprite to", "setFieldText with spriteId, decoded text and optional runs",
+		"relative to the pasted text", "Omit runs to inherit formatting",
 		"set editShortCutsEnabled to false", "editShortCutsEnabled()", "setEditShortCutsEnabled",
 		`"input":"paste"`, `"input":"composition"`,
 	} {

@@ -6,6 +6,7 @@ import type {
   StudioStageKeyIntent,
   StudioStagePointerIntent,
 } from '../src/simulation/protocol';
+import { createBasicModel } from '../src/simulation/examples';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
@@ -74,7 +75,10 @@ function selection(
   return { kind: 'stage-field', spriteId, start, end, action };
 }
 
-function insert(text: string, input: 'paste' | 'composition' = 'paste'): StudioStageFieldIntent {
+function insert(
+  text: string,
+  input: 'paste' | 'composition' = 'paste',
+): Extract<StudioStageFieldIntent, { action: 'insert' }> {
   return { kind: 'stage-field', spriteId: first, action: 'insert', text, input };
 }
 
@@ -1610,5 +1614,172 @@ end`,
     ok: true,
     globals: { label: 'ABC', index: 1 },
   });
+  verify();
+});
+
+it('pastes only accepted characters with their original offsets, including unmarked gaps and links', () => {
+  const script = `on spriteKey
+  if event.key == "x" then
+    stopEvent
+  else
+    pass
+  end if
+end`;
+  const capture = fixture('AB', { sprite: [script] });
+  const runs = [{ start: 0, end: 2, link: 'Old', color: '#111111' }];
+  capture.project.cast[0].content = { kind: 'text', text: 'AB', editable: true, runs };
+  const { run, send, fields, verify } = start(capture);
+  const incoming = [
+    { start: 0, end: 3, link: 'New', fontWeight: 'bold' as const },
+    { start: 5, end: 7, color: '#654321' },
+  ];
+  const paste = { ...insert('x😀 x\tÅ'), runs: incoming };
+  send(selection(1));
+  send(paste);
+  // Changing the caller's payload after admission must not change replay.
+  incoming[0].link = 'Other';
+  run.advance(1);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toMatchObject({
+    text: 'A😀 \tÅB',
+    start: 6,
+    end: 6,
+    runs: [
+      { ...runs[0], end: 1 },
+      { start: 1, end: 3, link: 'New', fontWeight: 'bold' },
+      { start: 4, end: 6, color: '#654321' },
+      { ...runs[0], start: 6, end: 7 },
+    ],
+  });
+  expect(fields().values[1]).toMatchObject({ text: 'AB', runs });
+  expect(run.state().inputs[1].intent).toMatchObject({ runs: [{ link: 'New' }, incoming[1]] });
+  verify();
+});
+
+it('preflights the queued selection and every pasted prefix before reaching the run limit', () => {
+  const text = 'AB'.repeat(128);
+  const runs = Array.from({ length: 128 }, (_, i) => ({
+    start: i * 2,
+    end: i * 2 + 1,
+    link: 'Mark',
+  }));
+  const capture = fixture(text);
+  capture.project.cast[0].content = { kind: 'text', text, editable: true, runs };
+  const { run, send, fields, verify } = start(capture);
+  send(selection(text.length));
+  const paste = { ...insert('q'), runs: [{ start: 0, end: 1, link: 'Added' }] };
+  expect(() => send(paste)).toThrow(expect.objectContaining({ status: 422 }));
+  send(selection(0, 1, first, 'select'));
+  send(paste);
+  run.advance(1);
+  expect(fields().values[0].runs).toHaveLength(128);
+  expect(fields().values[0].runs![0].link).toBe('Added');
+  verify();
+});
+
+it('rejects invalid pasted ranges, surrogate splits, overlapping links and styles on composition', () => {
+  const { send } = start();
+  send(selection());
+  const run = { start: 0, end: 2, link: 'Hello' };
+  for (const runs of [
+    null,
+    undefined,
+    [],
+    [{ ...run, end: 1 }],
+    [{ ...run, link: '' }],
+    [run, run],
+    [{ ...run, href: 'https://example.org' }],
+  ]) {
+    const action = { ...insert('🌍'), runs };
+    expect(isStudioStageFieldIntent(action)).toBe(false);
+  }
+  expect(() => send({ ...insert('🌍', 'composition'), runs: [run] })).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(isStudioStageFieldIntent({ ...selection(), runs: [run] })).toBe(false);
+});
+
+it('moves formatted text between two live sprites through fieldHTML and fieldRTF without changing Cast', () => {
+  const script = `on spriteKey
+  if event.phase == "down" then
+    if event.key == "r" then
+      set fieldRTF of sprite to fieldRTF("${second}")
+    else
+      set fieldHTML of sprite to fieldHTML("${second}")
+    end if
+  end if
+end`;
+  const capture = fixture('Old', { sprite: [script] });
+  const { run, press, send, fields, verify } = start(capture);
+  const runs = [
+    { start: 0, end: 2, color: '#16984a', link: 'Guide' },
+    { start: 3, end: 4, fontStyle: 'italic' as const },
+  ];
+  send(selection(0, 3, second));
+  send({ ...insert('🌍 Å'), spriteId: second, runs });
+  send(selection(0, 3));
+  press(key('h', 'KeyH'));
+  run.advance(1);
+  const value = { text: '🌍 Å', start: 4, end: 4, runs };
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toMatchObject(value);
+  press(key('r', 'KeyR'));
+  run.advance(2);
+  expect(run.state().behaviorFault).toBeUndefined();
+  expect(fields().values[0]).toMatchObject(value);
+  expect(capture.project.cast[0].content).toEqual({ kind: 'text', text: 'Old', editable: true });
+  verify();
+});
+
+it('captures a proof before a later edit even if both arrive before the next Score tick', () => {
+  const script = `on spriteActivated
+  set fieldHTML of sprite to fieldHTML("${second}")
+end`;
+  const { run, send, fields, press, verify } = start(fixture('Draft', { sprite: [script] }));
+  run.advance(0);
+  send(selection(0, 5, second));
+  send({ ...insert('One'), spriteId: second });
+  const click = () => send({ kind: 'sprite-activate', spriteId: first, input: 'pointer' });
+  expect(click()).toBe(1);
+  send(selection(0, 3, second, 'select'));
+  send({ ...insert('Two'), spriteId: second });
+  run.advance(1);
+  expect(fields().values.map((field) => field.text)).toEqual(['One', 'One']);
+  run.advance(2);
+  expect(fields().values.map((field) => field.text)).toEqual(['One', 'Two']);
+  expect(click()).toBe(3);
+  press({ ...key('!', 'Digit1'), spriteId: second });
+  run.advance(4);
+  expect(fields().values.map((field) => field.text)).toEqual(['Two', 'Two!']);
+  expect(run.state().behaviorFault).toBeUndefined();
+  verify();
+});
+
+it('keeps edits after their proof when a paused Explore change moves pending inputs', () => {
+  const script = `on spriteActivated
+  set fieldRTF of sprite to fieldRTF("${second}")
+end`;
+  const capture = fixture('Old', { sprite: [script] });
+  capture.model = createBasicModel({ particles: 1 });
+  capture.project.exploreControls = [
+    {
+      id: 'route',
+      label: 'Route',
+      unit: '',
+      help: '',
+      target: { kind: 'edge-enabled', edgeId: 'source-work' },
+      input: { kind: 'boolean', initial: true },
+    },
+  ];
+  const { run, send, fields, play, pause, verify } = start(capture);
+  run.advance(0);
+  send({ kind: 'sprite-activate', spriteId: first, input: 'api' });
+  send(selection(0, 3, second));
+  send({ ...insert('New'), spriteId: second });
+  pause();
+  const through = send({ kind: 'explore-set', controlId: 'route', value: false });
+  play();
+  run.advance(through + 2);
+  expect(fields().values.map((field) => field.text)).toEqual(['Old', 'New']);
   verify();
 });

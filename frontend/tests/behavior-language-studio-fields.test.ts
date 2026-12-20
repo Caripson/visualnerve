@@ -308,6 +308,8 @@ it('allows field reads and focus in every Studio event and restricts writes like
   local start as number = fieldStart(target)
   local endPos as number = fieldEnd(target)
   local label as text = fieldText(target)
+  local html as text = fieldHTML(target)
+  local rtf as text = fieldRTF(target)
   local enabled as boolean = fieldEditable(target)
   set fieldFocus to fieldFocus()
 end`,
@@ -315,6 +317,8 @@ end`,
     expect(program.fieldReaderEvents).toEqual([kind]);
     for (const action of [
       'set fieldText of sprite to "x"',
+      'set fieldHTML of sprite to "<b>x</b>"',
+      'set fieldRTF of sprite to "{\\\\rtf1 x}"',
       'set editable of sprite to false',
       'set editable of member to true',
     ])
@@ -634,19 +638,27 @@ it('offers scoped actions, text and numeric readers, typed arguments and focus m
   expect(options('set selectedText of sprite to sel')).toEqual(
     expect.arrayContaining(['selectedText()', 'selectionStyle()']),
   );
-  expect(options('set fieldText of sprite to field')).toEqual(['fieldText()', 'fieldFocus()']);
+  expect(options('set fieldText of sprite to field')).toEqual([
+    'fieldText()',
+    'fieldHTML()',
+    'fieldRTF()',
+    'fieldFocus()',
+  ]);
   expect(options('local index as number = field')).toEqual(['fieldStart()', 'fieldEnd()']);
   expect(options('if cont')).toContain('contains()');
   expect(options('if contains("abc", fieldText(')).toEqual(
     expect.arrayContaining(['event.spriteId', 'recipient', 'fieldFocus()']),
   );
   expect(options('if fieldStart(')).not.toContain('event.tick');
-  const lines = highlightBehaviorSource(
-    handler('set fieldText of sprite to fieldText(event.spriteId)'),
-    4,
-  );
-  expect(lines[1]).toContainEqual({ kind: 'keyword', text: 'fieldText' });
-  expect(lines[1]).toContainEqual({ kind: 'function', text: 'fieldText' });
+  for (const name of ['fieldText', 'fieldHTML', 'fieldRTF']) {
+    const command = 'set ' + name + ' of sprite to';
+    expect(options('')).toContain(command);
+    expect(options('', 'movie')).not.toContain(command);
+    expect(options(command + ' ' + name + '(')).toContain('event.spriteId');
+    const lines = highlightBehaviorSource(handler(command + ' ' + name + '(event.spriteId)'), 4);
+    expect(lines[1]).toContainEqual({ kind: 'keyword', text: name });
+    expect(lines[1]).toContainEqual({ kind: 'function', text: name });
+  }
 });
 
 it('reads selected text and each shared style at entry including inherited styles and gaps', () => {

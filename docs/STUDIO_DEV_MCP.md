@@ -77,6 +77,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
+| `studio-print-desk` | [Try Print desk](#try-print-desk). Edit **Draft** and compare independent HTML and RTF copies of the formatted text. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
 | `studio-pinwheels` | [Try runtime sprite channels](#try-runtime-sprite-channels) and compare the live placements with their shared Cast artwork. |
 | `studio-launch-clock` | [Inspect timer objects](#inspect-timer-objects) and change which handler fires during a countdown. |
@@ -830,6 +831,26 @@ Create a `studio-fields` copy, review **Digits only** on **Postal code** and gra
 
 Read the run after the accepted tick. The Postal code entry in `state.behaviors.fields.values` has text `123` and both offsets equal to 3. Try `select` with start 1 and end 3, then insert `4`. Expect `14` and an unchanged City field. Use `blur` with both offsets at 2 to release focus. A [captured trial](../API.md) of the last `spriteKey` up event shows the accepted text. Pause and verify replay. Reset restores both empty fields. Text can appear in the run and its trace, so use sample data.
 
+### Paste a formatted value
+
+Check `capabilities.studioRichPaste`. Start the [Parcel label example](#try-editable-text) with **Digits only** approved. Focus the empty Postal code field. Replace the sample sprite ID below and POST this control to the running movie.
+
+```json
+{
+  "kind": "stage-field", "action": "insert",
+  "spriteId": "00000000-0000-4000-8000-000000000033", "input": "paste", "text": "12A3",
+  "runs": [
+    { "start": 0, "end": 1, "fontWeight": "bold" },
+    { "start": 2, "end": 3, "fontStyle": "italic" },
+    { "start": 3, "end": 4, "color": "#156655", "link": "Details" }
+  ]
+}
+```
+
+Read the field in `state.behaviors.fields.values` after delivery. **Digits only** rejects the italic `A`. You should see `123`, with the first digit bold, the second in the field’s base style and the third green with the internal link `Details`. The last range now starts at 2 and ends at 3. Paste `4` without `runs` to inherit the last digit’s color and link. Pause and replay to verify the result.
+
+Only `insert` with `input: "paste"` accepts `runs`. Use 1–64 ordered, non-overlapping [text ranges](../API.md) within the pasted text. Count UTF-16 units from zero, exclude the end and keep surrogate pairs together. The paste limit is 64 units. Uncovered text uses the field’s base style without a link. Invalid ranges, raw HTML or RTF fields and a default rich paste exceeding 16,384 units or 128 ranges in the destination return 422. The script can still change the result during delivery.
+
 ### Control clipboard commands
 
 Check `capabilities.studioEditShortCuts` on a fresh **Parcel label** copy. Add this movie script in Cast and approve it and **Digits only** before playing. Enter now switches cut, copy and paste on or off for both fields. Tab still moves focus.
@@ -861,6 +882,56 @@ Send each control through `visual_nerve_request` to `POST /diagrams/{diagramId}/
 When `capabilities.studioTextRuns` is true, create a `studio-headline` copy, review **Swap word** on **Headline**, allow execution and play it. Read the run through `visual_nerve_request`. In `state.behaviors.fields.values`, find the sprite whose text is `A quiet morning`. Its initial selection is 2–7. Read `style` for the base and `runs` for the selected word's color, weight and slant.
 
 Send two `stage-key` observations to the run controls for that sprite. Use `key` and `code` both set to `Enter`, with `repeat`, `shift`, `ctrl`, `alt` and `meta` false. Send phase `down` then `up`. Read the run after delivery. Expect `A bright morning` with offsets 2–8. The final word's run now starts at 9. Pause and submit a captured trial of the `spriteKey` down handler. It proposes `setSelectedText` and `setFieldSelection`. The trial's sample still contains `quiet`. Override its start to zero and keep the original style and runs to check the mixed weight. The running film remains unchanged. Verify replay and reset.
+
+### Try Print desk
+
+Send `POST /diagrams` with `{"name":"Print desk","template":"studio-print-desk"}`. The copy has type `freeform` and zero chart nodes. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioFieldFormats`.
+
+1. Open the copy in Studio. Review and allow **Masthead** in Movie Behaviors and **Print controls** on **HTML proof**. Both proofs share that sprite script. Choose **Preview Stage** and **Play**. The `on startMovie` handler draws a sun and waves beside the newspaper title.
+2. Click **HTML proof**. The script uses `fieldHTML` to copy “A quiet harbour” from **Draft**, including the styled words and internal `Harbour` link.
+3. Replace “quiet” with “busy” in **Draft** and click **RTF proof**. It receives the revised headline through `fieldRTF`. **HTML proof** still shows “A quiet harbour”. Both proofs are read-only. Click either one again to refresh it.
+4. Match `state.behaviors.fields.values` in the run to the three sprite IDs. Compare `text`, `style` and `runs`. The two entries in `project.behaviorInstances` point to the same `parameters.draft` sprite ID. Only **RTF proof** has `parameters.useRTF` set to true.
+
+### Try HTML and RTF in a field
+
+Check `capabilities.studioFieldFormats` and save this VNS 4 sprite script on a field. An isolated trial lets you compare the three writes without changing the field.
+
+```text
+on spriteActivated
+  set fieldHTML of sprite to "<b>Ready</b>"
+  set fieldHTML of sprite to fieldHTML(event.spriteId)
+  set fieldRTF of sprite to fieldRTF(event.spriteId)
+end
+```
+
+POST this [saved trial](#try-a-studio-behavior-handler) to `/diagrams/{diagramId}/studio/behavior-trials`. Replace the version, definition ID, scene ID and both occurrences of the sprite ID.
+
+```json
+{
+  "source": {
+    "kind": "saved", "scope": "sprite", "baseVersion": 1,
+    "definitionId": "00000000-0000-4000-8000-000000000011"
+  },
+  "event": {
+    "kind": "spriteActivated", "input": "keyboard",
+    "sceneId": "00000000-0000-4000-8000-000000000022",
+    "spriteId": "00000000-0000-4000-8000-000000000033",
+    "spanId": "", "frame": 0, "tick": 0, "arrivalOrdinal": 1
+  },
+  "fields": {
+    "focus": "score",
+    "values": [{
+      "spriteId": "00000000-0000-4000-8000-000000000033",
+      "text": "Go 🪐\n", "start": 0, "end": 2,
+      "runs": [{ "start": 0, "end": 2, "fontWeight": "bold", "link": "Details" }]
+    }]
+  }
+}
+```
+
+Inspect `result.effects`. The first `setFieldText` proposes `Ready` in bold over offsets 0–5. Both readers use the entire field at handler entry. Their two effects preserve the emoji, final line break and bold `Go` with its internal `Details` link. Plain replacements omit `runs`.
+
+The readers include explicit base character styles in the exported ranges and round fractional font sizes to whole pixels. A formatted string can use up to 16,384 UTF-16 units, including markup and escapes. Too much data or an unrepresentable conversion gives a diagnostic. These script operations have no clipboard access. Use [structured paste](#paste-a-formatted-value) for live run controls.
 
 ### Probe a text link
 

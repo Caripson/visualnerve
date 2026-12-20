@@ -15,7 +15,9 @@ import {
   type StageFieldElement as Field,
 } from './stage-field-dom';
 import { StageFieldScroll } from './stage-field-scroll';
-import type { StudioFieldSnapshot } from './field-runtime';
+import { fitsStudioPaste, type StudioFieldSnapshot } from './field-runtime';
+import { formattedSelection, type StudioTextFragment } from '../behaviors/text-fragment';
+import { readStudioClipboard, writeStudioClipboard } from './text-transfer';
 
 type Selection = Exclude<StudioStageFieldIntent, { action: 'insert' | 'cut' }>;
 type Send = (intent: StudioStageFieldIntent) => void;
@@ -95,6 +97,8 @@ export class StageFieldEditor {
         this.composing = undefined;
         delete field.dataset.stageComposing;
       }
+      // The first formatted paste can promote a textarea to a rich editor.
+      if (this.focus === id && field.ownerDocument.activeElement === field) this.queuedFocus = id;
       this.elements.delete(id);
     };
   }
@@ -261,7 +265,24 @@ export class StageFieldEditor {
     if (value && this.composing !== field) syncStageField(field, value, true);
   }
 
-  insert(field: Field, raw: string, input: 'paste' | 'composition') {
+  paste(field: Field, clipboard: DataTransfer | null) {
+    if (!this.clipboardEnabled || this.composing) return;
+    let fragment: StudioTextFragment;
+    try {
+      if (!clipboard) throw new Error();
+      fragment = readStudioClipboard(clipboard);
+    } catch {
+      return this.warn('Could not read the clipboard. The selection is unchanged.');
+    }
+    this.insert(field, fragment.text, 'paste', fragment.runs);
+  }
+
+  insert(
+    field: Field,
+    raw: string,
+    input: 'paste' | 'composition',
+    runs?: StudioTextFragment['runs'],
+  ) {
     if (input === 'composition') {
       if (this.composing !== field) return;
       this.composing = undefined;
@@ -273,7 +294,14 @@ export class StageFieldEditor {
     const value = this.values.get(spriteId);
     if (!value || this.focus !== spriteId) return;
     const text = raw.replace(/\r\n?/gu, '\n');
-    const intent = { kind: 'stage-field', spriteId, action: 'insert', text, input } as const;
+    const intent = {
+      kind: 'stage-field',
+      spriteId,
+      action: 'insert',
+      text,
+      input,
+      ...(runs && { runs }),
+    } as const;
     if (!isStudioStageFieldIntent(intent)) {
       this.warn(
         'Insert 1–64 printable characters at a time, including tabs and line breaks. Some characters count twice.',
@@ -287,11 +315,15 @@ export class StageFieldEditor {
       this.warn('This edit exceeds the field limit of 16,384 characters.');
       return;
     }
+    if (runs && !fitsStudioPaste(value, intent))
+      return this.warn(
+        'This paste exceeds 128 formatted ranges. Select a smaller part of the text.',
+      );
     this.warn('');
     this.send(intent);
   }
 
-  cut(field: Field, clipboard: DataTransfer | null) {
+  copy(field: Field, clipboard: DataTransfer | null, cut = false) {
     const spriteId = field.dataset.stageTextField!;
     const value = this.values.get(spriteId);
     const selection = stageFieldSelection(field);
@@ -311,16 +343,21 @@ export class StageFieldEditor {
     )
       return;
     const unavailable = 'Could not write to the clipboard. The selection is unchanged.';
-    if (!clipboard?.setData) return this.warn(unavailable);
-    try {
-      clipboard.setData('text/plain', value.text.slice(start, end));
-    } catch {
-      return this.warn(unavailable);
+    if (!clipboard?.setData) {
+      this.warn(unavailable);
+      return false;
     }
-    // Copy only in the native cut event. The worker validates the range and
-    // runs the Delete handlers before publishing any change to the text.
-    const observedRevision = this.confirmed.revision;
+    try {
+      writeStudioClipboard(clipboard, formattedSelection(value, start, end));
+    } catch (error) {
+      this.warn(error instanceof RangeError ? error.message : unavailable);
+      return false;
+    }
     this.warn('');
+    if (!cut) return true;
+    // The worker validates the range and runs the Delete handlers before
+    // publishing any change to the text.
+    const observedRevision = this.confirmed.revision;
     this.selection(field, 'select');
     this.send({ kind: 'stage-field', spriteId, action: 'cut', start, end, observedRevision });
   }

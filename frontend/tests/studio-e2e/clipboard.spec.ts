@@ -146,7 +146,8 @@ async function exercise(stage: Locator, controls: Locator) {
   await expect(first).toBeEditable();
   await expect(second).toBeEditable();
   await selectLast(first);
-  expect((await command(first, 'copy')).prevented).toBe(false);
+  // A handled copy supplies the selected plain value and optional formatting.
+  expect(await command(first, 'copy')).toEqual({ prevented: true, accessed: true, value: 'h' });
   await first.press('Shift+Enter');
   await expect(status).toHaveText('Clipboard off');
   for (const field of [first, second]) {
@@ -164,7 +165,7 @@ async function exercise(stage: Locator, controls: Locator) {
   for (const field of [first, second]) {
     await selectLast(field);
     await shortcuts(field, true);
-    expect((await command(field, 'copy')).prevented).toBe(false);
+    expect(await command(field, 'copy')).toEqual({ prevented: true, accessed: true, value: 'k' });
     expect((await command(field, 'cut', field === second)).value).toBe('k');
     await expect.poll(() => text(field)).toBe('Nort');
     await command(field, 'paste', field === second);

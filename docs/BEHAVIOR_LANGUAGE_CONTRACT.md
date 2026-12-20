@@ -233,6 +233,7 @@ The worker starts each field with the authored text and a collapsed caret at off
 | VNS expression or command | Behavior |
 | --- | --- |
 | `fieldText(id)` | Read a field's text at handler entry. |
+| `fieldHTML(id)`, `fieldRTF(id)` | Serialize the entry field's text and character attributes in HTML or RTF. Keep link names inert. |
 | `fieldEditable(id)` | Read the field's effective editability as a boolean at handler entry. |
 | `fieldStart(id)`, `fieldEnd(id)` | Read zero-based UTF-16 offsets with an exclusive end. Neither offset can split a surrogate pair. |
 | `selectedText(id)` | Read the selected substring. A collapsed selection returns an empty string. |
@@ -256,6 +257,7 @@ The worker starts each field with the authored text and a collapsed caret at off
 | `set fieldSelection of sprite to start, end` | Select a valid half-open range on the event sprite. Equal offsets place the caret. Focus stays unchanged. |
 | `set selectedText of sprite to text` | Replace just the current range and collapse the selection after the insertion. An empty string deletes the selected text. |
 | `set fieldText of sprite to text` | Replace the event sprite's field, reset inline styles and links and collapse the selection at the end of the new text. |
+| `set fieldHTML of sprite to text`, `set fieldRTF of sprite to text` | Parse text and inline formatting for the event sprite. Replace its text and collapse the selection at the end. |
 | `contains(text, part)` | Case-sensitive substring test. A saved helper with the same name takes precedence. |
 
 The scroll commands follow Director MX’s *Lingo Dictionary* (pp. 577–578) with per-placement targets. The target is a field sprite ID supplied as a text expression. In handlers with `event.spriteId`, the unbound name `sprite` is shorthand for that field. The reader always takes an ID expression. A field can scroll without taking focus or changing its selection. The number of visual lines depends on the field width, text and styles. `mouseLine()` still counts only explicit line breaks. [Try line, page and pixel keys](../hugo/content/help/visual-nerve-script.md#scroll-a-text-field)
@@ -269,6 +271,8 @@ The proposals `scrollByLine`, `scrollByPage` and `setScrollTop` include `spriteI
 Both editability commands take a boolean expression and use the same event scopes as `set fieldText`. They emit `setSpriteEditable` or `setMemberEditable` with `spriteId`, `editable`, `line` and `column`. The runtime resolves the Cast member from the event sprite. Neither command changes the saved document. [Lock one field or a group](../hugo/content/help/visual-nerve-script.md#lock-one-field-or-a-group)
 
 Effects run in proposal order. Field text, focus, selection and editability reads use the handler's entry state. A script can select and replace in a single handler. The interpreter checks later bounds and text length against earlier writes to the same sprite before emitting any effects. Selection changes also invalidate a pending cut during the Delete handler.
+
+Formatted reads expand explicit character defaults to inline attributes and round sizes to whole pixels. The encoded string, including markup, must fit in 16,384 UTF-16 units. Each formatted assignment proposes `setFieldText` with normalized LF text and optional `runs`. A plain replacement omits `runs`. An unsupported or malformed fragment gives a diagnostic before applying the replacement. Alignment, background and theme defaults belong to the receiving sprite. No VNS file or system clipboard access is involved. [Print desk example](../hugo/content/help/visual-nerve-script.md#copy-a-formatted-headline)
 
 The movie clipboard switch starts at `true`, as in Director 8 and later. When porting an earlier movie that relies on the old default, set it to `false` in `on startMovie`. The interpreter emits `setEditShortCutsEnabled` with `enabled`, `line` and `column`. Reading the switch alone requires no field values, keyboard samples or system clipboard access. A trial can supply the initial boolean as `editShortCutsEnabled`. A captured read records the handler's starting value even if the script changes it before reading. An interpreter error discards proposed changes.
 

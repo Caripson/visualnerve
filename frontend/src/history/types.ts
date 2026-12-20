@@ -1,6 +1,13 @@
 import type { CsvDataset } from '../data/types';
 import type { Graph } from '../model/types';
 
+export const historyStoreNames = [
+  'historySnapshots',
+  'historyContents',
+  'historySources',
+  'historyRows',
+] as const;
+
 export type HistoryKind = 'named' | 'source-refresh' | 'pre-restore';
 export type HistoryGraph = Omit<Graph, 'dataset' | 'datasets'>;
 export interface HistorySnapshot {

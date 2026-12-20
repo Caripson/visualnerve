@@ -53,7 +53,11 @@ export class StudioReplayHistory {
     const result = apply(run, command);
     if (at && this.entries) {
       if (this.entries.length === commandLimit) this.entries = undefined;
-      else this.entries.push({ at, command });
+      else {
+        // Preserve the admitted payload, including any nested text ranges.
+        // The caller can reuse its clipboard data as soon as the edit is queued.
+        this.entries.push({ at, command: structuredClone(command) });
+      }
     }
     return result;
   }

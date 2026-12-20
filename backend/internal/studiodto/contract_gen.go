@@ -1223,6 +1223,7 @@ type StudioAuthoringCapabilities struct {
 	StudioDrawings                  *bool    `json:"studioDrawings,omitempty"`
 	StudioEditShortCuts             *bool    `json:"studioEditShortCuts,omitempty"`
 	StudioEditableFields            *bool    `json:"studioEditableFields,omitempty"`
+	StudioFieldFormats              *bool    `json:"studioFieldFormats,omitempty"`
 	StudioFieldMetrics              *bool    `json:"studioFieldMetrics,omitempty"`
 	StudioFieldScroll               *bool    `json:"studioFieldScroll,omitempty"`
 	StudioFunctions                 *bool    `json:"studioFunctions,omitempty"`
@@ -1240,6 +1241,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMoveableSprites           *bool    `json:"studioMoveableSprites,omitempty"`
 	StudioPointerEvents             *bool    `json:"studioPointerEvents,omitempty"`
 	StudioPrimaryScripts            *bool    `json:"studioPrimaryScripts,omitempty"`
+	StudioRichPaste                 *bool    `json:"studioRichPaste,omitempty"`
 	StudioRuntimeBitmaps            *bool    `json:"studioRuntimeBitmaps,omitempty"`
 	StudioRuntimeSprites            *bool    `json:"studioRuntimeSprites,omitempty"`
 	StudioRuntimeVectors            *bool    `json:"studioRuntimeVectors,omitempty"`
@@ -5317,12 +5319,14 @@ type StudioBehaviorTrialEffectSetFieldFocus struct {
 	TargetID string `json:"targetId"`
 }
 
+// StudioBehaviorTrialEffectSetFieldText. Replace the event sprite's field text. VNS 4 fieldHTML and fieldRTF assignments produce decoded text and optional inline runs with styles or internal link names. Plain text omits runs. The field keeps its base style. No raw markup is applied.
 type StudioBehaviorTrialEffectSetFieldText struct {
-	Column   int64  `json:"column"`
-	Kind     string `json:"kind"`
-	Line     int64  `json:"line"`
-	SpriteID string `json:"spriteId"`
-	Text     string `json:"text"`
+	Column   int64           `json:"column"`
+	Kind     string          `json:"kind"`
+	Line     int64           `json:"line"`
+	Runs     *StudioTextRuns `json:"runs,omitempty"`
+	SpriteID string          `json:"spriteId"`
+	Text     string          `json:"text"`
 }
 
 // StudioBehaviorTrialEffectSetFieldSelection. Select a range on the event sprite's text field, including a read-only field. Use ordered offsets within the text, with an exclusive end. Equal offsets place the caret.
@@ -6913,14 +6917,15 @@ type StudioRunControlStageKey struct {
 
 // StudioRunControlStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.
 type StudioRunControlStageField struct {
-	Action           string  `json:"action"`
-	End              *int64  `json:"end,omitempty"`
-	Input            *string `json:"input,omitempty"`
-	Kind             string  `json:"kind"`
-	ObservedRevision *int64  `json:"observedRevision,omitempty"`
-	SpriteID         string  `json:"spriteId"`
-	Start            *int64  `json:"start,omitempty"`
-	Text             *string `json:"text,omitempty"`
+	Action           string           `json:"action"`
+	End              *int64           `json:"end,omitempty"`
+	Input            *string          `json:"input,omitempty"`
+	Kind             string           `json:"kind"`
+	ObservedRevision *int64           `json:"observedRevision,omitempty"`
+	Runs             *[]StudioTextRun `json:"runs,omitempty"`
+	SpriteID         string           `json:"spriteId"`
+	Start            *int64           `json:"start,omitempty"`
+	Text             *string          `json:"text,omitempty"`
 }
 
 // StudioRunControlStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.
@@ -8506,14 +8511,15 @@ type StudioRunStateInputsItemIntentStageKey struct {
 
 // StudioRunStateInputsItemIntentStageField. Target an editable field. Use start and end for focus, select, blur or cut. Cut requires a matching nonempty selection. A scripted Delete handler can prevent removal. Insert replaces the current selection on the focused sprite and requires text and input. When state.behaviors.editShortCutsEnabled is false, cut and insert with input paste return 409. Input composition remains available. The API never accesses the system clipboard.
 type StudioRunStateInputsItemIntentStageField struct {
-	Action           string  `json:"action"`
-	End              *int64  `json:"end,omitempty"`
-	Input            *string `json:"input,omitempty"`
-	Kind             string  `json:"kind"`
-	ObservedRevision *int64  `json:"observedRevision,omitempty"`
-	SpriteID         string  `json:"spriteId"`
-	Start            *int64  `json:"start,omitempty"`
-	Text             *string `json:"text,omitempty"`
+	Action           string           `json:"action"`
+	End              *int64           `json:"end,omitempty"`
+	Input            *string          `json:"input,omitempty"`
+	Kind             string           `json:"kind"`
+	ObservedRevision *int64           `json:"observedRevision,omitempty"`
+	Runs             *[]StudioTextRun `json:"runs,omitempty"`
+	SpriteID         string           `json:"spriteId"`
+	Start            *int64           `json:"start,omitempty"`
+	Text             *string          `json:"text,omitempty"`
 }
 
 // StudioRunStateInputsItemIntentStageFieldScroll. Send during Play when state.behaviors.observeFieldScroll is true. Copy observedRevision from state.behaviors.fields.revision and scrollRevision from this placement. Include layout on first measurement and after reflow. If state.behaviors.fields.observeTextPoints is true, include both glyphs and box in each layout. For a manual scroll, omit layout once scrollMeasured is true. A fresh layout, invalidation or applied script command advances scrollRevision. A manual offset alone keeps the current revision. Stale observations return 409 and invalid measurements return 422.

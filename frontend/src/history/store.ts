@@ -17,12 +17,15 @@ import {
 } from './codec';
 import {
   historyLimits,
+  historyStoreNames,
   type HistoryLimits,
   type HistoryKind,
   type HistorySnapshot,
   type HistoryRestoreResult,
   type HistoryComparison,
 } from './types';
+
+export { historyStoreNames } from './types';
 
 const rowsCache = new WeakMap<CsvDataset['rows'], Promise<{ digest: string; bytes: number }>>();
 async function rowContent(rows: CsvDataset['rows'], limit: number) {
@@ -39,12 +42,6 @@ async function rowContent(rows: CsvDataset['rows'], limit: number) {
   if (value.bytes > limit) throw new StorageError(413, 'This source exceeds the history capacity.');
   return value;
 }
-export const historyStoreNames = [
-  'historySnapshots',
-  'historyContents',
-  'historySources',
-  'historyRows',
-] as const;
 const historyArchiveStoreNames = ['historySnapshots', 'historyContents'] as const;
 export const historyTables = (input: WorkspaceStorage | WorkspaceDatabase) => {
   const db = asWorkspaceStorage(input);

@@ -87,6 +87,7 @@ import {
   isStudioClipboardKey,
   studioFieldCutKeys,
   studioFieldInsertKeys,
+  type FieldKey,
 } from './field-input';
 import { studioFieldDependencies } from './behavior-reference-remap';
 import { spriteCorners } from './sprite-quad';
@@ -1968,7 +1969,8 @@ export class StudioBehaviorRuntime {
         return { signals };
     }
     const clipboard = isStudioClipboardEdit(input);
-    const keys = input.action === 'cut' ? studioFieldCutKeys(input) : studioFieldInsertKeys(input);
+    const keys: FieldKey[] =
+      input.action === 'cut' ? studioFieldCutKeys(input) : studioFieldInsertKeys(input);
     const mode = this.fields.modeRevision(input.spriteId);
     for (const key of keys) {
       if (
@@ -1984,6 +1986,7 @@ export class StudioBehaviorRuntime {
         tick,
         score,
         input.action === 'insert' ? input.input : 'cut',
+        key.pasteRuns,
       );
       if (result.fault) return result;
       signals.push(...result.signals);
@@ -1996,6 +1999,7 @@ export class StudioBehaviorRuntime {
     tick: number,
     score: StudioScoreSnapshot,
     operation?: 'paste' | 'composition' | 'cut',
+    pasteRuns?: FieldKey['pasteRuns'],
   ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
     const { spriteId, phase, key, code, repeat, shift, ctrl, alt, meta } = input;
     if (!this.keyboard || !this.canReceiveKey(spriteId, phase)) return { signals: [] };
@@ -2045,7 +2049,7 @@ export class StudioBehaviorRuntime {
     );
     if (edit && mode === this.fields.modeRevision(spriteId))
       this.fields.key(
-        { ...input, kind: 'stage-key' },
+        { ...input, kind: 'stage-key', pasteRuns },
         edit.allowed &&
           !fault &&
           (operation === undefined || operation === 'composition' || this.editShortCutsEnabled) &&
@@ -2736,7 +2740,7 @@ export class StudioBehaviorRuntime {
               return fail(effect, 'The replacement exceeds the field text limit.');
             record('applied', effect, 'Replaced the Stage field selection.');
           } else {
-            this.fields.setText(effect.spriteId, effect.text);
+            this.fields.setText(effect.spriteId, effect.text, effect.runs);
             record('applied', effect, 'Updated Stage field text.');
           }
         } else if (isStudioTimerAction(effect)) {

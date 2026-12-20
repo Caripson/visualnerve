@@ -21,6 +21,7 @@ const keys = [
   'studio-fields',
   'studio-headline',
   'studio-proof',
+  'studio-print-desk',
   'studio-sunrise',
   'studio-pinwheels',
   'studio-launch-clock',

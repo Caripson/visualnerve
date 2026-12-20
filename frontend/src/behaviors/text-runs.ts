@@ -177,19 +177,23 @@ export function editTextRuns(
   start: number,
   end: number,
   insertedLength: number,
+  // An explicit empty list represents an unstyled gap in a rich paste.
+  insertedRuns?: Runs,
 ): StudioTextRun[] | undefined {
-  if (!runs?.length) return;
+  if (!runs?.length && !insertedRuns?.length) return;
   const result: StudioTextRun[] = [];
   const shift = insertedLength - (end - start);
-  for (const run of runs) {
+  for (const run of runs ?? []) {
     if (run.start >= start) break;
     append(result, run.start, Math.min(run.end, start), run);
   }
-  if (insertedLength) {
+  if (insertedRuns) {
+    for (const run of insertedRuns) append(result, start + run.start, start + run.end, run);
+  } else if (insertedLength) {
     const source = start === end && start > 0 ? start - 1 : start;
     append(result, start, start + insertedLength, textRunAt(runs, source));
   }
-  for (const run of runs) {
+  for (const run of runs ?? []) {
     if (run.end <= end) continue;
     append(result, Math.max(run.start, end) + shift, run.end + shift, run);
   }

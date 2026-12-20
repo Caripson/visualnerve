@@ -82,6 +82,9 @@ import {
   validTextQuad,
 } from './text-points';
 import { mouseFieldRange, readSelectionStyle, selectionAttributes } from './field-text';
+import { formattedSelection } from './text-fragment';
+import { studioTextFromHtml, studioTextToHtml } from './text-html';
+import { studioTextFromRtf, studioTextToRtf } from './text-rtf';
 import {
   isStudioTextOffset as isStudioFieldOffset,
   isStudioTextRuns,
@@ -748,7 +751,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'setItemDelimiter'; delimiter: string }
     | { kind: 'setSpriteEditable'; spriteId: string; editable: boolean }
     | { kind: 'setMemberEditable'; spriteId: string; editable: boolean }
-    | { kind: 'setFieldText'; spriteId: string; text: string }
+    | { kind: 'setFieldText'; spriteId: string; text: string; runs?: StudioTextRun[] }
     | { kind: 'setFieldSelection'; spriteId: string; start: number; end: number }
     | { kind: 'setSelectedText'; spriteId: string; text: string }
     | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
@@ -993,7 +996,8 @@ type Statement = BehaviorLocation &
     | { kind: 'setItemDelimiter'; delimiter: Expression }
     | { kind: 'selectMouse'; chunk: StudioMouseChunk }
     | { kind: 'setSpriteEditable' | 'setMemberEditable'; enabled: Expression }
-    | { kind: 'setFieldText' | 'setSelectedText'; text: Expression }
+    | { kind: 'setFieldText'; text: Expression; format?: FieldFormat }
+    | { kind: 'setSelectedText'; text: Expression }
     | { kind: 'setFieldSelection'; start: Expression; end: Expression }
     | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
     | {
@@ -1353,6 +1357,39 @@ function fieldText(value: BehaviorValue, where: BehaviorLocation): string {
   if (!isStudioFieldText(value))
     fail('type', where, 'Expected valid field text with LF line breaks.');
   return value;
+}
+
+type FieldFormat = 'HTML' | 'RTF';
+
+function decodeField(value: BehaviorValue, format: FieldFormat, where: BehaviorLocation) {
+  if (typeof value !== 'string') fail('type', where, `Expected ${format} text.`);
+  if (value.length > BEHAVIOR_LIMITS.sourceLength)
+    fail(
+      'limit',
+      where,
+      `Field ${format} cannot exceed ${BEHAVIOR_LIMITS.sourceLength} UTF-16 code units.`,
+    );
+  const decoded = format === 'HTML' ? studioTextFromHtml(value) : studioTextFromRtf(value);
+  if (!decoded) fail('type', where, `Invalid or unsupported ${format} for a Studio field.`);
+  return decoded;
+}
+
+function encodeField(field: StudioFieldValue, format: FieldFormat, where: BehaviorLocation) {
+  let encoded: string;
+  try {
+    const fragment = formattedSelection(field);
+    encoded = format === 'HTML' ? studioTextToHtml(fragment) : studioTextToRtf(fragment);
+  } catch (error) {
+    if (error instanceof RangeError) fail('limit', where, error.message);
+    throw error;
+  }
+  if (encoded.length > BEHAVIOR_LIMITS.sourceLength)
+    fail(
+      'limit',
+      where,
+      `Field ${format} exceeds ${BEHAVIOR_LIMITS.sourceLength} UTF-16 code units.`,
+    );
+  return encoded;
 }
 
 const delimiterError =
@@ -3253,18 +3290,26 @@ class Parser {
         line.finish();
         return { ...location(start), kind: 'setFieldSelection', start: from, end };
       }
-      if ((property === 'fieldText' || property === 'selectedText') && line.peek(1).text === 'of') {
-        const kind = property === 'fieldText' ? 'setFieldText' : 'setSelectedText';
-        const args = this.actionArguments(kind, event, start);
+      if (
+        ['fieldText', 'fieldHTML', 'fieldRTF', 'selectedText'].includes(property) &&
+        line.peek(1).text === 'of'
+      ) {
+        const format =
+          property === 'fieldHTML' ? 'HTML' : property === 'fieldRTF' ? 'RTF' : undefined;
+        const kind = property === 'selectedText' ? 'setSelectedText' : 'setFieldText';
+        const args = this.actionArguments(format ? `setField${format}` : kind, event, start);
         if (kind === 'setSelectedText') this.fieldReaders.add(event);
         line.take();
         line.take();
         line.expect('sprite');
         line.expect('to');
         const text = this.parseExpression(line, event, args.text);
-        if (text.kind === 'literal') fieldText(text.value, text);
+        if (text.kind === 'literal') {
+          if (format) decodeField(text.value, format, text);
+          else fieldText(text.value, text);
+        }
         line.finish();
-        return { ...location(start), kind, text };
+        return { ...location(start), kind, text, ...(format && { format }) };
       }
       if (
         line.peek(1).text === 'of' &&
@@ -4883,6 +4928,8 @@ export function runBehavior(
       );
     }
     const value = fieldAtEntry(read(target), target);
+    if (expression.name === 'fieldHTML') return encodeField(value, 'HTML', expression);
+    if (expression.name === 'fieldRTF') return encodeField(value, 'RTF', expression);
     if (expression.name === 'scrollTop') return value.scrollTop ?? 0;
     if (Object.hasOwn(studioFieldLayoutReaders, expression.name)) {
       const position = attribute && linePosition(read(attribute), attribute);
@@ -5775,7 +5822,12 @@ export function runBehavior(
           if (!('spriteId' in event) || !event.spriteId)
             fail('context', where, 'Field text requires a Stage sprite.');
           const { spriteId } = event;
-          const text = fieldText(read(statement.text), statement.text);
+          const source = read(statement.text);
+          const fragment =
+            statement.kind === 'setFieldText' && statement.format
+              ? decodeField(source, statement.format, statement.text)
+              : { text: fieldText(source, statement.text) };
+          const { text } = fragment;
           if (statement.kind === 'setSelectedText') {
             const current = proposedField ?? fieldAtEntry(spriteId, where);
             const caret = current.start + text.length;
@@ -5788,7 +5840,7 @@ export function runBehavior(
               end: caret,
             };
           } else proposedField = { text, start: text.length, end: text.length };
-          actions.push({ ...where, kind: statement.kind, spriteId, text });
+          actions.push({ ...where, kind: statement.kind, spriteId, ...fragment });
           break;
         }
         case 'setSpriteColor':

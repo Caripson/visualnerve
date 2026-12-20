@@ -362,11 +362,8 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
   const label = content.kind === 'text' || button ? (live?.text ?? content.text) : nodeTitle;
   const runs = content.kind === 'text' ? (live ? live.runs : content.runs) : undefined;
   const artwork =
-    (content.kind === 'text' && (content.style || content.runs)) || button ? (
-      <span
-        className="studio-stage-text-content"
-        data-styled={content.kind === 'text' && content.runs ? true : undefined}
-      >
+    (content.kind === 'text' && (content.style || runs)) || button ? (
+      <span className="studio-stage-text-content" data-styled={runs ? true : undefined}>
         {runs ? <StudioStyledText text={label!} runs={runs} /> : label}
       </span>
     ) : (
@@ -391,7 +388,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
     return (
       <StudioStageField
         sprite={field.sprite}
-        styled={!!content.runs}
+        styled={!!content.runs || !!runs}
         autoTab={content.autoTab ?? true}
         editor={field.route.editor}
         disabled={field.route.disabled}
@@ -410,7 +407,7 @@ const StageSpriteArtwork = memo(function StageSpriteArtwork({
       <StageFieldPreview
         id={field.sprite.id}
         fields={field.route}
-        styled={content.kind === 'text' && !!content.runs}
+        styled={!!runs || (content.kind === 'text' && !!content.runs)}
         style={appearance}
       >
         {runs ? <StudioStyledText text={live.text} runs={runs} /> : live.text}

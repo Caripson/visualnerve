@@ -77,20 +77,58 @@ async function editText(page: Page, stage: Locator, controls: Locator) {
   expect(copied).toBe('f');
   await expect(field).toHaveText('abq<&😀g');
   await expect(field.locator('span').last()).toHaveCSS('font-style', 'italic');
+
+  // Use only event-local data, leaving the machine's clipboard untouched.
+  const formats = await field.evaluate((element) => {
+    const selection = document.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const data = new DataTransfer();
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+    return { text: data.getData('text/plain'), html: data.getData('text/html') };
+  });
+  expect(formats.text).toBe('abq<&😀g');
+  expect(formats.html).toContain('font-weight:bold');
   await page.keyboard.press('Tab');
   await expect(other).toBeFocused();
+  await other.evaluate((element, formats) => {
+    (element as HTMLTextAreaElement).select();
+    const data = new DataTransfer();
+    data.setData('text/plain', formats.text);
+    data.setData('text/html', formats.html);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+  }, formats);
+  await expect(other).toHaveText('abq<&😀g');
+  await expect(other).toBeFocused();
+  await expect(other.locator('span').filter({ hasText: 'q<&😀' })).toHaveCSS('font-weight', '700');
+  await page.keyboard.press('z');
+  await expect(other).toHaveText('abq<&😀gz');
+  await expect(other.locator('span').last()).toHaveCSS('font-style', 'italic');
   await page.keyboard.press('Shift+Tab');
   await expect(field).toBeFocused();
   await button(controls, 'Pause').click();
-  const paused = stage.locator('.studio-stage-text-content[data-styled]');
+  const views = stage.locator('.studio-stage-text-content[data-styled]');
+  const paused = views.filter({ hasText: /g$/ });
+  await expect(views.filter({ hasText: /gz$/ })).toHaveText('abq<&😀gz');
   await expect(paused).toHaveText('abq<&😀g');
   await expect(paused.locator('span').first()).toHaveText('q<&😀');
   await button(controls, 'Verify replay').click();
   await expect(controls.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(views.filter({ hasText: /gz$/ }).locator('span').last()).toHaveCSS(
+    'font-style',
+    'italic',
+  );
   await expect(paused.locator('span').first()).toHaveText('q<&😀');
   await button(controls, 'Reset').click();
   await button(controls, 'Play').click();
   await expect(field).toHaveText('abcdefg');
+  await expect(other).toHaveValue('Plain');
   await expect(first).toHaveText('cde');
   await button(controls, 'Pause').click();
 }

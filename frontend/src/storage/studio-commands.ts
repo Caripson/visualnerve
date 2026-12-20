@@ -272,6 +272,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'layout',
       'top',
       'text',
+      'runs',
       'input',
       'signal',
       'arrivalOrdinal',

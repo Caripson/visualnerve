@@ -1715,21 +1715,31 @@ func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	if revision["type"] != "integer" || revision["minimum"] != float64(0) || revision["maximum"] != float64(9007199254740991) {
 		t.Fatal("Observed field revision must be a nonnegative safe integer", revision)
 	}
+	runs := properties(field)["runs"].(object)
+	if properties(schemas["StudioAuthoringCapabilities"].(object))["studioRichPaste"].(object)["type"] != "boolean" ||
+		runs["type"] != "array" || runs["minItems"] != float64(1) || runs["maxItems"] != float64(64) ||
+		runs["items"].(object)["$ref"] != "#/components/schemas/StudioTextRun" {
+		t.Fatal("Rich paste must advertise bounded text runs", runs)
+	}
 	variants := field["oneOf"].([]any)
-	if len(variants) != 3 {
-		t.Fatal("Expected range, insertion and guarded cut variants", variants)
+	if len(variants) != 4 {
+		t.Fatal("Expected range, insertion, guarded cut and rich paste variants", variants)
 	}
 	for i, want := range []struct{ actions, required []any }{
 		{[]any{"focus", "select", "blur", "cut"}, []any{"start", "end"}},
 		{[]any{"insert"}, []any{"text", "input"}},
 		{[]any{"cut"}, []any{"start", "end", "observedRevision"}},
+		{[]any{"insert"}, []any{"text", "input", "runs"}},
 	} {
 		variant := variants[i].(object)
 		if !reflect.DeepEqual(properties(variant)["action"].(object)["enum"], want.actions) ||
 			!reflect.DeepEqual(variant["required"], want.required) ||
 			(len(want.required) == 2 && variant["maxProperties"] != float64(5)) {
-			t.Fatal("Only cut can include an observed field revision and it must exclude input and text", variant)
+			t.Fatal("Unexpected field action or allowed keys", variant)
 		}
+	}
+	if !reflect.DeepEqual(properties(variants[3].(object))["input"].(object)["enum"], []any{"paste"}) {
+		t.Fatal("Only paste may carry runs", variants[3])
 	}
 	key := findActivation(controls, "stage-key")
 	keyIntent := findActivation(properties(inputs)["intent"].(map[string]any), "stage-key")
@@ -2551,8 +2561,9 @@ func TestStudioTextPointsContract(t *testing.T) {
 func TestStudioTextRunsAndSelectionContract(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
-	if properties("StudioAuthoringCapabilities")["studioTextRuns"].(object)["type"] != "boolean" {
-		t.Fatal("Studio inline style support must be discoverable")
+	if properties("StudioAuthoringCapabilities")["studioTextRuns"].(object)["type"] != "boolean" ||
+		properties("StudioAuthoringCapabilities")["studioFieldFormats"].(object)["type"] != "boolean" {
+		t.Fatal("Studio inline styles and formatted field scripts must be discoverable")
 	}
 	runs := schemas["StudioTextRuns"].(object)
 	if runs["minItems"] != float64(1) || runs["maxItems"] != float64(128) ||
@@ -2597,14 +2608,25 @@ func TestStudioTextRunsAndSelectionContract(t *testing.T) {
 		}
 	}
 	effects := studioTrialEffectsByKind(schemas)
-	for kind, args := range map[string][]string{"setFieldSelection": {"start", "end"}, "setSelectedText": {"text"}} {
+	for kind, args := range map[string][]string{"setFieldSelection": {"start", "end"}, "setSelectedText": {"text"}, "setFieldText": {"text"}} {
 		effect := effects[kind]
 		required := append([]string{"kind", "line", "column", "spriteId"}, args...)
 		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], stringsToAny(required)) {
 			t.Fatalf("missing source location, sprite ID or arguments on %s", kind)
 		}
+		props := effect["properties"].(object)
+		wantCount := len(required)
+		if kind == "setFieldText" {
+			wantCount++
+			if !reflect.DeepEqual(props["runs"], field["runs"]) {
+				t.Fatal("Whole-field replacements must use the same optional runs as live fields", props)
+			}
+		}
+		if len(props) != wantCount {
+			t.Fatalf("Unexpected fields on %s: %v", kind, props)
+		}
 		for _, arg := range args {
-			if !reflect.DeepEqual(effect["properties"].(object)[arg], field[arg]) {
+			if !reflect.DeepEqual(props[arg], field[arg]) {
 				t.Errorf("%s.%s differs from editable fields", kind, arg)
 			}
 		}

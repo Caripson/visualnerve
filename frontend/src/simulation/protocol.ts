@@ -1,3 +1,4 @@
+import type { StudioTextRun } from '../behaviors/text-runs';
 import type { StudioFieldLayout } from '../behaviors/field-layout';
 import type { StudioPointerHit } from '../behaviors/input-state';
 import type { StudioKeyData, StudioPointerData } from '../behaviors/language';
@@ -104,7 +105,12 @@ export type StudioStageFieldIntent = {
 } & (
   | { action: 'focus' | 'select' | 'blur'; start: number; end: number }
   | { action: 'cut'; start: number; end: number; observedRevision?: number }
-  | { action: 'insert'; text: string; input: 'paste' | 'composition' }
+  | {
+      action: 'insert';
+      text: string;
+      input: 'paste' | 'composition';
+      runs?: readonly StudioTextRun[];
+    }
 );
 export type { StudioFieldLayout } from '../behaviors/field-layout';
 export interface StudioFieldScrollIntent {

@@ -2099,6 +2099,7 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
     await approveScriptedStageSource(page, fixture);
     const original = await mcp<StudioDocument>(path);
     expect(original.capabilities.studioEditableFields).toBe(true);
+    expect(original.capabilities.studioRichPaste).toBe(true);
     const started = await rest<Run>(
       path + '/runs',
       'POST',
@@ -2115,6 +2116,12 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
       input: 'paste',
       text: '12A3',
     };
+    const bold = { start: 0, end: 1, fontWeight: 'bold' };
+    const link = { start: 3, end: 4, color: '#156655', link: 'Details' };
+    const rich = {
+      ...insert,
+      runs: [bold, { start: 2, end: 3, fontStyle: 'italic' }, link],
+    };
     await rest(controls, 'POST', focus, 409);
     await mcp(controls, 'POST', { kind: 'play' });
     await rest(controls, 'POST', insert, 409);
@@ -2127,6 +2134,19 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
       { ...insert, text: '\r' },
       { ...insert, input: 'key' },
       { ...insert, start: 1 },
+      { ...focus, runs: [bold] },
+      { ...rich, input: 'composition' },
+      { ...rich, text: '1'.repeat(63) + '🪐' },
+      { ...insert, html: '<b>1</b>' },
+      { ...insert, rtf: '1' },
+      { ...rich, runs: [] },
+      { ...rich, runs: [{ start: 0, end: 1 }] },
+      { ...rich, runs: [{ ...bold, end: 5 }] },
+      { ...rich, text: '🪐', runs: [bold] },
+      { ...rich, runs: [bold, bold] },
+      { ...rich, runs: [link, bold] },
+      { ...rich, runs: [{ ...link, link: ' invalid ' }] },
+      { ...rich, runs: [{ ...bold, html: '<b>1</b>' }] },
       { ...focus, spriteId: fixture.offstageId },
     ]) {
       await mcp(controls, 'POST', invalid, 422);
@@ -2201,6 +2221,26 @@ test('Studio, REST and MCP synchronize editable fields, validated paste, trial o
       '',
       '',
     ]);
+    // The rejected A loses its italic style. The 2 is a gap and 3 keeps its link.
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', focus);
+    await rest(controls, 'POST', rich);
+    const current = async () => (await mcp<Run>(run)).state!.behaviors!.fields!.values[0];
+    await expect.poll(current).toMatchObject({
+      text: '123',
+      runs: [bold, { ...link, start: 2, end: 3 }],
+    });
+    // Plain paste inherits the adjacent run, including its link.
+    await mcp(controls, 'POST', { ...insert, text: '4' });
+    await expect.poll(current).toMatchObject({
+      text: '1234',
+      runs: [bold, { ...link, start: 2, end: 4 }],
+    });
+    const richState = (await rest<Run>(controls, 'POST', { kind: 'pause' })).state!;
+    expect(richState.inputs.map(({ intent }) => intent)).toContainEqual(rich);
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state?.behaviors?.fields).toEqual(
+      richState.behaviors?.fields,
+    );
     expect(
       (await mcp<StudioDocument>(path)).project?.cast.find((m) => m.id === fieldId)?.content,
     ).toEqual({ kind: 'text', text: '', editable: true });
@@ -2824,6 +2864,12 @@ end`;
         409,
       );
       await send(controls, 'POST', { ...paste, spriteId: target }, 409);
+      await send(
+        controls,
+        'POST',
+        { ...paste, spriteId: target, runs: [{ start: 0, end: 2, fontWeight: 'bold' }] },
+        409,
+      );
       expect((await current()).fields).toEqual(before);
     }
     await press(decorativeId, 'a', 'KeyA');
@@ -3053,7 +3099,13 @@ test('REST and MCP inspect styled selections and try a replacement without alter
     firstFrame: 0,
     endFrame: 30,
   });
-  fixture.definition.source = headlineSource;
+  fixture.definition.source = `${headlineSource}
+
+on spriteActivated
+  set fieldHTML of sprite to "<b>Ready</b>"
+  set fieldHTML of sprite to fieldHTML(event.spriteId)
+  set fieldRTF of sprite to fieldRTF(event.spriteId)
+end`;
   project.behaviorInstances = [{ ...fixture.binding, parameters: {} }];
   await openScriptedStage(page, fixture);
   const request = await playwright.request.newContext({
@@ -3068,6 +3120,69 @@ test('REST and MCP inspect styled selections and try a replacement without alter
     const path = '/diagrams/' + graph.diagram.id + '/studio';
     const { baseVersion, capabilities } = await rest<StudioDocument>(path);
     expect(capabilities.studioTextRuns).toBe(true);
+    expect(capabilities.studioFieldFormats).toBe(true);
+    const trials = path + '/behavior-trials';
+    const formats = {
+      source: { kind: 'saved', baseVersion, scope: 'sprite', definitionId: fixture.definition.id },
+      event: {
+        kind: 'spriteActivated',
+        spriteId,
+        sceneId: fixture.sceneId,
+        spanId: '',
+        frame: 0,
+        tick: 0,
+        arrivalOrdinal: 1,
+        input: 'keyboard',
+      },
+    };
+    const formatted = {
+      spriteId,
+      text: 'Go 🪐\n',
+      runs: [{ start: 0, end: 2, fontWeight: 'bold', link: 'Details' }],
+    };
+    const input = {
+      ...formats,
+      fields: { focus: 'score', values: [{ ...formatted, start: 0, end: 2 }] },
+    };
+    const converted = await rest(trials, 'POST', input);
+    expect(await mcp(trials, 'POST', input)).toEqual(converted);
+    // Both readers see the entry field, even after the proposed HTML replacement.
+    expect(converted).toMatchObject({
+      result: {
+        ok: true,
+        effects: [
+          {
+            kind: 'setFieldText',
+            spriteId,
+            text: 'Ready',
+            runs: [{ start: 0, end: 5, fontWeight: 'bold' }],
+          },
+          { kind: 'setFieldText', ...formatted },
+          { kind: 'setFieldText', ...formatted },
+        ],
+      },
+    });
+    const plainTrial = (text: string) => ({
+      ...formats,
+      fields: { focus: 'score', values: [{ spriteId, text, start: 0, end: 0 }] },
+    });
+    const plain = await rest<{ result: { effects: object[] } }>(
+      trials,
+      'POST',
+      plainTrial('Plain'),
+    );
+    const replacement = {
+      kind: 'setFieldText',
+      spriteId,
+      text: 'Plain',
+      line: expect.any(Number),
+      column: expect.any(Number),
+    };
+    expect(plain.result.effects.slice(1)).toEqual([replacement, replacement]);
+    expect(await mcp(trials, 'POST', plainTrial('&'.repeat(16_384)))).toMatchObject({
+      result: { ok: false, stage: 'evaluate', diagnostic: { code: 'limit' } },
+    });
+
     const started = await mcp<Run>(
       path + '/runs',
       'POST',
@@ -3125,7 +3240,6 @@ test('REST and MCP inspect styled selections and try a replacement without alter
       snapshotId: paused.snapshotId,
       traceIndex,
     };
-    const trials = path + '/behavior-trials';
     expect(await mcp(trials, 'POST', { source })).toMatchObject({
       result: {
         ok: true,
@@ -19277,6 +19391,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-orbit-lights',
       'studio-pinwheels',
       'studio-pixel-arcade',
+      'studio-print-desk',
       'studio-proof',
       'studio-queue',
       'studio-quiz',
@@ -19291,6 +19406,9 @@ test('REST and MCP discover Studio templates and make independent editable copie
     const template = await mcp<TemplateRecord>(templatePath);
     expect(template).toMatchObject({ id: key, builtin: true });
     expect(template.graph.nodes).toHaveLength(2);
+    const desk = await mcp<TemplateRecord>('/templates/studio-print-desk');
+    expect(desk).toMatchObject({ id: 'studio-print-desk', name: 'Print desk', builtin: true });
+    expect(desk.graph.nodes).toHaveLength(0);
     const mass = await mcp<TemplateRecord>('/templates/studio-mass-and-impulse');
     expect(mass).toMatchObject({ id: 'studio-mass-and-impulse', builtin: true });
     expect(getStudioProject(mass.graph)?.bodies).toMatchObject([{ massKg: 1 }, { massKg: 4 }]);
@@ -19361,6 +19479,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-fields', 'freeform'],
       ['studio-headline', 'freeform'],
       ['studio-proof', 'freeform'],
+      ['studio-print-desk', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-launch-clock', 'freeform'],
@@ -19405,6 +19524,40 @@ test('REST and MCP discover Studio templates and make independent editable copie
           ],
         });
       }
+      if (templateKey === 'studio-print-desk') {
+        expect(document.capabilities.studioFieldFormats).toBe(true);
+        const copy = await rest<Graph>(`/diagrams/${created.id}`);
+        expect(copy.nodes).toHaveLength(0);
+        const definitions = copy.diagram.settings.behaviors!.definitions;
+        const masthead = definitions.find(({ name }) => name === 'Masthead')!;
+        const controls = definitions.find(({ name }) => name === 'Print controls')!;
+        expect(masthead.source).toMatch(/on startMovie/i);
+        expect(controls.source).toContain('fieldHTML');
+        expect(controls.source).toContain('fieldRTF');
+        const { cast, sprites, movieBehaviors, behaviorInstances } = document.project!;
+        const draft = sprites.find(({ name }) => name === 'Draft')!;
+        expect(movieBehaviors).toContainEqual(
+          expect.objectContaining({ definitionId: masthead.id, enabled: true }),
+        );
+        for (const name of ['Draft', 'HTML proof', 'RTF proof']) {
+          const sprite = sprites.find((item) => item.name === name)!;
+          const { content } = cast.find(({ id }) => id === sprite.castId)!;
+          expect(content.kind).toBe('text');
+          expect(sprite.editable ?? (content.kind === 'text' && content.editable)).toBe(
+            name === 'Draft',
+          );
+          if (name !== 'Draft') {
+            expect(behaviorInstances).toContainEqual(
+              expect.objectContaining({
+                spriteId: sprite.id,
+                definitionId: controls.id,
+                enabled: true,
+                parameters: { draft: draft.id, useRTF: name === 'RTF proof' },
+              }),
+            );
+          }
+        }
+      }
       if (templateKey === 'studio-launch-clock') {
         expect(document.capabilities.studioTimerObjects).toBe(true);
         expect(document.project?.movieBehaviors?.length).toBeGreaterThan(0);
@@ -19424,6 +19577,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       }
       if (templateKey === 'studio-fields') {
         expect(document.capabilities.studioEditableFields).toBe(true);
+        expect(document.capabilities.studioRichPaste).toBe(true);
         expect(
           document.project?.cast.filter(
             ({ content }) => content.kind === 'text' && content.editable,

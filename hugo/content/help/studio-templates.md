@@ -606,6 +606,14 @@ end
 
 Choose **Save and attach → Review saved source → Allow saved source**. Select **Enabled**, then **Preview Stage → Play**. To edit the saved script, expand **Behaviors** in Cast. Drawings appear above sprites during playback. **Reset** clears them. To create a sprite with its own Score span, draw with the Stage tools. [Move and erase drawings in a script](/help/visual-nerve-script/#draw-on-stage-when-the-movie-starts)
 
+### Print desk
+
+On first use, freeform Studio examples without diagram nodes give Stage the main canvas. Your saved workspace layout takes priority. Choose **Window → Charts** to bring the diagram back.
+
+Select **HTML proof** on Stage. Review and allow **Print controls** in Inspector. The other proof uses the same script. In **Window → Code**, select **Movie** and review and allow **Masthead**. Choose **Preview Stage → Play**. Click the HTML proof, replace *quiet* in Draft with *busy* and click the RTF proof. Compare the styles and the linked word in both versions. Activate either proof again to update just that one. Try **Pause → Verify replay** and **Reset**.
+
+Stop the run. In Cast, choose **Draft → Edit content → Text file…** to export or replace the draft as HTML or RTF. [Copy a formatted headline](/help/visual-nerve-script/#copy-a-formatted-headline)
+
 ### Proof sheet
 
 Select **Draft** on Stage. In Inspector, review **Proof controls** and choose **Allow saved source**. Choose **Preview Stage → Play**. Replace the first title, then click the second. Both start from **Title** in Cast and keep separate edits and selections. **Enter** locks the current title. **Shift+Enter** locks both. Click a locked title to reopen it. Pause and choose **Verify replay**. **Reset** restores both titles and their initial settings. [Read the script](/help/visual-nerve-script/#reopen-a-locked-title)

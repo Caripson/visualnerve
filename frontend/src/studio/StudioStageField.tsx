@@ -1,4 +1,10 @@
-import { useCallback, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  type CSSProperties,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StageFieldEditor, StageFields } from './stage-fields';
@@ -118,16 +124,19 @@ export function StudioStageField({
     onCompositionStart: (event) => editor.beginComposition(event.currentTarget),
     onCompositionEnd: (event) => editor.insert(event.currentTarget, event.data, 'composition'),
     onCopy: (event) => {
-      if (!editor.clipboardEnabled) event.preventDefault();
+      if (
+        !editor.clipboardEnabled ||
+        (event.clipboardData && editor.copy(event.currentTarget, event.clipboardData))
+      )
+        event.preventDefault();
     },
     onPaste: (event) => {
       event.preventDefault();
-      if (editor.clipboardEnabled)
-        editor.insert(event.currentTarget, event.clipboardData.getData('text/plain'), 'paste');
+      editor.paste(event.currentTarget, event.clipboardData);
     },
     onCut: (event) => {
       event.preventDefault();
-      if (editor.clipboardEnabled) editor.cut(event.currentTarget, event.clipboardData);
+      if (editor.clipboardEnabled) editor.copy(event.currentTarget, event.clipboardData, true);
     },
     onDrop: (event) => event.preventDefault(),
   };
@@ -145,7 +154,9 @@ export function StudioStageField({
   };
   // Keep the native editing host stable even if a run loses its last mark.
   // Passing defaultValue to a textarea resets the selection on Firefox.
-  return styled ? (
+  const [rich, setRich] = useState(styled);
+  if (styled && !rich) setRich(true);
+  return rich ? (
     <div
       {...props}
       role="textbox"

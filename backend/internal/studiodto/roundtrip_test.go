@@ -171,9 +171,13 @@ func TestStudioEditableFieldsRoundTrip(t *testing.T) {
 	roundTrip(t, guardedCut, &StudioRunControl{})
 	roundTrip(t, guardedCut, &StudioRunStateInputsItemIntent{})
 	roundTrip(t, []byte(`{"kind":"stage-field","action":"insert",`+field+`,"input":"paste","text":"123"}`), &StudioRunControl{})
+	richPaste := []byte(`{"kind":"stage-field","action":"insert",` + field + `,"input":"paste","text":"Å🪐 3","runs":[{"start":0,"end":3,"fontWeight":"bold"},{"start":4,"end":5,"link":"Details"}]}`)
+	roundTrip(t, richPaste, &StudioRunControl{})
+	roundTrip(t, richPaste, &StudioRunStateInputsItemIntent{})
 	roundTrip(t, []byte(`{"source":{"kind":"captured","runId":"`+id+`","snapshotId":1,"traceIndex":0},"fields":{`+projection+`}}`), &StudioBehaviorTrialInput{})
 	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"fields":{"revision":2,`+projection+`}}`), &StudioBehaviorRunProjection{})
 	roundTrip(t, []byte(`{"kind":"setFieldText",`+field+`,"text":"","line":1,"column":3}`), &StudioBehaviorTrialEffect{})
+	roundTrip(t, []byte(`{"kind":"setFieldText",`+field+`,"text":"Go 🪐","runs":[{"start":0,"end":2,"fontWeight":"bold","link":"Details"}],"line":2,"column":3}`), &StudioBehaviorTrialEffect{})
 	roundTrip(t, []byte(`{"kind":"setFieldFocus","targetId":"score","line":2,"column":1}`), &StudioBehaviorTrialEffect{})
 	roundTrip(t, []byte(`{"id":"`+id+`","name":"Label","content":{"kind":"text","editable":true,"autoTab":false,"text":""}}`), &StudioCastMember{})
 }

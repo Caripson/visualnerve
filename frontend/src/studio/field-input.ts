@@ -1,4 +1,5 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { isStudioTextRuns, textRunAt, type StudioTextRun } from '../behaviors/text-runs';
 import { isStudioKeyValue } from '../behaviors/language';
 import type { StudioStageFieldIntent, StudioStageKeyIntent } from '../simulation/protocol';
 
@@ -14,8 +15,10 @@ export function isStudioClipboardKey(code: string) {
 export function isStudioStageFieldIntent(value: unknown): value is StudioStageFieldIntent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const input = value as Record<string, unknown>;
+  const rich = Object.hasOwn(input, 'runs');
   if (
-    Object.keys(input).length !== (Object.hasOwn(input, 'observedRevision') ? 6 : 5) ||
+    Object.keys(input).length !== (Object.hasOwn(input, 'observedRevision') || rich ? 6 : 5) ||
+    (rich && (input.action !== 'insert' || input.input !== 'paste')) ||
     (Object.hasOwn(input, 'observedRevision') &&
       (input.action !== 'cut' ||
         typeof input.observedRevision !== 'number' ||
@@ -39,6 +42,7 @@ export function isStudioStageFieldIntent(value: unknown): value is StudioStageFi
       typeof input.text === 'string' &&
       input.text.length > 0 &&
       input.text.length <= 64 &&
+      (!rich || isStudioTextRuns(input.text, input.runs)) &&
       [...input.text].every((key) => key === '\n' || key === '\t' || isStudioKeyValue(key))
     );
   }
@@ -81,15 +85,28 @@ export function studioFieldCutKeys(
   return fieldKeys(input.spriteId, 'Delete', 'Cut');
 }
 
-/** Replay the same validation chain for every pasted or composed character. */
+// Keep transfer metadata out of keyboard events delivered to scripts.
+export type FieldKey = StudioStageKeyIntent & { pasteRuns?: readonly StudioTextRun[] };
+
+/** Walk the source by Unicode scalar, measuring its runs in UTF-16. A handler
+ * can reject a key or move the caret without changing the next key's style. */
 export function studioFieldInsertKeys(
   input: Extract<StudioStageFieldIntent, { action: 'insert' }>,
-): StudioStageKeyIntent[] {
-  return [...input.text].flatMap((character) =>
-    fieldKeys(
+): FieldKey[] {
+  const keys: FieldKey[] = [];
+  let offset = 0;
+  for (const character of input.text) {
+    const [down, up] = fieldKeys(
       input.spriteId,
       character === '\n' ? 'Enter' : character === '\t' ? 'Tab' : character,
       input.input === 'paste' ? 'Paste' : 'Convert',
-    ),
-  );
+    );
+    if (input.runs) {
+      const run = textRunAt(input.runs, offset);
+      keys.push({ ...down, pasteRuns: run ? [{ ...run, start: 0, end: character.length }] : [] });
+    } else keys.push(down);
+    keys.push(up);
+    offset += character.length;
+  }
+  return keys;
 }

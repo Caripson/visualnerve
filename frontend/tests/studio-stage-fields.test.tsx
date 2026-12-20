@@ -473,7 +473,18 @@ it.each([false, true])(
     expect(postal).toHaveFocus();
     expect(fireEvent.copy(postal)).toBe(true);
     expect(fireEvent.cut(postal, { clipboardData })).toBe(false);
-    expect(clipboardData.setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'alm');
+    expect(clipboardData.setData).toHaveBeenCalledTimes(styled ? 3 : 1);
+    expect(clipboardData.setData).toHaveBeenCalledWith('text/plain', 'alm');
+    if (styled) {
+      expect(clipboardData.setData).toHaveBeenCalledWith(
+        'text/html',
+        expect.stringContaining('font-weight:bold'),
+      );
+      expect(clipboardData.setData).toHaveBeenCalledWith(
+        'text/rtf',
+        expect.stringContaining('alm'),
+      );
+    }
     expect(fireEvent.paste(postal, { clipboardData })).toBe(false);
     expect(clipboardData.getData).toHaveBeenCalledExactlyOnceWith('text/plain');
     expect(sent).toMatchObject([

@@ -25,6 +25,7 @@ import {
 import { RuntimeBitmaps } from '../src/studio/runtime-bitmaps';
 import { RuntimeVectors } from '../src/studio/runtime-vectors';
 import { headlineSource } from '../src/studio/headline-example';
+import { printControlsSource } from '../src/studio/print-desk-example';
 import { proofSource } from '../src/studio/proof-example';
 import { digitsOnlySource } from '../src/studio/field-example';
 import { sliderSource, sunSource } from '../src/studio/slider-example';
@@ -79,6 +80,7 @@ const exampleVersions = {
   'measure-lines': 4,
   'field-clipboard': 4,
   'lock-fields': 4,
+  'print-desk': 4,
   'proof-sheet': 4,
   'swap-word': 4,
   'slide-handle': 4,
@@ -591,6 +593,10 @@ describe('published Visual Nerve Script reference', () => {
       { kind: 'setFieldSelection', spriteId, start: 5, end: 13 },
     ]);
     expect(click(4)).toMatchObject({ actions: [], propagation: 'pass' });
+  });
+
+  it('publishes the Print desk proof script used by both placements', () => {
+    expect(examples.find((e) => e.id === 'print-desk')?.source).toBe(printControlsSource);
   });
 
   it('publishes the tested Proof sheet script', () => {

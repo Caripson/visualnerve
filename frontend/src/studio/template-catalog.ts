@@ -20,6 +20,7 @@ export type StudioTemplateKey =
   | 'studio-fields'
   | 'studio-headline'
   | 'studio-proof'
+  | 'studio-print-desk'
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-launch-clock'
@@ -165,6 +166,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Enter locks one title. Shift+Enter locks both. Click a locked title to reopen it.',
     edit: 'Select Proof on Stage and change Playback editing to Use Cast to start with both titles editable.',
+  },
+  {
+    key: 'studio-print-desk',
+    name: 'Print desk',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Copy the styles and links of a live headline into two independent proofs.',
+    assumptions: 'Draft accepts text. Each proof starts read-only and waits for a click.',
+    steps: [
+      'Review and allow Masthead in Movie Behaviors and Print controls on HTML proof.',
+      'Choose Preview Stage and Play. Click HTML proof, edit Draft and click RTF proof.',
+    ],
+    result:
+      'The first proof keeps the earlier headline. The second gets the revised text and styles.',
+    edit: 'Change the wording or links in Cast. Inspect useRTF on each proof to switch its format.',
   },
   {
     key: 'studio-sunrise',

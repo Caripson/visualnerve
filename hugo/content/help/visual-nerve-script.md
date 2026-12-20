@@ -320,6 +320,8 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `set fieldSelection of sprite to start, end` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Set the selection or caret with zero-based UTF-16 offsets. The end is exclusive. |
 | `set selectedText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the current selection, inserting at a caret. Keep surrounding styles. |
 | `set fieldText of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the event sprite’s field value for this run. Move the caret to the end. |
+| `set fieldHTML of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the event sprite’s text and inline formatting from HTML. Move the caret to the end. |
+| `set fieldRTF of sprite to text` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Replace the event sprite’s text and inline formatting from RTF. Move the caret to the end. |
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteStep`, `spriteExited`, `spriteActivated`, `spriteMessage`, `castMessage`, `frameMessage`, `movieMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd`, `spriteTimer`, `spritePointer`, `castPointer`, `spriteKey`, `castKey` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
@@ -1285,6 +1287,34 @@ end
 `fieldEditable(id)` returns `true` if the field allows typing when the handler starts. Read it again in a later event to see a change. A locked field keeps its text, formatting and selection. It cannot take field focus, but scripts can still update its text and selection.
 
 Use `set editable of sprite to true` to unlock just the event sprite until its Score span ends or the film resets. Use `set editable of member to true` to change the default for every placement of that text member for the rest of the run. Both commands also accept a boolean variable or function result. Reset restores the saved settings.
+
+### Copy a formatted headline
+
+Open **New diagram → Studio examples → Print desk**. Select **HTML proof**. Review and allow **Print controls** in Inspector. Open **Window → Code**, choose **Movie** and allow **Masthead**. Choose **Preview Stage → Play**. The movie draws the sunrise at the top of the page. Click **HTML proof**, select *quiet* in **Draft** and type *busy*. Click **RTF proof**. The two versions now appear side by side. Each proof keeps the colors, the italic word and the underlined Harbour link at the time you clicked.
+
+Both proofs use this sprite script. Set the **draft** parameter to the source text sprite and enable **useRTF** on just the second proof.
+
+<!-- vn-script: print-desk v4 -->
+```text
+parameter draft as text
+parameter useRTF as boolean
+
+on spriteActivated
+  if useRTF then
+    set fieldRTF of sprite to fieldRTF(draft)
+  else
+    set fieldHTML of sprite to fieldHTML(draft)
+  end if
+end
+```
+
+**What the script copies.** `fieldHTML(id)` returns an HTML fragment and `fieldRTF(id)` returns an RTF document. Both read the field as it was when the handler started. The matching `set` command replaces the event sprite's text and inline attributes and moves the caret to the end. You can write to a read-only field. Other placements and the original in Cast stay unchanged. These functions never read your clipboard or open a file. Each encoded string must fit in 16,384 UTF-16 units, including markup.
+
+**Move text by hand.** Select part of a Cast text or an editable Stage field. Copy or cut it, then paste into another. You can paste up to 64 UTF-16 units at once during playback. Each character passes through the destination's normal key handlers. If the script rejects a character, the next character keeps its own style. When the clipboard provides only plain text, the usual [selection rules](#select-and-replace-a-word) apply.
+
+**Use a file.** Stop playback. Choose **Cast → Edit content → Text file…**. Export HTML or RTF, or choose **Replace from HTML or RTF…**. Import replaces the text in the draft. Check the preview before choosing **Save content**. This changes every sprite that uses this Cast text. For an earlier state after saving, use Undo.
+
+Use UTF-8 HTML or RTF up to 1 MiB. Studio transfers text, line breaks, tabs, bold and italic, solid text color, size in whole pixels and internal link names. Source text can contain 16,384 UTF-16 units and up to 128 inline ranges. Matching formatting from the base text becomes explicit on transfer. The receiving sprite keeps its own alignment and background. Other editors may remove Studio link names. Web links keep their display text. Studio doesn't load images, run scripts, install fonts or reproduce page layout. Binary RTF data is unsupported.
 
 ### Reopen a locked title
 
