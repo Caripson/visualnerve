@@ -131,6 +131,7 @@ const compiledAlphaCases = new RegExp(
     'discards a Studio workflow review when another tab edits the scene',
     'previews a Studio workflow, applies an editable Score animation and undoes it in one step',
     'switches captions and soundtrack and freezes only the picture in Studio and the offline Player',
+    'reads embedded MP4 and WebM tracks and saves only the selected audio and captions',
     'attaches local Cast audio and timed captions and saves the video defaults',
     'REST and MCP switch video sound and caption tracks and verify replay',
     'steers a panorama from a global movie script and replays a vetoed crossing offline',

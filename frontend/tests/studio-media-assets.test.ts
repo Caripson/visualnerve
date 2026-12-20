@@ -11,6 +11,7 @@ import { withStudioProject } from '../src/studio/authoring';
 import { updateStudioCastContent } from '../src/studio/cast-authoring';
 import { getStudioProject } from '../src/studio/document';
 import {
+  appendStudioVideoTracks,
   importStudioMedia,
   prepareStudioMedia,
   replaceStudioCastMedia,
@@ -336,6 +337,97 @@ it('preserves member cues on replacement and rejects a shorter recording before 
     assetId: replaced.assetId,
     cuePoints,
   });
+});
+
+it('keeps captions available without an audio decoder and aborts a discarded track scan', async () => {
+  const { inspectEmbeddedTracks } = await import('../src/studio/embedded-tracks');
+  vi.stubGlobal('AudioDecoder', undefined);
+  const bytes = await readFile(resolve('tests/fixtures/studio/tracks.webm'));
+  decodedSeconds = 1.6;
+  const movie = await prepareStudioMedia(file(Uint8Array.from(bytes).buffer));
+  const video = importStudioMedia(blankGraph('Cast media'), movie);
+  const project = getStudioProject(video.graph)!;
+  const original = project.mediaAssets![0];
+  const content = {
+    kind: 'media' as const,
+    assetId: video.assetId,
+    tracks: [
+      { kind: 'text' as const, name: 'Svenska', cues: [{ startMs: 0, endMs: 1, text: 'Hej' }] },
+    ],
+  };
+  const cancel = new AbortController();
+  const scan = () => inspectEmbeddedTracks(original, content, [original], cancel.signal);
+  const choices = await scan();
+  expect(choices.filter((c) => c.kind === 'audio')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ reason: expect.any(String) })]),
+  );
+  expect(choices.find((c) => c.kind === 'text')).toMatchObject({
+    name: 'Svenska (2)',
+    cues: [
+      { startMs: 160, endMs: 610, text: 'En färja' },
+      { startMs: 830, endMs: 1400, text: 'Över sundet' },
+    ],
+  });
+  const pending = scan();
+  cancel.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(project.mediaAssets).toHaveLength(1);
+});
+
+it('appends a reviewed set in order, reuses verified audio and rejects a bad set atomically', async () => {
+  const song = await prepareStudioMedia(file(wave()));
+  const voice = importStudioMedia(blankGraph('Cast media'), song);
+  const movie = await prepareStudioMedia(file(mp4Header()));
+  const video = importStudioMedia(voice.graph, movie);
+  const cues = [{ startMs: 1, endMs: 50, text: 'Hej' }];
+  const content = {
+    kind: 'media' as const,
+    assetId: video.assetId,
+    cuePoints: [{ timeMs: 10, name: 'Intro' }],
+    tracks: [{ kind: 'text' as const, name: 'Existing', cues }],
+    textTrack: 3,
+    audioTrack: 0,
+  };
+  const graph = updateStudioCastContent(video.graph, video.castId, content);
+  const narration = await prepareStudioMedia(file(wave(64)));
+  const additions = [
+    { kind: 'audio' as const, name: 'Song', media: song },
+    { kind: 'audio' as const, name: 'Voice', media: narration },
+    { kind: 'text' as const, name: 'English', cues: [{ startMs: 4, endMs: 99, text: 'Hello' }] },
+  ];
+  const saved = getStudioProject(appendStudioVideoTracks(graph, video.castId, additions))!;
+  expect(saved.cast).toHaveLength(2);
+  expect(saved.mediaAssets).toHaveLength(3);
+  expect(saved.mediaAssets![2].sha256).toBe(narration.sha256);
+  expect(saved.cast[1].content).toEqual({
+    ...content,
+    tracks: [
+      ...content.tracks,
+      { kind: 'audio', name: 'Song', assetId: voice.assetId },
+      { kind: 'audio', name: 'Voice', assetId: saved.mediaAssets![2].id },
+      additions[2],
+    ],
+  });
+  expect(() => appendStudioVideoTracks(graph, voice.castId, additions)).toThrow(/video/);
+  expect(() =>
+    appendStudioVideoTracks(graph, video.castId, [
+      ...additions,
+      { kind: 'audio', name: 'Other', media: movie },
+    ]),
+  ).toThrow(/audio/);
+  expect(() =>
+    appendStudioVideoTracks(graph, video.castId, [
+      ...additions,
+      { kind: 'text', name: 'Existing', cues },
+    ]),
+  ).toThrow(/distinct/);
+  expect(() =>
+    appendStudioVideoTracks(graph, video.castId, [
+      { kind: 'audio', name: 'Mutable', media: { ...song } },
+    ]),
+  ).toThrow(/verify/);
+  expect(getStudioProject(graph)!.mediaAssets).toHaveLength(2);
+  expect(getStudioProject(graph)!.cast[1].content).toEqual(content);
 });
 
 it('preserves soundtrack originals and checks timed text before replacing a video', async () => {

@@ -902,6 +902,8 @@ Pause the run before comparing snapshots. Select a handled activation and reques
 
 ### Switch video tracks
 
+The editor can [extract embedded soundtracks and captions](../hugo/content/help/studio-templates.md#choose-audio-and-captions-for-a-video). A `cast.media.import` request saves the original video intact. Read the current Cast member before editing. Include any extracted tracks with their saved names, audio asset IDs and text cues. Select by Studio track number in saved order. Stream IDs in an MP4 or WebM do not identify Studio tracks.
+
 Check `capabilities.studioVideoTracks` on a fresh `GET /studio` with **Read + write** access. [Import a video and a narration](#import-and-place-cast-audio-and-video). Use a video at least six seconds long. Read the Cast member IDs and the original asset IDs separately. The video member owns the selection. Its narration track references the audio **asset** ID.
 
 1. For a new video without cue points or added tracks, substitute the saved IDs, name and current version in this batch. If the member already has `cuePoints` or `tracks`, include those too. Validate at `POST /studio/commands/validate`, then send the same batch to `POST /studio/commands`.

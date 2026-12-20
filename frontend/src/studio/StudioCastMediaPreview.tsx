@@ -1,4 +1,5 @@
 import { useCallback, useContext, useMemo, useRef } from 'react';
+import type { EmbeddedTrack } from './embedded-tracks';
 import { CastVideo } from './StudioCastVideoTracks';
 import type { CastContent, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
@@ -13,11 +14,13 @@ export default function StudioCastMediaPreview({
   content,
   disabled,
   onSave,
+  onAddTracks,
 }: {
   asset: StudioMediaAssetV1;
   project?: Pick<StudioProjectV1, 'cast' | 'mediaAssets'>;
   content: MediaContent;
   disabled?: boolean;
+  onAddTracks?: (original: MediaContent, tracks: EmbeddedTrack[]) => Promise<void>;
   onSave?: (original: MediaContent, edited: MediaContent) => Promise<void>;
 }) {
   // Keep the playhead in place across content saves and Undo with unchanged bytes.
@@ -43,10 +46,11 @@ export default function StudioCastMediaPreview({
         <audio ref={media} aria-label="Cast audio preview" controls src={url} preload="metadata" />
       ) : (
         <CastVideo
+          asset={asset}
+          onAddTracks={onAddTracks}
           media={media}
           player={player}
           url={url}
-          durationMs={asset.durationMs}
           project={project}
           content={content}
           disabled={disabled}

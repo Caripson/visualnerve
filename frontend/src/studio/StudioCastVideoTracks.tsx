@@ -1,8 +1,14 @@
 import { useEffect, useState, type RefCallback, type RefObject } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FileSearch, Pencil, Plus, Trash2, X } from 'lucide-react';
+import type { EmbeddedTrack } from './embedded-tracks';
+import { StudioEmbeddedTracks } from './StudioEmbeddedTracks';
 import type { StudioProjectV1 } from './document';
 import { StudioVideoCaption, useStudioMediaUrl } from './StudioMediaPlayback';
-import { studioMediaTrackLimits, type StudioMediaTrack } from './media-definition';
+import {
+  studioMediaTrackLimits,
+  type StudioMediaTrack,
+  type StudioMediaAssetV1,
+} from './media-definition';
 import { currentStudioTextCue, type VideoContent } from './media-tracks';
 import { TrackPicker } from './StudioTrackControls';
 import { captionFileLimit, parseStudioCaptions, studioCaptionsSource } from './text-tracks';
@@ -14,8 +20,9 @@ type Props = {
   url?: string;
   project?: Pick<StudioProjectV1, 'cast' | 'mediaAssets'>;
   content: VideoContent;
-  durationMs: number;
+  asset: StudioMediaAssetV1;
   disabled?: boolean;
+  onAddTracks?: (original: VideoContent, tracks: EmbeddedTrack[]) => Promise<void>;
   onSave?: (original: VideoContent, edited: VideoContent) => Promise<void>;
 };
 type Draft = {
@@ -183,18 +190,25 @@ export function CastVideo({
   url,
   content,
   project,
-  durationMs,
+  asset,
+  onAddTracks,
   disabled,
   onSave,
 }: Props) {
   const { save, saving, error, alert, clearError } = useStudioDraftSave(
     'Could not save this track.',
   );
+  const { durationMs } = asset;
+  const [inspecting, setInspecting] = useState<{
+    video: StudioMediaAssetV1;
+    content: VideoContent;
+    assets: StudioMediaAssetV1[];
+  }>();
   const [draft, setDraft] = useState<Draft>();
   const [removal, setRemoval] = useState<{ original: VideoContent; index: number }>();
   const removing = removal?.original === content ? removal.index : undefined;
   const tracks = content.tracks ?? [];
-  const busy = disabled || saving;
+  const busy = disabled || saving || !!inspecting;
   const audioAssets = new Map(
     project?.mediaAssets?.filter((a) => a.kind === 'audio').map((a) => [a.id, a]),
   );
@@ -433,7 +447,26 @@ export function CastVideo({
               </div>
             </div>
           )}
-          {draft ? (
+          {inspecting && onAddTracks ? (
+            <StudioEmbeddedTracks
+              source={inspecting}
+              saving={saving}
+              disabled={!!disabled || saving}
+              close={() => {
+                clearError();
+                setInspecting(undefined);
+              }}
+              submit={(tracks) =>
+                void save(
+                  () => onAddTracks(inspecting.content, tracks),
+                  () => {
+                    setInspecting(undefined);
+                    setPreview(undefined);
+                  },
+                )
+              }
+            />
+          ) : draft ? (
             <TrackForm
               draft={draft}
               sounds={sounds}
@@ -467,7 +500,24 @@ export function CastVideo({
                     Captions
                   </button>
                 </div>
-                {!sounds.size && <small>Add audio to Cast before attaching a soundtrack.</small>}
+                {onAddTracks && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      player.current?.pause();
+                      clearError();
+                      setRemoval(undefined);
+                      setInspecting({ video: asset, content, assets: project?.mediaAssets ?? [] });
+                    }}
+                  >
+                    <FileSearch size={14} />
+                    Read embedded tracks
+                  </button>
+                )}
+                {!sounds.size && (
+                  <small>To use a separate recording, add audio to Cast first.</small>
+                )}
               </>
             )
           )}

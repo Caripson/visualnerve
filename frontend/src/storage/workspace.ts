@@ -91,6 +91,7 @@ import { StudioPaintDrafts, StudioArtworkDrafts } from '../studio/paint-drafts';
 import type { StudioVectorEdit, VectorDraft } from '../studio/vector-authoring';
 import type { StudioKeyframeTarget } from '../studio/keyframe-authoring';
 import type { StudioKeyframeInput } from '../studio/keyframes';
+import type { EmbeddedTrack } from '../studio/embedded-tracks';
 import type { PreparedStudioMedia } from '../studio/media-assets';
 import type { StudioPhysicsEdit } from '../studio/physics-authoring';
 import type { StudioSavedObject } from '../studio/saved-removal';
@@ -2435,6 +2436,25 @@ export class Workspace {
             'Sprite playback editing changed. Review the saved settings.',
           );
         return { graph: updateStudioCastContent(graph, castId, content), result: undefined };
+      },
+    );
+  }
+  async appendStudioVideoTracks(
+    destination: StudioEditDestination,
+    castId: string,
+    expected: CastContent,
+    tracks: readonly EmbeddedTrack[],
+  ): Promise<void> {
+    const workspaceIdentity = this.incarnation;
+    const { appendStudioVideoTracks } = await import('../studio/media-assets');
+    await this.commitStudioGraphEdit(
+      { ...destination, workspaceIdentity },
+      studioCastEdits.content,
+      (graph) => {
+        const member = getStudioProject(graph)?.cast.find((m) => m.id === castId);
+        if (!member || stableJson(member.content) !== stableJson(expected))
+          throw new StorageError(409, 'This video changed. Read the embedded tracks again.');
+        return { graph: appendStudioVideoTracks(graph, castId, tracks), result: undefined };
       },
     );
   }

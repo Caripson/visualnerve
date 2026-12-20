@@ -437,11 +437,12 @@ A new image, audio clip or video appears in Cast after its encrypted save. Durin
 
 ### Choose audio and captions for a video
 
-1. Use **Cast → Add media** to import your video and each alternative soundtrack. Select the video, open **Preview media** and expand **Audio & captions**.
-2. Choose **Audio**. Pick a **Cast audio** recording, give the track a distinctive name and choose **Save track**. It starts at the beginning of the original video. A short recording leaves silence at the end.
-3. Choose **Captions**. Import a UTF-8 WebVTT or SRT file, or type the captions in **Timed captions**. Give the track a name such as **Svenska**. Choose **Save track**.
-4. Choose the sound and text to preview and press Play. Select **Save as defaults** to apply that combination to new runs. Use the pencil to edit a track. Deleting a track renumbers the following tracks, so check scripts that refer to them by number.
-5. Place the video on Stage and play the movie. While it plays, use the audio and captions menus to switch tracks. If two videos are active, select the sprite first. Each placement keeps its own selection. **Pause → Verify replay** checks the changes. Reset restores the saved defaults.
+1. Use **Cast → Add media** to import your video. Select the video, open **Preview media** and expand **Audio & captions**.
+2. If the video contains several soundtracks or subtitles, choose **Read embedded tracks**. Select the languages you want and choose **Add selected tracks**. This appends the checked tracks in list order. It keeps existing track numbers and defaults. You can undo the whole selection at once.
+3. For a separate soundtrack, import the recording with **Add media**, return to the video and choose **Audio**. Pick a **Cast audio** recording, give the track a distinctive name and choose **Save track**. It starts at the beginning of the original video. A short recording leaves silence at the end.
+4. For a separate subtitle file choose **Captions**. Import a UTF-8 WebVTT or SRT file, or type the captions in **Timed captions**. Give the track a name such as **Svenska**. Choose **Save track**.
+5. Choose the sound and text to preview and press Play. Select **Save as defaults** to apply that combination to new runs. Use the pencil to edit a track. Deleting a track renumbers the following tracks, so check scripts that refer to them by number.
+6. Place the video on Stage and play the movie. While it plays, use the audio and captions menus to switch tracks. If two videos are active, select the sprite first. Each placement keeps its own selection. **Pause → Verify replay** checks the changes. Reset restores the saved defaults.
 
 Use one blank line between captions. Times refer to the full video even if a Score span starts in the middle. At 2 seconds this example switches to the second subtitle.
 
@@ -453,9 +454,13 @@ The ferry leaves the harbour.
 Sunset over the strait.
 ```
 
-Studio supports plain, non-overlapping cues in time order. It reads a [subset of WebVTT](https://www.w3.org/TR/webvtt1/) and numbered SRT with comma milliseconds. Position settings and styling are unsupported. Tags appear as plain text. Import up to 1 MiB per file, 1,000 cues per text track and 512 characters per cue. Each video accepts up to 16 added tracks. Tracks inside an existing movie file are not split automatically. Import alternate recordings and captions separately.
+Studio supports plain, non-overlapping cues in time order. It reads a [subset of WebVTT](https://www.w3.org/TR/webvtt1/) and numbered SRT with comma milliseconds. Position settings and styling are unsupported. Tags appear as plain text. Import up to 1 MiB per file, 1,000 cues per text track and 512 characters per cue. Each video accepts up to 16 added tracks.
 
-**Sharing.** The Player includes every attached soundtrack and caption, even when sound is muted or captions start off. Review them before sharing. A Stage still includes the displayed caption. For a script example see [Switch narration and subtitles](../visual-nerve-script/#switch-narration-and-subtitles).
+**Reading embedded tracks.** Studio reads the saved file locally. Track 2 keeps the original sound the browser plays. When a file has several audio streams, you can also select individual recordings by name. Studio decodes supported mono or stereo streams to 16-bit WAV, keeping delayed starts silent. A copy can take more space than the compressed original. The limits are 8 MiB per recording and 16 MiB for all saved audio and video including the original. If a recording is unavailable, you can still select the captions.
+
+Use plain WebVTT subtitles or captions inside WebM, or timed text (`tx3g`) or WebVTT (`wvtt`) in a self-contained, non-fragmented MP4. Protected tracks, styled subtitles, overlapping captions and complex timing edits may require a separate recording or plain subtitle file.
+
+**Sharing.** The complete original video stays in the project and the Player, including any streams you left unchecked. To exclude a recording or translation from a shared file, remove it from the original before importing. The Player includes every attached soundtrack and caption, even when sound is muted or captions start off. Review them before sharing. A Stage still includes the displayed caption. For a script example see [Switch narration and subtitles](../visual-nerve-script/#switch-narration-and-subtitles).
 
 **Import WAV cues.** Import your recording in Cast and expand **Preview media**. Studio reads embedded WAV markers and labels into an editable list. Select a cue to hear where it falls. A name can repeat and an unnamed point still has a number. The import notice reports any skipped entries or adjusted labels. When replacing a recording, Studio keeps existing Cast cues. Import the replacement as another member to compare its own markers. See [Count matching cues in a recording](/help/visual-nerve-script/#count-matching-cues-in-a-recording).
 

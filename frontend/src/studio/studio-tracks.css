@@ -82,6 +82,19 @@
   gap: 0.2rem;
   min-height: 1.75rem;
 }
+.cast-video-tracks .cast-embedded {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border, #c5ceca);
+  border-radius: 0.4rem;
+}
+.cast-video-tracks .cast-embedded input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  accent-color: var(--accent, #1d684d);
+}
 .cast-video-tracks [role='alert'] {
   color: var(--danger, #a52d16);
 }

@@ -73,6 +73,7 @@ import {
   studioFilmLoopCastIds,
   type StudioProjectV1,
 } from './document';
+import type { EmbeddedTrack } from './embedded-tracks';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './cast-content';
 import { StudioDockPanelVisibility } from './StudioDock';
@@ -227,6 +228,7 @@ interface StudioCastPanelProps {
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, expectedName: string, name: string) => Promise<void>;
   onEditContent?: (id: string) => void;
+  onAddTracks?: (id: string, original: MediaContent, tracks: EmbeddedTrack[]) => Promise<void>;
   onSaveMedia?: (id: string, original: MediaContent, edited: MediaContent) => Promise<void>;
   onEditFilmLoop?: (id: string) => void;
   onVector?: (id?: string) => void;
@@ -313,6 +315,7 @@ export function StudioCastPanel({
   onRename,
   onEditContent,
   onSaveMedia,
+  onAddTracks,
   onEditFilmLoop,
   onVector,
   onDropFilmLoop,
@@ -1200,6 +1203,9 @@ export function StudioCastPanel({
               asset={selectedMedia}
               content={selected.content}
               disabled={fileControlsDisabled}
+              onAddTracks={
+                onAddTracks && ((original, tracks) => onAddTracks(selected.id, original, tracks))
+              }
               onSave={
                 onSaveMedia && ((original, edited) => onSaveMedia(selected.id, original, edited))
               }

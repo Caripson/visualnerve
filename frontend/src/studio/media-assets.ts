@@ -16,6 +16,7 @@ import {
   type StudioMediaAssetV1,
   type StudioMediaMetadata,
 } from './media-definition';
+import type { EmbeddedTrack } from './embedded-tracks';
 import type { StudioAudioInfo } from './compressed-audio';
 import type { StudioMediaCueReport } from './wav-cue-points';
 
@@ -364,6 +365,42 @@ export function importStudioMedia(
     assetId: asset.id,
     castId,
   };
+}
+
+// Append only. Existing track numbers, saved defaults and cue references must stay stable.
+export function appendStudioVideoTracks(
+  graph: Graph,
+  castId: string,
+  additions: readonly EmbeddedTrack[],
+): Graph {
+  const project = getStudioProject(graph);
+  const member = project?.cast.find((m) => m.id === castId);
+  const content = member?.content;
+  if (
+    !project ||
+    content?.kind !== 'media' ||
+    !project.mediaAssets?.some((a) => a.id === content.assetId && a.kind === 'video')
+  )
+    throw new StorageError(422, 'Choose a saved Cast video.');
+  if (!additions.length) throw new StorageError(422, 'Choose at least one track.');
+  let assets = project.mediaAssets;
+  const tracks = [...(content.tracks ?? [])];
+  for (const track of additions) {
+    if (track.kind === 'text') {
+      tracks.push({ kind: 'text', name: track.name, cues: structuredClone(track.cues) });
+    } else {
+      if (track.media.kind !== 'audio')
+        throw new StorageError(422, 'Choose a verified audio track.');
+      const attached = attachMedia(assets, track.media);
+      assets = attached.assets;
+      tracks.push({ kind: 'audio', name: track.name, assetId: attached.asset.id });
+    }
+  }
+  return withStudioProject(graph, {
+    ...project,
+    mediaAssets: assets,
+    cast: project.cast.map((m) => (m === member ? { ...m, content: { ...content, tracks } } : m)),
+  });
 }
 
 export function replaceStudioCastMedia(

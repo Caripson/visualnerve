@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { getStudioProject } from '../../src/studio/document';
 import { test, expect, type Locator } from '@playwright/test';
 import { exportStudio, openWorkspace } from './fixtures';
@@ -153,4 +155,111 @@ test('attaches local Cast audio and timed captions and saves the video defaults'
     'aria-label',
     'Över havet',
   );
+});
+
+test('reads embedded MP4 and WebM tracks and saves only the selected audio and captions', async ({
+  page,
+}) => {
+  test.setTimeout(110000);
+  await openWorkspace(page);
+  const fixture = (name: string) =>
+    fileURLToPath(new URL('../fixtures/studio/' + name, import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fixture('project.json'));
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  // FFmpeg generated 96×54, 1.6 s solid teal clips with 250 Hz original sound,
+  // a 640 Hz tone delayed 300 ms, and two Swedish captions with an empty interval.
+  for (const name of ['tracks.webm', 'tracks.mp4']) {
+    const videoFile = fixture(name);
+    await cast
+      .getByLabel('Import audio or video to Cast', { exact: true })
+      .setInputFiles(videoFile);
+    await button(cast, name).click();
+    await cast.getByText('Preview media', { exact: true }).click();
+    await cast.getByText('Audio & captions', { exact: true }).click();
+    const read = button(cast, 'Read embedded tracks');
+    await read.click();
+    const options = cast.getByRole('group', { name: 'Embedded tracks' });
+    const choices = options.getByRole('checkbox');
+    await expect(choices).toHaveCount(3);
+    const add = button(options, 'Add selected tracks');
+    await expect(add).toBeDisabled();
+    await expect(choices.nth(1)).toHaveAccessibleName(/Audio/);
+    await expect(choices.nth(2)).toHaveAccessibleName(/2 captions/);
+    await choices.nth(1).check();
+    await choices.nth(2).check();
+    await add.click();
+    await expect(options).toHaveCount(0);
+    await expect(button(cast, 'Edit track Ship')).toBeVisible();
+    await button(page, 'Undo').click();
+    await expect(cast.getByText('Audio & captions', { exact: true })).toBeVisible();
+    await expect(button(cast, 'Edit track Ship')).toHaveCount(0);
+    await button(page, 'Redo').click();
+    await expect(button(cast, 'Edit track Ship')).toBeVisible();
+    const audio = cast.getByLabel('Preview audio', { exact: true });
+    const captions = cast.getByLabel('Preview captions', { exact: true });
+    await expect(audio).toHaveValue('2');
+    await expect(captions).toHaveValue('0');
+    await audio.selectOption('3');
+    await captions.selectOption('4');
+    const video = cast.getByLabel('Cast video preview', { exact: true });
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 0.36;
+    });
+    await expect(cast.locator('[data-video-caption]')).toHaveAttribute('aria-label', 'En färja');
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 0.72;
+    });
+    await expect(cast.locator('[data-video-caption]')).toHaveCount(0);
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 0.95;
+    });
+    await expect(cast.locator('[data-video-caption]')).toHaveAttribute('aria-label', 'Över sundet');
+    await button(cast, 'Save as defaults').click();
+    await expect(button(cast, 'Save as defaults')).toHaveCount(0);
+    await read.click();
+    await expect(choices).toHaveCount(3);
+    await expect(choices.first()).toBeEnabled();
+    await expect(choices.nth(1)).toHaveAccessibleName(/Ship\s*Already attached/);
+    await expect(choices.nth(2)).toHaveAccessibleName(/Svenska\s*Already attached/);
+    await expect(choices.nth(1)).toBeDisabled();
+    await expect(choices.nth(2)).toBeDisabled();
+    await button(options, 'Close embedded tracks').click();
+
+    const saved = getStudioProject((await exportStudio(page)).graph)!;
+    const content = saved.cast.find((m) => m.name === name)!.content;
+    expect(content).toMatchObject({
+      kind: 'media',
+      audioTrack: 3,
+      textTrack: 4,
+      tracks: [
+        { kind: 'audio' },
+        {
+          kind: 'text',
+          cues: [
+            { startMs: 160, endMs: 610, text: 'En färja' },
+            { startMs: 830, endMs: 1400, text: 'Över sundet' },
+          ],
+        },
+      ],
+    });
+    if (content.kind !== 'media' || content.tracks?.[0]?.kind !== 'audio')
+      throw new Error('Missing video tracks');
+    const id = content.tracks[0].assetId;
+    const sound = saved.mediaAssets!.find((a) => a.id === id)!;
+    expect(sound.mime).toBe('audio/wav');
+    const bytes = Buffer.from(sound.data, 'base64');
+    const rate = bytes.readUInt32LE(24);
+    const peak = (from: number, to: number) => {
+      let high = 0;
+      for (let i = Math.round(from * rate); i < Math.round(to * rate); i++)
+        high = Math.max(high, Math.abs(bytes.readInt16LE(44 + 2 * i)));
+      return high;
+    };
+    expect(peak(0, 0.24)).toBe(0);
+    expect(peak(0.35, 0.55)).toBeGreaterThan(500);
+    expect(saved.mediaAssets!.find((a) => a.id === content.assetId)!.data).toBe(
+      (await readFile(videoFile)).toString('base64'),
+    );
+    await cast.getByText('Preview media', { exact: true }).click();
+  }
 });

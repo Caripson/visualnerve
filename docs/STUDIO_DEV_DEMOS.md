@@ -200,6 +200,13 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Läs spår ur filmen
+
+1. Välj **Cast → Add media**. Öppna [MP4-provet](../frontend/tests/fixtures/studio/tracks.mp4) eller [WebM-provet](../frontend/tests/fixtures/studio/tracks.webm). Båda visar en enfärgad yta i 1,6 sekunder.
+2. Välj filmen och öppna **Preview media → Audio & captions → Read embedded tracks**. Markera **Ship** och **Svenska**. Välj **Add selected tracks**.
+3. Välj spår 3 och 4 i förhandsvisningen. Den ljusare tonen börjar efter 0,3 sekunder. Först visas *En färja*, sedan ett kort uppehåll och därefter *Över sundet*. Välj **Save as defaults**.
+4. Läs spåren igen. De två sparade spåren ska vara markerade som redan tillagda. Originalet ligger kvar och spår 2 spelar det ursprungliga ljudet.
+
 ## Över sundet
 
 [Filmen](../frontend/tests/studio-e2e/video-track-movie.ts) använder originalen från *Sista färjan*. **Överfarten** håller Score stilla men kör videon i en sexsekundersslinga. Granska och tillåt filmskriptet. Välj **Preview Stage → Play**.

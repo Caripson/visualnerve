@@ -2370,10 +2370,13 @@ function StudioWorkspaceView({
       if (action.media) {
         const { prepareStudioMedia, studioCueImportNotice } = await import('./media-assets');
         asset = { kind: 'media', original: await prepareStudioMedia(file, signal) };
-        notice = studioCueImportNotice(
-          asset.original,
-          project?.cast.find((m) => m.id === replaceCastId),
-        );
+        notice =
+          asset.original.kind === 'video'
+            ? 'To find soundtracks and subtitles, open Preview media → Audio & captions → Read embedded tracks.'
+            : studioCueImportNotice(
+                asset.original,
+                project?.cast.find((m) => m.id === replaceCastId),
+              );
       } else asset = { kind: 'image', original: await prepareStudioImage(file, signal) };
       const savedVersion = await capture.check();
       if (
@@ -5144,6 +5147,17 @@ function StudioWorkspaceView({
           : undefined
       }
       onEditContent={editable && !run ? editCastContent : undefined}
+      onAddTracks={
+        editable && !run
+          ? (id, original, tracks) =>
+              workspace.appendStudioVideoTracks(
+                { diagramId, documentSession },
+                id,
+                original,
+                tracks,
+              )
+          : undefined
+      }
       onSaveMedia={
         editable && !run
           ? (id, original, content) =>
