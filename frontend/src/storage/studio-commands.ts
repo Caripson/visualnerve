@@ -1,3 +1,4 @@
+import { isStudioPanoramaIntent } from '../studio/panorama';
 import { isStudioKeyData, isStudioPointerData } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
@@ -264,6 +265,10 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'spriteId',
       ...pointerFields,
       ...keyFields,
+      'pan',
+      'tilt',
+      'fieldOfView',
+      'hotspotId',
       'action',
       'start',
       'end',
@@ -349,6 +354,17 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');
       return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
+    case 'stage-panorama': {
+      if (!isStudioPanoramaIntent(input))
+        throw new StorageError(
+          422,
+          'Choose a panorama sprite and a valid camera or hotspot action.',
+        );
+      return {
+        kind: 'studio-input',
+        intent: { ...input, spriteId: entityId(input.spriteId, 'spriteId') },
+      };
     }
     case 'stage-field-scroll': {
       if (!isStudioFieldScrollIntent(input))

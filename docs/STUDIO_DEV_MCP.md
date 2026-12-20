@@ -2072,6 +2072,36 @@ const actions = [
 
 Validate `{baseVersion, actions}` at `/commands/validate`, then send the same batch to `/commands`. Read the project again. The panorama starts at node 1. Its lighthouse link leads to node 2, whose harbor link returns to node 1. The two assets appear as metadata. To start at the lighthouse, preserve the member and all nodes, set `member.content.startNodeId` to 2 and send `cast.upsert` at the new version. See [conversion limits](STUDIO_QTVR.md).
 
+## Control a live panorama
+
+Use the [Islands tour](#import-a-linked-panorama) at its original start node 1. Check `capabilities.studioPanoramaScripts`, start live Play and GET the run. Find the tour in `state.behaviors.panoramas`. Replace the placeholder with its sprite UUID and POST each line separately to `/diagrams/{diagramId}/studio/runs/{runId}/controls`.
+
+```jsonl
+{"kind":"stage-panorama","spriteId":"<sprite UUID>","nodeId":1,"action":"view","pan":2.5,"tilt":0,"fieldOfView":60}
+{"kind":"stage-panorama","spriteId":"<sprite UUID>","nodeId":1,"action":"hover","hotspotId":1}
+{"kind":"stage-panorama","spriteId":"<sprite UUID>","nodeId":1,"action":"click","hotspotId":1}
+```
+
+Wait for the `acceptedActivationTick` of each input and inspect the next published state. Hover 1 selects Lighthouse. Hover 0 clears the selection. Clicking 1 normally takes you to node 2, where link 2 returns to Harbor. Include the observed node ID on every request. An input queued for an old view cannot follow a link in the new one.
+
+To try a scripted detour, attach this VNS 4 Behavior to the movie before starting a new run.
+
+```text
+on hotspotClick
+  if event.targetNodeId == 2 then
+    cancelNavigation
+    set fieldOfView of sprite event.spriteId to 40
+    enableHotspot sprite event.spriteId event.hotspotId false
+  end if
+end
+```
+
+Repeat the three inputs. The camera stays in Harbor, zooms to 40° and lists 1 in `disabledHotspots`. Use `enableHotspot sprite tour 1 true` to restore the link from another handler with a `tour` text parameter bound to the sprite UUID. Use `set panoramaNode of sprite tour to 2` to switch directly. Change `pan`, `tilt` and `fieldOfView` with the same setter syntax.
+
+The sprite receives the event first. For example, use `on spriteHotspotClick` on the placement and `on hotspotClick` on the movie. Use `stopEvent` to stop propagation. Use `cancelNavigation` on a click or node exit to block the actual move. Inspect `event.panoramaNode`, `event.targetNodeId`, `event.hotspotId` and the camera angles on link entry, exit, click and node changes.
+
+Read the camera at handler entry with `pan(tour)`, `tilt(tour)`, `fieldOfView(tour)` and `panoramaNode(tour)`. Use `ptToHotSpotID(tour, point(320,180))` for the enabled link under a Stage point or zero on a miss. `getHotSpotRect(tour,1)` returns Stage bounds even for a disabled link. A captured handler trial reuses the camera, disabled links and four projected corners in its trace row’s `panoramaSamples`. A fresh trial uses the saved layout and the supplied event angles for the target placement.
+
 ## Play one GIF on two sprites
 
 Start with an unlocked Studio project and **Read + write**. Read `GET /diagrams/{diagramId}/studio` and check `capabilities.studioAnimatedGifs`. Set `STUDIO_BASE_VERSION` to its `baseVersion`. This example imports the three-color test file once, then places two copies on Stage. Save the generated batch so validation and commit use the same UUIDs.

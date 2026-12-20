@@ -200,6 +200,17 @@ Jämför [Getting Started with Director, s. 25](https://www.manualslib.com/manua
 3. Välj **Back to map → Save panorama**. Placera samma medlem två gånger på Stage. Öppna **Preview Stage** och vänd den ena kameran. Den andra ska stå kvar.
 4. Exportera Stage som SVG och jämför utsnittet med det du såg. Exportera sedan ett Player-paket och prova länkarna offline. Se [vad som går att konvertera](STUDIO_QTVR.md).
 
+## Fyrvakten
+
+[Filmskriptet Lotsen](../frontend/tests/studio-e2e/lighthouse-movie.ts) använder två vyer med en länk åt varje håll. Om du importerar provfilmen **Fyrvakten** väljer du **Cast → Behaviors → Lotsen → Review saved source → Allow saved source**. Välj **Preview Stage → Play**.
+
+1. I hamnen visar signalen **INVÄNTA SIGNAL**. `on startMovie` ställer in kameran, placerar tre textsprites från Cast och ritar rutten under bilden.
+2. Klicka på pilen. Kameran zoomar in och signalen visar **FRI PASSAGE**. Skriptet avbryter det första vybytet med `cancelNavigation`.
+3. Klicka igen. Nu ser du hamnen från fyren. Den gula punkten nedanför bilden flyttar till höger. Tryck Tab och Enter för att resa tillbaka.
+4. Välj **Pause → Verify replay**. Prova samma resa i exporterad Player. Öppna först **Behavior sources → Lotsen · v4** och välj **Allow Lotsen**.
+
+För att göra en egen variant med samma panoraman, följ [övningen för Archipelago](STUDIO_QTVR.md#control-the-crossing-from-a-movie-script).
+
 ## Spela en GIF på tre sprites
 
 1. Välj **Blank Studio** och öppna **Cast → Add image**. Importera [dial.gif](../frontend/tests/fixtures/studio/dial.gif) med **Import as → Animated GIF**. Välj ett spann på 180 rutor. Dra samma medlem från Cast till Stage två gånger till och lägg uren bredvid varandra.

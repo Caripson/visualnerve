@@ -16,6 +16,7 @@ import { scoreCueLabels } from '../score-cue-labels';
 import { studioKeyWarning, studioPointerWarning } from '../../simulation/studio-input-limits';
 import { useStageKeyboard } from '../stage-keyboard';
 import { useStageFields } from '../stage-fields';
+import { studioPanoramaRoute } from '../panorama';
 import { studioStagePointers } from '../stage-pointer';
 import { studioPlayerStartPosition } from './document';
 import type { OpenedStudioPlayerPackage } from './package';
@@ -741,6 +742,12 @@ function PlayerSession({
                 media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 pointers={stagePointers}
+                panoramaRoute={studioPanoramaRoute(
+                  live,
+                  canActivate
+                    ? (intent) => void act(() => runtime.stageActivity(intent))
+                    : undefined,
+                )}
                 keyTargets={stageKeyboard.targets}
                 fields={stageFields}
                 enabled={canActivate}

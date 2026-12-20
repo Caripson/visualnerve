@@ -1160,6 +1160,7 @@ export class SimulationService {
           (command.intent.kind === 'explore-set' ||
             command.intent.kind === 'chart-activate' ||
             command.intent.kind === 'stage-activity' ||
+            command.intent.kind === 'stage-panorama' ||
             command.intent.kind === 'stage-pointer' ||
             command.intent.kind === 'stage-key' ||
             command.intent.kind === 'stage-field-scroll' ||
@@ -1266,6 +1267,7 @@ export class SimulationService {
         case 'chart-activate':
         case 'stage-pointer':
         case 'stage-key':
+        case 'stage-panorama':
         case 'stage-field-scroll':
         case 'stage-field':
         case 'stage-activity':

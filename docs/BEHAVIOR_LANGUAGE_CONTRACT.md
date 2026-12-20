@@ -218,9 +218,28 @@ Use the [stop-motion viewer](../hugo/content/help/visual-nerve-script.md#control
 | `step score backward` | `stepScoreBackward` | Visit the preceding frame with the current Hold state. |
 | `puppetTempo fps` | `puppetTempo` with `fps` | Override the live rate with a value from 1 to 3,000, or use 0 to return to the saved rate. |
 
-All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointer, key, timer, inactivity timeout, message, media and `frameEntered` handlers. Steps respect the playback selection, trigger normal lifecycle handlers and count toward the jump limit. Stepping from a message carries its chain depth. Cleanup at the end of playback has no subsequent transport boundary.
+All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointer, key, timer, inactivity timeout, message, media, panorama and `frameEntered` handlers. Steps respect the playback selection, trigger normal lifecycle handlers and count toward the jump limit. Stepping from a message carries its chain depth. Cleanup at the end of playback has no subsequent transport boundary.
 
 `frameTempo()` and `the frameTempo` return the effective rate in frames per second as a decimal. The interpreter sees earlier tempo statements in the same handler. For example, `puppetTempo the frameTempo + 10` changes 7.5 to 17.5. After `puppetTempo 0` it reads the underlying saved rate. A trial can use the live and saved rates recorded at handler entry. See [the timing rules](STUDIO_DEV_CONTRACT.md#scripted-score-playback).
+
+### Panorama sprites
+
+VNS 4 binds a camera to a Stage sprite. Two placements of the same Cast panorama have separate views. Commands and readers accept a required text parameter without a default, or `event.spriteId` where available. The compiler records these uses in `panoramaParameters` and `eventPanorama`. Saved bindings use sprite UUIDs. A panorama node ID identifies a view within that panorama, independently of chart node IDs.
+
+| Command | Effect | Value |
+| --- | --- | --- |
+| `set pan of sprite tour to 15.5` | `setPan` | −180 to 180 degrees, positive to the right |
+| `set tilt of sprite tour to -5` | `setTilt` | −90 to 90 degrees, positive upwards |
+| `set fieldOfView of sprite tour to 60` | `setFieldOfView` | 20 to 110 vertical degrees |
+| `set panoramaNode of sprite tour to 2` | `setPanoramaNode` | Destination ID |
+| `enableHotspot sprite tour 3 false` | `enableHotspot` | Hotspot ID on the current node and a boolean |
+| `cancelNavigation` | `cancelNavigation` | Veto the pending click or node exit |
+
+Angles accept number and decimal expressions. Node and hotspot IDs are whole numbers from 1 to 2,147,483,647. Setters emit `spriteId` and `value`. Hotspot changes emit `spriteId`, `hotspotId` and `enabled`. Cancellation takes no operands. The host checks saved targets and IDs, then applies the proposed changes in script order after evaluation.
+
+`pan(tour)`, `tilt(tour)` and `fieldOfView(tour)` return decimal degrees. `panoramaNode(tour)` returns a number. `ptToHotSpotID(tour, point(50, 20))` returns the enabled hotspot ID at that Stage point or zero. `getHotSpotRect(tour, 3)` returns the projected Stage rectangle or `rect(0, 0, 0, 0)` when the ID is absent or out of view. Readers always use the snapshot at handler entry and are unavailable in function bodies.
+
+Sprite events `spriteHotspotEnter`, `spriteHotspotExit`, `spriteHotspotClick`, `spriteNodeExit` and `spriteNodeEnter` precede the corresponding movie events `hotspotEnter`, `hotspotExit`, `hotspotClick`, `nodeExit` and `nodeEnter`. Each event adds `event.castId`, `event.panoramaNode`, `event.targetNodeId`, `event.hotspotId`, `event.pan`, `event.tilt` and `event.fieldOfView` to the sprite fields. The target is the linked destination or the requested node. The hotspot ID is zero at node entry and on a scripted exit. `pass` and `stopEvent` control propagation. Only a hotspot click or node exit can use `cancelNavigation` to prevent the move. See [the panorama tour](../hugo/content/help/visual-nerve-script.md#control-a-panorama-tour).
 
 ### Animated GIF sprites
 
@@ -315,7 +334,7 @@ Attach [the title and animation scripts](../hugo/content/help/visual-nerve-scrip
 | `go loop` | `loopScoreMarker` | Nearest marker on or before that frame in this scene. The first saved marker wins ties. Without a match, use frame 0. |
 | `go to marker target` | `gotoScoreMarker` with `markerId` | Bound marker in any captured scene |
 
-Use these commands in `frameExited`, `spriteActivated`, Stage pointer or media handlers. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
+Use these commands in `frameExited`, `spriteActivated`, Stage pointer, media or panorama handlers. A frame exit chooses one destination for automatic playback. The last requested destination wins. An explicit step or jump can leave a repeating frame. See [Score event order](STUDIO_DEV_CONTRACT.md#frame-navigation).
 
 ### Play a sequence
 
@@ -323,7 +342,7 @@ The [help and glossary example](../hugo/content/help/visual-nerve-script.md#call
 
 | Handler | Where playback resumes |
 | --- | --- |
-| `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer`, all media handlers | Same scene and frame as the event |
+| `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `moviePointer`, all media and panorama handlers | Same scene and frame as the event |
 | `frameEntered`, `framePointer` | Next frame of the calling scene. On the final frame the handler finishes there, or a call with no following work inherits the outer return |
 
 Calls stay within the captured project. With `capabilities.studioPlayContinuations`, the interpreter stops after proposing the call. A suspended handler saves its local values, selected branches, remaining loop iterations and work counters. See [Run two stops from one button](../hugo/content/help/visual-nerve-script.md#run-two-stops-from-one-button).
@@ -608,7 +627,7 @@ In all four message handlers, `event.payloadType` describes the first argument o
 | `on frameMessage` | Current scene and frame at delivery | Consume here. |
 | `on movieMessage` | Movie | End this delivery. |
 
-Skip a location with no matching handler. `pass` ends the current handler immediately, even in an `if` or `repeat`. Remaining sprite scripts still run. At Cast and frame level it jumps to the next location. `stopEvent` lets the current handler finish, then skips all remaining handlers for this recipient and sequence. A later `pass` can exit the handler but cannot undo that stop. Neither statement changes the next delivery. Both statements are available in named message and [pointer handlers](#stage-pointer-handlers). Captured trials and handled trace rows expose explicit `propagation`. [Try a shared Cast script](../hugo/content/help/visual-nerve-script.md#share-a-message-handler-across-placements)
+Skip a location with no matching handler. `pass` ends the current handler immediately, even in an `if` or `repeat`. Remaining sprite scripts still run. At Cast and frame level it jumps to the next location. `stopEvent` lets the current handler finish, then skips all remaining handlers for this recipient and sequence. A later `pass` can exit the handler but cannot undo that stop. Neither statement changes the next delivery. Both statements are available in named message, [pointer](#stage-pointer-handlers), key, media and [panorama](#panorama-sprites) handlers. Captured trials and handled trace rows expose explicit `propagation`. [Try a shared Cast script](../hugo/content/help/visual-nerve-script.md#share-a-message-handler-across-placements)
 
 **Handler trial → Simulated listeners** accepts an ordered `listenerSpriteIds` list of up to 500 unique sprite UUIDs. An omitted or empty list simulates no listeners. The broadcast cap of 128 still applies. A trial can reuse the listener snapshot recorded when a handler needed it. Trials return proposals without sending messages. [Try a broadcast and inspect its arguments](../hugo/content/help/visual-nerve-script.md#broadcast-typed-arguments-to-active-sprites).
 

@@ -41794,6 +41794,10 @@
             "description": "Score spans can allow direct dragging during playback. In Studio v4 read moveableSprite(event.spriteId) and spriteConstraint(event.spriteId). Use set moveableSprite of sprite to enabled or set moveableSprite of channel 2 to true.",
             "type": "boolean"
           },
+          "studioPanoramaScripts": {
+            "description": "VNS 4 controls individual live panorama cameras and links. Read state.behaviors.panoramas and use stage-panorama controls for view, hover and click input.",
+            "type": "boolean"
+          },
           "studioPanoramas": {
             "description": "Use cast.panorama.import for a supported QuickTime VR movie or cast.upsert for a panorama referencing saved 2:1 images. Each sprite navigates independently.",
             "type": "boolean"
@@ -42003,6 +42007,55 @@
                   "required": [
                     "cuePointName"
                   ]
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "spriteHotspotEnter",
+                        "spriteHotspotExit",
+                        "spriteHotspotClick",
+                        "spriteNodeEnter",
+                        "spriteNodeExit",
+                        "hotspotEnter",
+                        "hotspotExit",
+                        "hotspotClick",
+                        "nodeEnter",
+                        "nodeExit"
+                      ],
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "panoramaNode"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetNodeId"
+                  ]
+                },
+                {
+                  "required": [
+                    "hotspotId"
+                  ]
+                },
+                {
+                  "required": [
+                    "pan"
+                  ]
+                },
+                {
+                  "required": [
+                    "tilt"
+                  ]
+                },
+                {
+                  "required": [
+                    "fieldOfView"
+                  ]
                 }
               ]
             }
@@ -42109,6 +42162,95 @@
               "channel",
               "timeMs"
             ]
+          },
+          {
+            "maxProperties": 15,
+            "oneOf": [
+              {
+                "properties": {
+                  "hotspotId": {
+                    "enum": [
+                      0
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "nodeEnter",
+                      "spriteNodeEnter"
+                    ],
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "nodeExit",
+                      "spriteNodeExit"
+                    ],
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "hotspotId": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": [
+                      "hotspotEnter",
+                      "hotspotExit",
+                      "hotspotClick",
+                      "spriteHotspotEnter",
+                      "spriteHotspotExit",
+                      "spriteHotspotClick"
+                    ],
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "castId": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "spriteHotspotEnter",
+                  "spriteHotspotExit",
+                  "spriteHotspotClick",
+                  "spriteNodeEnter",
+                  "spriteNodeExit",
+                  "hotspotEnter",
+                  "hotspotExit",
+                  "hotspotClick",
+                  "nodeEnter",
+                  "nodeExit"
+                ],
+                "type": "string"
+              },
+              "spriteId": {
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spriteId",
+              "spanId",
+              "bodyId",
+              "castId",
+              "panoramaNode",
+              "targetNodeId",
+              "hotspotId",
+              "pan",
+              "tilt",
+              "fieldOfView"
+            ]
           }
         ],
         "properties": {
@@ -42211,6 +42353,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "fieldOfView": {
+            "maximum": 110,
+            "minimum": 20,
+            "type": "number"
+          },
           "frame": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -42225,6 +42372,11 @@
             },
             "pattern": "\\S",
             "type": "string"
+          },
+          "hotspotId": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
           },
           "input": {
             "$ref": "#/components/schemas/StudioSpriteActivationInput"
@@ -42289,7 +42441,17 @@
               "spriteMediaEnded",
               "castMediaEnded",
               "frameMediaEnded",
-              "mediaEnded"
+              "mediaEnded",
+              "spriteHotspotEnter",
+              "spriteHotspotExit",
+              "spriteHotspotClick",
+              "spriteNodeEnter",
+              "spriteNodeExit",
+              "hotspotEnter",
+              "hotspotExit",
+              "hotspotClick",
+              "nodeEnter",
+              "nodeExit"
             ],
             "type": "string"
           },
@@ -42326,6 +42488,16 @@
           "otherColliderId": {
             "format": "uuid",
             "type": "string"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "panoramaNode": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
           },
           "payload": {
             "$ref": "#/components/schemas/StudioMessagePayload"
@@ -42400,10 +42572,20 @@
               }
             ]
           },
+          "targetNodeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
           "tick": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
           },
           "timeMs": {
             "description": "Source position in whole milliseconds at the cue point or playback end.",
@@ -42979,6 +43161,12 @@
             "description": "Capture the observed Stage hit separately from the pointer recipient.",
             "type": "boolean"
           },
+          "panoramas": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPanoramaState"
+            },
+            "type": "array"
+          },
           "pointerPhases": {
             "items": {
               "$ref": "#/components/schemas/StudioPointerPhase"
@@ -43302,6 +43490,12 @@
                     "error"
                   ],
                   "type": "string"
+                },
+                "panoramaSamples": {
+                  "items": {
+                    "$ref": "#/components/schemas/StudioPanoramaSample"
+                  },
+                  "type": "array"
                 },
                 "propagation": {
                   "enum": [
@@ -47176,6 +47370,237 @@
               },
               "kind": {
                 "enum": [
+                  "setPan"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maximum": 180,
+                "minimum": -180,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setTilt"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maximum": 90,
+                "minimum": -90,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setFieldOfView"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maximum": 110,
+                "minimum": 20,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "setPanoramaNode"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "hotspotId": {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "enableHotspot"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spriteId": {
+                "description": "A saved or explicit test identifier.",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column",
+              "spriteId",
+              "hotspotId",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "cancelNavigation"
+                ],
+                "type": "string"
+              },
+              "line": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "line",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
                   "pauseGif"
                 ],
                 "type": "string"
@@ -47335,7 +47760,7 @@
             }
           }
         ],
-        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events.",
+        "description": "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit.",
         "not": {
           "required": [
             "payload",
@@ -47386,6 +47811,55 @@
                 {
                   "required": [
                     "cuePointName"
+                  ]
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "spriteHotspotEnter",
+                        "spriteHotspotExit",
+                        "spriteHotspotClick",
+                        "spriteNodeEnter",
+                        "spriteNodeExit",
+                        "hotspotEnter",
+                        "hotspotExit",
+                        "hotspotClick",
+                        "nodeEnter",
+                        "nodeExit"
+                      ],
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "panoramaNode"
+                  ]
+                },
+                {
+                  "required": [
+                    "targetNodeId"
+                  ]
+                },
+                {
+                  "required": [
+                    "hotspotId"
+                  ]
+                },
+                {
+                  "required": [
+                    "pan"
+                  ]
+                },
+                {
+                  "required": [
+                    "tilt"
+                  ]
+                },
+                {
+                  "required": [
+                    "fieldOfView"
                   ]
                 }
               ]
@@ -47493,6 +47967,95 @@
               "channel",
               "timeMs"
             ]
+          },
+          {
+            "maxProperties": 15,
+            "oneOf": [
+              {
+                "properties": {
+                  "hotspotId": {
+                    "enum": [
+                      0
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "nodeEnter",
+                      "spriteNodeEnter"
+                    ],
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "nodeExit",
+                      "spriteNodeExit"
+                    ],
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "hotspotId": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": [
+                      "hotspotEnter",
+                      "hotspotExit",
+                      "hotspotClick",
+                      "spriteHotspotEnter",
+                      "spriteHotspotExit",
+                      "spriteHotspotClick"
+                    ],
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "castId": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "spriteHotspotEnter",
+                  "spriteHotspotExit",
+                  "spriteHotspotClick",
+                  "spriteNodeEnter",
+                  "spriteNodeExit",
+                  "hotspotEnter",
+                  "hotspotExit",
+                  "hotspotClick",
+                  "nodeEnter",
+                  "nodeExit"
+                ],
+                "type": "string"
+              },
+              "spriteId": {
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spriteId",
+              "spanId",
+              "bodyId",
+              "castId",
+              "panoramaNode",
+              "targetNodeId",
+              "hotspotId",
+              "pan",
+              "tilt",
+              "fieldOfView"
+            ]
           }
         ],
         "properties": {
@@ -47584,6 +48147,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "fieldOfView": {
+            "maximum": 110,
+            "minimum": 20,
+            "type": "number"
+          },
           "frame": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -47598,6 +48166,11 @@
             },
             "pattern": "\\S",
             "type": "string"
+          },
+          "hotspotId": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
           },
           "input": {
             "$ref": "#/components/schemas/StudioSpriteActivationInput"
@@ -47662,7 +48235,17 @@
               "spriteMediaEnded",
               "castMediaEnded",
               "frameMediaEnded",
-              "mediaEnded"
+              "mediaEnded",
+              "spriteHotspotEnter",
+              "spriteHotspotExit",
+              "spriteHotspotClick",
+              "spriteNodeEnter",
+              "spriteNodeExit",
+              "hotspotEnter",
+              "hotspotExit",
+              "hotspotClick",
+              "nodeEnter",
+              "nodeExit"
             ],
             "type": "string"
           },
@@ -47702,6 +48285,16 @@
             "maxLength": 16384,
             "minLength": 1,
             "type": "string"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "panoramaNode": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
           },
           "payload": {
             "$ref": "#/components/schemas/StudioMessagePayload"
@@ -47756,10 +48349,20 @@
             "maxLength": 16384,
             "type": "string"
           },
+          "targetNodeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
           "tick": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
           },
           "timeMs": {
             "description": "Source position in whole milliseconds at the cue point or playback end.",
@@ -51901,6 +52504,137 @@
         ],
         "type": "object"
       },
+      "StudioPanoramaSample": {
+        "additionalProperties": false,
+        "description": "Handler-entry camera, local viewport dimensions and eight Stage coordinates in top-left, top-right, bottom-right, bottom-left order. Captured trials reuse these values from the selected trace.",
+        "properties": {
+          "disabledHotspots": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "fieldOfView": {
+            "maximum": 110,
+            "minimum": 20,
+            "type": "number"
+          },
+          "height": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "hotspotId": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "stageQuad": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "type": "array"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "width": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "spriteId",
+          "nodeId",
+          "pan",
+          "tilt",
+          "fieldOfView",
+          "hotspotId",
+          "disabledHotspots",
+          "width",
+          "height",
+          "stageQuad"
+        ],
+        "type": "object"
+      },
+      "StudioPanoramaState": {
+        "additionalProperties": false,
+        "description": "Run-local camera and links of one panorama sprite. Angles are in degrees. A hotspotId of zero means no active link.",
+        "properties": {
+          "disabledHotspots": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "fieldOfView": {
+            "maximum": 110,
+            "minimum": 20,
+            "type": "number"
+          },
+          "hotspotId": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pan": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tilt": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          }
+        },
+        "required": [
+          "spriteId",
+          "nodeId",
+          "pan",
+          "tilt",
+          "fieldOfView",
+          "hotspotId",
+          "disabledHotspots"
+        ],
+        "type": "object"
+      },
       "StudioPhysicsBody": {
         "oneOf": [
           {
@@ -54114,7 +54848,7 @@
         "additionalProperties": false,
         "properties": {
           "acceptedActivationTick": {
-            "description": "On an accepted Stage sprite or Chart activation response, the scheduled Score boundary selected by the worker.",
+            "description": "On an accepted Stage input, panorama control or Chart activation response, the scheduled tick selected by the worker.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -54852,6 +55586,113 @@
               "top",
               "observedRevision",
               "scrollRevision"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Use the displayed spriteId and nodeId in state.behaviors.panoramas. The node ID guards against stale input. Send all three camera angles in degrees for view. Hover uses hotspotId 0 to clear the current link. Click requires a positive link ID.",
+            "oneOf": [
+              {
+                "maxProperties": 7,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "view"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pan",
+                  "tilt",
+                  "fieldOfView"
+                ]
+              },
+              {
+                "maxProperties": 5,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "hover"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hotspotId"
+                ]
+              },
+              {
+                "maxProperties": 5,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "click"
+                    ],
+                    "type": "string"
+                  },
+                  "hotspotId": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "hotspotId"
+                ]
+              }
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "view",
+                  "hover",
+                  "click"
+                ],
+                "type": "string"
+              },
+              "fieldOfView": {
+                "maximum": 110,
+                "minimum": 20,
+                "type": "number"
+              },
+              "hotspotId": {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "stage-panorama"
+                ],
+                "type": "string"
+              },
+              "nodeId": {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "pan": {
+                "maximum": 180,
+                "minimum": -180,
+                "type": "number"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "tilt": {
+                "maximum": 90,
+                "minimum": -90,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "spriteId",
+              "nodeId",
+              "action"
             ],
             "type": "object"
           },
@@ -55863,6 +56704,113 @@
                         "top",
                         "observedRevision",
                         "scrollRevision"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "description": "Use the displayed spriteId and nodeId in state.behaviors.panoramas. The node ID guards against stale input. Send all three camera angles in degrees for view. Hover uses hotspotId 0 to clear the current link. Click requires a positive link ID.",
+                      "oneOf": [
+                        {
+                          "maxProperties": 7,
+                          "properties": {
+                            "action": {
+                              "enum": [
+                                "view"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "pan",
+                            "tilt",
+                            "fieldOfView"
+                          ]
+                        },
+                        {
+                          "maxProperties": 5,
+                          "properties": {
+                            "action": {
+                              "enum": [
+                                "hover"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "hotspotId"
+                          ]
+                        },
+                        {
+                          "maxProperties": 5,
+                          "properties": {
+                            "action": {
+                              "enum": [
+                                "click"
+                              ],
+                              "type": "string"
+                            },
+                            "hotspotId": {
+                              "maximum": 2147483647,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "hotspotId"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "action": {
+                          "enum": [
+                            "view",
+                            "hover",
+                            "click"
+                          ],
+                          "type": "string"
+                        },
+                        "fieldOfView": {
+                          "maximum": 110,
+                          "minimum": 20,
+                          "type": "number"
+                        },
+                        "hotspotId": {
+                          "maximum": 2147483647,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": [
+                            "stage-panorama"
+                          ],
+                          "type": "string"
+                        },
+                        "nodeId": {
+                          "maximum": 2147483647,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "pan": {
+                          "maximum": 180,
+                          "minimum": -180,
+                          "type": "number"
+                        },
+                        "spriteId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "tilt": {
+                          "maximum": 90,
+                          "minimum": -90,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "spriteId",
+                        "nodeId",
+                        "action"
                       ],
                       "type": "object"
                     },
@@ -90603,7 +91551,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioRichPaste, only paste accepts runs. Use 1 to 64 sorted, non-overlapping ranges relative to the pasted text. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. All five Studio v4 pointer handlers can use go to marker target with a text parameter bound to a Score marker ID. To navigate on release inside the button, check for the up phase and primary button. See studio-postcards. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. When capabilities.studioTextPoints and state.behaviors.fields.observeTextPoints are true, include glyphs and box on each new layout. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
+        "description": "Studio is available at https://app.visualnerve.com/ on releases built with VITE_VISUAL_NERVE_STUDIO_RELEASE=1. For staging use https://visualnerve.caripson.com/app/?studio=1 on an enabled build. For loopback development use VITE_VISUAL_NERVE_STUDIO_DEV=1 and ?studio=1. REST and MCP use the local loopback bridge, which must allow the exact browser origin. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Bind commands to this live run ID. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused, waits for publication of the rebuilt run and interrupts older live commands still awaiting dispatch or confirmation with 409. New Score, Explore, physics and Chart or Stage activation inputs return 409 until Reset publishes the rebuilt run. The editor discards queued Chart and Stage activations from before publication of that reset. An interrupted input may have affected the prior playback state. Stop removes the run from the live projection and discards queued Stage and Chart activations and Explore changes for this project. A stopped Explain experiment keeps its selected step paused while it remains open. A replay request returns 409 for a concurrent verification or after a new live command interrupts it. A visible tab returns 504 after 30 seconds without verification progress or a result. Play, Pause, Score, activation, Explore, physics, preview and Reset requests return 504 if Worker confirmation is missing after 10 seconds. The request may have taken effect. Inspect the current run state and original operation receipt before submitting a fresh operation. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Play waits for worker confirmation. Play and replay return 409 while Reset awaits publication of the rebuilt run. A completed or failed run returns 409 for Play and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play. Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples the captured Score without running its cues. A newer preview change can supersede an earlier pending request with 409. Hold, resume, next, goto and signal return success after the worker queues the Score input. These inputs leave both clocks frozen during a global pause and apply on an eligible boundary after Play. Read state.pendingInputs for the queue count and state.inputs for executed inputs. Goto requires a marker from the captured revision and returns 422 before queuing if the marker is absent. A Reset awaiting publication returns 409 before queuing any of these inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A mismatched guard returns 409 without queuing the signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue. When capabilities.scoreTransport is true, step-forward and step-backward move a started, paused Score at the next legal tick. Both wrap inside an active loop. Send loop-range with sceneId, firstFrame and exclusive endFrame to enter and repeat captured frames, including from Ready. Send clear-loop to release an active loop. Loop changes leave paused runs paused and apply on the next eligible boundary during playback. Reset and jumps outside the range clear state.score.loopRange. Invalid ranges return 422. Preview, queued user input while paused, stepping beyond a scene or clearing an inactive loop return 409. With capabilities.studioEditableFields send stage-field focus, select, blur or cut with a sprite ID and ordered start and end offsets. Use stage-key for typing or stage-field insert with text and input paste or composition. With capabilities.studioRichPaste, only paste accepts runs. Use 1 to 64 sorted, non-overlapping ranges relative to the pasted text. With capabilities.studioEditShortCuts, check state.behaviors.editShortCutsEnabled. While false, cut and paste return 409 and composition still works. Field values and input history are visible to permitted run readers. With capabilities.studioKeyboardEvents send stage-key during Play to an exact keyTargets entry. Keep the physical code stable from down through repeat and up. Use cancel with empty spriteId, key and code and false flags to release all held keys. Read acceptedActivationTick and state.behaviors.keyboard. When capabilities.studioPointerEvents is true, use stage-pointer during live playback for captured sprite or background observations. Read state.behaviors.pointerTargets and pointerPhases. All five Studio v4 pointer handlers can use go to marker target with a text parameter bound to a Score marker ID. To navigate on release inside the button, check for the up phase and primary button. See studio-postcards. With capabilities.studioInputState, send hitSpriteId and inside together for a separate pointer hit. Use stage-activity with input keyboard for observeKeyActivity without the key or code. With capabilities.studioTextHits, include charIndex, wordIndex and lineIndex together for a field glyph. Pass observedRevision from fields.revision to reject stale hits with 409. With capabilities.studioFieldScroll and state.behaviors.observeFieldScroll, stage-field-scroll records rendered line positions and manual scroll offsets during Play. Send observedRevision from fields.revision and scrollRevision from the field. When capabilities.studioTextPoints and state.behaviors.fields.observeTextPoints are true, include glyphs and box on each new layout. With capabilities.studioMoveableSprites, send primary down, drag and up or upOutside to the same entry in state.behaviors.moveableSprites. A cancel restores the starting position. This returns acceptedActivationTick. When capabilities.studioTimers is true and an inactivity timeout tracks a matching input during playback, send stage-activity with input pointer or keyboard to postpone its deadline. This returns acceptedActivationTick. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. With capabilities.studioPanoramaScripts, send stage-panorama during live Play using spriteId and nodeId from state.behaviors.panoramas. Use action view with pan, tilt and fieldOfView in degrees, hover with a hotspotId (0 clears), or click with a positive hotspotId. The acceptedActivationTick acknowledges input. A stale node, disabled link or hidden link has no effect. Invalid IDs and angles return 422. Paused, preview and inactive placements return 409. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the model boundary and pauses again. Physics steps and contacts stay paused until Play. An authored Score retains its cursor, cues, Hold and waits as Explore applies the value. Play resumes with the remaining frame interval. A pending Explain jump and its requested pause also wait for Play and use the actual execution boundary in state.inputs. A Ready Score opens one tick after the last admitted Ready Explore edit. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409. An identical retry with the same retained operation ID returns the original response, including the accepted tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

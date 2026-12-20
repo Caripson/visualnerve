@@ -122,7 +122,9 @@ export interface StudioFieldScrollIntent {
   /** Required on first display and after a change of text or wrapping. */
   layout?: StudioFieldLayout;
 }
+export type { StudioPanoramaIntent } from '../studio/panorama';
 export type StudioActivationIntent =
+  | import('../studio/panorama').StudioPanoramaIntent
   | StudioFieldScrollIntent
   | StudioStagePointerIntent
   | StudioStageKeyIntent

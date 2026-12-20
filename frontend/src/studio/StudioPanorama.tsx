@@ -18,6 +18,7 @@ import {
   panoramaView,
   radians,
   type PanoramaView,
+  type StudioPanoramaRoute,
 } from './panorama';
 import { paintPanorama, panoramaTexture } from './panorama-render';
 import type { StageActivationInput } from './StudioStageSprites';
@@ -39,7 +40,8 @@ export default function StudioPanoramaView({
   label,
   width,
   height,
-  enabled,
+  enabled: canInteract,
+  route,
   onView,
   onActivate,
 }: {
@@ -50,24 +52,56 @@ export default function StudioPanoramaView({
   width: number;
   height: number;
   enabled: boolean;
+  route?: StudioPanoramaRoute;
   onView: (spriteId: string, view?: PanoramaView) => void;
   onActivate?: (input: StageActivationInput) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [camera, setCamera] = useState<PanoramaView>();
-  const view = useMemo(
+  const current = route?.states.get(spriteId);
+  const controlled = !!current;
+  const enabled = canInteract && (!current || !!route?.send);
+  const { nodeId, pan, tilt, fieldOfView } = current ?? {};
+  // Worker snapshots are cloned at presentation rate. Reuse an unchanged
+  // camera so unrelated simulation ticks never reproject the whole image.
+  const playing = useMemo(
     () =>
-      camera && content.nodes.some((n) => n.id === camera.nodeId)
-        ? camera
-        : panoramaView(panoramaNode(content)),
-    [content, camera],
+      nodeId === undefined
+        ? undefined
+        : { nodeId, pan: pan!, tilt: tilt!, fieldOfView: fieldOfView! },
+    [nodeId, pan, tilt, fieldOfView],
   );
-  const node = panoramaNode(content, view.nodeId);
+  const [camera, setCamera] = useState<PanoramaView>();
+  const opening = useMemo(() => panoramaView(panoramaNode(content)), [content]);
+  const view =
+    playing ?? (camera && content.nodes.some((n) => n.id === camera.nodeId) ? camera : opening);
+  const authored = panoramaNode(content, view.nodeId);
+  const disabled = current?.disabledHotspots.join(',');
+  const node = useMemo(() => {
+    if (disabled === undefined) return authored;
+    const ids = new Set(disabled.split(',').map(Number));
+    return {
+      ...authored,
+      hotspots: authored.hotspots.map((h) => ({ ...h, disabled: ids.has(h.id) })),
+    };
+  }, [authored, disabled]);
+  const pending = useRef<PanoramaView>(undefined);
+  useLayoutEffect(() => {
+    pending.current = undefined;
+  }, [playing, enabled]);
+  function aim(next: PanoramaView) {
+    if (!controlled) {
+      setCamera(next);
+      return;
+    }
+    pending.current = next;
+    route?.send?.({ kind: 'stage-panorama', action: 'view', spriteId, ...next });
+  }
   const asset = assets.get(node.assetId);
   const size = useMemo(() => ({ width, height }), [width, height]);
   const drag = useRef<Drag>(undefined);
   const [moving, setMoving] = useState(false);
-  const [active, setActive] = useState(0);
+  const [localActive, setActive] = useState(0);
+  const active = current?.hotspotId ?? localActive;
   const [error, setError] = useState(false);
   const [ready, setReady] = useState<StudioAssetV1>();
   const texture = useRef<ImageData>(undefined);
@@ -89,13 +123,48 @@ export default function StudioPanoramaView({
   );
   const available = enabled && !!asset && ready === asset && !error;
   const hover = useRef(0);
-  function highlight(id: number) {
+  function highlight(id: number, notify = true) {
     if (hover.current === id) return;
     if (hover.current) events('hotspot-exit', view, { hotspotId: hover.current });
     hover.current = id;
     setActive(id);
     if (id) events('hotspot-enter', view, { hotspotId: id });
+    if (controlled && notify)
+      route?.send?.({
+        kind: 'stage-panorama',
+        action: 'hover',
+        spriteId,
+        nodeId: view.nodeId,
+        hotspotId: id,
+      });
   }
+  const lastNode = useRef<PanoramaView>(undefined);
+  const focusingCanvas = useRef(false);
+  useLayoutEffect(() => {
+    const before = lastNode.current;
+    lastNode.current = playing;
+    if (!playing || !before || before.nodeId === playing.nodeId) return;
+    if (hover.current) events('hotspot-exit', before, { hotspotId: hover.current });
+    hover.current = 0;
+    setActive(0);
+    drag.current = undefined;
+    setMoving(false);
+    events('node-enter', playing);
+  }, [playing, events]);
+  useLayoutEffect(() => {
+    if (
+      hover.current &&
+      (node.hotspots.find((h) => h.id === hover.current)?.disabled ||
+        panoramaHotspotRect(node, hover.current, view, size).right <= 0)
+    )
+      highlight(0, false);
+    if (!enabled) {
+      drag.current = undefined;
+      setMoving(false);
+      highlight(0, false);
+    }
+  }, [node, enabled, view, size]);
+
   const hotspots = useMemo(
     () =>
       available
@@ -141,8 +210,8 @@ export default function StudioPanoramaView({
   }, [ready, asset, view, width, height, moving]);
 
   useLayoutEffect(() => {
-    if (camera) onView(spriteId, view);
-  }, [spriteId, view, camera, onView]);
+    onView(spriteId, view);
+  }, [spriteId, view, onView]);
   useLayoutEffect(() => () => onView(spriteId), [spriteId, onView]);
 
   // Expose transitions on the sprite canvas. A host may cancel a trigger or
@@ -157,11 +226,26 @@ export default function StudioPanoramaView({
         !events('node-exit', view, { targetNodeId }, true)
       )
         return;
-      highlight(0);
-      const next = panoramaView(panoramaNode(content, targetNodeId));
-      setCamera(next);
+      // A keyboard click returns focus to the canvas. Do not send a
+      // spurious exit from the button before the worker handles the click.
+      focusingCanvas.current = true;
       canvas.current?.focus({ preventScroll: true });
-      events('node-enter', next);
+      focusingCanvas.current = false;
+      if (controlled) {
+        // Camera changes only after the script has had a chance to veto.
+        route?.send?.({
+          kind: 'stage-panorama',
+          action: 'click',
+          spriteId,
+          nodeId: view.nodeId,
+          hotspotId: id,
+        });
+      } else {
+        highlight(0);
+        const next = panoramaView(panoramaNode(content, targetNodeId));
+        setCamera(next);
+        events('node-enter', next);
+      }
     }
     onActivate?.(input);
   }
@@ -216,7 +300,7 @@ export default function StudioPanoramaView({
     setMoving(true);
     highlight(0);
     const { focal } = panoramaLens(start.view, size);
-    setCamera(
+    aim(
       movePanorama(start.view, {
         pan: start.view.pan - x / focal / radians,
         tilt: start.view.tilt + y / focal / radians,
@@ -245,14 +329,16 @@ export default function StudioPanoramaView({
       if (event.ctrlKey || event.metaKey || !event.deltaY) return;
       event.stopPropagation();
       event.preventDefault();
-      const fov = view.fieldOfView + Math.sign(event.deltaY) * 5;
-      const next = movePanorama(view, { fieldOfView: fov });
+      const base = pending.current ?? view;
+      const fov = base.fieldOfView + Math.sign(event.deltaY) * 5;
+      const next = movePanorama(base, { fieldOfView: fov });
       const point = {
         x: (event.offsetX * width) / target!.clientWidth,
         y: (event.offsetY * height) / target!.clientHeight,
       };
+      // A link under the pointer may only become visible in the new view.
+      aim(next);
       highlight(panoramaHotspotAt(node, next, size, point));
-      setCamera(next);
     }
     target.addEventListener('wheel', wheel, { passive: false });
     return () => target.removeEventListener('wheel', wheel);
@@ -296,29 +382,30 @@ export default function StudioPanoramaView({
         onKeyDown={(e) => {
           if (!enabled || error || e.altKey || e.ctrlKey || e.metaKey) return;
           const step = e.shiftKey ? 30 : 5;
+          const base = pending.current ?? view;
           let next;
           switch (e.key) {
             case 'Home':
               next = panoramaView(node);
               break;
             case 'ArrowLeft':
-              next = movePanorama(view, { pan: view.pan - step });
+              next = movePanorama(base, { pan: base.pan - step });
               break;
             case 'ArrowRight':
-              next = movePanorama(view, { pan: view.pan + step });
+              next = movePanorama(base, { pan: base.pan + step });
               break;
             case 'ArrowDown':
-              next = movePanorama(view, { tilt: view.tilt - step });
+              next = movePanorama(base, { tilt: base.tilt - step });
               break;
             case 'ArrowUp':
-              next = movePanorama(view, { tilt: view.tilt + step });
+              next = movePanorama(base, { tilt: base.tilt + step });
               break;
             case '+':
             case '=':
-              next = movePanorama(view, { fieldOfView: view.fieldOfView - 5 });
+              next = movePanorama(base, { fieldOfView: base.fieldOfView - 5 });
               break;
             case '-':
-              next = movePanorama(view, { fieldOfView: view.fieldOfView + 5 });
+              next = movePanorama(base, { fieldOfView: base.fieldOfView + 5 });
               break;
             case 'Enter':
             case ' ':
@@ -334,7 +421,7 @@ export default function StudioPanoramaView({
           e.stopPropagation();
           if (next) {
             highlight(0);
-            setCamera(next);
+            aim(next);
           }
         }}
       />
@@ -352,7 +439,9 @@ export default function StudioPanoramaView({
             top: ((rect.top + rect.bottom) * 50) / height + '%',
           }}
           onFocus={() => highlight(id)}
-          onBlur={() => highlight(0)}
+          onBlur={() => {
+            if (!focusingCanvas.current) highlight(0);
+          }}
           onClick={() => activate(id, 'keyboard')}
         >
           <ArrowUpRight size={17} aria-hidden="true" />

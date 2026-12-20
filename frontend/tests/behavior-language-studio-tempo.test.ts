@@ -4,6 +4,7 @@ import {
   studioBehaviorLanguageContract,
   studioKeyEvents,
   studioMediaEvents,
+  studioPanoramaEvents,
   studioPointerEvents,
 } from '../src/behaviors/language-contract';
 
@@ -160,6 +161,7 @@ it('allows playback and tempo for Studio handlers only and limits stepping to li
     ...studioPointerEvents,
     ...studioKeyEvents,
     ...studioMediaEvents,
+    ...studioPanoramaEvents,
     'frameEntered',
     'timer',
     'spriteTimer',

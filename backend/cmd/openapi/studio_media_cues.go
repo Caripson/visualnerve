@@ -99,7 +99,7 @@ func addStudioScoreMediaTraceFields(trace object) {
 }
 
 // Keep the event variants on one DTO for both live traces and explicit trials.
-func addStudioMediaEventFields(schema object) {
+func addStudioPlaybackEventFields(schema object) {
 	fields := schema["properties"].(object)
 	fields["mediaKind"] = behaviorChoice("audio", "video")
 	fields["channel"] = object{"type": "integer", "minimum": 0, "maximum": 1000000, "description": "Sound channel 1–8 or one-based Score channel position in the scene for a video sprite. Zero identifies an untimed video."}
@@ -117,8 +117,9 @@ func addStudioMediaEventFields(schema object) {
 	baseSize := len(schema["required"].([]string)) + len(required)
 	empty := object{"type": "string", "maxLength": 0}
 	target := object{"type": "string", "pattern": `\S`}
+	panorama, panoramaOnly := addStudioPanoramaEventFields(schema)
 	schema["oneOf"] = []any{
-		object{"not": object{"anyOf": mediaOnly}},
+		object{"not": object{"anyOf": append(mediaOnly, panoramaOnly...)}},
 		object{
 			"required": required, "properties": object{"castId": target},
 			"oneOf": []any{
@@ -134,5 +135,6 @@ func addStudioMediaEventFields(schema object) {
 				object{"properties": object{"mediaKind": behaviorChoice("video"), "spriteId": target}},
 			},
 		},
+		panorama,
 	}
 }

@@ -4,6 +4,19 @@ import {
   type StudioInputState,
   type StudioPointerHit,
 } from '../behaviors/input-state';
+import {
+  BehaviorPanorama,
+  panoramaReader,
+  samplePanoramaLayout,
+  spritePanoramaKinds,
+  type PanoramaCallback,
+  type StudioPanoramaSample,
+} from './behavior-panorama';
+import {
+  isStudioPanoramaIntent,
+  type StudioPanoramaIntent,
+  type StudioPanoramaState,
+} from './panorama';
 import { isStudioGifCommand } from './behavior-media';
 import { studioCueReader, type StudioMediaCueSample } from './media-cue-readers';
 import { isMediaAction, StudioMediaTransport, type StudioMediaSnapshot } from './media-transport';
@@ -19,6 +32,8 @@ import {
   createBehaviorGlobalState,
   createBehaviorInstanceState,
   runBehavior,
+  isStudioPanoramaAction,
+  type StudioPanoramaAction,
   sameBehaviorGlobal,
   studioInstanceCallback,
   studioPointerPhasesForProgram,
@@ -56,6 +71,7 @@ import {
   STUDIO_DRAWING_LIMIT,
   isStudioKeyEvent,
   isStudioMediaEvent,
+  isStudioPanoramaEvent,
   isStudioPointerEvent,
   type StudioPointerPhase,
   type StudioPositionEventKind,
@@ -496,6 +512,7 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   listenerSpriteIds?: readonly string[];
   timers?: readonly StudioTimerSnapshot[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
+  panoramaSamples?: StudioPanoramaSample[];
   inputState?: StudioInputState;
   spriteGeometry?: (StudioSpriteGeometry & { spriteId: string })[];
   spriteHits?: StudioSpriteHit[];
@@ -521,6 +538,7 @@ interface StudioSpriteMessage {
 }
 
 interface EventDelivery {
+  navigation?: { cancelled: boolean; current: () => boolean };
   message?: StudioSpriteMessage;
   handled: boolean;
   consumed?: boolean;
@@ -556,6 +574,7 @@ export interface PendingStudioSpriteMessage {
 export type StudioDrawing = Exclude<StudioDrawingAction, { kind: 'eraseDrawing' }>;
 
 export interface StudioBehaviorSnapshot {
+  panoramas?: StudioPanoramaState[];
   media?: StudioMediaSnapshot;
   drawings?: StudioDrawing[];
   runtimeSprites?: RuntimeSprite[];
@@ -727,6 +746,7 @@ export class StudioBehaviorRuntime {
   private readonly transforms = new Map<string, StudioSpriteLayout['transform']>();
   private readonly edgeOnSprites = new Set<string>();
   private liveFrame = 0;
+  private readonly panoramas = new Map<string, BehaviorPanorama>();
   gifs?: ReturnType<typeof import('./score-gifs').createScoreGifs>;
   private media?: StudioMediaTransport;
   private observeMedia = false;
@@ -791,6 +811,16 @@ export class StudioBehaviorRuntime {
       register(this.spritesByBody, bodyId, id);
     }
     for (const ids of this.spritesByBody.values()) ids.sort();
+    const tours = new Map(
+      project.cast.flatMap(({ id, content }) =>
+        content.kind === 'panorama' ? [[id, content] as const] : [],
+      ),
+    );
+    if (tours.size)
+      for (const [spriteId, castId] of this.castBySprite) {
+        const tour = tours.get(castId);
+        if (tour) this.panoramas.set(spriteId, new BehaviorPanorama(spriteId, tour));
+      }
     this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
     this.keyframedProperties = new Map(
       studioTrackProperties.map((property) => [
@@ -1211,6 +1241,13 @@ export class StudioBehaviorRuntime {
       ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
       : undefined;
     return {
+      ...(this.panoramas.size && {
+        panoramas: structuredClone(
+          [...this.panoramas.values()]
+            .filter((p) => this.canNavigatePanorama(p.spriteId, opening))
+            .map((p) => p.state),
+        ),
+      }),
       ...(this.runtimeSprites.size && { runtimeSprites: this.runtimeSprites.snapshot() }),
       ...(this.runtimeBitmaps.size && { runtimeBitmaps: this.runtimeBitmaps.snapshot() }),
       ...(this.runtimeVectors.size && { runtimeVectors: this.runtimeVectors.snapshot() }),
@@ -1257,6 +1294,7 @@ export class StudioBehaviorRuntime {
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
       if (this.fields.focus === spriteId) this.focusField('score');
       this.media?.release(spriteId);
+      this.resetPanorama(spriteId);
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
       this.positions.delete(spriteId);
@@ -1298,7 +1336,7 @@ export class StudioBehaviorRuntime {
         : { transform: studioCastFrameTransform(saved, change), scale: 1 };
     if (!layout) return;
     const image = this.runtimeSprites.registeredCasts.get(castId);
-    const bitmap = !!image;
+    const bitmap = !!image || this.panoramas.has(spriteId);
     const pivot = this.spritePivots.get(spriteId) ?? image?.regPoint;
     if (pivot) layout = { ...layout, pivot };
     const position = this.positions.get(spriteId);
@@ -1557,6 +1595,139 @@ export class StudioBehaviorRuntime {
     );
   }
 
+  private resetPanorama(spriteId: string) {
+    const previous = this.panoramas.get(spriteId);
+    // A puppet may release back to the same span. A new controller also
+    // invalidates any queued commands targeting the old placement.
+    if (previous) this.panoramas.set(spriteId, new BehaviorPanorama(spriteId, previous.content));
+  }
+
+  canNavigatePanorama(spriteId: string, opening?: StudioScoreSnapshot) {
+    if (!this.panoramas.has(spriteId) || this.spriteBodyAbsent(spriteId)) return false;
+    const spanId = opening ? this.currentSpan(spriteId, opening) : this.activeSpans.get(spriteId);
+    return (
+      (spanId !== undefined || !this.scheduledSprites.has(spriteId)) &&
+      this.activeCast(spriteId, spanId, opening?.position.frame) === this.castBySprite.get(spriteId)
+    );
+  }
+
+  panoramaReplay() {
+    if (!this.panoramas.size) return;
+    const overrides = [...this.panoramas.values()].flatMap((p) => p.replay() ?? []);
+    return overrides.length ? overrides : undefined;
+  }
+
+  panoramaInput(
+    intent: StudioPanoramaIntent,
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): {
+    scoreIntents: StudioBehaviorScoreIntent[];
+    fault?: StudioBehaviorFault;
+  } {
+    const scoreIntents: StudioBehaviorScoreIntent[] = [];
+    if (
+      !isStudioPanoramaIntent(intent) ||
+      !this.liveSpanIds ||
+      score.arrivalOrdinal !== this.liveOrdinal ||
+      !this.canNavigatePanorama(intent.spriteId)
+    )
+      return { scoreIntents };
+    const camera = this.panoramas.get(intent.spriteId)!;
+    const layout = this.hitLayout(intent.spriteId);
+    if (!layout || camera.state.nodeId !== intent.nodeId) return { scoreIntents };
+    this.startTick(tick);
+    const { widthPx: width, heightPx: height } = layout.transform;
+    const fault = this.runPanorama(
+      camera,
+      tick,
+      0,
+      (send) => camera.input(intent, { width, height }, send),
+      [],
+      scoreIntents,
+    );
+    return fault ? { scoreIntents: [], fault } : { scoreIntents };
+  }
+
+  private enterPanoramas(
+    tick: number,
+    depth: number,
+    signals: ScoreOutput[],
+    orderedScore?: StudioBehaviorScoreIntent[],
+    contactCause?: StudioPhysicsContactCause,
+  ) {
+    for (const camera of this.panoramas.values()) {
+      if (!camera.needsEntry || !this.canNavigatePanorama(camera.spriteId)) continue;
+      const fault = this.runPanorama(
+        camera,
+        tick,
+        depth,
+        (send) => camera.arrive(send),
+        signals,
+        orderedScore,
+        contactCause,
+      );
+      if (fault) return fault;
+    }
+  }
+
+  private runPanorama(
+    camera: BehaviorPanorama,
+    tick: number,
+    depth: number,
+    invoke: (send: PanoramaCallback) => void,
+    signals: ScoreOutput[],
+    orderedScore?: StudioBehaviorScoreIntent[],
+    contactCause?: StudioPhysicsContactCause,
+  ) {
+    const { spriteId } = camera;
+    const spanId = this.activeSpans.get(spriteId);
+    let fault: StudioBehaviorFault | undefined;
+    const actions = orderedScore ?? [];
+    invoke((kind, hotspotId, targetNodeId) => {
+      const { nodeId: panoramaNode, pan, tilt, fieldOfView } = camera.state;
+      const event = {
+        sceneId: this.liveSceneId,
+        frame: this.liveFrame,
+        arrivalOrdinal: this.liveOrdinal,
+        tick,
+        spriteId,
+        spanId: spanId ?? '',
+        castId: this.castBySprite.get(spriteId)!,
+        bodyId: this.bodyBySprite.get(spriteId) ?? '',
+        panoramaNode,
+        pan,
+        tilt,
+        fieldOfView,
+        hotspotId,
+        targetNodeId,
+      };
+      // Stopping propagation and cancelling the proposed link are independent.
+      const source = camera.state;
+      const navigation = {
+        cancelled: false,
+        current: () =>
+          camera.state === source &&
+          this.panoramas.get(spriteId) === camera &&
+          this.canNavigatePanorama(spriteId),
+      };
+      fault = this.dispatchChain(
+        [
+          [this.sprites.get(spriteId), { ...event, kind: spritePanoramaKinds[kind] }],
+          [this.movie, { ...event, kind }],
+        ],
+        this.liveSpanIds ?? [],
+        signals,
+        depth,
+        { orderedScore: actions, contactCause, navigation },
+      );
+      return !fault && !navigation.cancelled && navigation.current();
+    });
+    if (!orderedScore)
+      for (const effect of actions) signals.push(effect.kind === 'signal' ? effect.signal : effect);
+    return fault;
+  }
+
   activate(
     spriteId: string,
     input: StudioSpriteActivationInput,
@@ -1664,6 +1835,7 @@ export class StudioBehaviorRuntime {
     }
     if (this.drag?.spriteId === spriteId) this.drag = undefined;
     this.media?.release(spriteId);
+    this.resetPanorama(spriteId);
     this.moveable.delete(spriteId);
     this.opacity.delete(spriteId);
     this.color.delete(spriteId);
@@ -1873,6 +2045,10 @@ export class StudioBehaviorRuntime {
     }
     for (const id of enteredSpanIds) {
       const fault = spriteEvent('spriteEntered', this.spans.get(id)!.spriteId, id);
+      if (fault) return { signals: [], fault };
+    }
+    if (this.panoramas.size) {
+      const fault = this.enterPanoramas(tick, depth, signals, undefined, contactCause);
       if (fault) return { signals: [], fault };
     }
     if (this.steps.size) {
@@ -2486,17 +2662,19 @@ export class StudioBehaviorRuntime {
       message,
       contactCause,
       edit,
+      navigation,
       orderedScore,
     }: {
       message?: StudioSpriteMessage;
       contactCause?: StudioPhysicsContactCause;
       edit?: { allowed: boolean };
+      navigation?: EventDelivery['navigation'];
       orderedScore?: StudioBehaviorScoreIntent[];
     } = {},
   ): StudioBehaviorFault | undefined {
     for (const [bindings, received] of chain) {
       if (!bindings?.length) continue;
-      const delivery: EventDelivery = { message, handled: false };
+      const delivery: EventDelivery = { message, handled: false, navigation };
       const fault = this.dispatch(bindings, received, depth, signals, activeSpanIds, {
         contactCause,
         delivery,
@@ -2725,6 +2903,9 @@ export class StudioBehaviorRuntime {
       }
     }
     for (const entry of bindings ?? []) {
+      // A previous panorama handler may already have changed the view or
+      // released this Score placement. Do not pass an obsolete event onward.
+      if (delivery?.navigation && !delivery.navigation.current()) return;
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
       const event: BehaviorStudioEvent =
         received.kind === 'spriteContactBegin' &&
@@ -2738,6 +2919,19 @@ export class StudioBehaviorRuntime {
       let listenerSpriteIds: readonly string[] | undefined;
       let timers: readonly StudioTimerSnapshot[] | undefined;
       let mediaCuePositions: StudioMediaCueSample[] | undefined;
+      let panoramaSamples: StudioPanoramaSample[] | undefined;
+      const capturePanorama = (spriteId: string) => {
+        panoramaSamples ??= [];
+        const sample = panoramaSamples.find((s) => s.spriteId === spriteId);
+        if (sample) return sample;
+        const camera = this.panoramas.get(spriteId);
+        const layout = camera && this.canNavigatePanorama(spriteId) && this.hitLayout(spriteId);
+        if (!camera || !layout) return;
+        const value = samplePanoramaLayout(camera.state, layout);
+        panoramaSamples.push(value);
+        return value;
+      };
+      if (isStudioPanoramaEvent(event.kind) && 'spriteId' in event) capturePanorama(event.spriteId);
       let inputState: StudioInputState | undefined;
       let editShortCutsEnabled: boolean | undefined;
       let itemDelimiter: string | undefined;
@@ -2775,6 +2969,7 @@ export class StudioBehaviorRuntime {
           ...(listenerSpriteIds && { listenerSpriteIds }),
           ...(timers && { timers }),
           ...(mediaCuePositions && { mediaCuePositions }),
+          ...(panoramaSamples && { panoramaSamples }),
           ...(inputState && { inputState }),
           ...(spriteGeometry && { spriteGeometry }),
           ...(spriteHits && { spriteHits }),
@@ -2831,6 +3026,7 @@ export class StudioBehaviorRuntime {
         globals: this.globals,
         globalDeclarations: this.globalDeclarations,
         timers: () => (timers ??= this.timers.registered()),
+        panorama: panoramaReader(this.project, capturePanorama),
         mediaCues: entry.program.usesMediaCues
           ? studioCueReader(
               () => this.mediaTransport().catalog,
@@ -2914,6 +3110,16 @@ export class StudioBehaviorRuntime {
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       listenerSpriteIds = evaluation.listenerSpriteIds;
+      if (this.panoramas.size)
+        for (const effect of evaluation.actions)
+          if (isStudioPanoramaAction(effect) && effect.kind !== 'cancelNavigation')
+            capturePanorama(effect.spriteId);
+      let cameraCommands:
+        | {
+            command: Exclude<StudioPanoramaAction, { kind: 'cancelNavigation' }>;
+            camera: BehaviorPanorama;
+          }[]
+        | undefined;
       const evaluated = record('handled', continuation ?? handler);
       const beforeSpans = this.liveSpanIds;
       const leftSpan = () =>
@@ -2958,6 +3164,29 @@ export class StudioBehaviorRuntime {
         } else if (effect.kind === 'flushInputEvents') {
           const count = this.flushInputEvents?.(event.tick) ?? 0;
           record('applied', effect, `Flushed ${count} waiting Stage inputs.`);
+        } else if (isStudioPanoramaAction(effect)) {
+          if (effect.kind === 'cancelNavigation') {
+            if (!delivery?.navigation)
+              record('conflict', effect, 'The pending navigation has already closed.');
+            else {
+              delivery.navigation.cancelled = true;
+              record('applied', effect, 'Cancelled panorama navigation.');
+            }
+            continue;
+          }
+          const camera = this.panoramas.get(effect.spriteId);
+          if (!camera) return fail(effect, 'Choose a panorama sprite.');
+          if (
+            event.sceneId !== this.liveSceneId ||
+            ('spriteId' in event && event.spriteId === effect.spriteId && leftSpan()) ||
+            !this.canNavigatePanorama(effect.spriteId)
+          ) {
+            record('conflict', effect, 'The panorama placement is inactive.');
+            continue;
+          }
+          if (depth >= BEHAVIOR_LIMITS.messageDepth)
+            return fail(effect, 'Panorama navigation exceeds the handler depth limit.');
+          (cameraCommands ??= []).push({ command: effect, camera });
         } else if (isStudioGifCommand(effect)) {
           if (
             event.sceneId !== this.liveSceneId ||
@@ -3438,8 +3667,43 @@ export class StudioBehaviorRuntime {
       // The next handler sees these writes only once the host has accepted all effects.
       if (appliedPixels) pixels?.commit();
       if (appliedVectors) vectors?.commit();
+      appliedPixels = undefined;
+      appliedVectors = 0;
       if (evaluation.state) entry.state = evaluation.state;
       if (this.globalDeclarations.length && evaluation.globals) this.globals = evaluation.globals;
+      // A camera change can synchronously deliver more handlers. They must see
+      // the writes above, and the initiating handler must never overwrite theirs.
+      if (cameraCommands)
+        for (const { command, camera } of cameraCommands) {
+          const { spriteId } = command;
+          const layout =
+            camera === this.panoramas.get(spriteId) &&
+            this.canNavigatePanorama(spriteId) &&
+            this.hitLayout(spriteId);
+          if (!layout) {
+            record('conflict', command, 'The panorama placement is inactive.');
+            continue;
+          }
+          const { widthPx: width, heightPx: height } = layout.transform;
+          try {
+            let detail: string | undefined;
+            const fault = this.runPanorama(
+              camera,
+              event.tick,
+              depth + 1,
+              (send) => {
+                detail = camera.control(command, { width, height }, send);
+              },
+              signals,
+              orderedScore,
+              contactCause,
+            );
+            if (fault) return fault;
+            record('applied', command, detail);
+          } catch (error) {
+            return fail(command, error instanceof Error ? error.message : String(error));
+          }
+        }
       // A release can uncover a different placement without a playhead arrival.
       // Deliver the lifecycle change only after committing this handler's writes.
       if (beforeSpans && this.liveSpanIds && beforeSpans !== this.liveSpanIds) {
@@ -3477,6 +3741,16 @@ export class StudioBehaviorRuntime {
             if (fault) return fault;
           }
         }
+        if (this.panoramas.size) {
+          const fault = this.enterPanoramas(
+            event.tick,
+            depth + 1,
+            signals,
+            orderedScore,
+            contactCause,
+          );
+          if (fault) return fault;
+        }
       }
       // The handler row stays before its effects. Delivery succeeds once its host actions finish.
       if (delivery) {
@@ -3501,7 +3775,8 @@ export class StudioBehaviorRuntime {
               event.kind !== 'spritePointer' &&
               event.kind !== 'spriteKey' &&
               event.kind !== 'spriteCuePassed' &&
-              event.kind !== 'spriteMediaEnded')
+              event.kind !== 'spriteMediaEnded' &&
+              !(isStudioPanoramaEvent(event.kind) && event.kind.startsWith('sprite')))
           ) {
             return;
           }

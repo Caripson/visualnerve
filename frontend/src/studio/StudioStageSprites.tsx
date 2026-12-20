@@ -576,6 +576,7 @@ export function StudioStageSprites({
   onRecordMotion,
   onDropBehavior,
   spriteActivationIds,
+  panoramaRoute,
   panoramaViews,
   pointerTargets,
   moveableSprites,
@@ -627,6 +628,7 @@ export function StudioStageSprites({
   onRecordMotion?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
+  panoramaRoute?: import('./panorama').StudioPanoramaRoute;
   panoramaViews?: Map<string, PanoramaView>;
   pointerTargets?: ReadonlySet<string>;
   moveableSprites?: ReadonlySet<string>;
@@ -1567,6 +1569,7 @@ export function StudioStageSprites({
                     height={heightPx}
                     enabled={inputVisible}
                     onView={cameraChange}
+                    route={panoramaRoute}
                     onActivate={activate ? (input) => activate(sprite.id, input) : undefined}
                   />
                 </Suspense>

@@ -275,6 +275,8 @@ Turn two 360° images into a tour. One Cast member holds all the views. Each spr
 
 **Keyboard.** Focus the panorama. Arrow keys turn by 5°. Hold Shift for 30° steps. Use + or − to zoom and Home to restore the current view's camera. Tab reaches the visible links. Press Enter to open one.
 
+**Give a script control.** Open **Window → Code**, choose **Movie** and try [Control a panorama tour](../visual-nerve-script/#control-a-panorama-tour). Bind the panorama sprite, review the script and choose **Preview Stage → Play**. The movie can point the camera at a destination, test which link is under the pointer or keep a doorway closed until the visitor has a key. Choose **Pause → Verify replay** to check the trip. **Test links** in Cast always uses the saved map without running scripts.
+
 **Sharing.** Export Stage to save the current view as a still without the arrows or name badge. A Player package includes all views and links, even a view with no links leading to it. Review them before sharing.
 
 **Import limits.** Use up to 32 views and 64 hotspots per view. A single image can take up to 2 MiB. All images in a project share 8 MiB. The QuickTime VR importer accepts a subset of self-contained cubic movies up to 8 MiB with six square JPEG or PNG faces per view and optional rectangular link masks. It converts the pictures and links into editable views. Keep the original movie separately. Older cylindrical panoramas, object movies and scripts need separate conversion.

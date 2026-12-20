@@ -42,6 +42,18 @@ function definition(source: string, draftSource?: string) {
   return { id: 'my-behavior', name: 'Copied Behavior', version: 4, source, draftSource };
 }
 
+it('keeps panorama node numbers and camera readings separate from sprite IDs on copy', () => {
+  const saved = definition(`on nodeEnter
+  if event.spriteId == "${original}" and panoramaNode(event.spriteId) == 1 and pan(event.spriteId) == 0.0 then
+    set tilt of sprite event.spriteId to 5
+  end if
+end`);
+  const copy = remapStudioBehaviorDefinitionReferences(saved, {
+    sprites: new Map([[original, sprite]]),
+  });
+  expect(copy.source).toBe(saved.source.replace(original, sprite));
+});
+
 function boundFrame(source: string, parameters: Record<string, string>, draftSource?: string) {
   const saved = definition(source, draftSource);
   const graph = setBehaviorLibrary(blankGraph('Behavior reference copy'), {

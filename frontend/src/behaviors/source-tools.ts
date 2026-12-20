@@ -8,6 +8,8 @@ import {
   studioBitmapReaders,
   studioVectorReaders,
   studioGeometryReaders,
+  studioPanoramaReaders,
+  isStudioPanoramaEvent,
   isStudioSpriteHitReader,
   studioStateReaders,
   studioMediaReaders,
@@ -368,6 +370,11 @@ export function highlightBehaviorSource(source: string, version: number) {
           if (
             command === contract.actions.createScene ||
             command === contract.actions.keyframePosition ||
+            command === contract.actions.setPan ||
+            command === contract.actions.setTilt ||
+            command === contract.actions.setFieldOfView ||
+            command === contract.actions.setPanoramaNode ||
+            command === contract.actions.enableHotspot ||
             command === contract.actions.setGifFrame ||
             command === contract.actions.setMovieRate ||
             command === contract.actions.setMovieTime ||
@@ -731,6 +738,10 @@ function signatures(scope: Scope, name: string) {
     const signature = studioStateReaders[name as keyof typeof studioStateReaders];
     return [{ args: [...signature.args], result: signature.result }];
   }
+  if (scope.event && Object.hasOwn(studioPanoramaReaders, name)) {
+    const signature = studioPanoramaReaders[name as keyof typeof studioPanoramaReaders];
+    return [{ args: [...signature.args], result: signature.result }];
+  }
   if (scope.event && Object.hasOwn(studioGeometryReaders, name)) {
     const signature = studioGeometryReaders[name as keyof typeof studioGeometryReaders];
     return [{ args: [...signature.args], result: signature.result }];
@@ -819,6 +830,7 @@ function argumentTypes(
         (Object.hasOwn(studioMessageReaders, name) ||
           Object.hasOwn(studioMediaReaders, name) ||
           Object.hasOwn(studioVectorReaders, name) ||
+          name === 'getHotSpotRect' ||
           name === 'timerName'),
       characterIndex: builtin && previous.length === 1 && name === 'charPosToLoc',
       visualLine:
@@ -830,7 +842,8 @@ function argumentTypes(
         studioTimerReaders[name as keyof typeof studioTimerReaders].args[0] === 'text',
       spriteTarget:
         builtin &&
-        Object.hasOwn(studioGeometryReaders, name) &&
+        (Object.hasOwn(studioPanoramaReaders, name) ||
+          Object.hasOwn(studioGeometryReaders, name)) &&
         (!previous.length || (previous.length === 1 && isStudioSpriteHitReader(name))),
       keyCode: builtin && !previous.length && name === 'keyPressed',
       bitmapName: builtin && !previous.length && name === 'getPixel',
@@ -1339,7 +1352,11 @@ function candidateList(
     (studioScope || prefix || hasGeometry) &&
     (scope.bindingTargets.length || Object.hasOwn(eventFields, 'event.spriteId'))
   )
-    calls.push(...Object.keys(studioGeometryReaders).filter((name) => !scope.functions.has(name)));
+    calls.push(
+      ...[...Object.keys(studioGeometryReaders), ...Object.keys(studioPanoramaReaders)].filter(
+        (name) => !scope.functions.has(name),
+      ),
+    );
   if (isStudioMessageEvent(event)) calls.push(...Object.keys(studioMessageReaders));
   const operands = (type?: SourceType) => [
     ...fields
@@ -1412,7 +1429,8 @@ function candidateList(
       (isStudioMessageEvent(event) ||
         isStudioPointerEvent(event) ||
         isStudioKeyEvent(event) ||
-        isStudioMediaEvent(event))
+        isStudioMediaEvent(event) ||
+        isStudioPanoramaEvent(event))
         ? [
             choice('pass', 'Leave this handler immediately and forward the event'),
             choice('stopEvent', 'Finish this handler and stop further delivery of this event'),
@@ -1561,7 +1579,11 @@ function candidateList(
         !tokens.some(({ text }) => text === 'over')) ||
       (first === 'set' &&
         third === 'of' &&
-        (second === 'movieRate' || second === 'volume') &&
+        (second === 'movieRate' ||
+          second === 'volume' ||
+          second === 'tilt' ||
+          second === 'fieldOfView' ||
+          (second === 'pan' && tokens[3]?.text === 'sprite')) &&
         tokens.some(({ text }) => text === 'to'));
     if (adjustment && (leftType === 'decimal' || leftType === 'number'))
       return [...operands('number'), ...operands('decimal')];
@@ -1732,7 +1754,12 @@ function candidateList(
           };
         if (
           part === 'target' &&
-          (entry === contract.actions.setGifFrame ||
+          (entry === contract.actions.setPan ||
+            entry === contract.actions.setTilt ||
+            entry === contract.actions.setFieldOfView ||
+            entry === contract.actions.setPanoramaNode ||
+            entry === contract.actions.enableHotspot ||
+            entry === contract.actions.setGifFrame ||
             entry === contract.actions.pauseGif ||
             entry === contract.actions.resumeGif ||
             entry === contract.actions.rewindGif ||
@@ -1794,6 +1821,16 @@ function candidateList(
         return options.map((item) =>
           item.label === '0' ? choice('1000', 'One second in milliseconds') : item,
         );
+      if (entry === contract.actions.setFieldOfView && last === 'to' && options.length)
+        return [
+          choice('60', '60° vertical field of view'),
+          ...options.filter(({ label }) => label !== '0' && label !== '0.5'),
+        ];
+      if (
+        (entry === contract.actions.setPanoramaNode && last === 'to') ||
+        entry === contract.actions.enableHotspot
+      )
+        return options.map((item) => (item.label === '0' ? choice('1', 'Positive ID') : item));
       if (entry === contract.actions.setSoundPan && last === 'to' && options.length)
         return [choice('-100', 'Left'), choice('0', 'Center'), choice('100', 'Right'), ...options];
       if (last === 'sound' && parts.includes('sound'))

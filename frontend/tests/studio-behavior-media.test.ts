@@ -280,6 +280,62 @@ end`);
   });
 });
 
+it.each(['set pan of sprite screen to 12.5', 'local view as number = panoramaNode(screen)'])(
+  'validates, protects and remaps panorama targets for %s',
+  (body) => {
+    const { project, definition, binding, graph, title, screen } =
+      gifFixture(`parameter screen as text
+on startMovie
+  ${body}
+end`);
+    const image = project.assets[0];
+    image.widthPx = 512;
+    image.heightPx = 256;
+    project.cast.find((member) => member.id === title.castId)!.content = {
+      kind: 'panorama',
+      startNodeId: 1,
+      widthPx: 640,
+      heightPx: 360,
+      nodes: [
+        {
+          id: 1,
+          name: 'Island',
+          assetId: image.id,
+          pan: 0,
+          tilt: 0,
+          fieldOfView: 60,
+          hotspots: [],
+        },
+      ],
+    };
+    const trial = (sprite: string) =>
+      evaluateStudioBehaviorTrial({
+        project,
+        source: definition,
+        scope: 'movie',
+        event: defaultStudioBehaviorTrialEvent('movieStarted'),
+        parameters: { screen: sprite },
+      });
+    expect(trial(screen.id)).toMatchObject({
+      ok: false,
+      stage: 'parameters',
+      path: 'parameters.screen',
+    });
+    expect(trial(title.id)).toMatchObject({ ok: true });
+    project.movieBehaviors = [{ ...binding, parameters: { screen: title.id } }];
+    const saved = withStudioProject(graph, project);
+    expect(() => removeStudioSprite(saved, title.id)).toThrow(/Cinema/);
+    const copy = getStudioProject(remapStudioGraph(saved, new Map(), { clone: true }))!;
+    const clone = copy.sprites.find(({ name }) => name === title.name)!;
+    expect(clone.id).not.toBe(title.id);
+    expect(copy.movieBehaviors![0].parameters.screen).toBe(clone.id);
+    expect(copy.cast.find(({ id }) => id === clone.castId)?.content).toMatchObject({
+      kind: 'panorama',
+      nodes: [{ assetId: copy.assets[0].id }],
+    });
+  },
+);
+
 it('checks event.spriteId against the owning sprite or Cast member', () => {
   const { graph, project, screen, title, definition, binding, movie, badge } = fixture(
     'on spriteActivated\n  set movieRate of sprite event.spriteId to 0\nend',

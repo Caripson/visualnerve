@@ -17,6 +17,7 @@ import {
   studioFieldInsertKeys,
 } from '../studio/field-input';
 import { editStudioField, fitsStudioPaste } from '../studio/field-runtime';
+import { isStudioPanoramaIntent } from '../studio/panorama';
 import { isStudioFieldScrollIntent } from '../studio/field-scroll';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
@@ -109,6 +110,7 @@ function flushable(intent: StudioRuntimeIntent) {
     intent.kind === 'stage-key' ||
     intent.kind === 'stage-pointer' ||
     intent.kind === 'stage-activity' ||
+    intent.kind === 'stage-panorama' ||
     (intent.kind === 'stage-field' && (intent.action === 'insert' || intent.action === 'cut'))
   );
 }
@@ -289,6 +291,7 @@ export class StudioWorkerRun {
       checkpoint: this.replayCheckpoint(),
       sequenceReturns: this.score.replayReturns(),
       ...(this.score.gifs && { gifClocks: this.score.gifs.replay() }),
+      panoramaOverrides: this.behaviors?.panoramaReplay(),
       ...(this.trails && { trails: this.trails.replayProjection() }),
       pending: this.pending,
       ...(this.behaviors?.fields.size && {
@@ -407,6 +410,32 @@ export class StudioWorkerRun {
         this.pauseAfterExplore !== undefined
       )
         throw new StorageError(409, 'Play the live Stage before sending keyboard input.');
+    }
+    if (intent.kind === 'stage-panorama') {
+      if (
+        !this.running ||
+        this.previewing ||
+        this.pauseRequested ||
+        this.pauseAfterExplore !== undefined
+      )
+        throw new StorageError(409, 'Play the live Stage before navigating a panorama.');
+      if (!isStudioPanoramaIntent(intent))
+        throw new StorageError(422, 'Choose valid panorama camera or hotspot coordinates.');
+      const { spriteId, nodeId } = intent;
+      const hotspotId = intent.action === 'view' ? 0 : intent.hotspotId;
+      const sprite = this.capture.project.sprites.find(({ id }) => id === spriteId);
+      const content =
+        sprite && this.capture.project.cast.find(({ id }) => id === sprite.castId)?.content;
+      const node = content?.kind === 'panorama' && content.nodes.find(({ id }) => id === nodeId);
+      if (!node || (hotspotId !== 0 && !node.hotspots.some(({ id }) => id === hotspotId)))
+        throw new StorageError(422, 'Choose an existing panorama sprite, view and hotspot.');
+      if (
+        !this.behaviors?.canNavigatePanorama(
+          intent.spriteId,
+          this.score.started ? undefined : this.score.snapshot(),
+        )
+      )
+        throw new StorageError(409, 'This panorama is outside its active placement.');
     }
     if (intent.kind === 'stage-field-scroll') {
       if (
@@ -692,6 +721,7 @@ export class StudioWorkerRun {
       if (
         (queued.intent.kind === 'stage-pointer' ||
           queued.intent.kind === 'stage-key' ||
+          queued.intent.kind === 'stage-panorama' ||
           queued.intent.kind === 'stage-field-scroll' ||
           queued.intent.kind === 'stage-field') &&
         !this.score.started
@@ -770,6 +800,7 @@ export class StudioWorkerRun {
       if (
         (intent.kind === 'stage-pointer' ||
           intent.kind === 'stage-key' ||
+          intent.kind === 'stage-panorama' ||
           intent.kind === 'stage-field-scroll' ||
           intent.kind === 'stage-field') &&
         !this.score.started
@@ -833,6 +864,11 @@ export class StudioWorkerRun {
         409,
         'Studio reserved the remaining input slots for other controls. Reset to resume keyboard input.',
       );
+    if (
+      intent.kind === 'stage-panorama' &&
+      used >= studioPointerLimit(intent.action === 'click' ? 'down' : 'move')
+    )
+      throw new StorageError(409, 'Reset to record more panorama inputs.');
     if (intent.kind === 'stage-field-scroll') {
       if (used >= studioPointerLimit('move'))
         throw new StorageError(409, 'Reset to resume field scroll observations.');
@@ -1281,7 +1317,9 @@ export class StudioWorkerRun {
     if (
       !sources?.length &&
       !project.cast.some(
-        ({ content }) => content.kind === 'text' && content.editable !== undefined,
+        ({ content }) =>
+          content.kind === 'panorama' ||
+          (content.kind === 'text' && content.editable !== undefined),
       ) &&
       !project.sprites.some(({ editable }) => editable !== undefined) &&
       !project.spans.some(({ moveable }) => moveable)
@@ -1592,7 +1630,7 @@ export class StudioWorkerRun {
         ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
       };
       // Input at the inactivity deadline postpones it before this tick's callbacks.
-      if (intent.kind === 'stage-field-scroll') {
+      if (intent.kind === 'stage-panorama' || intent.kind === 'stage-field-scroll') {
         this.waitingStage.set(item, entry);
         this.inputs.push(entry);
         return [];
@@ -1803,6 +1841,21 @@ export class StudioWorkerRun {
         this.releaseFlushedInput(item);
         continue;
       }
+      if (intent.kind === 'stage-panorama' && behaviors) {
+        processedStageInputs++;
+        stageScore ??= this.score.snapshot();
+        const effects = behaviors.panoramaInput(intent, tick, stageScore);
+        if (effects.fault) {
+          this.keepAppliedInputs(journalStart, 0, tracksDowns, processedStageInputs);
+          this.halt(effects.fault.message, effects.fault);
+          return;
+        }
+        for (const action of effects.scoreIntents)
+          behaviorEffects.push(
+            action.kind === 'signal' ? { signal: action.signal, depth: 1 } : action,
+          );
+        continue;
+      }
       if (intent.kind === 'stage-field-scroll') {
         processedStageInputs++;
         if (behaviors?.textPlacementActive(intent.spriteId))
@@ -1898,7 +1951,8 @@ export class StudioWorkerRun {
       .slice(start)
       .filter(({ intent, flushed }) => {
         if (flushed) return true;
-        if (intent.kind === 'stage-field-scroll') return ++stageInputs <= processedStageInputs;
+        if (intent.kind === 'stage-panorama' || intent.kind === 'stage-field-scroll')
+          return ++stageInputs <= processedStageInputs;
         if (intent.kind === 'stage-pointer')
           return (
             ++stageInputs <= processedStageInputs ||

@@ -101,7 +101,7 @@ function ReferencePicker({
   onChange,
 }: {
   label: string;
-  subject: 'Explore control' | 'Score marker' | 'video sprite' | 'GIF sprite';
+  subject: 'Explore control' | 'Score marker' | 'video sprite' | 'GIF sprite' | 'panorama sprite';
   options: ReadonlyMap<string, string>;
   value: string | number | boolean | undefined;
   usesDefault?: boolean;
@@ -432,15 +432,22 @@ export function StudioBehaviorEditor({
     () =>
       project &&
       (project.mediaAssets?.length ||
-        project.cast.some(({ content }) => content.kind === 'animatedGif'))
+        project.cast.some(
+          ({ content }) => content.kind === 'animatedGif' || content.kind === 'panorama',
+        ))
         ? studioBehaviorMediaCatalog(project.cast, project.mediaAssets, project.sprites)
         : undefined,
     [project],
   );
-  const mediaOptions = { video: new Map<string, string>(), gif: new Map<string, string>() };
+  const mediaOptions = {
+    panorama: new Map<string, string>(),
+    video: new Map<string, string>(),
+    gif: new Map<string, string>(),
+  };
   if (mediaTargets)
     for (const { id, name } of sprites) {
       const label = (spriteNames.get(name) ?? 0) > 1 ? `${name} · ${id}` : name;
+      if (mediaTargets.panoramaSprites.has(id)) mediaOptions.panorama.set(id, label);
       if (mediaTargets.videoSprites.has(id)) mediaOptions.video.set(id, label);
       if (mediaTargets.gifSprites.has(id)) mediaOptions.gif.set(id, label);
     }
@@ -481,7 +488,11 @@ export function StudioBehaviorEditor({
                           ? [
                               [
                                 statement.target.name,
-                                isStudioGifCommand(statement) ? 'gif' : 'video',
+                                statement.kind === 'panoramaTarget'
+                                  ? 'panorama'
+                                  : isStudioGifCommand(statement)
+                                    ? 'gif'
+                                    : 'video',
                               ] as const,
                             ]
                           : [],
@@ -1260,8 +1271,14 @@ export function StudioBehaviorEditor({
                   return (
                     <ReferencePicker
                       key={parameter.name}
-                      label={`${media === 'gif' ? 'GIF' : 'Video'} sprite · ${parameter.name}`}
-                      subject={media === 'gif' ? 'GIF sprite' : 'video sprite'}
+                      label={`${media === 'panorama' ? 'Panorama' : media === 'gif' ? 'GIF' : 'Video'} sprite · ${parameter.name}`}
+                      subject={
+                        media === 'panorama'
+                          ? 'panorama sprite'
+                          : media === 'gif'
+                            ? 'GIF sprite'
+                            : 'video sprite'
+                      }
                       options={mediaOptions[media]}
                       value={hasValue ? binding.parameters[parameter.name] : undefined}
                       onChange={(id) => changeParameter(parameter.name, id)}

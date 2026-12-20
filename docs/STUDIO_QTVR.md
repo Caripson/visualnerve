@@ -9,6 +9,18 @@
 
 The equivalent import through the [Studio bridge](STUDIO_DEV_MCP.md#import-a-linked-panorama) uses `cast.panorama.import`. Both paths check the complete movie before saving anything. The resulting Cast member contains both views and links. The project and Player include **every converted view**, including ones you never visit during a run. Review all of them before sharing a package.
 
+## Control the crossing from a movie script
+
+Place the imported panorama on the first frame. In **Window → Code**, choose **Movie** and use the [panorama tour example](../hugo/content/help/visual-nerve-script.md#control-a-panorama-tour). Choose the placement under **Panorama sprite · tour**. Review the saved source and allow it. Select **Preview Stage → Play**.
+
+1. With `unlocked` false, click the lighthouse. The movie cancels the crossing. The camera stays in Harbor.
+2. Stop the run, change `unlocked` to true and play again. Click the lighthouse to open the second view. Use Tab and Enter to follow the return link.
+3. Pan and zoom. Choose **Pause → Verify replay**. The player reconstructs the same camera and sequence of links. The original Cast member keeps its saved start view.
+
+**Fyrvakten** uses the [Lotsen movie script](../frontend/tests/studio-e2e/lighthouse-movie.ts). Its first click asks the lighthouse keeper for clearance and zooms to 45°. The second click crosses to the island. The keeper updates the signal and logbook on separate sprite channels. The [browser test](../frontend/tests/studio-e2e/panorama-scripts.spec.ts) runs the script against two small test images in Studio and the offline Player. It also checks a link just outside the original view.
+
+Use [live panorama controls](STUDIO_DEV_MCP.md#control-a-live-panorama) to drive the same interaction over REST or MCP. **Test links** in Cast checks the saved map alone. QuickTime actions and Lingo source from other files are never executed.
+
 ## Conversion rules
 
 Studio reads a limited subset of Apple's [QuickTime VR track format](https://developer.apple.com/documentation/quicktime-file-format/qtvr_track). The reader works from the local bytes and never opens data references or runs movie scripts. The track layouts and atom fields follow the [QuickTime File Format, chapters 1 and 3](https://developer.apple.com/standards/qtff-2001.pdf#page=159).

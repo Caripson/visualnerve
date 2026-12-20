@@ -1,7 +1,71 @@
+import type { StudioRunState } from '../simulation/protocol';
 import type { StudioPanorama, StudioPanoramaHotspot, StudioPanoramaNode } from './document';
 
 export type PanoramaAngles = { pan: number; tilt: number };
 export type PanoramaView = PanoramaAngles & { nodeId: number; fieldOfView: number };
+export interface StudioPanoramaRoute {
+  states: ReadonlyMap<string, StudioPanoramaState>;
+  send?: (input: StudioPanoramaIntent) => void;
+}
+
+export function studioPanoramaRoute(
+  live: StudioRunState | undefined,
+  send?: (input: StudioPanoramaIntent) => void,
+): StudioPanoramaRoute | undefined {
+  const states = live?.behaviors?.panoramas;
+  if (!live || !states?.length || !live.score.started || live.preview) return;
+  return {
+    states: new Map(states.map((item) => [item.spriteId, item])),
+    send: live.status === 'running' && !live.behaviorFault ? send : undefined,
+  };
+}
+
+export interface StudioPanoramaState extends PanoramaView {
+  spriteId: string;
+  hotspotId: number;
+  disabledHotspots: number[];
+}
+
+export type StudioPanoramaIntent = {
+  kind: 'stage-panorama';
+  spriteId: string;
+  /** Observed view. A queued gesture must never follow a link on another node. */
+  nodeId: number;
+} & (
+  | ({ action: 'view' } & Omit<PanoramaView, 'nodeId'>)
+  | { action: 'hover' | 'click'; hotspotId: number }
+);
+
+export function isStudioPanoramaIntent(value: unknown): value is StudioPanoramaIntent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  const keys = Object.keys(data);
+  const allowed = ['kind', 'spriteId', 'action', 'nodeId'];
+  if (data.kind !== 'stage-panorama' || typeof data.spriteId !== 'string' || !data.spriteId.trim())
+    return false;
+  function inside(v: unknown, min: number, max: number): v is number {
+    return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+  }
+  if (!inside(data.nodeId, 1, 2147483647) || !Number.isInteger(data.nodeId)) return false;
+  if (data.action === 'view') {
+    allowed.push('pan', 'tilt', 'fieldOfView');
+    if (
+      !inside(data.pan, -180, 180) ||
+      !inside(data.tilt, -90, 90) ||
+      !inside(data.fieldOfView, 20, 110)
+    )
+      return false;
+  } else if (data.action === 'hover' || data.action === 'click') {
+    allowed.push('hotspotId');
+    if (
+      !inside(data.hotspotId, data.action === 'hover' ? 0 : 1, 2147483647) ||
+      !Number.isInteger(data.hotspotId)
+    )
+      return false;
+  } else return false;
+  return keys.length === allowed.length && keys.every((name) => allowed.includes(name));
+}
+
 export type PanoramaSize = { width: number; height: number };
 type Point = { x: number; y: number };
 

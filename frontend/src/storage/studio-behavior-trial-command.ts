@@ -206,6 +206,7 @@ export function studioBehaviorTrialCommand(
       timers: timers === undefined ? seed.timers : timers,
       timerBindingId: seed.timerBindingId,
       mediaCuePositions: seed.mediaCuePositions,
+      panoramaSamples: seed.panoramaSamples,
     }),
   };
 }

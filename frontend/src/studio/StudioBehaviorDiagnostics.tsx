@@ -123,6 +123,12 @@ const traceLabels: Record<string, string> = {
   repeating: 'Repeating',
   persistent: 'Persistent',
   activity: 'Activity',
+  panoramaNode: 'Panorama node ID',
+  targetNodeId: 'Destination node ID',
+  hotspotId: 'Hotspot ID',
+  pan: 'Pan (°)',
+  tilt: 'Tilt (°)',
+  fieldOfView: 'Field of view (°)',
   mediaKind: 'Media type',
   channel: 'Channel',
   timeMs: 'Source time (ms)',
@@ -751,6 +757,7 @@ function HandlerTrial({
   const [timerEdits, setTimerEdits] = useState<StudioTimerSnapshot[]>();
   const [inputEdits, setInputEdits] = useState<Partial<Record<keyof StudioInputState, string>>>({});
   const spriteList = useId();
+  const panoramaList = useId();
   const [keyboardEdits, setKeyboardEdits] = useState<
     Partial<Record<'heldCodes' | 'lastKey' | 'lastCode', string>>
   >({});
@@ -779,11 +786,46 @@ function HandlerTrial({
   )
     kinds.push(fromCapture.event.kind);
   const kind = handlerKind && kinds.includes(handlerKind) ? handlerKind : kinds[0];
-  const initialEvent = kind
+  const baseEvent = kind
     ? fromCapture?.event.kind === kind
       ? fromCapture.event
       : defaultStudioBehaviorTrialEvent(kind)
     : undefined;
+  const panoramaTrial =
+    baseEvent && 'panoramaNode' in baseEvent && fromCapture?.event.kind !== kind;
+  const panoramaProject = fromCapture?.project ?? project;
+  const panoramas = useMemo(() => {
+    if (!panoramaTrial || !panoramaProject) return [];
+    const members = new Map(panoramaProject.cast.map((member) => [member.id, member.content]));
+    return panoramaProject.sprites.flatMap((sprite) => {
+      const content = members.get(sprite.castId);
+      if (content?.kind !== 'panorama') return [];
+      const node = content.nodes.find(({ id }) => id === content.startNodeId);
+      return node ? [{ sprite, node }] : [];
+    });
+  }, [panoramaTrial, panoramaProject]);
+  const tour =
+    eventEdits.spriteId === undefined
+      ? panoramas[0]
+      : panoramas.find(({ sprite }) => sprite.id === eventEdits.spriteId);
+  let initialEvent = baseEvent;
+  if (tour && baseEvent && 'panoramaNode' in baseEvent) {
+    const { node, sprite } = tour;
+    const link = node.hotspots.find((h) => !h.disabled) ?? node.hotspots[0];
+    const enter = kind === 'nodeEnter' || kind === 'spriteNodeEnter';
+    const exit = kind === 'nodeExit' || kind === 'spriteNodeExit';
+    initialEvent = {
+      ...baseEvent,
+      spriteId: sprite.id,
+      castId: sprite.castId,
+      panoramaNode: node.id,
+      hotspotId: enter ? 0 : (link?.id ?? (exit ? 0 : 1)),
+      targetNodeId: enter ? node.id : (link?.targetNodeId ?? node.id),
+      pan: node.pan,
+      tilt: node.tilt,
+      fieldOfView: node.fieldOfView,
+    };
+  }
   const primary = kind === 'primaryKey' || kind === 'primaryPointer';
   const media = initialEvent && 'mediaKind' in initialEvent ? initialEvent : undefined;
   const audio = (eventEdits.mediaKind ?? media?.mediaKind) === 'audio';
@@ -1026,6 +1068,8 @@ function HandlerTrial({
             ),
             timers,
             timerBindingId: fromCapture?.timerBindingId,
+            panoramaSamples:
+              fromCapture?.event.kind === kind ? fromCapture.panoramaSamples : undefined,
             mediaCuePositions:
               fromCapture?.event.kind === kind ? fromCapture.mediaCuePositions : undefined,
             inputState:
@@ -1178,6 +1222,13 @@ function HandlerTrial({
                 ' Cancel uses empty target IDs, empty key values and all flags off.'}
             </small>
           )}
+          {panoramas.length > 0 && (
+            <datalist id={panoramaList}>
+              {panoramas.map(({ sprite }) => (
+                <option key={sprite.id} value={sprite.id} label={sprite.name} />
+              ))}
+            </datalist>
+          )}
           <div className="studio-diagnostics-fields">
             {eventFields.map(({ name, type, value }) => (
               <ValueField
@@ -1185,6 +1236,7 @@ function HandlerTrial({
                 label={
                   name === 'handler' && primary ? 'Primary handler' : (traceLabels[name] ?? name)
                 }
+                list={name === 'spriteId' && panoramas.length ? panoramaList : undefined}
                 type={type}
                 value={value}
                 options={
@@ -1198,6 +1250,13 @@ function HandlerTrial({
                 }
                 onChange={(raw) => {
                   setEventEdits((before) => {
+                    if (name === 'spriteId' && panoramas.some(({ sprite }) => sprite.id === raw)) {
+                      // Switching cameras replaces the target and angles, but keeps Score timing.
+                      const next: Record<string, string> = { spriteId: raw };
+                      for (const field of ['sceneId', 'frame', 'tick', 'arrivalOrdinal'])
+                        if (Object.hasOwn(before, field)) next[field] = before[field];
+                      return next;
+                    }
                     if (name !== 'mediaKind' || !media) return { ...before, [name]: raw };
                     const channel = Number(before.channel ?? media.channel);
                     return {
@@ -1944,6 +2003,12 @@ export function StudioBehaviorDiagnostics({
                           Clipboard at handler entry · {row.editShortCutsEnabled ? 'On' : 'Off'}
                         </small>
                       )}
+                      {row.panoramaSamples?.map(({ spriteId, nodeId, pan, tilt, fieldOfView }) => (
+                        <small key={'panorama-' + spriteId}>
+                          Panorama {spriteId} at handler entry · View {nodeId} · Pan {pan}° · Tilt{' '}
+                          {tilt}° · Field of view {fieldOfView}°
+                        </small>
+                      ))}
                       {row.mediaCuePositions?.map(({ channel, spriteId, timeMs }) => (
                         <small key={channel ?? spriteId}>
                           {channel ? `Sound ${channel}` : `Video ${spriteId}`} at handler entry ·{' '}

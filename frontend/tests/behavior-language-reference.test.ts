@@ -73,6 +73,7 @@ const exampleVersions = {
   'turn-card': 4,
   'opening-tempo': 4,
   'transport-buttons': 4,
+  'panorama-tour': 4,
   'gif-buttons': 4,
   'opening-media': 4,
   'media-buttons': 4,
@@ -138,6 +139,7 @@ function compileReferenceSource({ source, version, id }: (typeof examples)[numbe
         : id === 'counter-id' || id === 'tracked-id' || id === 'bell-id'
           ? 'parent'
           : id === 'opening-tempo' ||
+              id === 'panorama-tour' ||
               id === 'opening-media' ||
               id === 'media-ranges' ||
               id === 'count-cues' ||
@@ -1173,6 +1175,33 @@ describe('published Visual Nerve Script reference', () => {
     expect(press('Next')).toMatchObject([{ kind: 'holdScore' }, { kind: 'stepScoreForward' }]);
     expect(press('Faster')).toMatchObject([{ kind: 'puppetTempo', fps: 18 }]);
     expect(press('Score')).toMatchObject([{ kind: 'puppetTempo', fps: 0 }]);
+  });
+
+  it('sets the first panorama camera and selectively cancels the link to room two', () => {
+    const tour = '00000000-0000-4000-8000-000000000033';
+    const entry = {
+      ...defaultStudioBehaviorTrialEvent('nodeEnter'),
+      spriteId: tour,
+      panoramaNode: 1,
+      targetNodeId: 1,
+    };
+    const click = {
+      ...defaultStudioBehaviorTrialEvent('hotspotClick'),
+      spriteId: tour,
+      panoramaNode: 1,
+      targetNodeId: 2,
+    };
+    if (click.kind !== 'hotspotClick') throw new Error('Expected a panorama click.');
+    expect(execute('panorama-tour', { tour }, entry).actions).toMatchObject([
+      { kind: 'setPan', spriteId: tour, value: 15.5 },
+      { kind: 'setTilt', spriteId: tour, value: -5 },
+      { kind: 'setFieldOfView', spriteId: tour, value: 60 },
+    ]);
+    expect(execute('panorama-tour', { tour }, click).actions).toMatchObject([
+      { kind: 'cancelNavigation' },
+    ]);
+    expect(execute('panorama-tour', { tour, unlocked: true }, click).actions).toEqual([]);
+    expect(execute('panorama-tour', { tour }, { ...click, targetNodeId: 3 }).actions).toEqual([]);
   });
 
   it('controls one GIF placement with the four documented buttons', () => {

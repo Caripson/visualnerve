@@ -21,6 +21,12 @@ it.each([
     command: 'set movieRate of sprite screen to 1',
     member: 'Movie',
   },
+  {
+    media: 'Panorama',
+    subject: 'panorama sprite',
+    command: 'set pan of sprite screen to pan(screen) + 1.0',
+    member: 'Tour',
+  },
   { media: 'GIF', subject: 'GIF sprite', command: 'pause gif sprite screen', member: 'Light' },
 ])(
   'offers only $media sprites for matching commands and lets an old selection be corrected',
@@ -52,8 +58,8 @@ it.each([
       data: 'AA==',
       sha256: 'b'.repeat(64),
       mime: 'image/png',
-      widthPx: 1,
-      heightPx: 1,
+      widthPx: 512,
+      heightPx: 256,
     });
     project.cast.push(
       { id: crypto.randomUUID(), name: 'Title', content: { kind: 'text', text: 'Intro' } },
@@ -63,6 +69,27 @@ it.each([
         content: { kind: 'animatedGif', frames: [{ assetId: imageId, delayMs: 100 }] },
       },
     );
+    project.cast.push({
+      id: crypto.randomUUID(),
+      name: 'Tour',
+      content: {
+        kind: 'panorama',
+        startNodeId: 1,
+        widthPx: 640,
+        heightPx: 360,
+        nodes: [
+          {
+            id: 1,
+            name: 'Island',
+            pan: 0,
+            tilt: 0,
+            fieldOfView: 60,
+            hotspots: [],
+            assetId: imageId,
+          },
+        ],
+      },
+    });
     if (media === 'Video')
       project.cast.push({
         id: crypto.randomUUID(),

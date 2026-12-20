@@ -41,6 +41,7 @@ export function PlayerStage({
   initialPhysics,
   media,
   spriteActivationIndex,
+  panoramaRoute,
   pointers,
   keyTargets,
   fields,
@@ -54,6 +55,7 @@ export function PlayerStage({
   initialPhysics?: StudioPhysicsSnapshot;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   spriteActivationIndex: StudioSpriteActivationIndex;
+  panoramaRoute?: import('../panorama').StudioPanoramaRoute;
   pointers?: StagePointerRoute;
   keyTargets?: ReadonlySet<string>;
   fields?: StageFields;
@@ -130,6 +132,7 @@ export function PlayerStage({
           trails={state?.preview ? undefined : state?.trails}
           physics={physics}
           spriteActivationIds={spriteActivationIds}
+          panoramaRoute={panoramaRoute}
           pointerTargets={pointers?.targets}
           moveableSprites={pointers?.moveable}
           keyTargets={keyTargets}

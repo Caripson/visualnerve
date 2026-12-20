@@ -622,6 +622,7 @@ export class StudioPlayerRuntime {
   async stageActivity(
     intent:
       | StudioStageActivityIntent
+      | import('../panorama').StudioPanoramaIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
       | StudioFieldScrollIntent
@@ -648,8 +649,10 @@ export class StudioPlayerRuntime {
               ? // A new frame may hide the target between the press and its release.
                 // Let the worker check repeats and releases against its pending inputs.
                 intent.phase === 'down' && !intent.repeat && !keyTargets?.includes(intent.spriteId)
-              : (!targets?.includes('') && !targets?.includes(intent.spriteId)) ||
-                live.behaviors?.pointerPhases?.includes(intent.phase) === false))
+              : intent.kind === 'stage-panorama'
+                ? !live.behaviors?.panoramas?.some(({ spriteId }) => spriteId === intent.spriteId)
+                : (!targets?.includes('') && !targets?.includes(intent.spriteId)) ||
+                  live.behaviors?.pointerPhases?.includes(intent.phase) === false))
     )
       return;
     const signal = this.interactionSignal(run.lifetime.signal);
@@ -666,6 +669,7 @@ export class StudioPlayerRuntime {
     intent: Exclude<
       StudioActivationIntent,
       | StudioStageActivityIntent
+      | import('../panorama').StudioPanoramaIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
       | StudioFieldScrollIntent

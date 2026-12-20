@@ -1286,3 +1286,34 @@ func compactJSON(t *testing.T, data []byte) []byte {
 	}
 	return compact.Bytes()
 }
+
+func TestStudioPanoramaScriptRoundTrip(t *testing.T) {
+	const sprite = `"spriteId":"00000000-0000-4000-8000-000000000055"`
+	const angles = `"pan":0,"tilt":-35.25,"fieldOfView":70.5`
+	const input = `{"kind":"stage-panorama",` + sprite + `,"nodeId":1,`
+	for _, fields := range []string{
+		`"action":"view",` + angles, `"action":"hover","hotspotId":0`, `"action":"click","hotspotId":1`,
+	} {
+		body := []byte(input + fields + `}`)
+		roundTrip(t, body, &StudioRunControl{})
+		roundTrip(t, body, &StudioRunStateInputsItemIntent{})
+	}
+	const state = sprite + `,"nodeId":1,"hotspotId":0,"disabledHotspots":[],` + angles
+	roundTrip(t, []byte(`{"spriteOpacity":[],"spriteColor":[],"instanceProperties":[],"trace":[],"panoramas":[{`+state+`}]}`), &StudioBehaviorRunProjection{})
+	roundTrip(t, []byte(`{`+state+`,"width":100,"height":120,"stageQuad":[0,0,100,0,100,120,0,120]}`), &StudioPanoramaSample{})
+	const target = sprite + `,"castId":"00000000-0000-4000-8000-000000000066","spanId":"","bodyId":"","sceneId":"00000000-0000-4000-8000-000000000033","frame":0,"tick":1,"arrivalOrdinal":1`
+	for _, event := range []string{
+		`"kind":"spriteHotspotClick","hotspotId":2`, `"kind":"nodeExit","hotspotId":0`,
+	} {
+		record := []byte(`{` + target + `,` + angles + `,` + event + `,"panoramaNode":1,"targetNodeId":2}`)
+		roundTrip(t, record, &StudioBehaviorEvent{})
+		roundTrip(t, record, &StudioBehaviorTrialEvent{})
+	}
+	for _, effect := range []string{
+		`"kind":"setPan","value":-20.5,` + sprite, `"kind":"setTilt","value":0,` + sprite,
+		`"kind":"setFieldOfView","value":60,` + sprite, `"kind":"setPanoramaNode","value":2,` + sprite,
+		`"kind":"enableHotspot","enabled":false,"hotspotId":1,` + sprite, `"kind":"cancelNavigation"`,
+	} {
+		roundTrip(t, []byte(`{"line":2,"column":3,`+effect+`}`), &StudioBehaviorTrialEffect{})
+	}
+}

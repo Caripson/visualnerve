@@ -173,7 +173,7 @@ import {
   type StudioStageCoordinates,
 } from './StudioStageViewport';
 import type { StudioStageLayerChange } from './stage-frame-authoring';
-import type { PanoramaView } from './panorama';
+import { studioPanoramaRoute, type PanoramaView } from './panorama';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
   stageSpriteArrangementTarget,
@@ -4749,6 +4749,7 @@ function StudioWorkspaceView({
   function observeStage(
     intent:
       | StudioStageActivityIntent
+      | import('./panorama').StudioPanoramaIntent
       | StudioStagePointerIntent
       | StudioStageKeyIntent
       | StudioFieldScrollIntent
@@ -4930,6 +4931,10 @@ function StudioWorkspaceView({
                 }
                 spriteActivationIds={visibleActivationIds}
                 panoramaViews={panoramaViews.current}
+                panoramaRoute={studioPanoramaRoute(
+                  live,
+                  stageInput && !replaying ? observeStage : undefined,
+                )}
                 pointerTargets={stagePointers?.targets}
                 moveableSprites={stagePointers?.moveable}
                 keyTargets={stageKeyboard.targets}

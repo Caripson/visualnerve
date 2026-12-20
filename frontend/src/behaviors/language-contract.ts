@@ -162,6 +162,15 @@ export const studioVectorReaders = {
   vectorOutHandle: vectorPointReader,
 } as const;
 const spriteNumber = { args: ['text'], result: 'number' } as const;
+const spriteAngle = { args: ['text'], result: 'decimal' } as const;
+export const studioPanoramaReaders = {
+  pan: spriteAngle,
+  tilt: spriteAngle,
+  fieldOfView: spriteAngle,
+  panoramaNode: spriteNumber,
+  ptToHotSpotID: { args: ['text', 'point'], result: 'number' },
+  getHotSpotRect: { args: ['text', 'number'], result: 'rect' },
+} as const;
 const constrainedNumber = { args: ['text', 'number'], result: 'number' } as const;
 const spriteHit = { args: ['text', 'text'], result: 'boolean' } as const;
 const spriteHitReaders = { intersects: spriteHit, within: spriteHit } as const;
@@ -349,7 +358,28 @@ export function isStudioCueEvent(kind: string | undefined): kind is StudioCueEve
 export function isStudioMediaEvent(kind: string | undefined): kind is StudioMediaEventKind {
   return studioMediaEvents.some((event) => event === kind);
 }
+
+const moviePanoramaEvents = [
+  'hotspotEnter',
+  'hotspotExit',
+  'hotspotClick',
+  'nodeEnter',
+  'nodeExit',
+] as const;
+const spritePanoramaEvents = [
+  'spriteHotspotEnter',
+  'spriteHotspotExit',
+  'spriteHotspotClick',
+  'spriteNodeEnter',
+  'spriteNodeExit',
+] as const;
+export const studioPanoramaEvents = [...moviePanoramaEvents, ...spritePanoramaEvents] as const;
+export type StudioPanoramaEventKind = (typeof studioPanoramaEvents)[number];
+export function isStudioPanoramaEvent(kind: string | undefined): kind is StudioPanoramaEventKind {
+  return studioPanoramaEvents.some((event) => event === kind);
+}
 export type BehaviorStudioEventKind =
+  | StudioPanoramaEventKind
   | 'spriteEntered'
   | 'spriteExited'
   | 'spriteActivated'
@@ -454,6 +484,12 @@ export type BehaviorActionKind =
   | 'resumeGif'
   | 'rewindGif'
   | 'setGifFrame'
+  | 'setPan'
+  | 'setTilt'
+  | 'setFieldOfView'
+  | 'setPanoramaNode'
+  | 'enableHotspot'
+  | 'cancelNavigation'
   | 'setMovieTime'
   | 'setMovieStartTime'
   | 'setMovieStopTime'
@@ -589,6 +625,11 @@ interface ActionArguments {
   resumeGif: 'target';
   rewindGif: 'target';
   setGifFrame: 'target' | 'frame';
+  setPan: 'target' | 'value';
+  setTilt: ActionArguments['setPan'];
+  setFieldOfView: ActionArguments['setPan'];
+  setPanoramaNode: ActionArguments['setPan'];
+  enableHotspot: 'target' | 'hotspotId' | 'enabled';
   setMovieTime: 'target' | 'time';
   setMovieStartTime: ActionArguments['setMovieTime'];
   setMovieStopTime: ActionArguments['setMovieTime'];
@@ -899,6 +940,23 @@ const messageFields = {
   'event.argumentCount': 'number',
 } as const;
 const forwardedFields = { ...messageFields, 'event.castId': 'text' } as const;
+const panoramaFields = {
+  ...spriteEventFields,
+  'event.castId': 'text',
+  'event.panoramaNode': 'number',
+  'event.hotspotId': 'number',
+  'event.targetNodeId': 'number',
+  'event.pan': 'decimal',
+  'event.tilt': 'decimal',
+  'event.fieldOfView': 'decimal',
+} as const;
+function panoramaEvent(name: StudioPanoramaEventKind) {
+  return {
+    context: name.startsWith('sprite') ? 'studio-sprite' : 'studio-movie',
+    syntax: 'on ' + name,
+    fields: panoramaFields,
+  } as const;
+}
 const mediaFields = {
   ...spriteEventFields,
   'event.castId': 'text',
@@ -951,6 +1009,7 @@ const studioSpriteEvents = [
   'castKey',
   'spriteCuePassed',
   'spriteMediaEnded',
+  ...spritePanoramaEvents,
 ] as const;
 const studioEvents = [
   ...studioSpriteEvents,
@@ -969,6 +1028,7 @@ const studioEvents = [
   'castMediaEnded',
   'frameMediaEnded',
   'mediaEnded',
+  ...moviePanoramaEvents,
 ] as const;
 function selectAction<const Chunk extends string>(chunk: Chunk) {
   return {
@@ -1108,24 +1168,28 @@ const stepEvents = [
   'timeOut',
   ...messageEvents,
   ...studioMediaEvents,
+  ...studioPanoramaEvents,
 ] as const;
 const stepUnavailable =
-  'Step the Score from a spriteActivated, pointer, key, frameEntered, timer, timeOut, message or media handler.';
+  'Step the Score from a spriteActivated, pointer, key, frameEntered, timer, timeOut, message, media or panorama handler.';
 const goEvents = [
   'spriteActivated',
   ...studioPointerEvents,
   'frameExited',
   ...studioMediaEvents,
+  ...studioPanoramaEvents,
 ] as const;
-const goUnavailable = 'Use go in a spriteActivated, Stage pointer, frameExited or media handler.';
+const goUnavailable =
+  'Use go in a spriteActivated, Stage pointer, frameExited, media or panorama handler.';
 const playEvents = [
   'spriteActivated',
   ...studioPointerEvents,
   'frameEntered',
   ...studioMediaEvents,
+  ...studioPanoramaEvents,
 ] as const;
 const playUnavailable =
-  'Use play marker or play done in a spriteActivated, Stage pointer, frameEntered or media handler.';
+  'Use play marker or play done in a spriteActivated, Stage pointer, frameEntered, media or panorama handler.';
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
   contexts: studioContexts,
@@ -1232,6 +1296,16 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     castKey: { context: 'studio-cast', syntax: 'on castKey', fields: keyFields },
     frameKey: { context: 'studio-frame', syntax: 'on frameKey', fields: keyFields },
     movieKey: { context: 'studio-movie', syntax: 'on movieKey', fields: keyFields },
+    hotspotEnter: panoramaEvent('hotspotEnter'),
+    hotspotExit: panoramaEvent('hotspotExit'),
+    hotspotClick: panoramaEvent('hotspotClick'),
+    nodeEnter: panoramaEvent('nodeEnter'),
+    nodeExit: panoramaEvent('nodeExit'),
+    spriteHotspotEnter: panoramaEvent('spriteHotspotEnter'),
+    spriteHotspotExit: panoramaEvent('spriteHotspotExit'),
+    spriteHotspotClick: panoramaEvent('spriteHotspotClick'),
+    spriteNodeEnter: panoramaEvent('spriteNodeEnter'),
+    spriteNodeExit: panoramaEvent('spriteNodeExit'),
     spriteCuePassed: { context: 'studio-sprite', syntax: 'on spriteCuePassed', fields: cueFields },
     castCuePassed: { context: 'studio-cast', syntax: 'on castCuePassed', fields: cueFields },
     frameCuePassed: { context: 'studio-frame', syntax: 'on frameCuePassed', fields: cueFields },
@@ -1649,6 +1723,36 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: stepEvents,
       arguments: {},
       unavailable: stepUnavailable,
+    },
+    setPan: mediaAction(
+      'set pan of sprite target to value',
+      { ...mediaTarget, value: 'number' },
+      'value',
+    ),
+    setTilt: mediaAction(
+      'set tilt of sprite target to value',
+      { ...mediaTarget, value: 'number' },
+      'value',
+    ),
+    setFieldOfView: mediaAction(
+      'set fieldOfView of sprite target to value',
+      { ...mediaTarget, value: 'number' },
+      'value',
+    ),
+    setPanoramaNode: mediaAction('set panoramaNode of sprite target to value', {
+      ...mediaTarget,
+      value: 'number',
+    }),
+    enableHotspot: mediaAction('enableHotspot sprite target hotspotId enabled', {
+      ...mediaTarget,
+      hotspotId: 'number',
+      enabled: 'boolean',
+    }),
+    cancelNavigation: {
+      syntax: 'cancelNavigation',
+      events: ['hotspotClick', 'spriteHotspotClick', 'nodeExit', 'spriteNodeExit'],
+      arguments: {},
+      unavailable: 'Cancel navigation during a hotspot click or node exit.',
     },
     pauseGif: mediaAction('pause gif sprite target', mediaTarget),
     resumeGif: mediaAction('resume gif sprite target', mediaTarget),

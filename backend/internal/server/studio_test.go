@@ -368,7 +368,7 @@ func TestStudioCastFramesMCPGuide(t *testing.T) {
 	for _, phrase := range []string{
 		"capabilities.studioCastFrames", "span.upsert with span.castFrames", "256 entries",
 		"relative to firstFrame", "strictly increasing", "castFrames: []", "Matte requires PNG",
-		"capabilities.studioPanoramas", "cast.panorama.import", "sprite.pivot", "Cast to Time", "capabilities.studioAnimatedGifs", "cast.gif.import", "lockStep", "changes.gif", "state.score.gifFrames",
+		"capabilities.studioPanoramas", "cast.panorama.import", "capabilities.studioPanoramaScripts", "stage-panorama", "ptToHotSpotID", "cancelNavigation", "sprite.pivot", "Cast to Time", "capabilities.studioAnimatedGifs", "cast.gif.import", "lockStep", "changes.gif", "state.score.gifFrames",
 		"pause gif sprite light", "resume gif sprite light", "rewind gif sprite light", "set gifFrame of sprite light to 1", "widthScale", "heightScale", "mix shapes and images",
 	} {
 		if !strings.Contains(mcpAPIGuide, phrase) {
@@ -815,4 +815,17 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 			t.Fatalf("different Studio request reused a write receipt: %+v %v", conflict, err)
 		}
 	}
+}
+
+func TestStudioPanoramaForwardsLiveControls(t *testing.T) {
+	const controls = studioFixtureActivationRun + "/controls"
+	const camera = `{"kind":"stage-panorama","spriteId":"00000000-0000-4000-8000-000000000055","nodeId":1,`
+	const ack = `{"id":"00000000-0000-4000-8000-000000000044","status":"running","acceptedActivationTick":2}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{controls, "POST", camera + `"action":"view","pan":-32.5,"tilt":0,"fieldOfView":90}`, ack, 200},
+		{controls, "POST", camera + `"action":"hover","hotspotId":0}`, ack, 200},
+		{controls, "POST", camera + `"action":"click","hotspotId":1}`, ack, 200},
+		{controls, "POST", camera + `"action":"click","hotspotId":0}`, `{"error":"Choose a panorama sprite and a valid camera or hotspot action."}`, 422},
+		{controls, "POST", camera + `"action":"click","hotspotId":1}`, `{"error":"Play the live Stage before navigating a panorama."}`, 409},
+	})
 }

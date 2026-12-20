@@ -1265,6 +1265,7 @@ type StudioAuthoringCapabilities struct {
 	StudioMessagePropagation        *bool     `json:"studioMessagePropagation,omitempty"`
 	StudioMessages                  *bool     `json:"studioMessages,omitempty"`
 	StudioMoveableSprites           *bool     `json:"studioMoveableSprites,omitempty"`
+	StudioPanoramaScripts           *bool     `json:"studioPanoramaScripts,omitempty"`
 	StudioPanoramas                 *bool     `json:"studioPanoramas,omitempty"`
 	StudioPlayContinuations         *bool     `json:"studioPlayContinuations,omitempty"`
 	StudioPlaySequences             *bool     `json:"studioPlaySequences,omitempty"`
@@ -1316,8 +1317,10 @@ type StudioBehaviorEvent struct {
 	CuePointName         *string                      `json:"cuePointName,omitempty"`
 	CuePointNumber       *int64                       `json:"cuePointNumber,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
+	FieldOfView          *float64                     `json:"fieldOfView,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Handler              *string                      `json:"handler,omitempty"`
+	HotspotID            *int64                       `json:"hotspotId,omitempty"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
 	Instance             *string                      `json:"instance,omitempty"`
 	Iteration            *int64                       `json:"iteration,omitempty"`
@@ -1330,6 +1333,8 @@ type StudioBehaviorEvent struct {
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
+	Pan                  *float64                     `json:"pan,omitempty"`
+	PanoramaNode         *int64                       `json:"panoramaNode,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
 	Persistent           *bool                        `json:"persistent,omitempty"`
@@ -1343,7 +1348,9 @@ type StudioBehaviorEvent struct {
 	Shift                *bool                        `json:"shift,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
+	TargetNodeID         *int64                       `json:"targetNodeId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	Tilt                 *float64                     `json:"tilt,omitempty"`
 	TimeMs               *int64                       `json:"timeMs,omitempty"`
 	TimerName            *string                      `json:"timerName,omitempty"`
 	WordIndex            *int64                       `json:"wordIndex,omitempty"`
@@ -1468,6 +1475,7 @@ type StudioBehaviorRunProjection struct {
 	ObserveFieldScroll   *bool                                               `json:"observeFieldScroll,omitempty"`
 	ObserveKeyActivity   *bool                                               `json:"observeKeyActivity,omitempty"`
 	ObservePointer       *bool                                               `json:"observePointer,omitempty"`
+	Panoramas            *[]StudioPanoramaState                              `json:"panoramas,omitempty"`
 	PointerPhases        *[]StudioPointerPhase                               `json:"pointerPhases,omitempty"`
 	PointerTargets       *[]string                                           `json:"pointerTargets,omitempty"`
 	PrimaryScripts       *StudioPrimaryScripts                               `json:"primaryScripts,omitempty"`
@@ -1750,6 +1758,12 @@ func (*StudioBehaviorTrialEffectFadeOutSound) isStudioBehaviorTrialEffectVariant
 func (*StudioBehaviorTrialEffectFadeSoundTo) isStudioBehaviorTrialEffectVariant()             {}
 func (*StudioBehaviorTrialEffectSetMovieStartTime) isStudioBehaviorTrialEffectVariant()       {}
 func (*StudioBehaviorTrialEffectSetMovieStopTime) isStudioBehaviorTrialEffectVariant()        {}
+func (*StudioBehaviorTrialEffectSetPan) isStudioBehaviorTrialEffectVariant()                  {}
+func (*StudioBehaviorTrialEffectSetTilt) isStudioBehaviorTrialEffectVariant()                 {}
+func (*StudioBehaviorTrialEffectSetFieldOfView) isStudioBehaviorTrialEffectVariant()          {}
+func (*StudioBehaviorTrialEffectSetPanoramaNode) isStudioBehaviorTrialEffectVariant()         {}
+func (*StudioBehaviorTrialEffectEnableHotspot) isStudioBehaviorTrialEffectVariant()           {}
+func (*StudioBehaviorTrialEffectCancelNavigation) isStudioBehaviorTrialEffectVariant()        {}
 func (*StudioBehaviorTrialEffectPauseGif) isStudioBehaviorTrialEffectVariant()                {}
 func (*StudioBehaviorTrialEffectResumeGif) isStudioBehaviorTrialEffectVariant()               {}
 func (*StudioBehaviorTrialEffectRewindGif) isStudioBehaviorTrialEffectVariant()               {}
@@ -1840,6 +1854,12 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "channel", "volume", "durationMs"}, path: []string{"kind"}, values: []string{"fadeSoundTo"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "time"}, path: []string{"kind"}, values: []string{"setMovieStartTime"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "time"}, path: []string{"kind"}, values: []string{"setMovieStopTime"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "value"}, path: []string{"kind"}, values: []string{"setPan"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "value"}, path: []string{"kind"}, values: []string{"setTilt"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "value"}, path: []string{"kind"}, values: []string{"setFieldOfView"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "value"}, path: []string{"kind"}, values: []string{"setPanoramaNode"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "spriteId", "hotspotId", "enabled"}, path: []string{"kind"}, values: []string{"enableHotspot"}},
+	{token: objectToken, required: []string{"kind", "line", "column"}, path: []string{"kind"}, values: []string{"cancelNavigation"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"pauseGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"resumeGif"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"rewindGif"}},
@@ -2022,12 +2042,24 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 	case 83:
 		decoded = new(StudioBehaviorTrialEffectSetMovieStopTime)
 	case 84:
-		decoded = new(StudioBehaviorTrialEffectPauseGif)
+		decoded = new(StudioBehaviorTrialEffectSetPan)
 	case 85:
-		decoded = new(StudioBehaviorTrialEffectResumeGif)
+		decoded = new(StudioBehaviorTrialEffectSetTilt)
 	case 86:
-		decoded = new(StudioBehaviorTrialEffectRewindGif)
+		decoded = new(StudioBehaviorTrialEffectSetFieldOfView)
 	case 87:
+		decoded = new(StudioBehaviorTrialEffectSetPanoramaNode)
+	case 88:
+		decoded = new(StudioBehaviorTrialEffectEnableHotspot)
+	case 89:
+		decoded = new(StudioBehaviorTrialEffectCancelNavigation)
+	case 90:
+		decoded = new(StudioBehaviorTrialEffectPauseGif)
+	case 91:
+		decoded = new(StudioBehaviorTrialEffectResumeGif)
+	case 92:
+		decoded = new(StudioBehaviorTrialEffectRewindGif)
+	case 93:
 		decoded = new(StudioBehaviorTrialEffectSetGifFrame)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -2208,14 +2240,26 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 82
 	case *StudioBehaviorTrialEffectSetMovieStopTime:
 		expected = 83
-	case *StudioBehaviorTrialEffectPauseGif:
+	case *StudioBehaviorTrialEffectSetPan:
 		expected = 84
-	case *StudioBehaviorTrialEffectResumeGif:
+	case *StudioBehaviorTrialEffectSetTilt:
 		expected = 85
-	case *StudioBehaviorTrialEffectRewindGif:
+	case *StudioBehaviorTrialEffectSetFieldOfView:
 		expected = 86
-	case *StudioBehaviorTrialEffectSetGifFrame:
+	case *StudioBehaviorTrialEffectSetPanoramaNode:
 		expected = 87
+	case *StudioBehaviorTrialEffectEnableHotspot:
+		expected = 88
+	case *StudioBehaviorTrialEffectCancelNavigation:
+		expected = 89
+	case *StudioBehaviorTrialEffectPauseGif:
+		expected = 90
+	case *StudioBehaviorTrialEffectResumeGif:
+		expected = 91
+	case *StudioBehaviorTrialEffectRewindGif:
+		expected = 92
+	case *StudioBehaviorTrialEffectSetGifFrame:
+		expected = 93
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -2233,7 +2277,7 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events.
+// StudioBehaviorTrialEvent. One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit.
 type StudioBehaviorTrialEvent struct {
 	Activity             *StudioTimeoutActivity       `json:"activity,omitempty"`
 	Alt                  *bool                        `json:"alt,omitempty"`
@@ -2252,8 +2296,10 @@ type StudioBehaviorTrialEvent struct {
 	CuePointName         *string                      `json:"cuePointName,omitempty"`
 	CuePointNumber       *int64                       `json:"cuePointNumber,omitempty"`
 	DueTick              *int64                       `json:"dueTick,omitempty"`
+	FieldOfView          *float64                     `json:"fieldOfView,omitempty"`
 	Frame                int64                        `json:"frame"`
 	Handler              *string                      `json:"handler,omitempty"`
+	HotspotID            *int64                       `json:"hotspotId,omitempty"`
 	Input                *StudioSpriteActivationInput `json:"input,omitempty"`
 	Instance             *string                      `json:"instance,omitempty"`
 	Iteration            *int64                       `json:"iteration,omitempty"`
@@ -2266,6 +2312,8 @@ type StudioBehaviorTrialEvent struct {
 	NormalImpulseMilliNs *int64                       `json:"normalImpulseMilliNs,omitempty"`
 	OtherBodyID          *string                      `json:"otherBodyId,omitempty"`
 	OtherColliderID      *string                      `json:"otherColliderId,omitempty"`
+	Pan                  *float64                     `json:"pan,omitempty"`
+	PanoramaNode         *int64                       `json:"panoramaNode,omitempty"`
 	Payload              *StudioMessagePayload        `json:"payload,omitempty"`
 	PeriodMs             *StudioTimerPeriod           `json:"periodMs,omitempty"`
 	Persistent           *bool                        `json:"persistent,omitempty"`
@@ -2279,7 +2327,9 @@ type StudioBehaviorTrialEvent struct {
 	Shift                *bool                        `json:"shift,omitempty"`
 	SpanID               *string                      `json:"spanId,omitempty"`
 	SpriteID             *string                      `json:"spriteId,omitempty"`
+	TargetNodeID         *int64                       `json:"targetNodeId,omitempty"`
 	Tick                 int64                        `json:"tick"`
+	Tilt                 *float64                     `json:"tilt,omitempty"`
 	TimeMs               *int64                       `json:"timeMs,omitempty"`
 	TimerName            *string                      `json:"timerName,omitempty"`
 	WordIndex            *int64                       `json:"wordIndex,omitempty"`
@@ -3326,6 +3376,31 @@ type StudioPanoramaNode struct {
 	Tilt        float64                 `json:"tilt"`
 }
 
+// StudioPanoramaSample. Handler-entry camera, local viewport dimensions and eight Stage coordinates in top-left, top-right, bottom-right, bottom-left order. Captured trials reuse these values from the selected trace.
+type StudioPanoramaSample struct {
+	DisabledHotspots []int64   `json:"disabledHotspots"`
+	FieldOfView      float64   `json:"fieldOfView"`
+	Height           float64   `json:"height"`
+	HotspotID        int64     `json:"hotspotId"`
+	NodeID           int64     `json:"nodeId"`
+	Pan              float64   `json:"pan"`
+	SpriteID         string    `json:"spriteId"`
+	StageQuad        []float64 `json:"stageQuad"`
+	Tilt             float64   `json:"tilt"`
+	Width            float64   `json:"width"`
+}
+
+// StudioPanoramaState. Run-local camera and links of one panorama sprite. Angles are in degrees. A hotspotId of zero means no active link.
+type StudioPanoramaState struct {
+	DisabledHotspots []int64 `json:"disabledHotspots"`
+	FieldOfView      float64 `json:"fieldOfView"`
+	HotspotID        int64   `json:"hotspotId"`
+	NodeID           int64   `json:"nodeId"`
+	Pan              float64 `json:"pan"`
+	SpriteID         string  `json:"spriteId"`
+	Tilt             float64 `json:"tilt"`
+}
+
 type StudioPhysicsBody struct{ Value StudioPhysicsBodyVariant }
 
 type StudioPhysicsBodyVariant interface{ isStudioPhysicsBodyVariant() }
@@ -3881,6 +3956,7 @@ func (*StudioRunControlStagePointer) isStudioRunControlVariant()                
 func (*StudioRunControlStageKey) isStudioRunControlVariant()                             {}
 func (*StudioRunControlStageField) isStudioRunControlVariant()                           {}
 func (*StudioRunControlStageFieldScroll) isStudioRunControlVariant()                     {}
+func (*StudioRunControlStagePanorama) isStudioRunControlVariant()                        {}
 func (*StudioRunControlSpriteActivate) isStudioRunControlVariant()                       {}
 func (*StudioRunControlChartActivate) isStudioRunControlVariant()                        {}
 func (*StudioRunControlStageActivity) isStudioRunControlVariant()                        {}
@@ -3899,6 +3975,7 @@ var rulesForStudioRunControl = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "nodeId", "action"}, path: []string{"kind"}, values: []string{"stage-panorama"}},
 	{token: objectToken, required: []string{"kind", "spriteId"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "nodeId"}, path: []string{"kind"}, values: []string{"chart-activate"}},
 	{token: objectToken, required: []string{"kind", "input"}, path: []string{"kind"}, values: []string{"stage-activity"}},
@@ -3935,16 +4012,18 @@ func (value *StudioRunControl) UnmarshalJSON(data []byte) error {
 	case 9:
 		decoded = new(StudioRunControlStageFieldScroll)
 	case 10:
-		decoded = new(StudioRunControlSpriteActivate)
+		decoded = new(StudioRunControlStagePanorama)
 	case 11:
-		decoded = new(StudioRunControlChartActivate)
+		decoded = new(StudioRunControlSpriteActivate)
 	case 12:
-		decoded = new(StudioRunControlStageActivity)
+		decoded = new(StudioRunControlChartActivate)
 	case 13:
-		decoded = new(StudioRunControlPreview)
+		decoded = new(StudioRunControlStageActivity)
 	case 14:
-		decoded = new(StudioRunControlExploreSet)
+		decoded = new(StudioRunControlPreview)
 	case 15:
+		decoded = new(StudioRunControlExploreSet)
+	case 16:
 		decoded = new(StudioRunControlPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -3977,18 +4056,20 @@ func (value StudioRunControl) MarshalJSON() ([]byte, error) {
 		expected = 8
 	case *StudioRunControlStageFieldScroll:
 		expected = 9
-	case *StudioRunControlSpriteActivate:
+	case *StudioRunControlStagePanorama:
 		expected = 10
-	case *StudioRunControlChartActivate:
+	case *StudioRunControlSpriteActivate:
 		expected = 11
-	case *StudioRunControlStageActivity:
+	case *StudioRunControlChartActivate:
 		expected = 12
-	case *StudioRunControlPreview:
+	case *StudioRunControlStageActivity:
 		expected = 13
-	case *StudioRunControlExploreSet:
+	case *StudioRunControlPreview:
 		expected = 14
-	case *StudioRunControlPhysicsCommand:
+	case *StudioRunControlExploreSet:
 		expected = 15
+	case *StudioRunControlPhysicsCommand:
+		expected = 16
 	default:
 		return nil, fmt.Errorf("StudioRunControl needs a variant")
 	}
@@ -5490,6 +5571,7 @@ type StudioBehaviorRunProjectionTraceItem struct {
 	Message              *StudioBehaviorMessageTrace  `json:"message,omitempty"`
 	Name                 string                       `json:"name"`
 	Outcome              string                       `json:"outcome"`
+	PanoramaSamples      *[]StudioPanoramaSample      `json:"panoramaSamples,omitempty"`
 	Propagation          *string                      `json:"propagation,omitempty"`
 	ResumedFromLine      *int64                       `json:"resumedFromLine,omitempty"`
 	SpriteGeometry       *StudioSpriteGeometrySamples `json:"spriteGeometry,omitempty"`
@@ -6340,6 +6422,53 @@ type StudioBehaviorTrialEffectSetMovieStopTime struct {
 	Line     int64  `json:"line"`
 	SpriteID string `json:"spriteId"`
 	Time     int64  `json:"time"`
+}
+
+type StudioBehaviorTrialEffectSetPan struct {
+	Column   int64   `json:"column"`
+	Kind     string  `json:"kind"`
+	Line     int64   `json:"line"`
+	SpriteID string  `json:"spriteId"`
+	Value    float64 `json:"value"`
+}
+
+type StudioBehaviorTrialEffectSetTilt struct {
+	Column   int64   `json:"column"`
+	Kind     string  `json:"kind"`
+	Line     int64   `json:"line"`
+	SpriteID string  `json:"spriteId"`
+	Value    float64 `json:"value"`
+}
+
+type StudioBehaviorTrialEffectSetFieldOfView struct {
+	Column   int64   `json:"column"`
+	Kind     string  `json:"kind"`
+	Line     int64   `json:"line"`
+	SpriteID string  `json:"spriteId"`
+	Value    float64 `json:"value"`
+}
+
+type StudioBehaviorTrialEffectSetPanoramaNode struct {
+	Column   int64  `json:"column"`
+	Kind     string `json:"kind"`
+	Line     int64  `json:"line"`
+	SpriteID string `json:"spriteId"`
+	Value    int64  `json:"value"`
+}
+
+type StudioBehaviorTrialEffectEnableHotspot struct {
+	Column    int64  `json:"column"`
+	Enabled   bool   `json:"enabled"`
+	HotspotID int64  `json:"hotspotId"`
+	Kind      string `json:"kind"`
+	Line      int64  `json:"line"`
+	SpriteID  string `json:"spriteId"`
+}
+
+type StudioBehaviorTrialEffectCancelNavigation struct {
+	Column int64  `json:"column"`
+	Kind   string `json:"kind"`
+	Line   int64  `json:"line"`
 }
 
 type StudioBehaviorTrialEffectPauseGif struct {
@@ -7529,6 +7658,18 @@ type StudioRunControlStageFieldScroll struct {
 	ScrollRevision   int64              `json:"scrollRevision"`
 	SpriteID         string             `json:"spriteId"`
 	Top              int64              `json:"top"`
+}
+
+// StudioRunControlStagePanorama. Use the displayed spriteId and nodeId in state.behaviors.panoramas. The node ID guards against stale input. Send all three camera angles in degrees for view. Hover uses hotspotId 0 to clear the current link. Click requires a positive link ID.
+type StudioRunControlStagePanorama struct {
+	Action      string   `json:"action"`
+	FieldOfView *float64 `json:"fieldOfView,omitempty"`
+	HotspotID   *int64   `json:"hotspotId,omitempty"`
+	Kind        string   `json:"kind"`
+	NodeID      int64    `json:"nodeId"`
+	Pan         *float64 `json:"pan,omitempty"`
+	SpriteID    string   `json:"spriteId"`
+	Tilt        *float64 `json:"tilt,omitempty"`
 }
 
 type StudioRunControlSpriteActivate struct {
@@ -8795,6 +8936,7 @@ func (*StudioRunStateInputsItemIntentStagePointer) isStudioRunStateInputsItemInt
 func (*StudioRunStateInputsItemIntentStageKey) isStudioRunStateInputsItemIntentVariant()         {}
 func (*StudioRunStateInputsItemIntentStageField) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentStageFieldScroll) isStudioRunStateInputsItemIntentVariant() {}
+func (*StudioRunStateInputsItemIntentStagePanorama) isStudioRunStateInputsItemIntentVariant()    {}
 func (*StudioRunStateInputsItemIntentSpriteActivate) isStudioRunStateInputsItemIntentVariant()   {}
 func (*StudioRunStateInputsItemIntentExploreSet) isStudioRunStateInputsItemIntentVariant()       {}
 func (*StudioRunStateInputsItemIntentPhysicsCommand) isStudioRunStateInputsItemIntentVariant()   {}
@@ -8811,6 +8953,7 @@ var rulesForStudioRunStateInputsItemIntent = []variantRule{
 	{token: objectToken, required: []string{"kind", "spriteId", "phase", "key", "code", "repeat", "shift", "ctrl", "alt", "meta"}, path: []string{"kind"}, values: []string{"stage-key"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "action"}, path: []string{"kind"}, values: []string{"stage-field"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "top", "observedRevision", "scrollRevision"}, path: []string{"kind"}, values: []string{"stage-field-scroll"}},
+	{token: objectToken, required: []string{"kind", "spriteId", "nodeId", "action"}, path: []string{"kind"}, values: []string{"stage-panorama"}},
 	{token: objectToken, required: []string{"kind", "spriteId", "input"}, path: []string{"kind"}, values: []string{"sprite-activate"}},
 	{token: objectToken, required: []string{"kind", "controlId", "value"}, path: []string{"kind"}, values: []string{"explore-set"}},
 	{token: objectToken, required: []string{"kind", "command"}, path: []string{"kind"}, values: []string{"physics-command"}},
@@ -8846,10 +8989,12 @@ func (value *StudioRunStateInputsItemIntent) UnmarshalJSON(data []byte) error {
 	case 10:
 		decoded = new(StudioRunStateInputsItemIntentStageFieldScroll)
 	case 11:
-		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
+		decoded = new(StudioRunStateInputsItemIntentStagePanorama)
 	case 12:
-		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+		decoded = new(StudioRunStateInputsItemIntentSpriteActivate)
 	case 13:
+		decoded = new(StudioRunStateInputsItemIntentExploreSet)
+	case 14:
 		decoded = new(StudioRunStateInputsItemIntentPhysicsCommand)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -8884,12 +9029,14 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 		expected = 9
 	case *StudioRunStateInputsItemIntentStageFieldScroll:
 		expected = 10
-	case *StudioRunStateInputsItemIntentSpriteActivate:
+	case *StudioRunStateInputsItemIntentStagePanorama:
 		expected = 11
-	case *StudioRunStateInputsItemIntentExploreSet:
+	case *StudioRunStateInputsItemIntentSpriteActivate:
 		expected = 12
-	case *StudioRunStateInputsItemIntentPhysicsCommand:
+	case *StudioRunStateInputsItemIntentExploreSet:
 		expected = 13
+	case *StudioRunStateInputsItemIntentPhysicsCommand:
+		expected = 14
 	default:
 		return nil, fmt.Errorf("StudioRunStateInputsItemIntent needs a variant")
 	}
@@ -9195,6 +9342,18 @@ type StudioRunStateInputsItemIntentStageFieldScroll struct {
 	ScrollRevision   int64              `json:"scrollRevision"`
 	SpriteID         string             `json:"spriteId"`
 	Top              int64              `json:"top"`
+}
+
+// StudioRunStateInputsItemIntentStagePanorama. Use the displayed spriteId and nodeId in state.behaviors.panoramas. The node ID guards against stale input. Send all three camera angles in degrees for view. Hover uses hotspotId 0 to clear the current link. Click requires a positive link ID.
+type StudioRunStateInputsItemIntentStagePanorama struct {
+	Action      string   `json:"action"`
+	FieldOfView *float64 `json:"fieldOfView,omitempty"`
+	HotspotID   *int64   `json:"hotspotId,omitempty"`
+	Kind        string   `json:"kind"`
+	NodeID      int64    `json:"nodeId"`
+	Pan         *float64 `json:"pan,omitempty"`
+	SpriteID    string   `json:"spriteId"`
+	Tilt        *float64 `json:"tilt,omitempty"`
 }
 
 type StudioRunStateInputsItemIntentSpriteActivate struct {

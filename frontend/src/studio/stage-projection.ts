@@ -237,7 +237,9 @@ export function captureStudioStageFrameExport(
   return {
     frame,
     chart,
-    panoramaViews,
+    panoramaViews: effects.behavior?.panoramas?.length
+      ? new Map(effects.behavior.panoramas.map((camera) => [camera.spriteId, camera]))
+      : panoramaViews,
     project: withRuntimeSprites(
       projectStudioStage(project, animation, undefined, layerPosition),
       effects.behavior?.runtimeSprites,

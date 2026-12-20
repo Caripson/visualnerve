@@ -38,7 +38,7 @@ export function studioKeyWarning(state?: StudioRunState) {
 
 export function studioPointerWarning(state?: StudioRunState) {
   if (
-    !state?.behaviors?.pointerTargets?.length ||
+    (!state?.behaviors?.pointerTargets?.length && !state?.behaviors?.panoramas?.length) ||
     state.status === 'completed' ||
     state.status === 'failed'
   )

@@ -22201,9 +22201,44 @@ test('REST and MCP convert a local panorama and validate editable linked nodes',
     });
     await mcp(commands, 'POST', update(3), 422);
     await rest(commands, 'POST', update(2));
-    expect((await mcp<StudioDocument>(path)).project!.cast[0].content).toMatchObject({
-      startNodeId: 2,
-    });
+    const after = await mcp<StudioDocument>(path);
+    expect(after.project!.cast[0].content).toMatchObject({ startNodeId: 2 });
+    expect(after.capabilities.studioPanoramaScripts).toBe(true);
+    const run = await mcp<Run>(
+      path + '/runs',
+      'POST',
+      { baseVersion: after.baseVersion, durationSeconds: 45, seed: 1 },
+      201,
+    );
+    const route = path + '/runs/' + run.id,
+      controls = route + '/controls';
+    const camera = async () => (await rest<Run>(route)).state?.behaviors?.panoramas?.[0];
+    const view = {
+      kind: 'stage-panorama',
+      spriteId,
+      nodeId: 2,
+      action: 'view',
+      pan: 6.25,
+      tilt: -4,
+      fieldOfView: 55,
+    };
+    const click = { kind: 'stage-panorama', spriteId, nodeId: 2, action: 'click', hotspotId: 2 };
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(camera).toMatchObject({ spriteId, nodeId: 2, pan: 0 });
+    await rest(controls, 'POST', { ...view, tilt: 91 }, 422);
+    await mcp(controls, 'POST', { ...view, nodeId: 99 }, 422);
+    await rest(controls, 'POST', { ...click, hotspotId: 0 }, 422);
+    await mcp(controls, 'POST', view);
+    await expect.poll(camera).toMatchObject({ pan: 6.25, tilt: -4, fieldOfView: 55 });
+    await rest(controls, 'POST', { ...click, action: 'hover' });
+    await expect.poll(camera).toMatchObject({ hotspotId: 2 });
+    await mcp(controls, 'POST', click);
+    await expect.poll(camera).toMatchObject({ nodeId: 1, pan: 0, hotspotId: 0 });
+    const paused = await rest<Run>(controls, 'POST', { kind: 'pause' });
+    const verified = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(verified.lastReplay).toMatchObject({ tick: paused.state?.tick, inputCount: 3 });
+    expect(verified.state).toEqual(paused.state);
+    await rest(controls, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }

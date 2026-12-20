@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
+import { panoramaTrialProject } from './studio-panorama-trial-fixture';
+import { BEHAVIOR_LIMITS, isStudioPanoramaEvent } from '../src/behaviors/language-contract';
 import {
   defaultStudioBehaviorTrialEvent,
   evaluateStudioBehaviorTrial,
@@ -169,6 +170,11 @@ end`,
       'moviePointer',
       'primaryKey',
       'movieKey',
+      'hotspotEnter',
+      'hotspotExit',
+      'hotspotClick',
+      'nodeEnter',
+      'nodeExit',
       'cuePassed',
       'mediaEnded',
     ]);
@@ -190,6 +196,11 @@ end`,
       'spriteTimer',
       'spritePointer',
       'spriteKey',
+      'spriteHotspotEnter',
+      'spriteHotspotExit',
+      'spriteHotspotClick',
+      'spriteNodeEnter',
+      'spriteNodeExit',
       'spriteCuePassed',
       'spriteMediaEnded',
     ]);
@@ -200,6 +211,7 @@ end`,
         expect(
           evaluateStudioBehaviorTrial({
             source: { source: `on ${kind}\nend`, version: 4 },
+            project: isStudioPanoramaEvent(kind) ? panoramaTrialProject() : undefined,
             scope,
             event,
           }),

@@ -201,6 +201,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         expression.args[0].type === 'text'
       )
         targets.set(expression.args[0], 'sprites');
+      if (expression.panorama) targets.set(expression.args[0], 'sprites');
       if (expression.spriteGeometry) {
         targets.set(expression.args[0], 'sprites');
         if (isStudioSpriteHitReader(expression.name)) targets.set(expression.args[1], 'sprites');
@@ -285,8 +286,9 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         }
         // Arguments can reveal the affected event domain, never the ID returned by a call.
         result.computed ??= current;
-        // Field contents, coordinates and drag permission don't carry the identity of a sprite.
-        if (!current.field && !current.spriteGeometry) pending.push(...current.args);
+        // Field contents, geometry and camera readings do not carry the sprite's identity.
+        if (!current.field && !current.spriteGeometry && !current.panorama)
+          pending.push(...current.args);
       } else if (current.kind === 'arithmetic') {
         pending.push(current.first, ...current.operations.map(({ operand }) => operand));
       } else if (current.kind === 'sum') {
@@ -343,6 +345,11 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'pauseGif':
       case 'resumeGif':
       case 'rewindGif':
+      case 'setPan':
+      case 'setTilt':
+      case 'setPanoramaNode':
+      case 'setFieldOfView':
+      case 'enableHotspot':
       case 'setGifFrame':
       case 'setMovieRate':
       case 'setMovieStartTime':

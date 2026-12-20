@@ -237,7 +237,7 @@ func withStudioEventFields(schema object) object {
 	fields["repeating"] = object{"type": "boolean"}
 	fields["persistent"] = object{"type": "boolean"}
 	fields["activity"] = ref("StudioTimeoutActivity")
-	addStudioMediaEventFields(schema)
+	addStudioPlaybackEventFields(schema)
 	return schema
 }
 
@@ -380,7 +380,7 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		"colliderId": explicitID, "otherBodyId": explicitID, "otherColliderId": explicitID, "contactId": explicitID,
 		"contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})))
-	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events."
+	schemas["StudioBehaviorTrialEvent"].(object)["description"] = "One event for the selected scope. Supply spriteId and spanId on sprite events, input on activation, and message, senderSpriteId and senderBindingId on message events. Only spriteMessage, castMessage, frameMessage and movieMessage accept a typed payload or an ordered args array. All four include spriteId and spanId. The last three also require castId. Contact events require body and collider pairs. Begin, Impact and End also require contactId, contactKind and normalImpulseMilliNs. Non-impact impulse is zero. An empty span identifies an untimed sprite. Timers require periodMs, dueTick and iteration. For timer and spriteTimer also supply timerName, repeating, persistent, senderBindingId and senderSpriteId. Supply handler for a named timer, spriteTimer, primaryPointer or primaryKey callback. Omit it for an unnamed handler. Use instance only for movie-scope child methods on timer, moviePrepared, movieStarted, movieStopped, framePrepared or frameExited. Use activity for timeOut. For pointer events supply phase, pointerType, button, x, y, shift, ctrl, alt, meta and charIndex, wordIndex and lineIndex (zero when no glyph is hit). Include spriteId, castId, spanId and bodyId, empty where inapplicable. Only primaryPointer, framePointer and moviePointer can have an empty spriteId and castId for the Stage background. For keyboard events supply phase down, up or cancel, key, code, repeat and the four modifier flags, plus all four target IDs. Only primaryKey, frameKey and movieKey allow the Stage background. For media events supply castId, spriteId, spanId, bodyId, mediaKind, channel and timeMs. Audio has empty spriteId, spanId and bodyId and can target Cast, frame or movie handlers. Video requires a spriteId and can also target sprite handlers. Only cue events require cuePointNumber and cuePointName. Omit both on end events. Panorama events require spriteId, castId, spanId, bodyId, panoramaNode, targetNodeId, hotspotId, pan, tilt and fieldOfView. Use hotspotId zero on node entry or a scripted node exit."
 
 	schemas["StudioBehaviorTrialSavedSelector"] = studioShape("saved", []string{"baseVersion", "definitionId", "scope"}, object{
 		"baseVersion": revision, "definitionId": behaviorID(), "scope": scope,
@@ -581,6 +581,12 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("fadeSoundTo", []string{"channel", "volume", "durationMs"}, object{"channel": studioSoundChannel(), "volume": studioNumber(0, 1), "durationMs": fadeDuration}),
 		effect("setMovieStartTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": startTime}),
 		effect("setMovieStopTime", []string{"spriteId", "time"}, object{"spriteId": explicitID, "time": stopTime}),
+		effect("setPan", []string{"spriteId", "value"}, object{"spriteId": explicitID, "value": studioNumber(-180, 180)}),
+		effect("setTilt", []string{"spriteId", "value"}, object{"spriteId": explicitID, "value": studioNumber(-90, 90)}),
+		effect("setFieldOfView", []string{"spriteId", "value"}, object{"spriteId": explicitID, "value": studioNumber(20, 110)}),
+		effect("setPanoramaNode", []string{"spriteId", "value"}, object{"spriteId": explicitID, "value": studioPanoramaID(1)}),
+		effect("enableHotspot", []string{"spriteId", "hotspotId", "enabled"}, object{"spriteId": explicitID, "hotspotId": studioPanoramaID(1), "enabled": boolean}),
+		effect("cancelNavigation", nil, object{}),
 		effect("pauseGif", []string{"spriteId"}, object{"spriteId": explicitID}),
 		effect("resumeGif", []string{"spriteId"}, object{"spriteId": explicitID}),
 		effect("rewindGif", []string{"spriteId"}, object{"spriteId": explicitID}),

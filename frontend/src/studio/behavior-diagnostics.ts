@@ -19,6 +19,7 @@ import {
   type StudioKeyboardState,
   type StudioInputState,
   isStudioPointerData,
+  isStudioPanoramaAction,
   isStudioSpriteGeometry,
   isStudioSpriteHit,
   type StudioSpriteHit,
@@ -46,6 +47,7 @@ import {
   isStudioCuePointName,
   isStudioCueEvent,
   isStudioMediaEvent,
+  isStudioPanoramaEvent,
   studioPointerButtons,
   studioPointerPhases,
   studioPointerTypes,
@@ -57,6 +59,13 @@ import {
 } from '../behaviors/language-contract';
 import { isMediaAction, StudioMediaTransport } from './media-transport';
 import { RuntimeBitmaps } from './runtime-bitmaps';
+import {
+  checkPanoramaAction,
+  panoramaNodeSample,
+  panoramaReader,
+  panoramaSample,
+  type StudioPanoramaSample,
+} from './behavior-panorama';
 import {
   isStudioGifCommand,
   studioBehaviorMediaCatalog,
@@ -94,6 +103,7 @@ export interface StudioBehaviorTrialInput {
   timers?: unknown;
   /** Private to a captured trial. Fresh trials start timers as "trial". */
   mediaCuePositions?: readonly StudioMediaCueSample[];
+  panoramaSamples?: readonly StudioPanoramaSample[];
   timerBindingId?: string;
 }
 
@@ -117,6 +127,7 @@ export interface StudioBehaviorTrialSeed {
   authoredFrameTempo?: number;
   timers?: readonly StudioTimerSnapshot[];
   mediaCuePositions?: readonly StudioMediaCueSample[];
+  panoramaSamples?: readonly StudioPanoramaSample[];
   timerBindingId?: string;
 }
 
@@ -163,6 +174,7 @@ export function studioBehaviorTraceTrialSeed(
     }),
     ...(row.timers && { timers: row.timers }),
     ...(row.mediaCuePositions && { mediaCuePositions: row.mediaCuePositions }),
+    ...(row.panoramaSamples && { panoramaSamples: row.panoramaSamples }),
     timerBindingId: row.instanceId,
   };
 }
@@ -594,6 +606,20 @@ export function defaultStudioBehaviorTrialEvent(
   const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
   if (isStudioPositionEvent(kind)) return { ...position, kind };
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (isStudioPanoramaEvent(kind)) {
+    const entering = kind === 'nodeEnter' || kind === 'spriteNodeEnter';
+    return {
+      ...sprite,
+      kind,
+      castId: 'test-cast',
+      panoramaNode: entering ? 2 : 1,
+      targetNodeId: 2,
+      hotspotId: entering ? 0 : 1,
+      pan: 0,
+      tilt: 0,
+      fieldOfView: 60,
+    };
+  }
   if (isStudioMediaEvent(kind)) {
     const video = studioBehaviorEventScope(kind) === 'sprite';
     const media = {
@@ -731,6 +757,47 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
   };
   if (isStudioPositionEvent(kind)) return { ...position, kind, ...timerInstance(record, 'event') };
+  if (isStudioPanoramaEvent(kind)) {
+    const angle = (field: string, min: number, max: number) => {
+      const value = record[field];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
+        throw new TrialInputError(
+          'event.' + field,
+          'Enter ' + field + ' from ' + min + ' to ' + max + ' degrees.',
+          'limit',
+        );
+      return value;
+    };
+    const id = (field: string, allowZero = false) => {
+      const value = eventNumber(record[field], field);
+      if ((!allowZero && !value) || value > 2147483647)
+        throw new TrialInputError(
+          'event.' + field,
+          'Choose an ID from ' + (allowZero ? '0' : '1') + ' to 2147483647.',
+          'limit',
+        );
+      return value;
+    };
+    const entering = kind === 'nodeEnter' || kind === 'spriteNodeEnter';
+    const exiting = kind === 'nodeExit' || kind === 'spriteNodeExit';
+    const hotspotId = id('hotspotId', entering || exiting);
+    if (entering && hotspotId !== 0)
+      throw new TrialInputError(
+        'event.hotspotId',
+        'Use zero for the link ID on entering a panorama node.',
+      );
+    return {
+      ...position,
+      ...stageTargetFields(record, true),
+      kind,
+      panoramaNode: id('panoramaNode'),
+      targetNodeId: id('targetNodeId'),
+      hotspotId,
+      pan: angle('pan', -180, 180),
+      tilt: angle('tilt', -90, 90),
+      fieldOfView: angle('fieldOfView', 20, 110),
+    };
+  }
   if (isStudioMediaEvent(kind)) {
     const mediaKind = record.mediaKind;
     if (mediaKind !== 'audio' && mediaKind !== 'video')
@@ -1088,7 +1155,33 @@ export function evaluateStudioBehaviorTrial(
     : undefined;
   const observedGeometry = new Map<string, TrialSpriteGeometry>();
   const observedHits: StudioSpriteHit[] = [];
+  // A trace belongs to its captured project and camera. Never fill gaps in
+  // a captured sample list from today's Cast or a different placement.
+  const scene = input.project ?? { sprites: [], cast: [] };
+  const samples = new Map<string, StudioPanoramaSample>();
+  const camera = (spriteId: string) => {
+    const prior = samples.get(spriteId);
+    if (prior) return prior;
+    const sample = input.panoramaSamples
+      ? input.panoramaSamples.find((p) => p.spriteId === spriteId)
+      : panoramaSample(
+          scene,
+          spriteId,
+          'panoramaNode' in event && event.spriteId === spriteId
+            ? {
+                nodeId: event.panoramaNode,
+                pan: event.pan,
+                tilt: event.tilt,
+                fieldOfView: event.fieldOfView,
+                hotspotId: event.hotspotId,
+              }
+            : undefined,
+        );
+    if (sample) samples.set(spriteId, sample);
+    return sample;
+  };
   const result = runBehavior(program, resolved.bindings, event, {
+    panorama: panoramaReader(scene, camera),
     bitmap: program.usesBitmaps ? new RuntimeBitmaps().begin(event.tick).apply : undefined,
     vector: program.usesVectors ? new RuntimeVectors().begin(event.tick).apply : undefined,
     state: initialProperties,
@@ -1146,11 +1239,21 @@ export function evaluateStudioBehaviorTrial(
   if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
   // Run only the reached commands against a private transport so a trial
   // checks source lengths and the order of range edits without starting playback.
-  if (catalog) {
+  if (catalog || result.actions.some(isStudioPanoramaAction)) {
     const transport = input.project && new StudioMediaTransport(input.project);
     const members = new Map(input.project?.sprites.map(({ id, castId }) => [id, castId]));
     for (const action of result.actions) {
       try {
+        if (isStudioPanoramaAction(action)) {
+          if (action.kind === 'cancelNavigation') continue;
+          const sample = camera(action.spriteId);
+          if (!sample) throw new Error('Choose an active panorama sprite.');
+          checkPanoramaAction(scene, action, sample);
+          if (action.kind === 'setPanoramaNode')
+            samples.set(action.spriteId, panoramaNodeSample(scene, sample, action.value));
+          continue;
+        }
+        if (!catalog) continue;
         if (isStudioGifCommand(action)) {
           const count = catalog.gifSprites.get(action.spriteId);
           if (!count) throw new Error('Choose an animated GIF sprite for “event.spriteId”.');

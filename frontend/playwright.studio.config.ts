@@ -130,6 +130,7 @@ const compiledAlphaCases = new RegExp(
     'REST and MCP wait for the next Score audio cue and trimmed end without scripts',
     'discards a Studio workflow review when another tab edits the scene',
     'previews a Studio workflow, applies an editable Score animation and undoes it in one step',
+    'steers a panorama from a global movie script and replays a vetoed crossing offline',
     'imports two linked QuickTime VR views and navigates them in Studio and the offline Player',
     'REST and MCP convert a local panorama and validate editable linked nodes',
     'REST and MCP share one animated GIF between timed and untimed sprites',

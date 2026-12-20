@@ -19,6 +19,9 @@ import {
   isStudioSpriteHitReader,
   studioStateReaders,
   studioMediaReaders,
+  studioPanoramaReaders,
+  isStudioPanoramaEvent,
+  type StudioPanoramaEventKind,
   isStudioCastCueReader,
   isStudioCuePointName,
   studioInputReaders,
@@ -563,6 +566,16 @@ type StudioKeyEvent = StudioKeyData &
     [K in StudioKeyEventKind]: { kind: K } & (K extends 'primaryKey' ? { handler?: string } : {});
   }[StudioKeyEventKind];
 
+export type StudioPanoramaEvent = Required<StudioSpritePosition> & {
+  castId: string;
+  panoramaNode: number;
+  targetNodeId: number;
+  hotspotId: number;
+  pan: number;
+  tilt: number;
+  fieldOfView: number;
+} & { [K in StudioPanoramaEventKind]: { kind: K } }[StudioPanoramaEventKind];
+
 export type StudioMediaEvent = Required<StudioSpritePosition> & {
   castId: string;
   mediaKind: 'audio' | 'video';
@@ -593,6 +606,7 @@ export type BehaviorStudioEvent =
   | StudioPointerEvent
   | StudioKeyEvent
   | StudioMediaEvent
+  | StudioPanoramaEvent
   | (StudioNamedTimerEvent & { kind: 'timer'; instance?: string })
   | (StudioNamedTimerEvent & StudioSpritePosition & { kind: 'spriteTimer' })
   | (StudioClockEvent & { kind: 'timeOut'; activity: StudioTimeoutActivity })
@@ -780,6 +794,29 @@ type SoundCommand<N, B, Source = unknown> = { channel: N } & (
   | { kind: 'setSoundLoop'; enabled: B }
   | { kind: 'setSoundMute'; enabled: B }
 );
+const panoramaProperties = {
+  pan: 'setPan',
+  tilt: 'setTilt',
+  fieldOfView: 'setFieldOfView',
+  panoramaNode: 'setPanoramaNode',
+} as const;
+type PanoramaSetter = (typeof panoramaProperties)[keyof typeof panoramaProperties];
+type PanoramaCommand<N, B> =
+  | { [K in PanoramaSetter]: { kind: K; value: N } }[PanoramaSetter]
+  | { kind: 'enableHotspot'; hotspotId: N; enabled: B };
+export type StudioPanoramaAction = BehaviorLocation &
+  ((PanoramaCommand<number, boolean> & { spriteId: string }) | { kind: 'cancelNavigation' });
+const panoramaSetters = new Set<string>(Object.values(panoramaProperties));
+export function isStudioPanoramaAction<T extends { kind: string }>(
+  action: T,
+): action is Extract<T, { kind: StudioPanoramaAction['kind'] }> {
+  return (
+    action.kind === 'cancelNavigation' ||
+    action.kind === 'enableHotspot' ||
+    panoramaSetters.has(action.kind)
+  );
+}
+
 type GifCommand<N> =
   | { kind: 'pauseGif' }
   | { kind: 'resumeGif' }
@@ -801,6 +838,7 @@ export type BehaviorStudioAction = BehaviorLocation &
   (
     | StudioTimerAction
     | StudioGifAction
+    | StudioPanoramaAction
     | StudioMediaAction
     | { kind: 'setPrimaryScript'; slot: StudioPrimarySlot; handler: string }
     | { kind: 'flushInputEvents' }
@@ -886,6 +924,12 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   vector?: (operation: StudioVectorOperation) => number | boolean | StudioPoint | void;
   keyboard?: StudioKeyboardState;
   timers?: readonly StudioTimerSnapshot[] | (() => readonly StudioTimerSnapshot[]);
+  /** Read the panorama as it was at handler entry, using Stage coordinates. */
+  panorama?: (
+    reader: keyof typeof studioPanoramaReaders,
+    spriteId: string,
+    arg?: number | StudioPoint,
+  ) => number | StudioRect;
   /** Read the handler's entry snapshot. The interpreter pages complete Cast lists. */
   mediaCues?: (
     reader: keyof typeof studioMediaReaders,
@@ -955,6 +999,7 @@ type Expression =
       keyboard?: true;
       timer?: keyof typeof studioTimerReaders;
       media?: keyof typeof studioMediaReaders;
+      panorama?: keyof typeof studioPanoramaReaders;
       input?: keyof typeof studioInputReaders;
       field?: true;
     });
@@ -1073,6 +1118,8 @@ type Statement = BehaviorLocation &
       }
     | StudioPlacement<Expression, Expression, Expression>
     | (GifCommand<Expression> & { target: MovieTarget })
+    | (PanoramaCommand<Expression, Expression> & { target: MovieTarget })
+    | { kind: 'cancelNavigation' }
     | { kind: 'setMovieRate'; target: MovieTarget; rate: Expression }
     | { kind: 'setMovieTime'; target: MovieTarget; time: Expression }
     | { kind: 'setMovieStartTime'; target: MovieTarget; time: Expression }
@@ -1237,6 +1284,8 @@ export interface BehaviorProgram {
   readonly dependencies?: readonly string[];
   readonly spriteGeometryParameters?: readonly string[];
   readonly eventSpriteGeometry?: true;
+  readonly panoramaParameters?: readonly string[];
+  readonly eventPanorama?: true;
   readonly eventSpriteChannel?: true;
   readonly usesMoveableSprite?: true;
   readonly usesSpriteConstraint?: true;
@@ -1716,6 +1765,26 @@ function soundRange(
   return range;
 }
 
+const panoramaIdLimit = 2_147_483_647;
+const panoramaAngleRanges = {
+  setPan: ['Pan', -180, 180],
+  setTilt: ['Tilt', -90, 90],
+  setFieldOfView: ['Field of view', 20, 110],
+} as const;
+
+function hotspotId(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, panoramaIdLimit, where, 'Hotspot ID', 1);
+}
+
+function panoramaValue(kind: PanoramaSetter, value: BehaviorValue, where: BehaviorLocation) {
+  if (kind === 'setPanoramaNode')
+    return integerInRange(value, panoramaIdLimit, where, 'Panorama node ID', 1);
+  const [label, min, max] = panoramaAngleRanges[kind];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
+    fail('limit', where, label + ' must be from ' + min + ' through ' + max + ' degrees.');
+  return value;
+}
+
 function gifFrame(value: BehaviorValue, where: BehaviorLocation) {
   return integerInRange(value, 255, where, 'GIF frame');
 }
@@ -1880,6 +1949,8 @@ class Parser {
   private index = 0;
   private readonly spriteGeometryParameters = new Set<string>();
   private eventSpriteGeometry = false;
+  private eventPanorama = false;
+  private readonly panoramaParameters = new Set<string>();
   private eventSpriteChannel = false;
   private usesMoveableSprite = false;
   private usesSpriteConstraint = false;
@@ -2070,6 +2141,8 @@ class Parser {
         spriteGeometryParameters: [...this.spriteGeometryParameters],
       }),
       ...(this.eventSpriteGeometry && { eventSpriteGeometry: true as const }),
+      ...(this.eventPanorama && { eventPanorama: true as const }),
+      ...(this.panoramaParameters.size && { panoramaParameters: [...this.panoramaParameters] }),
       ...(this.eventSpriteChannel && { eventSpriteChannel: true as const }),
       ...(this.usesMoveableSprite && { usesMoveableSprite: true as const }),
       ...(this.usesSpriteConstraint && { usesSpriteConstraint: true as const }),
@@ -2526,12 +2599,13 @@ class Parser {
         (!isStudioMessageEvent(event) &&
           !isStudioPointerEvent(event) &&
           !isStudioKeyEvent(event) &&
-          !isStudioMediaEvent(event))
+          !isStudioMediaEvent(event) &&
+          !isStudioPanoramaEvent(event))
       )
         fail(
           'context',
           start,
-          `${start.text} requires a Studio message, pointer, key or media handler.`,
+          `${start.text} requires a Studio message, pointer, key, media or panorama handler.`,
         );
       line.finish();
       return { ...where, kind: start.text };
@@ -2858,6 +2932,22 @@ class Parser {
         line.expect('sprite');
         line.finish();
         return { ...where, kind: 'setSpriteConstraint' };
+      }
+      case 'enableHotspot': {
+        if (!this.studio) break;
+        const args = this.actionArguments('enableHotspot', event, start);
+        line.expect('sprite');
+        const target = this.panoramaTarget(this.parseExpression(line, event, args.target));
+        const id = this.stageArgument(line, event, args.hotspotId, hotspotId);
+        const enabled = this.parseExpression(line, event, args.enabled);
+        line.finish();
+        return { ...where, kind: 'enableHotspot', target, hotspotId: id, enabled };
+      }
+      case 'cancelNavigation': {
+        if (!this.studio) break;
+        this.actionArguments('cancelNavigation', event, start);
+        line.finish();
+        return { ...where, kind: 'cancelNavigation' };
       }
       case 'puppetTempo': {
         if (!this.studio) break;
@@ -3696,6 +3786,16 @@ class Parser {
     return bodyId;
   }
 
+  private panoramaTarget(operand: Expression): MovieTarget {
+    if (operand.kind === 'field' && operand.name === 'event.spriteId') {
+      this.eventPanorama = true;
+      return { ...location(operand), kind: 'field', type: 'text', name: 'event.spriteId' };
+    }
+    const target = this.studioBindingTarget(operand, 'Stage sprite');
+    this.panoramaParameters.add(target.name);
+    return target;
+  }
+
   private parseMediaTarget(
     line: SourceLine,
     event: BehaviorEvent['kind'],
@@ -3714,6 +3814,26 @@ class Parser {
       const property = line.peek().text;
       if (property === 'pixel' && line.peek(1).text === 'of')
         return this.parseBitmapWrite(line, event, start);
+      if (
+        Object.hasOwn(panoramaProperties, property) &&
+        line.peek(1).text === 'of' &&
+        line.peek(2).text === 'sprite'
+      ) {
+        const kind = panoramaProperties[property as keyof typeof panoramaProperties];
+        const args = this.actionArguments(kind, event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        const target = this.panoramaTarget(this.parseExpression(line, event, args.target));
+        line.expect('to');
+        const value =
+          kind === 'setPanoramaNode'
+            ? this.parseExpression(line, event, args.value)
+            : this.parseAdjustment(line, event, args.value);
+        if (value.kind === 'literal') panoramaValue(kind, value.value, value);
+        line.finish();
+        return { ...location(start), kind, target, value };
+      }
       if (
         (property === 'gifFrame' ||
           property === 'movieRate' ||
@@ -4590,6 +4710,18 @@ class Parser {
         args,
       };
     }
+    if (!definition && Object.hasOwn(studioPanoramaReaders, token.text)) {
+      if (this.currentFunction)
+        fail('context', token, 'Read a panorama only in a Studio event handler.');
+      const name = token.text as keyof typeof studioPanoramaReaders;
+      const { args: signature, result } = studioPanoramaReaders[name];
+      if (args.length !== signature.length || signature.some((type, i) => type !== args[i].type))
+        fail('type', token, 'Expected ' + name + '(' + signature.join(', ') + ').');
+      const [target, id] = args;
+      args[0] = this.panoramaTarget(target);
+      if (name === 'getHotSpotRect' && id.kind === 'literal') hotspotId(id.value, id);
+      return { ...location(token), kind: 'call', panorama: name, type: result, name, args };
+    }
     if (!definition && Object.hasOwn(studioGeometryReaders, token.text)) {
       if (this.currentFunction)
         fail('context', token, 'Read Stage sprite geometry only in a Studio event handler.');
@@ -5062,6 +5194,16 @@ function eventFields(
     case 'castMessage':
     case 'frameMessage':
     case 'movieMessage':
+    case 'hotspotEnter':
+    case 'hotspotExit':
+    case 'hotspotClick':
+    case 'nodeEnter':
+    case 'nodeExit':
+    case 'spriteHotspotEnter':
+    case 'spriteHotspotExit':
+    case 'spriteHotspotClick':
+    case 'spriteNodeEnter':
+    case 'spriteNodeExit':
     case 'spriteCuePassed':
     case 'castCuePassed':
     case 'frameCuePassed':
@@ -5149,6 +5291,16 @@ function eventFields(
             }
           : {}),
         ...('castId' in event ? { 'event.castId': event.castId } : {}),
+        ...('panoramaNode' in event
+          ? {
+              'event.panoramaNode': event.panoramaNode,
+              'event.targetNodeId': event.targetNodeId,
+              'event.hotspotId': event.hotspotId,
+              'event.pan': event.pan,
+              'event.tilt': event.tilt,
+              'event.fieldOfView': event.fieldOfView,
+            }
+          : {}),
         ...('mediaKind' in event
           ? {
               'event.mediaKind': event.mediaKind,
@@ -5732,6 +5884,40 @@ export function runBehavior(
     actions.push(action);
   }
 
+  function panoramaRead(
+    reader: keyof typeof studioPanoramaReaders,
+    [target, argument]: Expression[],
+    where: BehaviorLocation,
+  ): StudioValue {
+    if (!options.panorama) fail('binding', where, 'Panoramas are unavailable in this host.');
+    const raw = read(target);
+    const id =
+      target.kind === 'field' && typeof raw === 'string'
+        ? raw
+        : studioBindingId(raw, target, 'Choose a saved panorama sprite UUID.');
+    let arg: number | StudioPoint | undefined;
+    if (reader === 'getHotSpotRect') arg = hotspotId(read(argument), argument);
+    if (reader === 'ptToHotSpotID') {
+      const point = evaluate(argument);
+      if (!validGeometry('point', point)) fail('type', argument, 'Choose a Stage point.');
+      arg = point;
+    }
+    let result: number | StudioRect;
+    try {
+      result = arg === undefined ? options.panorama(reader, id) : options.panorama(reader, id, arg);
+    } catch (error) {
+      fail('binding', where, (error instanceof Error && error.message) || 'Panorama read failed.');
+    }
+    if (reader === 'getHotSpotRect') {
+      if (validGeometry('rect', result)) return { ...result };
+    } else if (typeof result === 'number') {
+      if (reader === 'ptToHotSpotID')
+        return integerInRange(result, panoramaIdLimit, where, 'Hotspot ID');
+      return panoramaValue(panoramaProperties[reader], result, where);
+    }
+    fail('binding', where, 'The panorama returned an invalid value.');
+  }
+
   function mediaCueRead(
     reader: keyof typeof studioMediaReaders,
     [source, index]: Expression[],
@@ -5995,6 +6181,7 @@ export function runBehavior(
       return readStudioInput(inputAtEntry(expression), expression.input, event.tick);
     }
     if (expression.timer) return timerCall(expression.timer, expression.args, expression);
+    if (expression.panorama) return panoramaRead(expression.panorama, expression.args, expression);
     if (expression.media) return mediaCueRead(expression.media, expression.args, expression);
     if (expression.field) return fieldCall(expression);
     if (expression.keyboard) {
@@ -6431,6 +6618,34 @@ export function runBehavior(
             const { shape, filled } = statement;
             artworkEffect({ ...base, kind: statement.kind, shape, filled, width, height, color });
           }
+          break;
+        }
+        case 'setPan':
+        case 'setTilt':
+        case 'setFieldOfView':
+        case 'setPanoramaNode':
+        case 'enableHotspot': {
+          const { target, kind } = statement;
+          const spriteId =
+            target.kind === 'field'
+              ? 'spriteId' in event && event.spriteId
+              : studioBindingId(read(target), target, 'Choose a saved panorama sprite UUID.');
+          if (!spriteId) fail('binding', target, 'Choose a Stage panorama sprite.');
+          if (kind === 'enableHotspot')
+            actions.push({
+              ...where,
+              kind,
+              spriteId,
+              hotspotId: hotspotId(read(statement.hotspotId), statement.hotspotId),
+              enabled: read(statement.enabled) as boolean,
+            });
+          else
+            actions.push({
+              ...where,
+              kind,
+              spriteId,
+              value: panoramaValue(kind, read(statement.value), statement.value),
+            });
           break;
         }
         case 'pauseGif':
@@ -6880,6 +7095,7 @@ export function runBehavior(
           actions.push({ ...where, kind: statement.kind, fps });
           break;
         }
+        case 'cancelNavigation':
         case 'holdScore':
         case 'playScore':
         case 'stepScoreForward':
