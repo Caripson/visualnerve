@@ -16,6 +16,10 @@ export function isMediaAction(action: BehaviorAction): action is StudioMediaActi
     case 'resumeSound':
     case 'stopSound':
     case 'setSoundVolume':
+    case 'setSoundPan':
+    case 'fadeInSound':
+    case 'fadeOutSound':
+    case 'fadeSoundTo':
     case 'setSoundLoop':
     case 'setSoundMute':
       return true;
@@ -42,6 +46,9 @@ interface Sound extends Anchor {
   status: 'playing' | 'paused' | 'stopped' | 'ended';
   queue: string[];
   volume: number;
+  pan: number;
+  pendingPan?: number;
+  fade?: { from: number; to: number; startTick: number; endTick: number };
   muted: boolean;
   loop: boolean;
 }
@@ -56,6 +63,14 @@ export interface StudioMediaSnapshot {
     revision: number;
   }[];
   sounds: (Omit<Sound, 'tick' | 'offset'> & { timeSeconds: number })[];
+}
+
+// A channel retains its stereo position until the fade ends, including when
+// a later level command cuts that fade short.
+function endFade(sound: Sound) {
+  if (sound.pendingPan !== undefined) sound.pan = sound.pendingPan;
+  delete sound.pendingPan;
+  delete sound.fade;
 }
 
 function movieAt(movie: Movie, tick: number): Movie {
@@ -124,6 +139,18 @@ export class StudioMediaTransport {
 
   private soundAt(anchor: Sound, tick: number): Sound {
     const sound = { ...anchor, tick, queue: [...anchor.queue] };
+    // The envelope belongs to the channel, not the current Cast member.
+    // Always sample from its original endpoints, even after pause or a loop.
+    if (anchor.fade) {
+      const { from, to, startTick, endTick } = anchor.fade;
+      if (tick >= endTick) {
+        sound.volume = to;
+        endFade(sound);
+      } else {
+        sound.volume = from + (to - from) * ((tick - startTick) / (endTick - startTick));
+        sound.fade = { ...anchor.fade };
+      }
+    }
     if (sound.status !== 'playing') return sound;
     sound.offset += tick - anchor.tick;
     while (sound.castId) {
@@ -159,6 +186,7 @@ export class StudioMediaTransport {
           status: 'stopped',
           queue: [],
           volume: 1,
+          pan: 0,
           muted: false,
           loop: false,
           revision: 0,
@@ -198,9 +226,34 @@ export class StudioMediaTransport {
         sound.queue = [];
         sound.revision++;
         break;
+      case 'setSoundPan':
+        if (sound.fade) sound.pendingPan = action.pan;
+        else sound.pan = action.pan;
+        break;
       case 'setSoundVolume':
+        endFade(sound);
         sound.volume = action.volume;
         break;
+      case 'fadeInSound':
+      case 'fadeOutSound':
+      case 'fadeSoundTo': {
+        endFade(sound);
+        const from = action.kind === 'fadeInSound' ? 0 : sound.volume;
+        const to =
+          action.kind === 'fadeSoundTo'
+            ? action.volume
+            : action.kind === 'fadeOutSound'
+              ? 0
+              : sound.volume;
+        sound.fade = {
+          from,
+          to,
+          startTick: tick,
+          endTick: tick + action.durationMs * (studioScoreTicksPerSecond / 1000),
+        };
+        sound.volume = from;
+        break;
+      }
       case 'setSoundLoop':
         sound.loop = action.enabled;
         break;

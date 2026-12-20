@@ -608,9 +608,13 @@ With `capabilities.studioScoreTransport`, [inspect script tempo](STUDIO_DEV_MCP.
 
 With `capabilities.studioMediaTransport`, [inspect independent playback](STUDIO_DEV_MCP.md#inspect-scripted-media) in `state.behaviors.media`. A saved video sprite and the eight script sound channels can keep playing while Score waits. Read the queue in playback order and compare a captured handler trial with the original trace.
 
+With `capabilities.studioSoundMix`, [inspect a stereo fade](STUDIO_DEV_MCP.md#inspect-a-stereo-fade). Use `pan` for the position in effect and `pendingPan` for the next position. A captured trial proposes the duration in milliseconds. The run reports progress in ticks.
+
 With `capabilities.studioFrameNavigation`, [inspect a repeating frame](STUDIO_DEV_MCP.md#inspect-a-repeating-frame) in a captured trial. Compare `gotoScoreFrame` and `loopScoreMarker` proposals with `frame` and `marker-loop` arrivals.
 
 When `capabilities.studioPlaySequences` is true, [inspect sequence playback](STUDIO_DEV_MCP.md#inspect-sequence-playback) via `visual_nerve_request`. Read `state.score.sequenceDepth` and the `play` and `return` arrivals before and after each activation. With `capabilities.studioPlayContinuations`, follow `resumedFromLine` in the Behavior trace and `suspendedAtLine` in an isolated trial.
+
+Create `studio-night-mix` to [try Night mix](STUDIO_DEV_MCP.md#try-night-mix). After reviewing both scripts, follow a crossfade on channels 1 and 2, swap speakers and compare a paused snapshot with replay.
 
 Create `studio-postcards` to [try Coast postcards](STUDIO_DEV_MCP.md#try-coast-postcards). Review and allow **Turn card**. Use `visual_nerve_request` to send a primary `stage-pointer` release to **Visit headland** and inspect the `goto` arrival and its bound marker.
 

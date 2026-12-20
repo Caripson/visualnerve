@@ -622,6 +622,15 @@ on spriteActivated
   set mute of sound 1 to true
   set loop of sound 1 to true
   pause sound 1
+  set pan of sound 1 to -100
+  fade sound 1 to 0.6 over 60000 ms
+  set pan of sound 1 to 20
+  set pan of sound 1 to 80
+  fade in sound 2
+  set pan of sound 2 to -40
+  set volume of sound 2 to 0.25
+  fade out sound 3 over 100 ms
+  set pan of sound 3 to 100
 end`;
   project.behaviorInstances = [{ ...fixture.binding, parameters: { screen } }];
   await openScriptedStage(page, fixture);
@@ -636,8 +645,8 @@ end`;
     const mcp = client(request, 'mcp');
     const path = `/diagrams/${graph.diagram.id}/studio`;
     const { capabilities, baseVersion } = await rest<StudioDocument>(path);
-    expect(capabilities.studioMediaTransport).toBe(true);
-    expect((await mcp<StudioDocument>(path)).capabilities.studioMediaTransport).toBe(true);
+    expect(capabilities).toMatchObject({ studioMediaTransport: true, studioSoundMix: true });
+    expect((await mcp<StudioDocument>(path)).capabilities).toEqual(capabilities);
     const { id } = await mcp<Run>(
       path + '/runs',
       'POST',
@@ -651,6 +660,8 @@ end`;
       kind: 'sprite-activate',
       spriteId: fixture.spriteId,
     });
+    const startTick = acceptedActivationTick!;
+    const fadeTicks = 60 * 3000;
     await expect
       .poll(async () => (await rest<Run>(run)).state?.behaviors?.media)
       .toMatchObject({
@@ -668,7 +679,9 @@ end`;
           {
             channel: 1,
             castId: theme.id,
-            volume: 0.5,
+            pan: -100,
+            pendingPan: 80,
+            fade: { from: 0.5, to: 0.6, startTick, endTick: startTick + fadeTicks },
             muted: true,
             loop: true,
             queue: [next.id],
@@ -676,12 +689,21 @@ end`;
             timeSeconds: 0,
             revision: expect.any(Number),
           },
+          { channel: 2, status: 'stopped', volume: 0.25, pan: -40 },
+          { channel: 3, status: 'stopped', volume: 0, pan: 100 },
         ],
       });
     await rest(controls, 'POST', { kind: 'pause' });
     const { state, snapshotId } = await mcp<Run>(run);
     const { media, trace } = state!.behaviors!;
     expect(media).toEqual((await rest<Run>(run)).state?.behaviors?.media);
+    const [active, interrupted, finished] = media!.sounds;
+    expect(active.volume).toBeGreaterThan(0.5);
+    expect(active.volume).toBeCloseTo(0.5 + 0.1 * ((state!.tick - startTick) / fadeTicks), 8);
+    for (const sound of [interrupted, finished]) {
+      expect(sound).not.toHaveProperty('pendingPan');
+      expect(sound).not.toHaveProperty('fade');
+    }
     const traceIndex = trace.findIndex(
       ({ event, outcome }) =>
         event.kind === 'spriteActivated' &&
@@ -705,6 +727,15 @@ end`;
           { kind: 'setSoundMute', channel: 1, enabled: true },
           { kind: 'setSoundLoop', channel: 1, enabled: true },
           { kind: 'pauseSound', channel: 1 },
+          { kind: 'setSoundPan', channel: 1, pan: -100 },
+          { kind: 'fadeSoundTo', channel: 1, volume: 0.6, durationMs: 60000 },
+          { kind: 'setSoundPan', channel: 1, pan: 20 },
+          { kind: 'setSoundPan', channel: 1, pan: 80 },
+          { kind: 'fadeInSound', channel: 2, durationMs: 1000 },
+          { kind: 'setSoundPan', channel: 2, pan: -40 },
+          { kind: 'setSoundVolume', channel: 2, volume: 0.25 },
+          { kind: 'fadeOutSound', channel: 3, durationMs: 100 },
+          { kind: 'setSoundPan', channel: 3, pan: 100 },
         ],
       },
     });
@@ -20047,6 +20078,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       'studio-matte',
       'studio-minimap',
       'studio-moveable',
+      'studio-night-mix',
       'studio-orbit-lights',
       'studio-pinwheels',
       'studio-pixel-arcade',
@@ -20069,6 +20101,32 @@ test('REST and MCP discover Studio templates and make independent editable copie
     const desk = await mcp<TemplateRecord>('/templates/studio-print-desk');
     expect(desk).toMatchObject({ id: 'studio-print-desk', name: 'Print desk', builtin: true });
     expect(desk.graph.nodes).toHaveLength(0);
+    const night = await mcp<TemplateRecord>('/templates/studio-night-mix');
+    expect(night).toMatchObject({
+      id: 'studio-night-mix',
+      name: 'Night mix',
+      builtin: true,
+      graph: { nodes: [], diagram: { type: 'freeform' } },
+    });
+    const originals = getStudioProject(night.graph)!.mediaAssets!;
+    expect(originals).toHaveLength(2);
+    expect(new Set(originals.map(({ sha256 }) => sha256)).size).toBe(2);
+    for (const asset of originals) {
+      expect(asset).toMatchObject({
+        kind: 'audio',
+        mime: 'audio/wav',
+        durationMs: 8000,
+        byteLength: 256044,
+      });
+      const wav = Buffer.from(asset.data, 'base64');
+      expect(wav.length).toBe(asset.byteLength);
+      expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+      expect(wav.readUInt16LE(20)).toBe(1);
+      expect(wav.readUInt16LE(22)).toBe(1);
+      expect(wav.readUInt32LE(24)).toBe(16000);
+      expect(wav.readUInt16LE(34)).toBe(16);
+      expect(createHash('sha256').update(wav).digest('hex')).toBe(asset.sha256);
+    }
     const mass = await mcp<TemplateRecord>('/templates/studio-mass-and-impulse');
     expect(mass).toMatchObject({ id: 'studio-mass-and-impulse', builtin: true });
     expect(getStudioProject(mass.graph)?.bodies).toMatchObject([{ massKg: 1 }, { massKg: 4 }]);
@@ -20141,6 +20199,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-proof', 'freeform'],
       ['studio-print-desk', 'freeform'],
       ['studio-postcards', 'freeform'],
+      ['studio-night-mix', 'freeform'],
       ['studio-sunrise', 'freeform'],
       ['studio-pinwheels', 'freeform'],
       ['studio-launch-clock', 'freeform'],
@@ -20202,6 +20261,55 @@ test('REST and MCP discover Studio templates and make independent editable copie
               definitionId: script.id,
               enabled: true,
               parameters: { target: marker.id },
+            }),
+          );
+        }
+      }
+      if (templateKey === 'studio-night-mix') {
+        expect(created.id).not.toBe(night.graph.diagram.id);
+        expect(document.capabilities).toMatchObject({
+          studioMediaTransport: true,
+          studioSoundMix: true,
+        });
+        const { cast, sprites, mediaAssets, movieBehaviors, behaviorInstances } = document.project!;
+        const tape = document.definitions.find(({ name }) => name === 'Tape start')!;
+        const mix = document.definitions.find(({ name }) => name === 'Mix')!;
+        expect(tape.version).toBe(4);
+        expect(tape.source).toContain('on startMovie');
+        expect(tape.source).toContain('hold score');
+        expect(movieBehaviors).toMatchObject([{ definitionId: tape.id, enabled: true }]);
+        expect(mediaAssets).toHaveLength(2);
+        for (const [channel, name, pan] of [
+          [1, 'Bass line', -100],
+          [2, 'Bells', 100],
+        ] as const) {
+          expect(tape.source).toContain(`play sound ${channel} member "${name}"`);
+          expect(tape.source).toContain(`set pan of sound ${channel} to ${pan}`);
+          const members = cast.filter((member) => member.name === name);
+          expect(members).toHaveLength(1);
+          const { content } = members[0];
+          const sound = mediaAssets!.find(
+            ({ id }) => content.kind === 'media' && content.assetId === id,
+          )!;
+          expect(sound.sha256).toBe(originals[channel - 1].sha256);
+          expect(sound.id).not.toBe(originals[channel - 1].id);
+          expect(sound).not.toHaveProperty('data');
+        }
+        expect(mix.version).toBe(4);
+        expect(mix.source).toContain('on spriteActivated');
+        expect(behaviorInstances).toHaveLength(6);
+        for (const choice of ['Bass', 'Bells', 'Both', 'Swap', 'Fade out', 'Fade in']) {
+          const button = sprites.find(({ name }) => name === choice)!;
+          expect(cast.find(({ id }) => id === button.castId)?.content).toMatchObject({
+            kind: 'button',
+            text: choice,
+          });
+          expect(behaviorInstances).toContainEqual(
+            expect.objectContaining({
+              spriteId: button.id,
+              definitionId: mix.id,
+              enabled: true,
+              parameters: { choice },
             }),
           );
         }

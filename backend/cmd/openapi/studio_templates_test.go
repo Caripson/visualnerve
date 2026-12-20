@@ -15,6 +15,9 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		if !strings.Contains(op["description"].(string), "Studio workspace") || op["x-visual-nerve-studio-required"] != nil {
 			t.Fatal("ordinary template reads remain available, with studio-only template records", path)
 		}
+		if !strings.Contains(op["description"].(string), "studio-night-mix (Night mix)") {
+			t.Fatal("Studio template discovery must name the sound mixer", path)
+		}
 	}
 	schemas := doc["components"].(object)["schemas"].(object)
 	input := schemas["DiagramInput"].(object)
@@ -38,6 +41,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		"studio-proof":         "freeform",
 		"studio-print-desk":    "freeform",
 		"studio-postcards":     "freeform",
+		"studio-night-mix":     "freeform",
 		"studio-sunrise":       "freeform",
 		"studio-pinwheels":     "freeform",
 		"studio-launch-clock":  "freeform",
@@ -58,6 +62,9 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactCreationInputs(t *testi
 		if !slices.Contains(enum, any(key)) {
 			t.Fatal("missing supported Studio key", key)
 		}
+	}
+	if slices.Index(enum, "studio-night-mix") != slices.Index(enum, "studio-postcards")+1 {
+		t.Fatal("Night mix must follow Coast postcards in the Studio template catalog")
 	}
 	constraints := input["allOf"].([]any)
 	var found map[string]string

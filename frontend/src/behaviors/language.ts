@@ -752,6 +752,10 @@ type SoundCommand<N, B, Source = unknown> = { channel: N } & (
   | { kind: 'resumeSound' }
   | { kind: 'stopSound' }
   | { kind: 'setSoundVolume'; volume: N }
+  | { kind: 'setSoundPan'; pan: N }
+  | { kind: 'fadeInSound'; durationMs: N }
+  | { kind: 'fadeOutSound'; durationMs: N }
+  | { kind: 'fadeSoundTo'; volume: N; durationMs: N }
   | { kind: 'setSoundLoop'; enabled: B }
   | { kind: 'setSoundMute'; enabled: B }
 );
@@ -1617,6 +1621,14 @@ function soundVolume(value: BehaviorValue, where: BehaviorLocation) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
     fail('limit', where, 'Use a sound volume from 0 to 1.');
   return value;
+}
+
+function soundPan(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 100, where, 'Sound pan', -100);
+}
+
+function fadeDurationMs(value: BehaviorValue, where: BehaviorLocation) {
+  return integerInRange(value, 604_800_000, where, 'Fade duration in milliseconds', 1);
 }
 
 function scoreTempo(value: BehaviorValue, where: BehaviorLocation, allowRelease = false) {
@@ -2729,6 +2741,24 @@ class Parser {
       case 'go':
         if (this.studio) return this.parseScoreNavigation(line, start, event);
         break;
+      case 'fade': {
+        if (!this.studio) break;
+        const kind = line.accept('in')
+          ? 'fadeInSound'
+          : line.accept('out')
+            ? 'fadeOutSound'
+            : 'fadeSoundTo';
+        const args = this.actionArguments(kind, event, start);
+        line.expect('sound');
+        const channel = this.stageArgument(line, event, args.channel, soundChannel);
+        if (kind === 'fadeSoundTo') {
+          line.expect('to');
+          const volume = this.parseSoundVolume(line, event, args.volume);
+          const durationMs = this.parseFadeDuration(line, event);
+          return { ...where, kind, channel, volume, durationMs };
+        }
+        return { ...where, kind, channel, durationMs: this.parseFadeDuration(line, event) };
+      }
       case 'resume':
       case 'play':
       case 'queue':
@@ -2869,7 +2899,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, hold, resume, step, puppetTempo, apply, add, delete or remove.',
+          'Expected if, local, set, create, place, puppetSprite, draw, fill, copy, erase, highlight, repeat, send, signal score, go, play, queue, pause, stop, fade, hold, resume, step, puppetTempo, apply, add, delete or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -2959,6 +2989,27 @@ class Parser {
     const value = this.parseExpression(line, event, type, 'decimal');
     this.parsingAdjustment = false;
     return value;
+  }
+
+  private parseSoundVolume(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+  ) {
+    const volume = this.parseAdjustment(line, event, type);
+    if (volume.kind === 'literal') soundVolume(volume.value, volume);
+    return volume;
+  }
+
+  private parseFadeDuration(line: SourceLine, event: BehaviorEvent['kind']): Expression {
+    if (!line.accept('over')) {
+      line.finish();
+      return { ...location(line.peek()), kind: 'literal', type: 'number', value: 1000 };
+    }
+    const duration = this.stageArgument(line, event, 'number', fadeDurationMs);
+    line.expect('ms');
+    line.finish();
+    return duration;
   }
 
   private stageArgument(
@@ -3516,11 +3567,19 @@ class Parser {
         return { ...location(start), kind, target, time };
       }
       if (
-        (property === 'volume' || property === 'loop' || property === 'mute') &&
+        (property === 'volume' ||
+          property === 'pan' ||
+          property === 'loop' ||
+          property === 'mute') &&
         line.peek(1).text === 'of'
       ) {
         const kind = (
-          { volume: 'setSoundVolume', loop: 'setSoundLoop', mute: 'setSoundMute' } as const
+          {
+            volume: 'setSoundVolume',
+            pan: 'setSoundPan',
+            loop: 'setSoundLoop',
+            mute: 'setSoundMute',
+          } as const
         )[property];
         const args = this.actionArguments(kind, event, start);
         line.take();
@@ -3529,10 +3588,14 @@ class Parser {
         const channel = this.stageArgument(line, event, args.channel, soundChannel);
         line.expect('to');
         if (kind === 'setSoundVolume') {
-          const volume = this.parseAdjustment(line, event, args.volume);
-          if (volume.kind === 'literal') soundVolume(volume.value, volume);
+          const volume = this.parseSoundVolume(line, event, args.volume);
           line.finish();
           return { ...location(start), kind, channel, volume };
+        }
+        if (kind === 'setSoundPan') {
+          const pan = this.stageArgument(line, event, args.pan, soundPan);
+          line.finish();
+          return { ...location(start), kind, channel, pan };
         }
         const enabled = this.parseExpression(line, event, args.enabled);
         line.finish();
@@ -6112,18 +6175,40 @@ export function runBehavior(
         case 'resumeSound':
         case 'stopSound':
         case 'setSoundVolume':
+        case 'setSoundPan':
+        case 'fadeInSound':
+        case 'fadeOutSound':
+        case 'fadeSoundTo':
         case 'setSoundLoop':
         case 'setSoundMute': {
           const channel = soundChannel(read(statement.channel), statement.channel);
           const { kind } = statement;
           if (kind === 'playSound' || kind === 'queueSound')
             actions.push({ ...where, kind, channel, member: statement.member });
-          else if (kind === 'setSoundVolume')
+          else if (kind === 'setSoundPan')
             actions.push({
               ...where,
               kind,
               channel,
-              volume: soundVolume(read(statement.volume), statement.volume),
+              pan: soundPan(read(statement.pan), statement.pan),
+            });
+          else if (kind === 'setSoundVolume' || kind === 'fadeSoundTo') {
+            const volume = soundVolume(read(statement.volume), statement.volume);
+            if (kind === 'setSoundVolume') actions.push({ ...where, kind, channel, volume });
+            else
+              actions.push({
+                ...where,
+                kind,
+                channel,
+                volume,
+                durationMs: fadeDurationMs(read(statement.durationMs), statement.durationMs),
+              });
+          } else if (kind === 'fadeInSound' || kind === 'fadeOutSound')
+            actions.push({
+              ...where,
+              kind,
+              channel,
+              durationMs: fadeDurationMs(read(statement.durationMs), statement.durationMs),
             });
           else if (kind === 'setSoundLoop' || kind === 'setSoundMute')
             actions.push({ ...where, kind, channel, enabled: read(statement.enabled) as boolean });

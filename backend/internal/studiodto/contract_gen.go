@@ -1259,6 +1259,7 @@ type StudioAuthoringCapabilities struct {
 	StudioScoreTransport            *bool    `json:"studioScoreTransport,omitempty"`
 	StudioScriptInheritance         *bool    `json:"studioScriptInheritance,omitempty"`
 	StudioSharedScripts             *bool    `json:"studioSharedScripts,omitempty"`
+	StudioSoundMix                  *bool    `json:"studioSoundMix,omitempty"`
 	StudioSpriteBackdropInk         *bool    `json:"studioSpriteBackdropInk,omitempty"`
 	StudioSpriteColorInk            *bool    `json:"studioSpriteColorInk,omitempty"`
 	StudioSpriteEditability         *bool    `json:"studioSpriteEditability,omitempty"`
@@ -1719,6 +1720,10 @@ func (*StudioBehaviorTrialEffectSetVectorClosed) isStudioBehaviorTrialEffectVari
 func (*StudioBehaviorTrialEffectSetVectorStroke) isStudioBehaviorTrialEffectVariant()         {}
 func (*StudioBehaviorTrialEffectSetVectorFill) isStudioBehaviorTrialEffectVariant()           {}
 func (*StudioBehaviorTrialEffectPlaceVector) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectSetSoundPan) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectFadeInSound) isStudioBehaviorTrialEffectVariant()             {}
+func (*StudioBehaviorTrialEffectFadeOutSound) isStudioBehaviorTrialEffectVariant()            {}
+func (*StudioBehaviorTrialEffectFadeSoundTo) isStudioBehaviorTrialEffectVariant()             {}
 
 var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "spriteId"}, path: []string{"kind"}, values: []string{"setSpritePosition"}},
@@ -1799,6 +1804,10 @@ var rulesForStudioBehaviorTrialEffect = []variantRule{
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "color", "width"}, path: []string{"kind"}, values: []string{"setVectorStroke"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "fill"}, path: []string{"kind"}, values: []string{"setVectorFill"}},
 	{token: objectToken, required: []string{"kind", "line", "column", "vector", "channel", "x", "y", "width", "height"}, path: []string{"kind"}, values: []string{"placeVector"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "pan"}, path: []string{"kind"}, values: []string{"setSoundPan"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "durationMs"}, path: []string{"kind"}, values: []string{"fadeInSound"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "durationMs"}, path: []string{"kind"}, values: []string{"fadeOutSound"}},
+	{token: objectToken, required: []string{"kind", "line", "column", "channel", "volume", "durationMs"}, path: []string{"kind"}, values: []string{"fadeSoundTo"}},
 }
 
 func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
@@ -1964,6 +1973,14 @@ func (value *StudioBehaviorTrialEffect) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioBehaviorTrialEffectSetVectorFill)
 	case 77:
 		decoded = new(StudioBehaviorTrialEffectPlaceVector)
+	case 78:
+		decoded = new(StudioBehaviorTrialEffectSetSoundPan)
+	case 79:
+		decoded = new(StudioBehaviorTrialEffectFadeInSound)
+	case 80:
+		decoded = new(StudioBehaviorTrialEffectFadeOutSound)
+	case 81:
+		decoded = new(StudioBehaviorTrialEffectFadeSoundTo)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioBehaviorTrialEffect: %w", err)
@@ -2131,6 +2148,14 @@ func (value StudioBehaviorTrialEffect) MarshalJSON() ([]byte, error) {
 		expected = 76
 	case *StudioBehaviorTrialEffectPlaceVector:
 		expected = 77
+	case *StudioBehaviorTrialEffectSetSoundPan:
+		expected = 78
+	case *StudioBehaviorTrialEffectFadeInSound:
+		expected = 79
+	case *StudioBehaviorTrialEffectFadeOutSound:
+		expected = 80
+	case *StudioBehaviorTrialEffectFadeSoundTo:
+		expected = 81
 	default:
 		return nil, fmt.Errorf("StudioBehaviorTrialEffect needs a variant")
 	}
@@ -6088,6 +6113,39 @@ type StudioBehaviorTrialEffectPlaceVector struct {
 	Y       int64  `json:"y"`
 }
 
+type StudioBehaviorTrialEffectSetSoundPan struct {
+	Channel int64  `json:"channel"`
+	Column  int64  `json:"column"`
+	Kind    string `json:"kind"`
+	Line    int64  `json:"line"`
+	Pan     int64  `json:"pan"`
+}
+
+type StudioBehaviorTrialEffectFadeInSound struct {
+	Channel    int64  `json:"channel"`
+	Column     int64  `json:"column"`
+	DurationMs int64  `json:"durationMs"`
+	Kind       string `json:"kind"`
+	Line       int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectFadeOutSound struct {
+	Channel    int64  `json:"channel"`
+	Column     int64  `json:"column"`
+	DurationMs int64  `json:"durationMs"`
+	Kind       string `json:"kind"`
+	Line       int64  `json:"line"`
+}
+
+type StudioBehaviorTrialEffectFadeSoundTo struct {
+	Channel    int64   `json:"channel"`
+	Column     int64   `json:"column"`
+	DurationMs int64   `json:"durationMs"`
+	Kind       string  `json:"kind"`
+	Line       int64   `json:"line"`
+	Volume     float64 `json:"volume"`
+}
+
 type StudioBehaviorTrialInputParametersValue struct {
 	Value StudioBehaviorTrialInputParametersValueVariant
 }
@@ -7878,15 +7936,18 @@ type StudioActionSpriteFilmLoopSettings struct {
 }
 
 type StudioBehaviorRunProjectionMediaSoundsItem struct {
-	CastID      *string  `json:"castId,omitempty"`
-	Channel     int64    `json:"channel"`
-	Loop        bool     `json:"loop"`
-	Muted       bool     `json:"muted"`
-	Queue       []string `json:"queue"`
-	Revision    int64    `json:"revision"`
-	Status      string   `json:"status"`
-	TimeSeconds float64  `json:"timeSeconds"`
-	Volume      float64  `json:"volume"`
+	CastID      *string                                         `json:"castId,omitempty"`
+	Channel     int64                                           `json:"channel"`
+	Fade        *StudioBehaviorRunProjectionMediaSoundsItemFade `json:"fade,omitempty"`
+	Loop        bool                                            `json:"loop"`
+	Muted       bool                                            `json:"muted"`
+	Pan         int64                                           `json:"pan"`
+	PendingPan  *int64                                          `json:"pendingPan,omitempty"`
+	Queue       []string                                        `json:"queue"`
+	Revision    int64                                           `json:"revision"`
+	Status      string                                          `json:"status"`
+	TimeSeconds float64                                         `json:"timeSeconds"`
+	Volume      float64                                         `json:"volume"`
 }
 
 type StudioBehaviorRunProjectionMediaVideosItem struct {
@@ -8667,6 +8728,14 @@ type StudioSpriteChangesInkDarken struct {
 	Background string `json:"background"`
 	Foreground string `json:"foreground"`
 	Kind       string `json:"kind"`
+}
+
+// StudioBehaviorRunProjectionMediaSoundsItemFade. Active channel volume fade. The run clock counts 3,000 ticks per second. It advances during Score Hold and waits, even on a paused, stopped or muted channel. Pausing the run freezes the fade. An explicit volume change ends it immediately.
+type StudioBehaviorRunProjectionMediaSoundsItemFade struct {
+	EndTick   int64   `json:"endTick"`
+	From      float64 `json:"from"`
+	StartTick int64   `json:"startTick"`
+	To        float64 `json:"to"`
 }
 
 type StudioBehaviorTrialEffectSetExploreControlValueBoolean bool

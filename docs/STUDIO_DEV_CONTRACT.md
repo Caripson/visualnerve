@@ -720,6 +720,16 @@ Read the optional `state.behaviors.media` object once a script takes control. Bo
 
 Each movie unit is 50 of the worker’s 3,000 ticks per second. A video takes over its current Score source position, including the saved offset, and leaves script control when its span ends. Score Hold, waits and later tempo changes leave independent playback running. Scene changes and Reset release every override. A trial returns proposed effects without consuming a queue or playing a sound. Replay verifies the logical state separately from browser decoding.
 
+### Channel pan and fades
+
+Start with the [Night mix](../hugo/content/help/studio-templates.md#night-mix) template. Its movie script places two animated reels and starts two sound loops. Six buttons share a single script with a different choice for each placement.
+
+Look for `capabilities.studioSoundMix`. In `state.behaviors.media.sounds[]`, `pan` is a whole number from −100 (left) through 0 (center) to 100 (right). The initial position is 0. A pan instruction during a fade sets `pendingPan`. The last request takes effect when the fade ends, including when a new fade or a direct level change interrupts it.
+
+While a fade is active, `fade` contains `from`, `to`, `startTick` and `endTick`. The channel’s `volume` is the instantaneous linear interpolation between the two levels before mute or master gain. The end tick is exclusive. A duration of 1,000 ms spans 3,000 ticks. With 0.6 as the level, a two-second fade out reaches 0.3 after one second and 0 after two. The channel keeps playing at zero.
+
+Channel automation follows the run clock through clip changes, loops, pauses of individual sounds and Score waits. Global Pause freezes interpolation. A scene change or Reset clears it. Player and Studio use Web Audio for continuous ramps and stereo panning. A browser without that support still applies the projected volume at each update and reports centered playback for a requested nonzero pan. See [the script commands](BEHAVIOR_LANGUAGE_CONTRACT.md#video-sprites-and-sound-channels).
+
 ### Frame navigation
 
 With `capabilities.studioFrameNavigation`, a [frame exit script](BEHAVIOR_LANGUAGE_CONTRACT.md#choose-the-next-frame) can choose the next visit. Score waits for the full frame interval, processes queued input and then asks the outgoing frame for a destination before changing spans or dispatching entry events. The exit runs once for that visit. Its signals reach waits at the actual destination after cue setup. Even a jump to the same frame has a new arrival ordinal and a new interval. Spans that remain active receive their next step.

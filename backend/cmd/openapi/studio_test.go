@@ -621,7 +621,7 @@ func TestStudioScriptMediaContract(t *testing.T) {
 		properties(sounds["items"])["queue"].(object)["maxItems"] != float64(32) {
 		t.Error("Missing optional script media state or limits")
 	}
-	for _, action := range []string{"playSound", "queueSound", "pauseSound", "resumeSound", "stopSound", "setSoundVolume", "setSoundLoop", "setSoundMute"} {
+	for _, action := range []string{"playSound", "queueSound", "pauseSound", "resumeSound", "stopSound", "setSoundVolume", "setSoundLoop", "setSoundMute", "setSoundPan", "fadeInSound", "fadeOutSound", "fadeSoundTo"} {
 		if !reflect.DeepEqual(properties(effects[action])["channel"], properties(sounds["items"])["channel"]) {
 			t.Errorf("Sound channel mismatch for %s", action)
 		}
@@ -629,6 +629,53 @@ func TestStudioScriptMediaContract(t *testing.T) {
 	if properties(effects["setMovieTime"])["time"].(object)["maximum"] != float64(36288000) ||
 		properties(effects["setMovieRate"])["rate"].(object)["not"].(object)["maximum"] != 0.0625 {
 		t.Error("Missing movie rate or sixtieths contract")
+	}
+}
+
+func TestStudioSoundMixContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(object)["schemas"].(object)
+	properties := func(schema any) object { return schema.(object)["properties"].(object) }
+	effects := studioTrialEffectsByKind(schemas)
+	media := properties(properties(schemas["StudioBehaviorRunProjection"])["media"])
+	sound := media["sounds"].(object)["items"].(object)
+	required := sound["required"].([]any)
+	if properties(schemas["StudioAuthoringCapabilities"])["studioSoundMix"].(object)["type"] != "boolean" ||
+		!slices.Contains(required, "pan") || slices.Contains(required, "pendingPan") || slices.Contains(required, "fade") {
+		t.Fatal("Script sound channels must always report pan, with optional pendingPan and fade")
+	}
+	fields := properties(sound)
+	for _, pan := range []any{fields["pan"], fields["pendingPan"], properties(effects["setSoundPan"])["pan"]} {
+		field := pan.(object)
+		if field["type"] != "integer" || field["minimum"] != float64(-100) || field["maximum"] != float64(100) {
+			t.Errorf("Invalid pan range: %v", field)
+		}
+	}
+	fade := fields["fade"].(object)
+	if fade["additionalProperties"] != false || !reflect.DeepEqual(fade["required"], []any{"from", "to", "startTick", "endTick"}) ||
+		properties(fade)["startTick"].(object)["type"] != "integer" || properties(fade)["endTick"].(object)["type"] != "integer" {
+		t.Error("Fade needs both levels and both run clock ticks")
+	}
+	for _, level := range []any{fields["volume"], properties(fade)["from"], properties(fade)["to"], properties(effects["fadeSoundTo"])["volume"]} {
+		field := level.(object)
+		if field["type"] != "number" || field["minimum"] != float64(0) || field["maximum"] != float64(1) {
+			t.Errorf("Invalid channel level: %v", field)
+		}
+	}
+	for kind, args := range map[string][]any{
+		"setSoundPan": {"pan"}, "fadeInSound": {"durationMs"}, "fadeOutSound": {"durationMs"}, "fadeSoundTo": {"volume", "durationMs"},
+	} {
+		effect := effects[kind]
+		want := append([]any{"kind", "line", "column", "channel"}, args...)
+		if effect["additionalProperties"] != false || !reflect.DeepEqual(effect["required"], want) || len(properties(effect)) != len(want) {
+			t.Errorf("%s must supply exactly %v", kind, want)
+		}
+		if kind == "setSoundPan" {
+			continue
+		}
+		duration := properties(effect)["durationMs"].(object)
+		if duration["type"] != "integer" || duration["minimum"] != float64(1) || duration["maximum"] != float64(604800000) {
+			t.Errorf("Invalid fade duration for %s", kind)
+		}
 	}
 }
 

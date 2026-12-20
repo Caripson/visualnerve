@@ -25,6 +25,9 @@ export interface StudioMediaPlayback {
   playbackRate: number;
   volume: number;
   soundChannel?: number;
+  /** Stereo position in Director units from -100 (left) to +100 (right). */
+  pan?: number;
+  fade?: { to: number; remainingSeconds: number };
   /** Changes at discrete repositioning boundaries so even a short jump seeks exactly. */
   seekKey: string;
 }
@@ -199,6 +202,15 @@ export function projectStudioMedia(
       ...entry,
       id: 'sound:' + sound.channel,
       soundChannel: sound.channel,
+      pan: sound.pan,
+      ...(running &&
+        sound.fade &&
+        !sound.muted && {
+          fade: {
+            to: sound.fade.to,
+            remainingSeconds: (sound.fade.endTick - tick) / studioScoreTicksPerSecond,
+          },
+        }),
       timeSeconds: sound.timeSeconds,
       playing: running && sound.status === 'playing',
       playbackRate: 1,

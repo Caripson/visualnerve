@@ -75,6 +75,7 @@ const exampleVersions = {
   'transport-buttons': 4,
   'opening-media': 4,
   'media-buttons': 4,
+  'sound-fades': 4,
   'wait-for-click': 4,
   'start-animation': 4,
   'repeat-animation': 4,
@@ -1196,6 +1197,23 @@ describe('published Visual Nerve Script reference', () => {
     ]);
     expect(press('Mute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: true }]);
     expect(press('Unmute')).toMatchObject([{ kind: 'setSoundMute', channel: 1, enabled: false }]);
+  });
+
+  it('restores a nonzero level before fading in and schedules a pan after the fade', () => {
+    const button = defaultStudioBehaviorTrialEvent('spriteActivated');
+    const press = (choice: string) => execute('sound-fades', { choice }, button).actions;
+    expect(press('Fade in')).toMatchObject([
+      { kind: 'setSoundVolume', channel: 1, volume: 0.8 },
+      { kind: 'setSoundPan', channel: 1, pan: -100 },
+      { kind: 'fadeInSound', channel: 1, durationMs: 2000 },
+      { kind: 'setSoundPan', channel: 1, pan: 0 },
+    ]);
+    expect(press('Soften')).toMatchObject([
+      { kind: 'fadeSoundTo', channel: 1, volume: 0.25, durationMs: 1000 },
+    ]);
+    expect(press('Fade out')).toMatchObject([
+      { kind: 'fadeOutSound', channel: 1, durationMs: 1500 },
+    ]);
   });
 
   it('repeats the title, opens the animation and loops from the last frame in the guide', () => {

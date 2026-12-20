@@ -77,6 +77,7 @@ In the connected Studio workspace, call `GET /templates` to find the same exampl
 | `studio-quiz` | Review the three saved definitions in Studio. Play, activate **Answer 42** then **Answer 48** and inspect the **Result** attachment in `state.behaviors.instanceProperties[].values` for sorted scores `[0, 10]` and the two answers. |
 | `studio-headline` | Review **Swap word** on **Headline**. [Inspect a styled selection](#try-a-styled-selection) before and after pressing Enter. |
 | `studio-proof` | Review **Proof controls** and [try the Proof sheet](#try-the-proof-sheet). Compare two fields sharing the same Cast member. |
+| `studio-night-mix` | [Try Night mix](#try-night-mix). Crossfade two WAV loops and swap their stereo positions from six buttons. |
 | `studio-postcards` | [Try Coast postcards](#try-coast-postcards). Follow a Cast pointer release to a different scene and inspect the captured marker. |
 | `studio-print-desk` | [Try Print desk](#try-print-desk). Edit **Draft** and compare independent HTML and RTF copies of the formatted text. |
 | `studio-sunrise` | Review **First light** and [draw on movie start](#draw-on-movie-start). Press on Stage to move the sun. |
@@ -898,6 +899,14 @@ Find channel 1 in `state.behaviors.media.sounds`. Match `castId` to **Theme** an
 
 Pause the run before comparing snapshots. Select a handled activation and request a captured trial. Compare its typed effects with the handler source and confirm that the live position and queue remain unchanged. Replay reproduces the logical media state.
 
+### Inspect a stereo fade
+
+Read `capabilities.studioSoundMix`. Try [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound). Activate **Fade in** while Theme plays and find channel 1 in `state.behaviors.media.sounds`.
+
+1. At the start, `pan` is −100 and `pendingPan` is 0. Read the channel by number, regardless of its array index.
+2. After 3,000 ticks the volume is 0.4. At 6,000 ticks it reaches 0.8, the pan returns to the center and both `pendingPan` and `fade` disappear. If a sample lands between those points, interpolate using `state.tick` and the [fade endpoints](STUDIO_DEV_CONTRACT.md#channel-pan-and-fades).
+3. Pause the run. A captured trial of **Fade in** returns `setSoundVolume`, `setSoundPan`, `fadeInSound` with `durationMs: 2000` and a second `setSoundPan`. It leaves the paused mix untouched. Replay restores the same positions and levels.
+
 ### Inspect a repeating frame
 
 Read `capabilities.studioFrameNavigation`. Run the [title and animation example](../hugo/content/help/visual-nerve-script.md#wait-for-a-click-and-loop-an-animation). Check `state.trace` for repeated `frame` arrivals on 10 with increasing ticks. Activate the button and look for frame 15, then a `marker-loop` arrival back at 15 after frame 50. The marker ID identifies the loop point. If no earlier or current marker exists in the scene, expect frame 0 and no marker ID.
@@ -913,6 +922,14 @@ Pause and try a captured `frameExited` trace row. The trial reports `gotoScoreFr
 For a handler with more work after a call, check `capabilities.studioPlayContinuations` and use the [two-stop example](../hugo/content/help/visual-nerve-script.md#run-two-stops-from-one-button). The first Continue returns from the tower, draws one stamp and enters the lens scene. The pending depth remains 1. The next Continue returns to the opening scene with two stamps and no pending return. Verify replay at both stops.
 
 When an entry in `state.behaviors.trace` has `resumedFromLine`, the line identifies the call that suspended this handler. Send a captured trial of that entry. Expect `source.resumedFromLine` and `result.suspendedAtLine` at the first call reached from handler entry. A trial uses fresh local values and cannot advance the live tour.
+
+### Try Night mix
+
+Create a freeform copy with `POST /diagrams` and `{"name":"Stereo session","template":"studio-night-mix"}`. Open **Cast → Behaviors** in the connected Studio workspace. Review **Tape start** and **Mix** and allow each saved source. Read the updated document and start a run with its current version.
+
+1. Play the run. The two eight-second WAV originals loop while Score stays at frame 0. Read channels 1 and 2 in `state.behaviors.media.sounds`. Each has volume 0.6. Their initial pan positions are −100 and 100.
+2. Find the sprite binding whose `choice` parameter is `Bells`. Send a `sprite-activate` control for that sprite. Activate **Swap** before the two-second crossfade finishes. Read `pendingPan` on each channel. After 6,000 ticks channel 1 has volume 0 on the right and channel 2 has volume 1 on the left.
+3. Activate **Both** and listen for both instruments again. Pause and replay. Compare the mix and the script-created reel sprites. For shorter examples see [Inspect a stereo fade](#inspect-a-stereo-fade).
 
 ### Try Coast postcards
 

@@ -236,8 +236,14 @@ All Studio handlers accept Hold, Play and tempo. Use steps in activation, pointe
 | `resume sound 1` | `resumeSound` with `channel` | Continue from pause or restart a stopped member. Use play after a natural end. |
 | `stop sound 1` | `stopSound` with `channel` | Return to zero and discard waiting members. Keep settings. |
 | `set volume of sound 1 to 0.6` | `setSoundVolume` with `channel`, `volume` | Change channel gain within 0–1. |
+| `set pan of sound 1 to -100` | `setSoundPan` with `channel`, `pan` | Whole values from −100 for left through 0 for center to 100 for right. |
+| `fade in sound 1 over 2000 ms` | `fadeInSound` with `channel`, `durationMs` | Immediately set the level to zero and rise to the current level. |
+| `fade out sound 1` | `fadeOutSound` with `channel`, `durationMs` | Reduce the current level to zero. The channel continues playing. |
+| `fade sound 1 to 0.6 over 2000 ms` | `fadeSoundTo` with `channel`, `volume`, `durationMs` | Move from the current level to a level in 0–1. |
 | `set mute of sound 1 to true` | `setSoundMute` with `channel`, `enabled` | Silence the channel while its clock runs. |
 | `set loop of sound 1 to true` | `setSoundLoop` with `channel`, `enabled` | Repeat the current member. Set false to let the queue advance at the next end. |
+
+All fades accept an optional `over duration ms`. The default is 1,000 ms. Use a whole number from 1 through 604,800,000. A fresh fade samples the current level. A pan change waits for the active fade to finish. Replacing the fade or writing volume directly applies any waiting pan first. To restore sound after a complete fade out, use `fade sound 1 to 0.6` or set the level and fade in together. See [Pan and fade a sound](../hugo/content/help/visual-nerve-script.md#pan-and-fade-a-sound).
 
 Bind a required text parameter to a saved video sprite UUID or use `event.spriteId` on a video. A command for a sprite outside its span records a conflict. An audio name is a quoted literal and must identify exactly one WAV member across the whole Cast. Sound channel numbers are integers from 1 to 8, separate from Score tracks and runtime sprites.
 

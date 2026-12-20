@@ -304,6 +304,28 @@ export function StudioTemplateCard({
             <path stroke="#eb5538" strokeWidth="2" d="M98 55h15m-4-4 4 4-4 4" />
           </svg>
         )}
+        {template.key === 'studio-night-mix' && (
+          <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
+            <rect x="3" y="2" width="118" height="62" rx="4" fill="#14252a" />
+            <rect x="7" y="6" width="110" height="43" rx="2" fill="#284044" />
+            <path d="M12 27L42 47H82L112 27" stroke="#0a191e" strokeWidth="2" />
+            <path d="M54 45H70" stroke="#81958a" strokeWidth="5" />
+            {['#ff8748', '#5adccb'].map((color, index) => (
+              <g key={color} transform={index ? 'translate(94 27) rotate(45)' : 'translate(30 27)'}>
+                <circle r="19" fill="#0b191e" stroke="#516164" />
+                <circle r="16" fill="#f3e7c7" />
+                <circle r="3" fill="#14252a" />
+                <circle cy="-10" r="4.25" fill={color} />
+                <circle cx="-8.66" cy="5" r="4.25" fill={color} />
+                <circle cx="8.66" cy="5" r="4.25" fill={color} />
+              </g>
+            ))}
+            <rect x="52" y="18" width="20" height="16" rx="2" fill="#0b191e" />
+            <path d="M55 23h10" stroke="#ff8748" strokeWidth="2.5" />
+            <path d="M55 29h14" stroke="#5adccb" strokeWidth="2.5" />
+            <path d="M11 56H115" stroke="#e1efe6" strokeWidth="6" strokeDasharray="14 4" />
+          </svg>
+        )}
         {template.key === 'studio-sunrise' && (
           <svg width="124" height="66" viewBox="0 0 124 66" fill="none">
             <rect x="3" y="2" width="118" height="62" rx="4" fill="#ffddac" />

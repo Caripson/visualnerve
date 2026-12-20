@@ -350,7 +350,9 @@ export function highlightBehaviorSource(source: string, version: number) {
         if (!command.events.includes(event)) continue;
         const { required, withOptional } = actionParts(command.syntax);
         const parts =
-          command === contract.actions.copyPixels && withOptional ? withOptional : required;
+          (command === contract.actions.copyPixels || head?.text === 'fade') && withOptional
+            ? withOptional
+            : required;
         const prefix = actionPrefix(parts, command.arguments);
         const vector = Object.hasOwn(command.arguments, 'vectorName');
         if (vector && head?.text === 'set' && content[2]?.text === 'to') continue;
@@ -365,7 +367,14 @@ export function highlightBehaviorSource(source: string, version: number) {
             (studio &&
               (head?.text === 'draw' || vector || Object.hasOwn(command.arguments, 'bitmapName')))
           )
-            highlightAction(content, parts, command.arguments, commandWords);
+            highlightAction(
+              content,
+              parts,
+              head?.text === 'fade'
+                ? { ...command.arguments, ...command.optionalArguments }
+                : command.arguments,
+              commandWords,
+            );
           if (
             command === contract.actions.startTimer ||
             command === contract.actions.setTimeout ||
@@ -1507,6 +1516,10 @@ function candidateList(
     const leftType = termType(tokens, tokens.length - 2, scope, operandType);
     const adjustment =
       first === 'puppetTempo' ||
+      (first === 'fade' &&
+        second === 'sound' &&
+        tokens.some(({ text }) => text === 'to') &&
+        !tokens.some(({ text }) => text === 'over')) ||
       (first === 'set' &&
         third === 'of' &&
         (second === 'movieRate' || second === 'volume') &&
@@ -1715,6 +1728,12 @@ function candidateList(
         };
       });
       const options = completePattern(tokens, pattern, operands, extended);
+      if (first === 'fade' && last === 'over')
+        return options.map((item) =>
+          item.label === '0' ? choice('1000', 'One second in milliseconds') : item,
+        );
+      if (entry === contract.actions.setSoundPan && last === 'to' && options.length)
+        return [choice('-100', 'Left'), choice('0', 'Center'), choice('100', 'Right'), ...options];
       if (last === 'sound' && parts.includes('sound'))
         return options.map((item) =>
           item.label === '0' ? choice('1', 'Sound channel (1–8)') : item,

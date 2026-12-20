@@ -22,6 +22,7 @@ export type StudioTemplateKey =
   | 'studio-proof'
   | 'studio-print-desk'
   | 'studio-postcards'
+  | 'studio-night-mix'
   | 'studio-sunrise'
   | 'studio-pinwheels'
   | 'studio-launch-clock'
@@ -197,6 +198,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     ],
     result: 'Releasing outside keeps the harbour in view. Releasing inside changes scenes once.',
     edit: 'Compare the target markers on the two buttons in Code. Edit a sail or the lighthouse in Cast.',
+  },
+  {
+    key: 'studio-night-mix',
+    name: 'Night mix',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Mix bass and bells on a reel-to-reel player with six scripted buttons.',
+    assumptions:
+      'Two eight-second WAV loops play on separate sound channels while Score holds. Headphones make the stereo effect easier to hear.',
+    steps: [
+      'Open Behaviors in Cast. Review and allow Tape start and Mix.',
+      'Choose Preview Stage and Play. Press Bass, then Bells. Press Both and immediately press Swap.',
+    ],
+    result: 'The mix changes over two seconds. The instruments switch sides when the fade ends.',
+    edit: 'In Cast, edit the pan values in Tape start or the fade durations in Mix.',
   },
   {
     key: 'studio-sunrise',

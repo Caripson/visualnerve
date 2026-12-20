@@ -565,8 +565,15 @@ func addStudioBehaviorTrialSchemas(schemas object) {
 		effect("setScrollTop", []string{"spriteId", "amount"}, object{"spriteId": explicitID, "amount": fieldScrollPixels(-8000000, "Absolute vertical offset in CSS pixels. Playback clamps the offset to the measured range.")}),
 		effect("setItemDelimiter", []string{"delimiter"}, object{"delimiter": studioItemDelimiter("Proposed movie-wide item delimiter.")}),
 	}
-	vectors := studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)
-	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": append(effects, vectors...)}
+	effects = append(effects, studioVectorTrialEffects(schemas, effect, drawingColor, channel, coordinate, dimension)...)
+	fadeDuration := object{"type": "integer", "minimum": 1, "maximum": 604800000, "description": "Fade duration in whole milliseconds. The trial reports 1000 when the script omits the duration."}
+	effects = append(effects,
+		effect("setSoundPan", []string{"channel", "pan"}, object{"channel": studioSoundChannel(), "pan": studioSoundPan()}),
+		effect("fadeInSound", []string{"channel", "durationMs"}, object{"channel": studioSoundChannel(), "durationMs": fadeDuration}),
+		effect("fadeOutSound", []string{"channel", "durationMs"}, object{"channel": studioSoundChannel(), "durationMs": fadeDuration}),
+		effect("fadeSoundTo", []string{"channel", "volume", "durationMs"}, object{"channel": studioSoundChannel(), "volume": studioNumber(0, 1), "durationMs": fadeDuration}),
+	)
+	schemas["StudioBehaviorTrialEffect"] = object{"oneOf": effects}
 	schemas["StudioBehaviorTrialDiagnostic"] = strictObject([]string{"code", "message", "line", "column"}, object{
 		"code":    behaviorChoice("version", "syntax", "type", "context", "binding", "limit"),
 		"message": text, "line": ordinal, "column": ordinal,

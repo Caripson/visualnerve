@@ -23,6 +23,7 @@ const keys = [
   'studio-proof',
   'studio-print-desk',
   'studio-postcards',
+  'studio-night-mix',
   'studio-sunrise',
   'studio-pinwheels',
   'studio-launch-clock',
@@ -50,6 +51,7 @@ function templateIds(graph: Graph) {
     ...(graph.simulation?.scenarios ?? []),
     ...getBehaviorLibrary(graph).definitions,
     ...project.assets,
+    ...(project.mediaAssets ?? []),
     ...project.cast,
     ...project.sprites,
     ...project.scenes,
@@ -122,6 +124,65 @@ describe('Studio starter projects', () => {
       channels: [{ name: 'Channel 1', sceneId: project.scenes[0].id }],
       stageFrame: { widthPx: 1280, heightPx: 720, background: 'transparent' },
     });
+  });
+
+  it('generates two intact PCM originals and runs Night mix through repeated reel turns and a complete crossfade', () => {
+    const graph = createStudioTemplateGraph('studio-night-mix', 'Tape deck');
+    const project = getStudioProject(graph)!;
+    expect(project.mediaAssets).toHaveLength(2);
+    for (const asset of project.mediaAssets!) {
+      const bytes = Buffer.from(asset.data, 'base64');
+      expect(asset).toMatchObject({
+        kind: 'audio',
+        mime: 'audio/wav',
+        byteLength: 256044,
+        durationMs: 8000,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      });
+      expect(bytes.length).toBe(asset.byteLength);
+      expect(bytes.readUInt16LE(22)).toBe(1);
+      expect(bytes.readUInt32LE(24)).toBe(16000);
+      expect(bytes.readUInt16LE(34)).toBe(16);
+      expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
+    }
+    const behaviorSources = getBehaviorLibrary(graph).definitions;
+    expect(behaviorSources.map((d) => d.name)).toEqual(['Tape start', 'Mix']);
+    const run = new StudioWorkerRun({
+      project,
+      behaviorSources,
+      model: createEmptySimulationModel(),
+      options: { durationSeconds: 60, seed: 1, runId: 'tape' },
+    });
+    run.play();
+    const start = advance(run, 0);
+    expect(start.score.held).toBe(true);
+    expect(start.behaviors?.runtimeSprites).toHaveLength(4);
+    expect(start.behaviors?.media?.sounds).toMatchObject([
+      { channel: 1, volume: 0.6, pan: -100, loop: true },
+      { channel: 2, volume: 0.6, pan: 100, loop: true },
+    ]);
+    const press = (choice: string) => {
+      const { spriteId } = project.behaviorInstances!.find(
+        (item) => item.parameters.choice === choice,
+      )!;
+      return advance(run, run.input({ kind: 'sprite-activate', spriteId, input: 'api' }));
+    };
+    const crossfade = press('Bells');
+    press('Swap');
+    const midway = advance(run, crossfade.tick + 3000);
+    expect(midway.behaviors?.media?.sounds).toMatchObject([
+      { volume: 0.3, pan: -100, pendingPan: 100 },
+      { volume: 0.8, pan: 100, pendingPan: -100 },
+    ]);
+    const mixed = advance(run, crossfade.tick + 6000);
+    expect(mixed.behaviors?.media?.sounds).toMatchObject([
+      { volume: 0, pan: 100 },
+      { volume: 1, pan: -100 },
+    ]);
+    const end = advance(run, 180000);
+    expect(end.behaviorFault).toBeUndefined();
+    expect(end.tick).toBe(180000);
+    expect(end.behaviors?.media?.sounds.map((s) => s.timeSeconds)).toEqual([4, 4]);
   });
 
   it('turns the two postcards using one Cast script and opposite marker bindings', () => {

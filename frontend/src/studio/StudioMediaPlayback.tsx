@@ -11,12 +11,13 @@ import {
 } from 'react';
 import { studioMediaBlob, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
+import { StudioSoundMixer, type MediaIssue } from './sound-mixer';
 import './media-playback.css';
 
-type MediaIssue = { name: string; retry?: () => void };
 type ReportIssue = (source: symbol, issue?: MediaIssue) => void;
 const MediaContext = createContext<
-  { report: ReportIssue; issues: ReadonlyMap<symbol, MediaIssue> } | undefined
+  | { mixer: StudioSoundMixer; report: ReportIssue; issues: ReadonlyMap<symbol, MediaIssue> }
+  | undefined
 >(undefined);
 
 type MasterVolume = { level: number; muted: boolean };
@@ -66,7 +67,12 @@ function attachMedia(
   element: HTMLMediaElement,
   asset: StudioMediaAssetV1,
   onIssue: (issue?: MediaIssue) => void,
+  mixer: StudioSoundMixer | undefined,
+  onMixIssue: (issue?: MediaIssue) => void,
 ) {
+  let output: ReturnType<StudioSoundMixer['connect']> | undefined;
+  let nativeOnly = false;
+  let panWarning = false;
   const source = localSource(asset);
   let clip: StudioMediaPlayback | undefined;
   let seekKey: string | undefined;
@@ -167,9 +173,34 @@ function attachMedia(
       clip = next;
       // Mix at the output so changing the monitor level never seeks or restarts a clip.
       try {
-        const volume = next.volume * gain;
-        element.volume = volume;
-        element.muted = volume === 0;
+        if (
+          !output &&
+          !nativeOnly &&
+          mixer &&
+          next.soundChannel &&
+          (next.pan || next.fade || mixer.hasSource(element))
+        ) {
+          try {
+            output = mixer.connect(element, onMixIssue);
+          } catch {
+            // Keep native playback and the sampled fade on browsers without Web Audio.
+            nativeOnly = true;
+          }
+        }
+        const warn = nativeOnly && !!next.pan && next.playing;
+        if (warn !== panWarning) {
+          panWarning = warn;
+          onMixIssue(warn ? { name: next.name, centered: true } : undefined);
+        }
+        if (output) {
+          output.update(next, gain);
+          element.volume = 1;
+          element.muted = gain === 0 || (next.volume === 0 && !next.fade?.to);
+        } else {
+          const volume = next.volume * gain;
+          element.volume = volume;
+          element.muted = volume === 0;
+        }
       } catch {
         element.pause();
         reportFailure();
@@ -185,6 +216,8 @@ function attachMedia(
       element.removeAttribute('src');
       element.load();
       source.release();
+      output?.disconnect();
+      if (panWarning) onMixIssue();
       onIssue();
     },
   };
@@ -194,20 +227,27 @@ function useLocalPlayback<Element extends HTMLMediaElement>(clip: StudioMediaPla
   const ref = useRef<Element>(null);
   const controller = useRef<ReturnType<typeof attachMedia>>(undefined);
   const key = useRef(Symbol('Studio media element'));
-  const report = useContext(MediaContext)?.report;
+  const { report, mixer } = useContext(MediaContext) ?? {};
   const master = useStudioMasterVolume()?.volume;
   const gain = master?.muted ? 0 : (master?.level ?? 100) / 100;
   const { asset } = clip;
   useLayoutEffect(() => {
     if (!ref.current) return;
     const id = key.current;
-    const playback = attachMedia(ref.current, asset, (issue) => report?.(id, issue));
+    const mixId = Symbol('Studio sound output');
+    const playback = attachMedia(
+      ref.current,
+      asset,
+      (issue) => report?.(id, issue),
+      mixer,
+      (issue) => report?.(mixId, issue),
+    );
     controller.current = playback;
     return () => {
       controller.current = undefined;
       playback.disconnect();
     };
-  }, [asset, report]);
+  }, [asset, report, mixer]);
   useLayoutEffect(() => controller.current?.update(clip, gain), [clip, gain]);
   return ref;
 }
@@ -217,18 +257,24 @@ export function StudioMediaScope({ children }: { children: ReactNode }) {
   const inherited = useStudioMasterVolume();
   const [volume, setVolume] = useState({ level: 100, muted: false });
   const master = useMemo(() => inherited ?? { volume, setVolume }, [inherited, volume]);
+  const [mixer] = useState(() => new StudioSoundMixer());
   const [issues, setIssues] = useState<ReadonlyMap<symbol, MediaIssue>>(() => new Map());
   const report = useCallback<ReportIssue>((id, issue) => {
     setIssues((current) => {
       const previous = current.get(id);
-      if (previous?.name === issue?.name && previous?.retry === issue?.retry) return current;
+      if (
+        previous?.name === issue?.name &&
+        previous?.retry === issue?.retry &&
+        previous?.centered === issue?.centered
+      )
+        return current;
       const next = new Map(current);
       if (issue) next.set(id, issue);
       else next.delete(id);
       return next;
     });
   }, []);
-  const value = useMemo(() => ({ report, issues }), [report, issues]);
+  const value = useMemo(() => ({ mixer, report, issues }), [mixer, report, issues]);
   return (
     <VolumeContext.Provider value={master}>
       <MediaContext.Provider value={value}>{children}</MediaContext.Provider>
@@ -259,9 +305,17 @@ export function StudioMediaStatus({
   if (!status?.issues.size) return null;
   const issues = [...status.issues.values()];
   const blocked = issues.flatMap(({ retry }) => (retry ? [retry] : []));
-  const failed = issues.filter(({ retry }) => !retry).map(({ name }) => name);
+  const centered = issues.filter((issue) => issue.centered).map((issue) => issue.name);
+  const failed = issues
+    .filter(({ retry, centered }) => !retry && !centered)
+    .map(({ name }) => name);
   return (
     <div className="studio-media-status" role="group" aria-label="Score media playback">
+      {centered.length > 0 && (
+        <span role="status">
+          Stereo pan unavailable. Playing {centered.join(', ')} in the center.
+        </span>
+      )}
       {failed.length > 0 && <span role="alert">Could not play {failed.join(', ')}.</span>}
       {blocked.length > 0 && (
         <>

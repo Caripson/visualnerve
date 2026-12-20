@@ -290,3 +290,111 @@ it('bounds each of eight queues and replaces the playing member without retainin
   expect(snapshot.sounds).toHaveLength(8);
   expect(snapshot.sounds.every((s) => s.queue.length === 0 && s.castId === 'music')).toBe(true);
 });
+
+it('fades from zero at the channel level and defers only the last pan while Score is held', () => {
+  const capture = film(
+    `hold score
+    set volume of sound 1 to 0.8
+    set pan of sound 1 to -100
+    play sound 1 member "click"
+    queue sound 1 member "music"
+    fade in sound 1
+    set pan of sound 1 to 91
+    set pan of sound 1 to 0
+    play sound 8 member "music"
+    set pan of sound 8 to 100
+    fade out sound 8 over 2000 ms`,
+  );
+  const { advance, view, run, verify } = play(capture);
+  const started = advance(0)!;
+  expect(started.sounds).toMatchObject([
+    {
+      channel: 1,
+      pan: -100,
+      volume: 0,
+      pendingPan: 0,
+      fade: { from: 0, to: 0.8, startTick: 0, endTick: 3000 },
+    },
+    { channel: 8, pan: 100, volume: 1, fade: { from: 1, to: 0, startTick: 0, endTick: 6000 } },
+  ]);
+  started.sounds[0].fade!.to = 1;
+  expect(advance(1500)?.sounds).toMatchObject([
+    { channel: 1, castId: 'music', pan: -100, volume: 0.4, pendingPan: 0 },
+    { channel: 8, pan: 100, volume: 0.75 },
+  ]);
+  expect(view().audio).toMatchObject([
+    { pan: -100, volume: 0.4, fade: { to: 0.8, remainingSeconds: 0.5 } },
+    { pan: 100, volume: 0.75, fade: { to: 0, remainingSeconds: 1.5 } },
+  ]);
+  expect(advance(2999)?.sounds[0].pan).toBe(-100);
+  const first = advance(3000)!.sounds[0];
+  expect(first).toMatchObject({ pan: 0, volume: 0.8 });
+  expect(first).not.toHaveProperty('pendingPan');
+  expect(first).not.toHaveProperty('fade');
+  expect(run.state().score.held).toBe(true);
+  verify();
+  expect(view().audio[1]).toMatchObject({ volume: 0.5, playing: false });
+  expect(view().audio[1]).not.toHaveProperty('fade');
+  expect(run.state().behaviors?.media?.sounds[1].fade?.endTick).toBe(6000);
+});
+
+it('keeps the channel envelope running through mute, pause, loops and stop without restarting the source', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const where = { channel: 1, line: 1, column: 1 };
+  const at = (tick: number) => transport.snapshot(tick)!.sounds[0];
+  transport.sound({ ...where, kind: 'playSound', member: 'click' }, 0);
+  transport.sound({ ...where, kind: 'setSoundLoop', enabled: true }, 0);
+  transport.sound({ ...where, kind: 'fadeOutSound', durationMs: 1000 }, 0);
+  transport.sound({ ...where, kind: 'setSoundMute', enabled: true }, 120);
+  transport.sound({ ...where, kind: 'pauseSound' }, 600);
+  expect(at(1500)).toMatchObject({ volume: 0.5, muted: true, status: 'paused', timeSeconds: 0.05 });
+  transport.sound({ ...where, kind: 'setSoundMute', enabled: false }, 1500);
+  transport.sound({ ...where, kind: 'resumeSound' }, 1500);
+  expect(at(1800)).toMatchObject({ volume: 0.4, timeSeconds: 0, muted: false });
+  transport.sound({ ...where, kind: 'stopSound' }, 1800);
+  expect(at(3000)).toMatchObject({ volume: 0, timeSeconds: 0, status: 'stopped' });
+  expect(at(3000)).not.toHaveProperty('fade');
+  transport.sound({ ...where, kind: 'setSoundVolume', volume: 0.75 }, 3001);
+  transport.sound({ ...where, kind: 'fadeInSound', durationMs: 2000 }, 3001);
+  transport.sound({ ...where, kind: 'playSound', member: 'music' }, 6001);
+  expect(at(6001)).toMatchObject({ volume: 0.375, castId: 'music' });
+  expect(at(9001).volume).toBe(0.75);
+});
+
+it('interrupts a fade at the exact current level and publishes pending pan before the replacement', () => {
+  const transport = new StudioMediaTransport(film(opening).project);
+  const where = { channel: 2, line: 1, column: 1 };
+  const at = (tick: number) => transport.snapshot(tick)!.sounds[0];
+  transport.sound({ ...where, kind: 'fadeOutSound', durationMs: 1000 }, 12);
+  transport.sound({ ...where, kind: 'setSoundPan', pan: -30 }, 13);
+  transport.sound({ ...where, kind: 'fadeSoundTo', durationMs: 3000, volume: 0.25 }, 762);
+  expect(at(762)).toMatchObject({
+    pan: -30,
+    volume: 0.75,
+    fade: { startTick: 762, endTick: 9762, from: 0.75, to: 0.25 },
+  });
+  expect(at(5262).volume).toBe(0.5);
+  transport.sound({ ...where, kind: 'setSoundPan', pan: 45 }, 5262);
+  transport.sound({ ...where, kind: 'setSoundVolume', volume: 0.6 }, 6000);
+  const settled = at(10000);
+  expect(settled).toMatchObject({ volume: 0.6, pan: 45 });
+  expect(settled).not.toHaveProperty('pendingPan');
+  expect(settled).not.toHaveProperty('fade');
+});
+
+it('clears active fades and deferred pan on scene change, and isolates live playback from scrub preview', () => {
+  const { advance, input, view, verify } = play(
+    film(`hold score
+  play sound 4 member "music"
+  fade sound 4 to 0.25 over 2000 ms
+  set mute of sound 4 to true
+  set pan of sound 4 to 75`),
+  );
+  expect(advance(3000)?.sounds[0]).toMatchObject({ volume: 0.625, pan: 0, pendingPan: 75 });
+  expect(view().audio[0]).toMatchObject({ volume: 0, playing: true });
+  expect(view().audio[0]).not.toHaveProperty('fade');
+  expect(view(true).audio).toEqual([]);
+  expect(input({ kind: 'goto', markerId: 'end' })).toBeUndefined();
+  expect(input({ kind: 'goto', markerId: 'again' })).toBeUndefined();
+  verify();
+});

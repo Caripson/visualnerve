@@ -202,3 +202,132 @@ it('shares local bytes with Cast controls and releases them after the last consu
   unmount();
   expect(browser.revoke).toHaveBeenCalledExactlyOnceWith('blob:http://localhost/studio-audio');
 });
+
+function webAudio() {
+  const parameter = () => ({
+    setValueAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+  });
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const sources = new WeakSet<HTMLMediaElement>();
+  const context = Object.assign(new EventTarget(), {
+    state: 'running',
+    currentTime: 9,
+    destination: node(),
+    resume: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+    createMediaElementSource: vi.fn((element: HTMLMediaElement) => {
+      if (sources.has(element)) throw new Error('Already attached');
+      sources.add(element);
+      return node();
+    }),
+    createGain: vi.fn(() => ({ ...node(), gain: parameter() })),
+    createStereoPanner: vi.fn(() => ({ ...node(), pan: parameter() })),
+  });
+  const created = vi.fn();
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      constructor() {
+        created();
+        return context;
+      }
+    },
+  );
+  return { context, created };
+}
+
+function output(...clips: StudioMediaPlayback[]) {
+  return (
+    <StudioMediaScope>
+      <StudioScoreAudio clips={clips} />
+      <StudioMediaStatus />
+    </StudioMediaScope>
+  );
+}
+
+it('shares a lazy output graph, reuses the element source through queued members and releases it after the last channel', async () => {
+  mediaBrowser();
+  const { context, created } = webAudio();
+  const first = { ...clip, soundChannel: 1, pan: 0 };
+  const { container, rerender, unmount } = render(output(first));
+  expect(created).not.toHaveBeenCalled();
+  const left = { ...first, pan: -100 };
+  const right = { ...first, soundChannel: 8, pan: 40 };
+  rerender(output(left, right));
+  expect(created).toHaveBeenCalledOnce();
+  expect(context.createMediaElementSource).toHaveBeenCalledTimes(2);
+  const [a, b] = context.createStereoPanner.mock.results.map((result) => result.value);
+  expect(a.pan.setValueAtTime).toHaveBeenCalledWith(-1, 9);
+  expect(b.pan.setValueAtTime).toHaveBeenCalledWith(0.4, 9);
+  expect(a.connect).toHaveBeenCalledWith(context.destination);
+  expect(container.querySelector('audio')!.volume).toBe(1);
+  const next = { ...first, asset: { ...audio, id: 'next', sha256: '2'.repeat(64) } };
+  rerender(output(next));
+  expect(context.createMediaElementSource).toHaveBeenCalledTimes(2);
+  expect(a.pan.setValueAtTime).toHaveBeenLastCalledWith(0, 9);
+  expect(b.disconnect).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  expect(context.close).not.toHaveBeenCalled();
+  unmount();
+  await waitFor(() => expect(context.close).toHaveBeenCalledOnce());
+});
+
+it('schedules the remaining ramp between snapshots and cancels it on Pause without seeking on a mix change', async () => {
+  const { play } = mediaBrowser();
+  const { context } = webAudio();
+  const start = { ...clip, soundChannel: 4, volume: 0, fade: { to: 0.6, remainingSeconds: 2 } };
+  const { container, rerender, unmount } = render(output(start));
+  const audio = container.querySelector('audio')!;
+  expect(audio.muted).toBe(false);
+  const { gain } = context.createGain.mock.results[0].value;
+  expect(gain.setValueAtTime).toHaveBeenCalledWith(0, 9);
+  expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.6, 11);
+  context.currentTime = 9.5;
+  rerender(
+    output({ ...start, volume: 0.15, fade: { to: 0.6, remainingSeconds: 1.5 }, timeSeconds: 0.26 }),
+  );
+  expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0.6, 11);
+  expect(audio.currentTime).toBe(0.25);
+  expect(play).toHaveBeenCalledOnce();
+  context.currentTime = 10;
+  rerender(output({ ...start, volume: 0.3, fade: undefined, playing: false }));
+  expect(gain.cancelScheduledValues).toHaveBeenLastCalledWith(10);
+  expect(gain.setValueAtTime).toHaveBeenLastCalledWith(0.3, 10);
+  expect(gain.linearRampToValueAtTime).toHaveBeenCalledTimes(2);
+  expect(audio.paused).toBe(true);
+  unmount();
+});
+
+it('retries a suspended Web Audio output on a gesture and removes its warning after playback resumes', async () => {
+  mediaBrowser();
+  const { context } = webAudio();
+  context.state = 'suspended';
+  const channel = { ...clip, soundChannel: 3, pan: -65 };
+  const { rerender, unmount } = render(output(channel));
+  const button = await screen.findByRole('button', { name: 'Enable media playback' });
+  rerender(output({ ...channel, timeSeconds: 0.32 }));
+  expect(context.resume).toHaveBeenCalledOnce();
+  context.resume.mockImplementationOnce(async () => {
+    context.state = 'running';
+  });
+  fireEvent.click(button);
+  await waitFor(() => expect(button).not.toBeInTheDocument());
+  expect(context.resume).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
+it('keeps sampled levels and reports centered playback when stereo output is unavailable', () => {
+  mediaBrowser();
+  vi.stubGlobal('AudioContext', undefined);
+  const channel = { ...clip, soundChannel: 2, pan: 100 };
+  const { container, rerender, unmount } = render(output(channel));
+  const element = container.querySelector('audio')!;
+  expect(screen.getByRole('status')).toHaveTextContent('Stereo pan unavailable');
+  expect(element.paused).toBe(false);
+  rerender(output({ ...channel, volume: 0.32, pan: 0, fade: { to: 0, remainingSeconds: 1 } }));
+  expect(element.volume).toBe(0.32);
+  expect(screen.queryByRole('status')).toBeNull();
+  unmount();
+});

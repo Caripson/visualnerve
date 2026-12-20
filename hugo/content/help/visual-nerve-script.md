@@ -346,6 +346,10 @@ Open **Window → Code** and choose **Movie** to initialize the entire run, **Sc
 | `resume sound channel` | All Studio handlers | Continue a paused sound or restart a stopped sound. |
 | `stop sound channel` | All Studio handlers | Return the current sound to zero and clear its queue. Keep the clip and channel settings. |
 | `set volume of sound channel to volume` | All Studio handlers | Set the channel level from 0 to 1. |
+| `set pan of sound channel to pan` | All Studio handlers | Set stereo position using a whole number from −100 (left) to 100 (right). Use 0 for center. |
+| `fade in sound channel [over duration ms]` | All Studio handlers | Drop immediately to silence and rise to the level the channel had when the fade started. |
+| `fade out sound channel [over duration ms]` | All Studio handlers | Fade from the current level to silence. The sound keeps playing. |
+| `fade sound channel to volume [over duration ms]` | All Studio handlers | Fade from the current level to a value from 0 to 1, including decimals. |
 | `set loop of sound channel to enabled` | All Studio handlers | Repeat the current sound while `enabled` is true. |
 | `set mute of sound channel to enabled` | All Studio handlers | Silence the channel while playback continues. Use `false` to hear it again. |
 | `go to marker target` | `spriteActivated`, `primaryPointer`, `spritePointer`, `castPointer`, `framePointer`, `moviePointer`, `frameExited` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
@@ -1096,6 +1100,41 @@ end
 **Sound channels.** Use a whole channel number from 1 through 8. Each channel plays up to 32 waiting sounds in order. Trying to queue a 33rd waiting sound raises an error. `play sound` clears the queue and starts the requested clip at zero, even if it is already playing. Use it again after the last sound ends. `pause sound` keeps the queue. Muting or setting volume to zero lets time advance. To repeat Theme, set loop to `true`. Set it back to `false` to let Theme finish and Outro begin.
 
 **Playback controls.** Video and sound clocks continue during Score Hold and Wait while the run is playing. The global **Pause** suspends the entire run, including input to the buttons. Changing scenes or restarting the run resets all channels and video controls.
+
+### Pan and fade a sound
+
+For a working example, choose **New diagram → Studio examples → [Night mix](/help/studio-templates/#night-mix)**. The two reels and the sound loops start in a movie script. The buttons share one script with six parameter values.
+
+Use the video player above with a Theme long enough to hear the changes. Add three more button sprites. Attach this script to each one and set **choice** to **Fade in**, **Soften** or **Fade out**. Review and allow the saved source, enable the attachments and restart playback.
+
+<!-- vn-script: sound-fades v4 -->
+```text
+parameter choice as text
+
+on spriteActivated
+  if choice == "Fade in" then
+    set volume of sound 1 to 0.8
+    set pan of sound 1 to -100
+    fade in sound 1 over 2000 ms
+    set pan of sound 1 to 0
+  end if
+  if choice == "Soften" then
+    fade sound 1 to 0.25
+  end if
+  if choice == "Fade out" then
+    fade out sound 1 over 1500 ms
+  end if
+end
+```
+
+Press **Fade in**. On stereo speakers the sound rises on the left for two seconds, then moves to the center. A pan change requested during a fade waits until it finishes. If you request several positions, only the last takes effect.
+
+Press **Soften** to reach 25% volume in one second. All three fade commands default to 1,000 milliseconds. For a different duration, include `over` and `ms` with a whole number from 1 through 604,800,000 (seven days).
+
+Press **Fade out** and wait for silence. The channel level is now zero, so a plain `fade in sound 1` would rise only to zero. The **Fade in** button sets a target of 0.8 first. You can also use `fade sound 1 to 0.8` to rise from the current level.
+
+- A new fade interrupts the previous fade at its current level. Any pending pan takes effect before the new fade begins. Setting volume directly also ends the fade and applies the pending pan.
+- The run clock controls each channel's fade. It continues when you mute the channel, play another clip, pause or stop a sound, or hold the Score at a frame or waiting cue. The global **Pause** freezes the fade.
 
 ### Wait for a click and loop an animation
 

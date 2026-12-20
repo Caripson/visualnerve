@@ -26,6 +26,10 @@ const commands = `set movieTime of sprite screen to 180
   pause sound 1
   resume sound 1
   set volume of sound 1 to 0.5
+  set pan of sound 1 to -100
+  fade in sound 1
+  fade out sound 1 over 250 ms
+  fade sound 1 to 0.25 over 1200 ms
   set loop of sound 1 to true
   set mute of sound 1 to false
   stop sound 1`;
@@ -50,6 +54,10 @@ it('retains the saved video and literal Cast references and separates sound from
       { kind: 'pauseSound', channel: 1 },
       { kind: 'resumeSound', channel: 1 },
       { kind: 'setSoundVolume', channel: 1, volume: 0.5 },
+      { kind: 'setSoundPan', channel: 1, pan: -100 },
+      { kind: 'fadeInSound', channel: 1, durationMs: 1000 },
+      { kind: 'fadeOutSound', channel: 1, durationMs: 250 },
+      { kind: 'fadeSoundTo', channel: 1, volume: 0.25, durationMs: 1200 },
       { kind: 'setSoundLoop', channel: 1, enabled: true },
       { kind: 'setSoundMute', channel: 1, enabled: false },
       { kind: 'stopSound', channel: 1 },
@@ -91,18 +99,44 @@ end`);
   });
 });
 
+it('evaluates per-channel pan, fade level and duration expressions and applies the one-second default', () => {
+  const code = program(
+    movie(`local pan as number = 80
+  local fade as decimal = 0.25
+  local ms as number = 5
+  set pan to pan + 20
+  set pan of sound 2 + 1 to pan
+  fade sound 3 to fade + 0.25
+  fade in sound 8 over ms * 400 ms
+  fade out sound 7`),
+  );
+  expect(runBehavior(code, { screen }, start)).toMatchObject({
+    ok: true,
+    actions: [
+      { kind: 'setSoundPan', channel: 3, pan: 100, line: 7, column: 3 },
+      { kind: 'fadeSoundTo', channel: 3, volume: 0.5, durationMs: 1000 },
+      { kind: 'fadeInSound', channel: 8, durationMs: 2000 },
+      { kind: 'fadeOutSound', channel: 7, durationMs: 1000 },
+    ],
+  });
+});
+
 it('validates media literals and computed controls without returning partial actions', () => {
   for (const [command, type, valid, invalid] of [
     ['set movieRate of sprite screen to', 'decimal', [0, 0.0625, 1, 16], [-1, 0.0624, 16.001]],
     ['set movieTime of sprite screen to', 'number', [0, 36_288_000], [-1, 36_288_001]],
     ['set volume of sound 1 to', 'decimal', [0, 0.5, 1], [-0.001, 1.01]],
+    ['fade sound 8 to', 'decimal', [0, 0.5, 1], [-0.001, 1.01]],
+    ['set pan of sound 1 to', 'number', [-100, 0, 100], [-101, 101]],
     ['pause sound', 'number', [1, 8], [0, 9]],
+    ['fade in sound 1 over', 'number', [1, 604_800_000], [0, 604_800_001]],
   ] as const) {
-    const source = movie(`hold score\n  ${command} value`);
+    const suffix = command.endsWith('over') ? ' ms' : '';
+    const source = movie(`hold score\n  ${command} value${suffix}`);
     const code = program(`parameter value as ${type}\n${source}`);
     for (const value of valid) expect(runBehavior(code, { screen, value }, start).ok).toBe(true);
     for (const value of invalid) {
-      expect(compileStudioBehavior(movie(`${command} ${value}`))).toMatchObject({
+      expect(compileStudioBehavior(movie(`${command} ${value}${suffix}`))).toMatchObject({
         ok: false,
         error: { code: 'limit', line: 3 },
       });
@@ -128,6 +162,15 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
     'set loop of sound 1 to 1',
     'set mute of sound 0 to true',
     'set volume of sound 1 to false',
+    'set pan of sound 1 to 0.5',
+    'set pan of sound 9 to 100',
+    'fade in sound 1 to 0.5',
+    'fade out sound 1 over 1.5 ms',
+    'fade out sound 1 over 1000',
+    'fade in sound 0',
+    'fade sound 1 over 500 ms',
+    'fade sound 1 to 0 over 0 ms',
+    'fade sound 1 to true',
   ])
     expect(compileStudioBehavior(movie(body)).ok, body).toBe(false);
   expect(compileStudioBehavior(movie(commands).replace('as text', 'as text = "screen"')).ok).toBe(
@@ -135,7 +178,7 @@ it('rejects indirect members and sprites, fractional channels and invalid media 
   );
 });
 
-it('offers all ten actions to Studio handlers alone', () => {
+it('offers all media actions to Studio handlers alone', () => {
   for (const event of Object.keys(studioBehaviorLanguageContract().events)) {
     const source = `parameter screen as text\non ${event}\n  ${commands}\nend`;
     expect(compileStudioBehavior(source).ok, event).toBe(true);
@@ -161,6 +204,16 @@ it('suggests only legal movie targets and highlights sound commands without rese
   expect(choices('play sound 1 ')).toEqual(['member']);
   expect(choices('play sound 1 member ')).toEqual(['"member name"']);
   expect(choices('set volume of sound 1 to ')).toContain('0.5');
+  expect(choices('set pan of sound 1 to ')).toEqual(expect.arrayContaining(['-100', '0', '100']));
+  expect(choices('fade ')).toEqual(['in', 'out', 'sound']);
+  expect(choices('fade in sound ')).toContain('1');
+  expect(choices('fade in sound 1 ')).toEqual(['over']);
+  expect(choices('fade out sound 3 over ')).toContain('1000');
+  expect(choices('fade out sound 3 over ')).not.toContain('0');
+  expect(choices('fade sound 1 to ')).toContain('0.5');
+  expect(choices('fade sound 1 to 1 + ')).toContain('0.5');
+  expect(choices('fade sound 1 to 1 over 10 + ')).not.toContain('0.5');
+  expect(choices('fade sound 1 to 0.25 over 500 ')).toEqual(['ms']);
   expect(choices('set mute of sound 1 to ')).toContain('false');
   const lines = highlightBehaviorSource(
     body + 'local sound as number = 1\n  play sound sound member "Theme"\nend',
@@ -170,4 +223,7 @@ it('suggests only legal movie targets and highlights sound commands without rese
   expect(lines[4]).toContainEqual({ kind: 'keyword', text: 'sound' });
   expect(lines[4]).toContainEqual({ kind: 'word', text: 'sound' });
   expect(lines[4]).toContainEqual({ kind: 'keyword', text: 'member' });
+  const fading = highlightBehaviorSource(body + 'fade sound 1 to 0.5 over 500 ms\nend', 4);
+  for (const text of ['fade', 'sound', 'to', 'over', 'ms'])
+    expect(fading[3]).toContainEqual({ kind: 'keyword', text });
 });

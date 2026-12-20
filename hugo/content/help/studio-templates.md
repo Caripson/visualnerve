@@ -620,6 +620,17 @@ end
 
 Choose **Save and attach → Review saved source → Allow saved source**. Select **Enabled**, then **Preview Stage → Play**. To edit the saved script, expand **Behaviors** in Cast. Drawings appear above sprites during playback. **Reset** clears them. To create a sprite with its own Score span, draw with the Stage tools. [Move and erase drawings in a script](/help/visual-nerve-script/#draw-on-stage-when-the-movie-starts)
 
+### Night mix
+
+Mix two instruments on an editable reel-to-reel player. The eight-second bass and bell loops are generated locally when you create the example. Headphones make it easier to follow each part.
+
+1. Choose **New diagram → Studio examples → Night mix**. In **Cast → Behaviors**, open **Tape start** in Code. Review the saved source and allow it. Open **Mix** in Inspector, review it and allow it too.
+2. Choose **Preview Stage → Play**. The bass starts on the left and the bells on the right. The reels turn while Score holds the first frame.
+3. Try **Bass**, then **Bells**. Each button blends the tracks over two seconds. Press **Both** and immediately press **Swap**. The instruments switch sides when the fade finishes.
+4. Choose **Fade out**. When the sound goes quiet, the reels keep moving. **Fade in** restores both tracks. Pause the run and choose **Verify replay**.
+
+Open **Tape start** to see how `on startMovie` places the two reel sprites from the same Cast member. The timer rotates each one. The six buttons share **Mix**. Select a button in Inspector and look at the **choice** parameter. Try [changing the fade duration](/help/visual-nerve-script/#pan-and-fade-a-sound) in **Mix**, then review the saved edit and start a new run.
+
 ### Coast postcards
 
 Use a single Cast script to switch between two scenes. Each button carries its own destination.

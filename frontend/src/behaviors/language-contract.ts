@@ -402,6 +402,10 @@ export type BehaviorActionKind =
   | 'resumeSound'
   | 'stopSound'
   | 'setSoundVolume'
+  | 'setSoundPan'
+  | 'fadeInSound'
+  | 'fadeOutSound'
+  | 'fadeSoundTo'
   | 'setSoundLoop'
   | 'setSoundMute'
   | 'gotoScoreMarker'
@@ -527,6 +531,10 @@ interface ActionArguments {
   resumeSound: 'channel';
   stopSound: 'channel';
   setSoundVolume: 'channel' | 'volume';
+  setSoundPan: 'channel' | 'pan';
+  fadeInSound: 'channel';
+  fadeOutSound: 'channel';
+  fadeSoundTo: 'channel' | 'volume';
   setSoundLoop: 'channel' | 'enabled';
   setSoundMute: 'channel' | 'enabled';
   gotoScoreMarker: 'target';
@@ -904,6 +912,8 @@ const bitmapBoxArguments = { ...bitmapSizeArguments, x: 'number', y: 'number' } 
 const soundChannel = { channel: 'number' } as const;
 const soundMember = { ...soundChannel, memberName: 'text' } as const;
 const soundSwitch = { ...soundChannel, enabled: 'boolean' } as const;
+const soundLevel = { ...soundChannel, volume: 'number' } as const;
+const fadeDuration = { duration: 'number' } as const;
 function mediaAction<const A extends Record<string, BehaviorParameterType>>(
   syntax: string,
   args: A,
@@ -1541,11 +1551,20 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     pauseSound: mediaAction('pause sound channel', soundChannel),
     resumeSound: mediaAction('resume sound channel', soundChannel),
     stopSound: mediaAction('stop sound channel', soundChannel),
-    setSoundVolume: mediaAction(
-      'set volume of sound channel to volume',
-      { ...soundChannel, volume: 'number' },
-      'volume',
-    ),
+    setSoundVolume: mediaAction('set volume of sound channel to volume', soundLevel, 'volume'),
+    setSoundPan: mediaAction('set pan of sound channel to pan', { ...soundChannel, pan: 'number' }),
+    fadeInSound: {
+      ...mediaAction('fade in sound channel [over duration ms]', soundChannel),
+      optionalArguments: fadeDuration,
+    },
+    fadeOutSound: {
+      ...mediaAction('fade out sound channel [over duration ms]', soundChannel),
+      optionalArguments: fadeDuration,
+    },
+    fadeSoundTo: {
+      ...mediaAction('fade sound channel to volume [over duration ms]', soundLevel, 'volume'),
+      optionalArguments: fadeDuration,
+    },
     setSoundLoop: mediaAction('set loop of sound channel to enabled', soundSwitch),
     setSoundMute: mediaAction('set mute of sound channel to enabled', soundSwitch),
     gotoScoreMarker: {

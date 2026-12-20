@@ -129,6 +129,7 @@ const compiledAlphaCases = new RegExp(
     'discards a Studio workflow review when another tab edits the scene',
     'previews a Studio workflow, applies an editable Score animation and undoes it in one step',
     'movie and sprite scripts operate native video and sound channels in Studio and the offline Player',
+    'scripted stereo panning and fades reach the speakers in Studio and the offline Player',
     'movie and sprite scripts operate Score transport and tempo in Studio and the offline Player',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'edits an audio clip directly from Score without changing the paused run',
